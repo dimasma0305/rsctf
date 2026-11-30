@@ -75,15 +75,23 @@ pub(crate) async fn history(
     service: Option<i32>,
     page: Page,
 ) -> AppResult<Response> {
-    read(db, service, page, HistoryTable::Byoc).await
+    read(db, service, page, HistoryTable::Byoc, false).await
 }
 
 pub(crate) async fn ssh_history(
     db: &mut sqlx::PgConnection,
     service: i32,
     page: Page,
+    allow_recovery: bool,
 ) -> AppResult<Response> {
-    read(db, Some(service), page, HistoryTable::HostedSsh).await
+    read(
+        db,
+        Some(service),
+        page,
+        HistoryTable::HostedSsh,
+        allow_recovery,
+    )
+    .await
 }
 
 async fn read(
@@ -91,13 +99,14 @@ async fn read(
     service: Option<i32>,
     page: Page,
     table: HistoryTable,
+    allow_recovery: bool,
 ) -> AppResult<Response> {
     let _permit = crate::utils::upload::reserve_buffered(8 * 1024 * 1024)?;
     let recovery = match table {
-        HistoryTable::Byoc => "NULL::uuid",
-        HistoryTable::HostedSsh => {
+        HistoryTable::HostedSsh if allow_recovery => {
             r#"(SELECT r.id FROM "AdSshRecovery" r WHERE r.service_id=h.service_id AND r.revision=h.revision)"#
         }
+        _ => "NULL::uuid",
     };
     let rows=sqlx::query_as::<_,Row>(&format!("SELECT revision,state,files,first_seen,last_seen,{recovery} AS recovery_id FROM {} h WHERE service_id=$1 AND revision<$2 ORDER BY revision DESC LIMIT 9",table.sql_name()))
         .bind(service).bind(page.before.unwrap_or(i64::MAX)).fetch_all(db).await.map_err(db_error)?;

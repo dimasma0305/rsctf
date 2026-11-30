@@ -24,7 +24,7 @@ async fn repository_registers_starter_from_src_and_pins_initial_image() {
     let source = format!("binding/{}/event/starter/challenge.yaml", binding.id);
     tokio::fs::write(
         &manifest,
-        "name: Hosted starter fixture\ntype: AttackDefense\ncontainer:\n  exposePort: 8080\nad:\n  starterZip: src\n",
+        "name: Hosted starter fixture\ntype: AttackDefense\ncontainer:\n  exposePort: 8080\nad:\n  zipPatch: true\n",
     )
     .await
     .unwrap();
@@ -69,6 +69,21 @@ async fn repository_registers_starter_from_src_and_pins_initial_image() {
     assert!(zip.by_name("Dockerfile").is_ok());
     tokio::fs::write(&banner, b"new").await.unwrap();
     assert_eq!(import().await.unwrap().challenge_id, first.challenge_id);
+    assert_eq!(read_starter().await.unwrap().0, initial);
+    let access = || {
+        sqlx::query_as::<_, (bool, bool)>(r#"SELECT zip_patch_enabled,allow_starter_download FROM "AdPatchStarters" WHERE challenge_id=$1"#)
+            .bind(first.challenge_id)
+            .fetch_one(state.pg())
+    };
+    assert_eq!(access().await.unwrap(), (true, false));
+    tokio::fs::write(
+        &manifest,
+        "name: Hosted starter fixture\ntype: AttackDefense\ncontainer:\n  exposePort: 8080\nad:\n  zipPatch: false\n  allowStarterDownload: true\n",
+    )
+    .await
+    .unwrap();
+    assert_eq!(import().await.unwrap().challenge_id, first.challenge_id);
+    assert_eq!(access().await.unwrap(), (false, true));
     assert_eq!(read_starter().await.unwrap().0, initial);
     sqlx::query(r#"UPDATE "GameChallenges" SET build_status=$2,build_image_digest=$3 WHERE id=$1"#)
         .bind(first.challenge_id)

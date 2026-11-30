@@ -261,11 +261,10 @@ pub(super) async fn import_manifest_inner(
     // The package directory owns conventional `src/`, `checker/`, and
     // `generator/` build contexts as well as the player attachment.
     let package_dir = manifest.parent().unwrap_or_else(|| Path::new("."));
-    if model.ad.as_ref().is_some_and(|ad| ad.starter_zip.is_some())
-        && (source_yaml_path_override.is_none() || policy.is_pending())
-    {
+    let starter_access = model.ad.as_ref().filter(|ad| ad.configures_zip_access());
+    if starter_access.is_some() && (source_yaml_path_override.is_none() || policy.is_pending()) {
         return Err(AppError::bad_request(
-            "ad.starterZip requires a trusted Repository Binding",
+            "A&D ZIP access settings require a trusted Repository Binding",
         ));
     }
     let starter = patch_starter::prepare(model.ad.as_ref(), challenge_type, package_dir).await?;
@@ -956,7 +955,9 @@ pub(super) async fn import_manifest_inner(
                 (false, failure.post_commit, true)
             }
         };
-    let starter_publication = mutation_fence.seed_patch_starter(&challenge, starter).await;
+    let starter_publication = mutation_fence
+        .sync_patch_starter(&challenge, starter_access, starter)
+        .await;
     let fence_release = mutation_fence.release().await;
     if let Some(guard) = checker_artifact_guard.take() {
         if let Err(error) = guard.release().await {

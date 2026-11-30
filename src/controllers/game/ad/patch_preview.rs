@@ -33,10 +33,14 @@ pub(super) async fn ssh_history(
     axum::extract::Query(page): axum::extract::Query<crate::services::byoc_tunnel::source::Page>,
 ) -> AppResult<Response> {
     let who = caller(&st, &user, game).await?;
-    let (mut roster, service, _) = lock_source(st.pg(), who, challenge).await?;
-    let response =
-        crate::services::byoc_tunnel::source::ssh_history(roster.transaction_mut(), service, page)
-            .await?;
+    let (mut roster, service, access) = lock_starter(st.pg(), who, challenge).await?;
+    let response = crate::services::byoc_tunnel::source::ssh_history(
+        roster.transaction_mut(),
+        service,
+        page,
+        access.is_some_and(|access| access.allow_starter_download),
+    )
+    .await?;
     roster.release().await?;
     Ok(response)
 }
@@ -52,6 +56,15 @@ struct Preview {
     #[serde(skip_serializing_if = "Option::is_none")]
     comparison_revision: Option<i32>,
     changes: Vec<PatchChange>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StarterAccess {
+    #[serde(flatten)]
+    source: Starter,
+    zip_patch_enabled: bool,
+    allow_starter_download: bool,
 }
 
 async fn caller<'a>(
@@ -71,41 +84,74 @@ async fn caller<'a>(
 
 /// Hold the existing roster, game, division and challenge fences only while
 /// deciding what may be returned. A slow upload never owns a pool connection.
-async fn authorized_starter(
+async fn authorized_download(
     pool: &PgPool,
     who: LiveParticipationIdentity<'_>,
     challenge: i32,
-) -> AppResult<Option<Starter>> {
-    let (roster, _, starter) = lock_source(pool, who, challenge).await?;
+) -> AppResult<Starter> {
+    let (roster, _, starter) = lock_download(pool, who, challenge).await?;
     roster.release().await?;
     Ok(starter)
 }
+
+type SourceLock<T> = (crate::utils::single_flight::PgAdvisoryLock, i32, T);
 
 async fn lock_source(
     pool: &PgPool,
     who: LiveParticipationIdentity<'_>,
     challenge: i32,
-) -> AppResult<(
-    crate::utils::single_flight::PgAdvisoryLock,
-    i32,
-    Option<Starter>,
-)> {
+) -> AppResult<SourceLock<Option<Starter>>> {
+    let (roster, service, access) = lock_starter(pool, who, challenge).await?;
+    let source = access
+        .filter(|access| access.zip_patch_enabled)
+        .map(|access| access.source);
+    Ok((roster, service, source))
+}
+
+async fn lock_download(
+    pool: &PgPool,
+    who: LiveParticipationIdentity<'_>,
+    challenge: i32,
+) -> AppResult<SourceLock<Starter>> {
+    let (roster, service, access) = lock_starter(pool, who, challenge).await?;
+    let source = access
+        .filter(|access| access.allow_starter_download)
+        .ok_or_else(missing)?
+        .source;
+    Ok((roster, service, source))
+}
+
+async fn lock_starter(
+    pool: &PgPool,
+    who: LiveParticipationIdentity<'_>,
+    challenge: i32,
+) -> AppResult<SourceLock<Option<StarterAccess>>> {
     let (mut roster, service) = lock_team_service(pool, who, challenge).await?;
     let db = &mut **roster.transaction_mut();
-    let (tree, size) = sqlx::query_as::<_, (Option<String>, Option<i32>)>(
-        r#"SELECT starter.tree_id, starter.archive_bytes FROM "Games" g
-             LEFT JOIN "AdPatchStarters" starter ON starter.challenge_id = $2
-            WHERE g.id = $1 AND g.start_time_utc <= clock_timestamp() AND clock_timestamp() < g.end_time_utc"#,
-    ).bind(who.game_id).bind(challenge).fetch_optional(&mut *db).await.map_err(revisions::db_error)?
+    let (tree, size, zip_patch_enabled, allow_starter_download) =
+        sqlx::query_as::<_, (Option<String>, Option<i32>, bool, bool)>(
+        r#"SELECT starter.tree_id, starter.archive_bytes,
+                  COALESCE(starter.zip_patch_enabled,FALSE), COALESCE(starter.allow_starter_download,FALSE)
+             FROM "Games" g LEFT JOIN "AdPatchStarters" starter ON starter.challenge_id=$2
+            WHERE g.id=$1 AND g.start_time_utc <= clock_timestamp() AND clock_timestamp() < g.end_time_utc"#,
+        )
+        .bind(who.game_id)
+        .bind(challenge)
+        .fetch_optional(db)
+        .await
+        .map_err(revisions::db_error)?
         .ok_or_else(|| AppError::not_found("Patch source is available during the game"))?;
-    Ok((
-        roster,
-        service,
-        tree.zip(size).map(|(tree_id, archive_bytes)| Starter {
-            tree_id,
-            archive_bytes,
-        }),
-    ))
+    let access = tree
+        .zip(size)
+        .map(|(tree_id, archive_bytes)| StarterAccess {
+            source: Starter {
+                tree_id,
+                archive_bytes,
+            },
+            zip_patch_enabled,
+            allow_starter_download,
+        });
+    Ok((roster, service, access))
 }
 
 async fn lock_team_service(
@@ -176,7 +222,7 @@ async fn recheck(
     challenge: i32,
     starter: &Starter,
 ) -> AppResult<()> {
-    if authorized_starter(pool, who, challenge).await?.as_ref() != Some(starter) {
+    if authorized_download(pool, who, challenge).await? != *starter {
         return Err(AppError::conflict("Starter changed. Reload the challenge."));
     }
     Ok(())
@@ -188,9 +234,11 @@ pub async fn info(
     Path((game, challenge)): Path<(i32, i32)>,
 ) -> AppResult<Response> {
     let who = caller(&st, &user, game).await?;
+    let (roster, _, access) = lock_starter(st.pg(), who, challenge).await?;
+    roster.release().await?;
     Ok((
         [(header::CACHE_CONTROL, "private, no-store")],
-        Json(authorized_starter(st.pg(), who, challenge).await?),
+        Json(access.filter(|access| access.zip_patch_enabled || access.allow_starter_download)),
     )
         .into_response())
 }
@@ -201,9 +249,7 @@ pub async fn download(
     Path((game, challenge)): Path<(i32, i32)>,
 ) -> AppResult<Response> {
     let who = caller(&st, &user, game).await?;
-    let starter = authorized_starter(st.pg(), who, challenge)
-        .await?
-        .ok_or_else(missing)?;
+    let starter = authorized_download(st.pg(), who, challenge).await?;
     let permit = match st
         .bulk_export_admission
         .try_acquire(Arc::clone(&st.cache), starter.archive_bytes as usize * 2)

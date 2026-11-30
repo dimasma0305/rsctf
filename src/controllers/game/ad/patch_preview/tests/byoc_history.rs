@@ -177,6 +177,16 @@ async fn recovery_zip(pool: &PgPool, router: &Router, user: &CurrentUser) {
         get(router, &path, None).await.status(),
         StatusCode::UNAUTHORIZED
     );
+    assert_eq!(
+        get(router, &path, Some(user)).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    sqlx::query(
+        r#"UPDATE "AdPatchStarters" SET allow_starter_download=true WHERE challenge_id=10"#,
+    )
+    .execute(pool)
+    .await
+    .unwrap();
     for wrong in [
         path.replace(&ids[0].to_string(), &ids[1].to_string()),
         path.replace("source/1", "source/2"),

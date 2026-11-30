@@ -24,8 +24,7 @@ pub(crate) async fn download(
     Path((game, challenge, revision, capture)): Path<(i32, i32, i64, Uuid)>,
 ) -> AppResult<Response> {
     let who = caller(&st, &user, game).await?;
-    let (mut roster, service, starter) = lock_source(st.pg(), who, challenge).await?;
-    let starter = starter.ok_or_else(missing)?;
+    let (mut roster, service, starter) = lock_download(st.pg(), who, challenge).await?;
     check(
         roster.transaction_mut(),
         service,
@@ -57,8 +56,8 @@ pub(crate) async fn download(
     })
     .await
     .map_err(|e| AppError::internal(e.to_string()))??;
-    let (mut roster, current, current_starter) = lock_source(st.pg(), who, challenge).await?;
-    if current != service || current_starter.as_ref() != Some(&starter) {
+    let (mut roster, current, current_starter) = lock_download(st.pg(), who, challenge).await?;
+    if current != service || current_starter != starter {
         return Err(missing());
     }
     check(

@@ -90,6 +90,9 @@ candidate cleanup, and retry. The [Docker transport](../../../../src/services/ch
 builds an untagged image and publishes the tag after verifying the build receipt.
 The [starter ZIP editor](../../../../web/src/components/admin/AdPatchStarterInput.tsx)
 sends an explicitly selected source archive to the [hosted challenge endpoint](../../../../src/controllers/edit/ad/patch_starter.rs).
+The editor and [repository manifest](../../../../src/services/git_sync/manifest.rs) set separate
+ZIP patch and starter download permissions. The [player source controller](../../../../src/controllers/game/ad/patch_preview.rs)
+enforces both permissions and includes the direct and SSH recovery download checks.
 The [SSH source registration](../../../../src/services/ad/patches/ssh_sources.rs) maps selected starter files to their running container paths before kickoff.
 The [hosted SSH observer](../../../../src/services/ad/patches/ssh_observer.rs) records scoped file identities while the team shell is active. Its [Docker regression](../../../../src/services/ad/patches/ssh_observer/tests.rs) checks repeated edits, service replacement, and separation between teams.
 The [SSH recovery download](../../../../src/controllers/game/ad/patch_preview/ssh_recovery.rs) reconstructs the owning team's starter ZIP with the registered files retained from a shell session.

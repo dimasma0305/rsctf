@@ -157,8 +157,16 @@ pub struct AdSection {
     pub ssh_requires_flag: Option<bool>,
     #[serde(rename = "selfHosted")]
     pub self_hosted: Option<bool>,
-    #[serde(rename = "starterZip")]
-    pub starter_zip: Option<String>,
+    #[serde(rename = "zipPatch")]
+    pub zip_patch: Option<bool>,
+    #[serde(rename = "allowStarterDownload")]
+    pub allow_starter_download: Option<bool>,
+}
+
+impl AdSection {
+    pub(super) fn configures_zip_access(&self) -> bool {
+        self.zip_patch.is_some() || self.allow_starter_download.is_some()
+    }
 }
 
 fn runtime_profile_value<'de, D: serde::Deserializer<'de>>(

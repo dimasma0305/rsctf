@@ -77,6 +77,9 @@ deviations, and verification evidence.
 
 ## Writing-skill routing
 
+- Write user and organizer guides for the current behavior. Omit references to
+  former settings, implementation changes, and upgrade steps from these guides.
+  Put necessary migration notes in the release notes or changelog.
 - An explicit AI-pattern audit or detector-facing prose cleanup uses
   `.agents/skills/avoid-ai-writing/SKILL.md`.
 - An explicit `$humanizer` or natural-voice rewrite not framed as an AI-pattern audit

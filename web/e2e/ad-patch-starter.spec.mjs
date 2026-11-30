@@ -269,6 +269,7 @@ test('organizer registers a starter and sees the original after the event starts
   let started = false
   let byoc = false
   const writes = []
+  const accessWrites = []
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   await page.route('**/*', async route => {
@@ -284,7 +285,12 @@ test('organizer registers a starter and sees the original after the event starts
     if (url.pathname === challenge + '/patch-starter') {
       if (req.method() === 'PUT') {
         writes.push({ expected: req.headers()['x-rsctf-expected-tree'], type: req.headers()['content-type'], body: req.postDataBuffer() })
-        starter = { treeId: 'a'.repeat(64), archiveBytes: bytes.length, runtimeImageRef: null, awaitingImageBuild: true, sshSources, dataMount: '/var/lib/rehearsal' }
+        starter = { treeId: 'a'.repeat(64), archiveBytes: bytes.length, runtimeImageRef: null, awaitingImageBuild: true, sshSources, dataMount: '/var/lib/rehearsal',
+          zipPatchEnabled: starter?.zipPatchEnabled ?? true, allowStarterDownload: starter?.allowStarterDownload ?? false }
+      } else if (req.method() === 'PATCH') {
+        const access = req.postDataJSON()
+        accessWrites.push(access)
+        starter = { ...starter, ...access }
       }
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(starter) })
     }
@@ -299,6 +305,15 @@ test('organizer registers a starter and sees the original after the event starts
   expect(writes).toHaveLength(0)
   await panel.getByRole('button', { name: 'Save starter ZIP' }).click()
   await expect(panel.getByRole('status')).toContainText('aaaaaaaaaaaa')
+  const downloads = panel.getByRole('switch', { name: 'Allow Starter ZIP downloads' })
+  const patches = panel.getByRole('switch', { name: 'Allow ZIP patches' })
+  await expect(downloads).not.toBeChecked()
+  await expect(patches).toBeChecked()
+  await downloads.click()
+  await expect(downloads).toBeChecked()
+  await patches.click()
+  await expect(patches).not.toBeChecked()
+  expect(accessWrites).toEqual([{ allowStarterDownload: true }, { zipPatchEnabled: false }])
   await expect(panel.getByText('Kubernetes team data directory · /var/lib/rehearsal')).toBeVisible()
   await panel.getByText('Registered SSH source files (1)').click()
   await expect(panel.getByText('/app/game.py', { exact: true })).toBeVisible()
@@ -360,6 +375,7 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
   let publishedRounds = []
   let staged = false
   let deployed = false
+  let allowStarterDownload = false
   await page.route('**/*', async route => {
     const req = route.request()
     const url = new URL(req.url())
@@ -372,7 +388,9 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
       body: starter,
     })
     if (path === root + '/patch-preview') {
-      if (req.method() === 'GET') return route.fulfill({ json: { treeId: 'a'.repeat(64), archiveBytes: starter.length } })
+      if (req.method() === 'GET') return route.fulfill({
+        json: { treeId: 'a'.repeat(64), archiveBytes: starter.length, zipPatchEnabled: true, allowStarterDownload },
+      })
       writes.push(req.postDataBuffer())
       const base = url.searchParams.get('base')
       expect(base).toBe(writes.length > 2 ? 'starter' : 'latest')
@@ -448,6 +466,10 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
   await expect(page).toHaveURL(/#9001-/)
   const panel = page.locator('[data-ad-patch-preview]')
   await expect(panel).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Download starter ZIP' })).toHaveCount(0)
+  allowStarterDownload = true
+  await page.reload()
+  await expect(panel.getByRole('button', { name: 'Download starter ZIP' })).toBeVisible()
   const activity = panel.getByText('Patch activity across teams', { exact: true })
   await activity.click()
   await expect(panel.getByText('No rounds are available yet.')).toBeVisible()

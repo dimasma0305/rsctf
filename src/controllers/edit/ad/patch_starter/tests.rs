@@ -99,7 +99,14 @@ async fn request(
         .uri(format!(
             "/api/edit/games/1/challenges/{challenge}/patch-starter"
         ))
-        .header(header::CONTENT_TYPE, "application/zip");
+        .header(
+            header::CONTENT_TYPE,
+            if method == "PATCH" {
+                "application/json"
+            } else {
+                "application/zip"
+            },
+        );
     if let Some(tree) = expected {
         req = req.header("x-rsctf-expected-tree", tree);
     }
@@ -148,6 +155,10 @@ async fn starter_http_scope_replay_and_concurrent_registration() {
         .execute(&db.pool)
         .await
         .unwrap();
+        sqlx::raw_sql(crate::migrations::m0385_ad_zip_access::ACCESS_SQL)
+            .execute(&db.pool)
+            .await
+            .unwrap();
         sqlx::raw_sql(crate::migrations::m0371_ad_patch_starter_images::UP_SQL)
             .execute(&db.pool)
             .await
@@ -302,6 +313,33 @@ async fn starter_http_scope_replay_and_concurrent_registration() {
     );
     let (ok, original) = request(&router, "PUT", 10, Some(&user), v1.clone(), None).await;
     assert_eq!(ok, StatusCode::OK, "{original}");
+    assert_eq!(original["allowStarterDownload"], false);
+    assert_eq!(original["zipPatchEnabled"], true);
+    let access = br#"{"allowStarterDownload":true,"zipPatchEnabled":false}"#.to_vec();
+    for (challenge, editor, expected) in [
+        (10, None, StatusCode::UNAUTHORIZED),
+        (10, Some(&outsider), StatusCode::FORBIDDEN),
+        (11, Some(&user), StatusCode::NOT_FOUND),
+        (12, Some(&user), StatusCode::NOT_FOUND),
+    ] {
+        let (status, _) = request(&router, "PATCH", challenge, editor, access.clone(), None).await;
+        assert_eq!(status, expected);
+    }
+    let (status, enabled) = request(&router, "PATCH", 10, Some(&user), access, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(enabled["treeId"], original["treeId"]);
+    assert_eq!(enabled["allowStarterDownload"], true);
+    assert_eq!(enabled["zipPatchEnabled"], false);
+    let (status, restored) = request(
+        &router,
+        "PATCH",
+        10,
+        Some(&user),
+        br#"{"allowStarterDownload":false,"zipPatchEnabled":true}"#.to_vec(),
+        None,
+    )
+    .await;
+    assert_eq!((status, restored), (StatusCode::OK, original.clone()));
     let tree = PatchManifest::from_zip(&v1).unwrap().tree_id();
     let starter_ref = || {
         sqlx::query_as::<_, (Option<String>, bool)>(
@@ -320,6 +358,8 @@ async fn starter_http_scope_replay_and_concurrent_registration() {
     assert_eq!(legacy.0, StatusCode::OK);
     assert!(legacy.1["runtimeImageRef"].is_null());
     assert_eq!(legacy.1["awaitingImageBuild"], false);
+    assert_eq!(legacy.1["zipPatchEnabled"], true);
+    assert_eq!(legacy.1["allowStarterDownload"], false);
     assert!(legacy.1.get("sshSources").is_none());
     let paths =
         serde_json::json!([{"sourcePath":"src/main.py","containerPath":"/srv/game/main.py"}]);
@@ -369,14 +409,20 @@ async fn starter_http_scope_replay_and_concurrent_registration() {
     assert!(protected(first_image.clone()).await.unwrap());
     assert_eq!(
         original,
-        serde_json::json!({"treeId":tree, "archiveBytes":v1.len(),"runtimeImageRef":null,"awaitingImageBuild":true})
+        serde_json::json!({
+            "treeId": tree, "archiveBytes": v1.len(), "runtimeImageRef": null, "awaitingImageBuild": true,
+            "zipPatchEnabled": true, "allowStarterDownload": false,
+        })
     );
     let repacked = zip(b"FROM scratch\n", zip::CompressionMethod::Deflated);
     assert_eq!(
         request(&router, "PUT", 10, Some(&user), repacked, None).await,
         (
             StatusCode::OK,
-            serde_json::json!({"treeId":tree, "archiveBytes":v1.len(),"runtimeImageRef":first_image,"awaitingImageBuild":false})
+            serde_json::json!({
+                "treeId": tree, "archiveBytes": v1.len(), "runtimeImageRef": first_image, "awaitingImageBuild": false,
+                "zipPatchEnabled": true, "allowStarterDownload": false,
+            })
         )
     );
     let stored: Vec<u8> =

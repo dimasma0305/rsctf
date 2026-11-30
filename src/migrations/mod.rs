@@ -239,6 +239,7 @@ pub(crate) mod m0381_ad_team_storage;
 pub(crate) mod m0382_ad_team_endpoints;
 mod m0383_ad_worker_round_scope;
 mod m0384_ad_worker_relays;
+pub(crate) mod m0385_ad_zip_access;
 
 #[cfg(test)]
 pub(crate) use m0261_control_plane_jobs::UP_SQL as CONTROL_JOBS_SQL;
@@ -509,6 +510,7 @@ impl MigratorTrait for Migrator {
             Box::new(m0382_ad_team_endpoints::Migration),
             Box::new(m0383_ad_worker_round_scope::Migration),
             Box::new(m0384_ad_worker_relays::Migration),
+            Box::new(m0385_ad_zip_access::Migration),
         ]
     }
 }
@@ -764,6 +766,7 @@ mod tests {
             "m0382_ad_team_endpoints",
             "m0383_ad_worker_round_scope",
             "m0384_ad_worker_relays",
+            "m0385_ad_zip_access",
         ];
         assert_eq!(&names[names.len() - recent.len()..], recent);
     }

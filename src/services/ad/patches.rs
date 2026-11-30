@@ -27,7 +27,7 @@ pub async fn claimed_source(
         JOIN "AdPatchBuildEligibleServices" s ON s.service_id=b.service_id
         JOIN "AdPatchOnlineBuilders" w ON w.challenge_id=s.challenge_id AND w.backend_pid=b.claimed_by AND w.profile=b.profile
         JOIN "AdPatchStarters" st ON st.challenge_id=s.challenge_id
-        WHERE b.attempt=$1 AND b.claim=$2 AND b.status='Building'
+        WHERE b.attempt=$1 AND b.claim=$2 AND b.status='Building' AND st.zip_patch_enabled
         AND octet_length(t.manifest)<=4194304"#)
        .bind(attempt).bind(claim).fetch_optional(pool).await?.context("patch build claim is no longer available")?;
     let manifest = PatchManifest::from_record(&record)?;
