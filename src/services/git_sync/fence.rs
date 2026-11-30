@@ -53,21 +53,35 @@ impl ImportMutationFence {
             .map_err(|error| AppError::internal(error.to_string()))
     }
 
-    pub(super) async fn seed_patch_starter(
+    pub(super) async fn sync_patch_starter(
         &mut self,
         challenge: &game_challenge::Model,
+        access: Option<&super::AdSection>,
         starter: Option<super::patch_starter::PreparedStarter>,
     ) -> AppResult<()> {
+        let Some(access) = access else {
+            return Ok(());
+        };
+        let db = self.game.transaction_mut();
         if let Some(starter) = starter {
             crate::services::ad::patches::starter::seed_from_repository(
-                self.game.transaction_mut(),
+                db,
                 challenge.game_id,
                 challenge.id,
                 &starter.archive,
                 &starter.registration,
+                access.zip_patch_requested().unwrap_or(false),
+                access.allow_starter_download.unwrap_or(false),
             )
             .await?;
         }
+        crate::services::ad::patches::starter::update_access(
+            db,
+            challenge.id,
+            access.zip_patch_requested(),
+            access.allow_starter_download,
+        )
+        .await?;
         Ok(())
     }
 }

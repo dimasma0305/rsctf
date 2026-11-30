@@ -98,6 +98,7 @@ async fn fixture() -> Fixture {
     for migration in [
         crate::migrations::m0378_ad_ssh_sources::UP_SQL,
         crate::migrations::m0380_ad_shared_patch_changes::UP_SQL,
+        crate::migrations::m0385_ad_zip_access::ACCESS_SQL,
     ] {
         sqlx::raw_sql(migration).execute(&db.pool).await.unwrap();
     }
@@ -193,6 +194,31 @@ async fn player_download_preview_and_revocation_during_upload() {
             .status(),
         StatusCode::UNAUTHORIZED
     );
+    assert_eq!(
+        get(10, "patch-starter").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    let response = get(10, "patch-preview").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let access: serde_json::Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+    assert_eq!(access["zipPatchEnabled"], true);
+    assert_eq!(access["allowStarterDownload"], false);
+    sqlx::query(r#"UPDATE "AdPatchStarters" SET zip_patch_enabled=false, allow_starter_download=true WHERE challenge_id=10"#)
+        .execute(&db.pool).await.unwrap();
+    assert_eq!(
+        request(
+            &router,
+            "POST",
+            10,
+            "patch-preview",
+            Some(&user),
+            Body::from(zip(true))
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
     let download = get(10, "patch-starter").await;
     assert_eq!(download.status(), StatusCode::OK);
     assert_eq!(
@@ -203,6 +229,10 @@ async fn player_download_preview_and_revocation_during_upload() {
         to_bytes(download.into_body(), 8192).await.unwrap().as_ref(),
         source.as_slice()
     );
+    sqlx::query(r#"UPDATE "AdPatchStarters" SET zip_patch_enabled=true WHERE challenge_id=10"#)
+        .execute(&db.pool)
+        .await
+        .unwrap();
     let candidate = zip(true);
     simultaneous_team_uploads(&db.pool, &router, &user, &candidate).await;
     history::check(&db.pool, &router, &user, &source, &candidate).await;

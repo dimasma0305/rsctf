@@ -31,23 +31,28 @@ build context in the challenge manifest:
 type: AttackDefense
 ad:
   selfHosted: false
-  starterZip: src
+  zipPatch: true
+  allowStarterDownload: false
 ```
 
-RSCTF archives the committed `src/` tree, with `src/Dockerfile` at the ZIP root.
-Teams can download the archived files, so keep organizer-only material outside
-`src/`. The source must fit in 64 MiB before compression. To supply a reviewed
-archive explicitly, set `starterZip: starter.zip` and commit the ZIP beside
-`challenge.yaml`; put its `Dockerfile` at the archive root.
+These switches are independent. `zipPatch` allows teams to preview, save, build,
+and deploy ZIP revisions. `allowStarterDownload` lets eligible teams download
+the original source or a recovery ZIP with their SSH edits during the game.
+Both switches default to off for a new repository challenge. Set either to
+`true` to have RSCTF archive the committed `src/` tree, with `src/Dockerfile` at
+the ZIP root. The source must fit in 64 MiB before compression. Keep
+organizer-only material outside `src/` when allowing downloads.
 
 Before kickoff, the first import that finds no registered starter registers it
 and uses the existing image-pinning path. The normal binding build still builds
 or pulls the original service image. If you pull a reviewed image, use the
 same source and base image when preparing the starter.
 
-Use **Team patching** to replace a registered starter before kickoff. Removing or
-changing `ad.starterZip` in Git leaves current team source and its original image
-reference intact.
+A saved starter keeps its original image and team history when either switch
+changes. Set an option to `false` to turn it off on a repository sync.
+The **Team patching** editor can also set both permissions on a saved starter
+and replace the archive before kickoff. The next repository sync applies any
+permissions explicitly set in YAML.
 
 ![Hosted A&D challenge editor with the starter ZIP picker beside the SSH settings](/screenshots/admin-team-patching-hosted.png)
 
@@ -100,8 +105,7 @@ successful build by its immutable image reference. If you upload the ZIP first,
 the editor shows **Build the challenge image** until the first successful build
 before kickoff. Later image rebuilds keep the recorded original. Replacing
 the starter ZIP before kickoff pairs the new source with the current build.
-For older starters and ZIPs first uploaded during play, the editor shows when
-the original image is unknown.
+The editor shows when an original image is unavailable.
 
 If self-reset is enabled, a player's **Reset** rebuilds their service from the
 recorded original image. When no original was recorded, it uses the challenge's
@@ -114,8 +118,9 @@ challenge. For registry images, retain the manifest and layers at the recorded
 digest in your registry for the duration of the event.
 
 During the game, an accepted teammate can open **A&D Toolkit → Patch your
-service**, choose their hosted challenge, and use **Download starter ZIP**.
-After editing, they can choose their ZIP and click
+service** and choose their hosted challenge. **Download starter ZIP** appears
+when the organizer allows downloads. Once ZIP patching is enabled, teams can
+choose their edited ZIP and click
 **Compare files** to see additions, modifications, and deletions. Preview reads
 the submitted ZIP in memory. By default it compares against the team's latest
 private revision, or the starter ZIP for a team's first save. Choose **Starter

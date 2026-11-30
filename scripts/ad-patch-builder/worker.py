@@ -32,10 +32,10 @@ def register(db, args):
         raise ValueError("this challenge already has a connected builder")
     result = db.execute('''INSERT INTO "AdPatchBuilders"(challenge_id,profile,backend_pid)
         SELECT c.id,%s,pg_backend_pid() FROM "GameChallenges" c JOIN "AdPatchStarters" st ON st.challenge_id=c.id
-        WHERE c.id=%s AND c."Type"=4 AND NOT c.ad_self_hosted AND NOT c.deletion_pending
+        WHERE c.id=%s AND c."Type"=4 AND NOT c.ad_self_hosted AND NOT c.deletion_pending AND st.zip_patch_enabled
         ON CONFLICT(challenge_id) DO UPDATE SET profile=excluded.profile,backend_pid=excluded.backend_pid''', (identity, args.challenge))
     if result.rowcount != 1:
-        raise ValueError("challenge needs a hosted A&D service and a registered starter ZIP")
+        raise ValueError("challenge needs a hosted A&D service with ZIP patching enabled")
     return identity
 
 
@@ -43,7 +43,8 @@ def claim_next(db, challenge):
     return db.execute('''WITH next AS (
         SELECT b.attempt,r.tree_id FROM "AdPatchBuilds" b JOIN "AdTeamServices" s ON s.id=b.service_id
         JOIN "AdPatchRevisions" r ON r.service_id=b.service_id AND r.revision=b.revision
-        WHERE s.challenge_id=%s AND b.status IN ('Building','Queued')
+        JOIN "AdPatchStarters" st ON st.challenge_id=s.challenge_id
+        WHERE s.challenge_id=%s AND b.status IN ('Building','Queued') AND st.zip_patch_enabled
         ORDER BY b.queued_at,b.service_id LIMIT 1 FOR UPDATE OF b)
         UPDATE "AdPatchBuilds" b SET status='Building',claim=%s,claimed_by=pg_backend_pid() FROM next
         WHERE b.attempt=next.attempt RETURNING b.service_id,b.revision,b.attempt,b.claim,b.profile,next.tree_id''',
@@ -56,10 +57,12 @@ def publish(db, job, image, receipt):
             JOIN "AdTeamServices" s ON s.id=b.service_id
             JOIN "GameChallenges" c ON c.id=s.challenge_id AND c.game_id=s.game_id
             JOIN "Games" g ON g.id=c.game_id
+            JOIN "AdPatchStarters" st ON st.challenge_id=c.id
             WHERE b.attempt=%s AND b.claim=%s AND b.status='Building'
             AND c."Type"=4 AND NOT c.ad_self_hosted AND c.is_enabled AND NOT c.deletion_pending
+            AND st.zip_patch_enabled
             AND NOT g.deletion_pending AND g.start_time_utc<=clock_timestamp() AND clock_timestamp()<g.end_time_utc
-            FOR SHARE OF g,c,s FOR UPDATE OF b''', (job["attempt"],job["claim"])).fetchone()
+            FOR SHARE OF g,c,s,st FOR UPDATE OF b''', (job["attempt"],job["claim"])).fetchone()
         if not current:
             raise ValueError("build claim or game changed")
         service = job["service_id"]

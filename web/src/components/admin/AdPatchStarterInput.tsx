@@ -1,4 +1,4 @@
-import { Button, FileInput, Group, Stack, Text } from '@mantine/core'
+import { Button, FileInput, Group, Stack, Switch, Text } from '@mantine/core'
 import { mdiUploadOutline } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { useEffect, useRef, useState } from 'react'
@@ -35,6 +35,7 @@ export function AdPatchStarterInput({ gameId, challengeId, started, disabled }: 
   })
   const [file, setFile] = useState<File | null>(null)
   const [saving, setSaving] = useState(false)
+  const [changingAccess, setChangingAccess] = useState(false)
   const pending = useRef<AbortController | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
 
@@ -64,21 +65,49 @@ export function AdPatchStarterInput({ gameId, challengeId, started, disabled }: 
   }
   const tooLarge = !!file && file.size > 72 * 1024 * 1024
   const locked = !!data && started
+  const changeAccess = async (option: 'zipPatchEnabled' | 'allowStarterDownload', checked: boolean) => {
+    if (!data || disabled || pending.current) return
+    const controller = new AbortController()
+    pending.current = controller
+    setChangingAccess(true)
+    try {
+      const response = await api.edit.setAdPatchAccess(gameId, challengeId, { [option]: checked }, { signal: controller.signal })
+      if (!controller.signal.aborted) await mutate(response.data, { revalidate: false })
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        showErrorMsg(cause, t)
+        void mutate()
+      }
+    } finally {
+      pending.current = null
+      if (!controller.signal.aborted) setChangingAccess(false)
+    }
+  }
   return (
     <Stack gap="xs" data-ad-patch-starter>
       <FileInput
         label={t('admin.ad.patch_starter.label', 'Starter ZIP for team patches')}
         placeholder={t('admin.ad.team_patching.choose_zip', 'Choose a ZIP file…')}
         leftSection={<Icon path={mdiUploadOutline} size={0.8} aria-hidden="true" />}
-        description={t('admin.ad.patch_starter.help', 'Choose the source teams may see, with a Dockerfile at the root.')}
+        description={t('admin.ad.patch_starter.help_private', 'Register the original source with a Dockerfile at the root.')}
         accept=".zip,application/zip"
         clearable
         clearButtonProps={{ 'aria-label': t('admin.ad.patch_starter.clear', 'Clear selected starter ZIP') }}
         value={file}
         onChange={setFile}
         error={tooLarge && t('admin.ad.patch_starter.size', 'Choose a ZIP of 72 MiB or smaller.')}
-        disabled={disabled || locked || saving || data === undefined || !!error}
+        disabled={disabled || locked || saving || changingAccess || data === undefined || !!error}
       />
+      {data && (
+        <Stack gap="xs">
+          <Switch label={t('admin.ad.patch_starter.zip_patch', 'Allow ZIP patches')}
+            checked={data.zipPatchEnabled} disabled={disabled || saving || changingAccess || !!error}
+            onChange={event => void changeAccess('zipPatchEnabled', event.currentTarget.checked)} />
+          <Switch label={t('admin.ad.patch_starter.allow_download', 'Allow Starter ZIP downloads')}
+            checked={data.allowStarterDownload} disabled={disabled || saving || changingAccess || !!error}
+            onChange={event => void changeAccess('allowStarterDownload', event.currentTarget.checked)} />
+        </Stack>
+      )}
       {data && (
         <Text size="sm" role="status">
           {locked
@@ -118,7 +147,7 @@ export function AdPatchStarterInput({ gameId, challengeId, started, disabled }: 
         </Group>
       ) : file && !locked && (
         <Group>
-          <Button size="xs" loading={saving} disabled={disabled || tooLarge} onClick={() => void save()}>
+          <Button size="xs" loading={saving} disabled={disabled || changingAccess || tooLarge} onClick={() => void save()}>
             {data ? t('admin.ad.patch_starter.replace', 'Replace starter ZIP') : t('admin.ad.patch_starter.save', 'Save starter ZIP')}
           </Button>
         </Group>

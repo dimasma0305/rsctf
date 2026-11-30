@@ -56,6 +56,8 @@ pub(crate) async fn seed_from_repository(
     challenge_id: i32,
     archive: &[u8],
     registration: &Registration,
+    zip_patch: bool,
+    allow_download: bool,
 ) -> AppResult<()> {
     sqlx::query(
         r#"WITH hosted AS MATERIALIZED (
@@ -65,8 +67,8 @@ pub(crate) async fn seed_from_repository(
                 AND NOT c.ad_self_hosted AND NOT c.deletion_pending AND NOT g.deletion_pending
               FOR SHARE OF g FOR UPDATE OF c
            )
-           INSERT INTO "AdPatchStarters" (challenge_id,tree_id,archive,ssh_sources,data_mount)
-           SELECT h.id,$4,$5,$6,$7 FROM hosted h
+           INSERT INTO "AdPatchStarters" (challenge_id,tree_id,archive,ssh_sources,data_mount,zip_patch_enabled,allow_starter_download)
+           SELECT h.id,$4,$5,$6,$7,$8,$9 FROM hosted h
             WHERE h.start_time_utc > clock_timestamp()
               AND ($7::text IS NULL OR NOT EXISTS (
                    SELECT 1 FROM "AdTeamServices" WHERE challenge_id=h.id))
@@ -79,6 +81,37 @@ pub(crate) async fn seed_from_repository(
     .bind(archive)
     .bind(sqlx::types::Json(&registration.ssh_sources))
     .bind(registration.data_mount.as_deref())
+    .bind(zip_patch)
+    .bind(allow_download)
+    .execute(connection)
+    .await
+    .map_err(|error| AppError::internal(error.to_string()))?;
+    Ok(())
+}
+
+/// Change access without replacing the pinned source or touching saved revisions.
+pub(crate) async fn update_access(
+    connection: &mut PgConnection,
+    challenge_id: i32,
+    zip_patch: Option<bool>,
+    allow_download: Option<bool>,
+) -> AppResult<()> {
+    sqlx::query(
+        r#"WITH hosted AS MATERIALIZED (
+               SELECT id FROM "GameChallenges" WHERE id=$1 AND "Type"=$4
+                 AND NOT ad_self_hosted AND NOT deletion_pending FOR UPDATE
+           )
+           UPDATE "AdPatchStarters" SET
+               zip_patch_enabled=COALESCE($2,zip_patch_enabled),
+               allow_starter_download=COALESCE($3,allow_starter_download)
+           FROM hosted WHERE challenge_id=hosted.id
+             AND (zip_patch_enabled IS DISTINCT FROM COALESCE($2,zip_patch_enabled)
+               OR allow_starter_download IS DISTINCT FROM COALESCE($3,allow_starter_download))"#,
+    )
+    .bind(challenge_id)
+    .bind(zip_patch)
+    .bind(allow_download)
+    .bind(ChallengeType::AttackDefense as i16)
     .execute(connection)
     .await
     .map_err(|error| AppError::internal(error.to_string()))?;

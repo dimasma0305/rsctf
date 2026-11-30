@@ -352,6 +352,9 @@ export const EDIT_OPERATIONS = Object.freeze([
   operation("edit_patch_starter_put", "PUT", "/api/edit/games/{id}/challenges/{cId}/patch-starter", {
     params: { id: "adGameId", cId: "adChallengeId" }, mutation: true,
   }),
+  operation("edit_patch_starter_access", "PATCH", "/api/edit/games/{id}/challenges/{cId}/patch-starter", {
+    params: { id: "adGameId", cId: "adChallengeId" }, mutation: true,
+  }),
   operation(
     "edit_challenge_update",
     "PUT",

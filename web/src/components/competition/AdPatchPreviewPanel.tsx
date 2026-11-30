@@ -34,6 +34,12 @@ export function AdPatchPreviewPanel({ gameId, challengeId, serviceId }: { gameId
     return <Button size="xs" variant="subtle" onClick={() => void mutate()}>{t('game.ad.patch.retry', 'Retry patch preview')}</Button>
   }
   if (!data) return null
+  const downloadStarter = data.allowStarterDownload && (
+    <Button size="xs" variant="light" loading={downloading} onClick={() => void downloadBlob(
+      `patch-starter:${gameId}:${challengeId}`, () => api.game.downloadAdPatchStarter(gameId, challengeId), setDownloading, t, 'starter.zip'
+    )}>{t('game.ad.patch.download', 'Download starter ZIP')}</Button>
+  )
+  if (!data.zipPatchEnabled) return downloadStarter || null
   const tooLarge = !!file && file.size > 72 * 1024 * 1024
   const preview = async () => {
     if (!file || tooLarge || pending.current) return
@@ -71,9 +77,7 @@ export function AdPatchPreviewPanel({ gameId, challengeId, serviceId }: { gameId
           setReport(null)
         }} />}
       <Group gap="xs">
-        <Button size="xs" variant="light" loading={downloading} onClick={() => void downloadBlob(
-          `patch-starter:${gameId}:${challengeId}`, () => api.game.downloadAdPatchStarter(gameId, challengeId), setDownloading, t, 'starter.zip'
-        )}>{t('game.ad.patch.download', 'Download starter ZIP')}</Button>
+        {downloadStarter}
         {file && <Button size="xs" loading={busy} disabled={tooLarge || saving} onClick={() => void preview()}>{t('game.ad.patch.compare', 'Compare files')}</Button>}
       </Group>
       {report && (

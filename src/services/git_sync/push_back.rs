@@ -129,8 +129,13 @@ struct AdOut {
     ssh_requires_flag: Option<bool>,
     #[serde(rename = "selfHosted", skip_serializing_if = "Option::is_none")]
     self_hosted: Option<bool>,
-    #[serde(rename = "starterZip", skip_serializing_if = "Option::is_none")]
-    starter_zip: Option<String>,
+    #[serde(rename = "zipPatch", skip_serializing_if = "Option::is_none")]
+    zip_patch: Option<bool>,
+    #[serde(
+        rename = "allowStarterDownload",
+        skip_serializing_if = "Option::is_none"
+    )]
+    allow_starter_download: Option<bool>,
 }
 
 /// Minimal durable challenge snapshot needed to regenerate repository YAML.
@@ -236,7 +241,7 @@ pub fn serialize_challenge(ch: &game_challenge::Model, flag_texts: &[String]) ->
 /// Regenerate a manifest while retaining supported fields that are owned only
 /// by repository source. The existing manifest is parsed before any overwrite;
 /// malformed yaml therefore fails closed instead of silently dropping its
-/// attachment `provide:` or `ad.starterZip` path.
+/// attachment `provide:` or authored A&D ZIP access settings.
 pub(crate) fn serialize_challenge_snapshot_preserving_source(
     ch: &ChallengePushSnapshot,
     flag_texts: &[String],
@@ -247,19 +252,14 @@ pub(crate) fn serialize_challenge_snapshot_preserving_source(
             "push-back: current challenge manifest is invalid: {error}"
         ))
     })?;
-    serialize_challenge_inner(
-        ch,
-        flag_texts,
-        source.provide,
-        source.ad.and_then(|ad| ad.starter_zip),
-    )
+    serialize_challenge_inner(ch, flag_texts, source.provide, source.ad.as_ref())
 }
 
 fn serialize_challenge_inner(
     ch: &ChallengePushSnapshot,
     flag_texts: &[String],
     provide: Option<String>,
-    starter_zip: Option<String>,
+    source_ad: Option<&super::AdSection>,
 ) -> AppResult<String> {
     let (description, author) = strip_author_prefix(&ch.content);
     let hints = ch
@@ -333,6 +333,10 @@ fn serialize_challenge_inner(
     }
 
     if ch.challenge_type.uses_ad_engine() {
+        let zip_access = source_ad.filter(|_| {
+            ch.challenge_type == crate::utils::enums::ChallengeType::AttackDefense
+                && !ch.ad_self_hosted
+        });
         let ad = AdOut {
             checker_image: ch.ad_checker_image.clone().filter(|s| {
                 !s.is_empty()
@@ -344,13 +348,8 @@ fn serialize_challenge_inner(
             allow_self_reset: (!ch.ad_allow_self_reset).then_some(false),
             ssh_requires_flag: ch.ad_ssh_requires_flag.then_some(true),
             self_hosted: ch.ad_self_hosted.then_some(true),
-            starter_zip: if ch.challenge_type == crate::utils::enums::ChallengeType::AttackDefense
-                && !ch.ad_self_hosted
-            {
-                starter_zip
-            } else {
-                None
-            },
+            zip_patch: zip_access.and_then(super::AdSection::zip_patch_requested),
+            allow_starter_download: zip_access.and_then(|ad| ad.allow_starter_download),
         };
         // Skip the block entirely when nothing differs from the defaults.
         if ad.checker_image.is_some()
@@ -358,7 +357,8 @@ fn serialize_challenge_inner(
             || ad.allow_self_reset.is_some()
             || ad.ssh_requires_flag.is_some()
             || ad.self_hosted.is_some()
-            || ad.starter_zip.is_some()
+            || ad.zip_patch.is_some()
+            || ad.allow_starter_download.is_some()
         {
             out.ad = Some(ad);
         }
@@ -652,19 +652,18 @@ mod tests {
     }
 
     #[test]
-    fn source_round_trip_preserves_starter_zip_for_hosted_ad_only() {
+    fn source_round_trip_preserves_zip_access_for_hosted_ad_only() {
         let mut challenge = challenge(ChallengeType::AttackDefense);
-        let source = "name: original\nad:\n  starterZip: starter.zip\n";
+        let source = "name: original\nad:\n  zipPatch: true\n  allowStarterDownload: false\n";
         let yaml = serialize_challenge_snapshot_preserving_source(
             &ChallengePushSnapshot::from(&challenge),
             &[],
             source,
         )
         .unwrap();
-        assert_eq!(
-            parse(&yaml).ad.unwrap().starter_zip.as_deref(),
-            Some("starter.zip")
-        );
+        let ad = parse(&yaml).ad.unwrap();
+        assert_eq!(ad.zip_patch, Some(true));
+        assert_eq!(ad.allow_starter_download, Some(false));
         challenge.ad_self_hosted = true;
         let yaml = serialize_challenge_snapshot_preserving_source(
             &ChallengePushSnapshot::from(&challenge),
@@ -672,7 +671,8 @@ mod tests {
             source,
         )
         .unwrap();
-        assert!(parse(&yaml).ad.unwrap().starter_zip.is_none());
+        let ad = parse(&yaml).ad.unwrap();
+        assert!(ad.zip_patch.is_none() && ad.allow_starter_download.is_none());
     }
 
     #[test]

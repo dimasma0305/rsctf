@@ -1106,8 +1106,16 @@ async function prepareAdFixture() {
   const stored = await call("edit_patch_starter_get", { jwt: identities.managerJwt });
   requireCondition(
     /^[0-9a-f]{64}$/.test(saved.model.treeId) && saved.model.treeId === stored.model.treeId &&
-    stored.model.archiveBytes === starter.length,
+    stored.model.archiveBytes === starter.length && stored.model.allowStarterDownload === false,
     "hosted A&D starter did not retain the submitted ZIP",
+  );
+  const access = await call("edit_patch_starter_access", {
+    jwt: identities.managerJwt, body: { zipPatchEnabled: false },
+  });
+  requireCondition(
+    access.model.treeId === stored.model.treeId &&
+    access.model.allowStarterDownload === false && access.model.zipPatchEnabled === false,
+    "hosted A&D ZIP policy changed the starter source or opened downloads",
   );
   const checker = A.prepareExactChecker(
     context.adGameId,

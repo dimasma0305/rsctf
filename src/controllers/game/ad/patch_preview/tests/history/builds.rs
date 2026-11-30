@@ -76,6 +76,10 @@ pub(super) async fn check(
             .execute(pool)
             .await
             .unwrap();
+        sqlx::raw_sql(crate::migrations::m0385_ad_zip_access::ACTIVATION_SQL)
+            .execute(pool)
+            .await
+            .unwrap();
     }
     // A pending team deletion fences both source export and candidate publication.
     // Other eligible teams in the same challenge keep their own queue.

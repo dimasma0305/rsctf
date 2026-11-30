@@ -146,7 +146,7 @@ async fn source_history<const BYOC: bool>(
     if BYOC {
         crate::services::byoc_tunnel::source::history(&mut db, Some(service), page).await
     } else {
-        crate::services::byoc_tunnel::source::ssh_history(&mut db, service, page).await
+        crate::services::byoc_tunnel::source::ssh_history(&mut db, service, page, true).await
     }
 }
 
