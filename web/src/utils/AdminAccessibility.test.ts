@@ -61,7 +61,7 @@ test('dense admin inventories use readable breakpoints and manageable pages', ()
 
   assert.match(users, /const ITEM_COUNT_PER_PAGE = 20/)
   assert.match(users, /visibleFrom="lg"/)
-  assert.match(users, /hiddenFrom="lg" cols=\{\{ base: 1, sm: 2 \}\}/)
+  assert.match(users, /hiddenFrom="lg"\s+cols=\{\{ base: 1, sm: 2 \}\}/)
 
   assert.match(games, /const ITEM_COUNT_PER_PAGE = 15/)
   assert.match(games, /visibleFrom="lg"/)
