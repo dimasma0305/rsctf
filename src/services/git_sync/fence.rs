@@ -70,7 +70,7 @@ impl ImportMutationFence {
                 challenge.id,
                 &starter.archive,
                 &starter.registration,
-                access.zip_patch.unwrap_or(false),
+                access.zip_patch_requested().unwrap_or(false),
                 access.allow_starter_download.unwrap_or(false),
             )
             .await?;
@@ -78,7 +78,7 @@ impl ImportMutationFence {
         crate::services::ad::patches::starter::update_access(
             db,
             challenge.id,
-            access.zip_patch,
+            access.zip_patch_requested(),
             access.allow_starter_download,
         )
         .await?;

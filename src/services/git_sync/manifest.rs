@@ -161,11 +161,20 @@ pub struct AdSection {
     pub zip_patch: Option<bool>,
     #[serde(rename = "allowStarterDownload")]
     pub allow_starter_download: Option<bool>,
+    #[serde(rename = "starterZip")]
+    pub(super) legacy_starter_zip: Option<String>,
 }
 
 impl AdSection {
+    pub(super) fn zip_patch_requested(&self) -> Option<bool> {
+        // Read existing source-based manifests without making the old field
+        // an archive selector or letting it grant download permission.
+        self.zip_patch
+            .or_else(|| (self.legacy_starter_zip.as_deref() == Some("src")).then_some(true))
+    }
+
     pub(super) fn configures_zip_access(&self) -> bool {
-        self.zip_patch.is_some() || self.allow_starter_download.is_some()
+        self.zip_patch_requested().is_some() || self.allow_starter_download.is_some()
     }
 }
 

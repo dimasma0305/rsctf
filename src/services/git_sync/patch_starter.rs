@@ -29,7 +29,7 @@ pub(super) async fn prepare(
             "ad.zipPatch and ad.allowStarterDownload apply only to platform-hosted AttackDefense",
         ));
     }
-    if section.zip_patch == Some(true) || section.allow_starter_download == Some(true) {
+    if section.zip_patch_requested() == Some(true) || section.allow_starter_download == Some(true) {
         return pack_source(package).await.map(Some);
     }
     Ok(None)
@@ -96,6 +96,18 @@ mod tests {
         ad.allow_starter_download = Some(true);
         assert!(prepare_hosted(&ad, &package).await.is_err());
         std::fs::remove_dir_all(package).unwrap();
+    }
+
+    #[test]
+    fn existing_source_manifest_enables_patches_without_granting_downloads() {
+        let source: AdSection = serde_norway::from_str("starterZip: src").unwrap();
+        assert_eq!(source.zip_patch_requested(), Some(true));
+        assert_eq!(source.allow_starter_download, None);
+        let disabled: AdSection =
+            serde_norway::from_str("starterZip: src\nzipPatch: false").unwrap();
+        assert_eq!(disabled.zip_patch_requested(), Some(false));
+        let archive: AdSection = serde_norway::from_str("starterZip: reviewed.zip").unwrap();
+        assert_eq!(archive.zip_patch_requested(), None);
     }
 
     #[tokio::test]

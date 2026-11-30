@@ -348,7 +348,7 @@ fn serialize_challenge_inner(
             allow_self_reset: (!ch.ad_allow_self_reset).then_some(false),
             ssh_requires_flag: ch.ad_ssh_requires_flag.then_some(true),
             self_hosted: ch.ad_self_hosted.then_some(true),
-            zip_patch: zip_access.and_then(|ad| ad.zip_patch),
+            zip_patch: zip_access.and_then(super::AdSection::zip_patch_requested),
             allow_starter_download: zip_access.and_then(|ad| ad.allow_starter_download),
         };
         // Skip the block entirely when nothing differs from the defaults.
