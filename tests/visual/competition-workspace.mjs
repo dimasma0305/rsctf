@@ -18,6 +18,10 @@ const { now, profile, game, challenges, rank, config, responses } = createCompet
 const arena = createArenaFixture()
 arena.scoreboard.items = arena.scoreboard.items.map((team, index) => ({ ...team, rank: index + 1, solvedChallenges: [] }))
 for (const path of ['/api/game/901/ad/scoreboard', '/api/game/901/ad/koth/scoreboard', '/api/game/901/scoreboard']) responses[path] = arena.responses[path]
+responses['/api/game/901/scoreboard/page'] = {
+  ...arena.scoreboard, items: [rank], total: 1, skip: 0, count: 30, located: false,
+  snapshotVersion: 'fixture', updateTimeUtc: now, divisions: [], timelines: [], bloodBonus: 0,
+}
 const browser = await launchBrowser()
 const { cdp } = browser
 const reports = [], unknown = new Set(), requests = []
