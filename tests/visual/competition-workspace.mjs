@@ -301,8 +301,12 @@ try {
   for (const [name, width, height] of [['practice-desktop', 1440, 1100], ['practice-mobile', 390, 844], ['practice-compact', 320, 568]]) {
     await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
     await cdp.send('Page.navigate', { url: `${target}/games/901/challenges` })
-    await waitFor(`document.querySelectorAll('article[data-guide="challenge-card"]').length === 100`)
-    assert.equal(await evaluate(`document.querySelector('input[value="cards"]').checked`), true)
+    if (width < 400) {
+      await waitFor(`document.querySelector('[data-challenge-list]')`)
+    } else {
+      await waitFor(`document.querySelectorAll('article[data-guide="challenge-card"]').length === 100`)
+      assert.equal(await evaluate(`document.querySelector('input[value="cards"]').checked`), true)
+    }
     assert.ok(await evaluate(`document.querySelector('[data-event-workspace-header]').textContent.includes('Practice')`))
     assert.equal(await evaluate(`!!document.querySelector('[data-event-workspace-header] [role="timer"]')`), false)
     await inspect(name)

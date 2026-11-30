@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Group, Pagination, Text, useComputedColorScheme } from '@mantine/core'
+import { ActionIcon, Group, Pagination, Text, useComputedColorScheme } from '@mantine/core'
 import {
   mdiArrowDown,
   mdiArrowLeft,
@@ -6,7 +6,6 @@ import {
   mdiArrowUp,
   mdiCheck,
   mdiCircleOutline,
-  mdiFormatListBulleted,
   mdiRestore,
   mdiViewGridOutline,
 } from '@mdi/js'
@@ -39,7 +38,7 @@ const GlobeSurface = memo(({ yaw, pitch }: { yaw: number; pitch: number }) => {
 })
 
 export const ChallengeGlobe = memo(
-  ({ nodes, scope, onList }: { nodes: GlobeNode[]; scope: string; onList: () => void }) => {
+  ({ nodes, scope }: { nodes: GlobeNode[]; scope: string }) => {
     const { t } = useTranslation()
     const [page, setPage] = useState(1)
     const { yaw, pitch, rotate, reset, focus, stageProps } = useGlobeRotation(scope)
@@ -225,33 +224,24 @@ export const ChallengeGlobe = memo(
             </ActionIcon>
           </Group>
         </Group>
-        <Group justify="space-between" gap="xs" mt="xs">
-          {pageData.pages > 1 && (
-            <Pagination
-              autoContrast
-              getControlProps={(control) => ({ 'aria-label': t(`common.pagination.${control}`) })}
-              getItemProps={(page) => ({ 'aria-label': t('common.pagination.page', { page }) })}
-              size="sm"
-              total={pageData.pages}
-              value={pageData.current}
-              onChange={(next) => {
-                setFocusedTarget(null)
-                reset()
-                setPage(next)
-              }}
-              siblings={0}
-              boundaries={1}
-            />
-          )}
-          <Button
-            variant="subtle"
-            size="xs"
-            leftSection={<Icon path={mdiFormatListBulleted} size={0.7} />}
-            onClick={onList}
-          >
-            {t('game.arena.list', 'List')}
-          </Button>
-        </Group>
+        {pageData.pages > 1 && (
+          <Pagination
+            mt="xs"
+            autoContrast
+            getControlProps={(control) => ({ 'aria-label': t(`common.pagination.${control}`) })}
+            getItemProps={(page) => ({ 'aria-label': t('common.pagination.page', { page }) })}
+            size="sm"
+            total={pageData.pages}
+            value={pageData.current}
+            onChange={(next) => {
+              setFocusedTarget(null)
+              reset()
+              setPage(next)
+            }}
+            siblings={0}
+            boundaries={1}
+          />
+        )}
       </section>
     )
   }

@@ -424,7 +424,6 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
               <ChallengeGlobe
                 nodes={globeNodes}
                 scope={`${numId}:${activeTab}:${challengeKind}:${search}:${hideSolved}`}
-                onList={() => setView('list')}
               />
             ) : currentChallenges.length && view === 'list' ? (
               <ChallengeList
