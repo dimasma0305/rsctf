@@ -1229,6 +1229,7 @@ jobs:
             starter_http_scope_replay_and_concurrent_registration
             finalized_rounds_release_only_opted_in_challenge_counts
             player_download_preview_and_revocation_during_upload
+            zip_patch_unlock_requires_a_recent_unexposed_flag_for_own_service
             hosted_and_byoc_source_history_is_team_private
             buildkit_accepts_checked_out_patch_revision
             buildkit_failed_patch_candidate_preserves_active_image_and_service

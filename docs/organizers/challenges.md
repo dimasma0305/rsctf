@@ -35,9 +35,11 @@ ad:
   allowStarterDownload: false
 ```
 
-With `zipPatch` enabled, teams can preview, save, build, and deploy ZIP
-revisions. The SSH bastion denies player connections for that challenge and
-closes open shells on its next authorization check.
+With `zipPatch` enabled, each team unlocks ZIP patching by submitting a recent
+flag recovered from its own service in **Patch your service**. The unlock applies
+to one challenge for the team and awards zero points. Design the running service
+so teams can recover its flag through the challenge. The player panel displays
+the defense flag after the unlock. SSH is disabled for this challenge.
 `allowStarterDownload` independently lets eligible teams download the original
 source or a recovery ZIP with their SSH edits during the game.
 Both switches default to off for a new repository challenge. Set either to
@@ -122,7 +124,7 @@ digest in your registry for the duration of the event.
 
 During the game, an accepted teammate can open **A&D Toolkit → Patch your
 service** and choose their hosted challenge. **Download starter ZIP** appears
-when the organizer allows downloads. Once ZIP patching is enabled, teams can
+when the organizer allows downloads. After unlocking ZIP patching, teams can
 choose their edited ZIP and click
 **Compare files** to see additions, modifications, and deletions. Preview reads
 the submitted ZIP in memory. By default it compares against the team's latest

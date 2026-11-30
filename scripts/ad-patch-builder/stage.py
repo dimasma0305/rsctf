@@ -77,7 +77,7 @@ def stage_locked(db, service, revision, attempt, repository, authfile, cert_dir,
     # No transaction or row lock spans registry I/O. A superseding build,
     # withdrawn permission or different successful staging invalidates this write.
     recorded = db.execute('''UPDATE "AdPatchCandidates" c SET registry_image_ref=%s
-        FROM "AdPatchBuilds" b JOIN "AdPatchBuildEligibleServices" e USING(service_id)
+        FROM "AdPatchBuilds" b JOIN "AdPatchZipEligibleServices" e USING(service_id)
         WHERE c.service_id=%s AND c.revision=%s AND b.attempt=%s AND b.status='Ready'
           AND b.service_id=c.service_id AND b.revision=c.revision
           AND c.digest=%s AND c.manifest_digest=%s AND c.config_digest=%s
@@ -97,7 +97,7 @@ def stage_pending(db, challenge, prefix, authfile=None, cert_dir=None, *, retain
     while True:
         candidate = db.execute('''SELECT c.service_id,c.revision,b.attempt FROM "AdPatchCandidates" c
             JOIN "AdPatchBuilds" b USING(service_id,revision)
-            JOIN "AdPatchBuildEligibleServices" e USING(service_id)
+            JOIN "AdPatchZipEligibleServices" e USING(service_id)
             WHERE e.challenge_id=%s AND c.service_id>%s AND b.status='Ready'
               AND c.registry_image_ref IS NULL AND c.manifest_digest IS NOT NULL
               AND c.config_digest IS NOT NULL ORDER BY c.service_id LIMIT 1''', (challenge, after)).fetchone()

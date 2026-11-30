@@ -93,6 +93,11 @@ sends an explicitly selected source archive to the [hosted challenge endpoint](.
 The editor and [repository manifest](../../../../src/services/git_sync/manifest.rs) set separate
 ZIP patch and starter download permissions. The [player source controller](../../../../src/controllers/game/ad/patch_preview.rs)
 enforces both permissions and includes the direct and SSH recovery download checks.
+The [patch unlock endpoint](../../../../src/controllers/game/ad/patch_preview/unlock.rs)
+checks a recent flag from that team service separately from attack scoring.
+The [state query](../../../../src/controllers/game/ad/state_tail.rs) withholds the
+team flag until the ZIP unlock. The [worker eligibility view](../../../../src/migrations/m0386_ad_patch_unlocks.rs)
+applies the unlock to queued builds, registry staging, and activation.
 The [SSH bastion](../../../../src/services/ad/ssh.rs) denies new shells and revokes open
 player SSH sessions for hosted challenges with ZIP patching enabled.
 The [SSH source registration](../../../../src/services/ad/patches/ssh_sources.rs) maps selected starter files to their running container paths before kickoff.

@@ -12,6 +12,7 @@ use uuid::Uuid;
 mod activity;
 mod byoc_history;
 mod history;
+mod unlock;
 
 fn signed_in(req: &mut Request, user: &CurrentUser) {
     use crate::middlewares::privilege_authentication::VerifiedSessionClaims;
@@ -51,7 +52,14 @@ async fn request(
     let mut req = Request::builder()
         .method(method)
         .uri(format!("/api/game/1/ad/challenges/{challenge}/{resource}"))
-        .header(header::CONTENT_TYPE, "application/zip")
+        .header(
+            header::CONTENT_TYPE,
+            if resource == "patch-unlock" || resource.ends_with("/activate") {
+                "application/json"
+            } else {
+                "application/zip"
+            },
+        )
         .body(body)
         .unwrap();
     if let Some(user) = user {
@@ -99,6 +107,7 @@ async fn fixture() -> Fixture {
         crate::migrations::m0378_ad_ssh_sources::UP_SQL,
         crate::migrations::m0380_ad_shared_patch_changes::UP_SQL,
         crate::migrations::m0385_ad_zip_access::ACCESS_SQL,
+        crate::migrations::m0386_ad_patch_unlocks::ACCESS_SQL,
     ] {
         sqlx::raw_sql(migration).execute(&db.pool).await.unwrap();
     }
@@ -124,6 +133,10 @@ async fn fixture() -> Fixture {
     let original = PatchManifest::from_zip(&source).unwrap().tree_id();
     sqlx::query(r#"INSERT INTO "AdPatchStarters" (challenge_id,tree_id,archive) SELECT id,$1,$2 FROM "GameChallenges" WHERE id<>13"#)
         .bind(&original).bind(&source).execute(&db.pool).await.unwrap();
+    sqlx::query(r#"INSERT INTO "AdPatchUnlocks" SELECT id FROM "AdTeamServices""#)
+        .execute(&db.pool)
+        .await
+        .unwrap();
     let st = crate::app_state::AppState::new(
         SqlxPostgresConnector::from_sqlx_postgres_pool(db.pool.clone()),
         Arc::new(crate::models::internal::configs::AppConfig::default()),
@@ -354,6 +367,11 @@ async fn simultaneous_team_uploads(
         .await
         .unwrap();
         sqlx::query(r#"INSERT INTO "AdTeamServices" VALUES ($1,1,$1,10)"#)
+            .bind(team)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query(r#"INSERT INTO "AdPatchUnlocks" VALUES ($1)"#)
             .bind(team)
             .execute(&mut *tx)
             .await

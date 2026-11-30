@@ -4596,6 +4596,10 @@ export interface AdPatchAccess extends AdPatchStarter {
   allowStarterDownload: boolean;
 }
 
+export interface PlayerAdPatchAccess extends AdPatchAccess {
+  patchUnlocked: boolean;
+}
+
 export interface AdPatchActivityPolicy {
   enabled: boolean;
   revision: number;
@@ -11935,8 +11939,14 @@ export class Api<
       `/api/Game/${id}/Ad/Services/${adTeamServiceId}/Snapshot`,
 
     getAdPatchPreviewInfo: (id: number, challenge: number, params: RequestParams = {}) =>
-      this.request<AdPatchAccess | null, RequestResponse>({
+      this.request<PlayerAdPatchAccess | null, RequestResponse>({
         path: `/api/game/${id}/ad/challenges/${challenge}/patch-preview`, method: "GET", format: "json", ...params,
+      }),
+
+    unlockAdPatch: (id: number, challenge: number, flag: string, params: RequestParams = {}) =>
+      this.request<void, RequestResponse>({
+        path: `/api/game/${id}/ad/challenges/${challenge}/patch-unlock`,
+        method: "POST", type: ContentType.Json, body: { flag }, ...params,
       }),
 
     getAdPatchActivity: (id: number, challenge: number, params: RequestParams = {}) =>

@@ -103,6 +103,8 @@ pub(crate) async fn update_access(
            )
            UPDATE "AdPatchStarters" SET
                zip_patch_enabled=COALESCE($2,zip_patch_enabled),
+               zip_proof_after=CASE WHEN $2 IS TRUE AND NOT zip_patch_enabled
+                   THEN clock_timestamp() ELSE zip_proof_after END,
                allow_starter_download=COALESCE($3,allow_starter_download)
            FROM hosted WHERE challenge_id=hosted.id
              AND (zip_patch_enabled IS DISTINCT FROM COALESCE($2,zip_patch_enabled)

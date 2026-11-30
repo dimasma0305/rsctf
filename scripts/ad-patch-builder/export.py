@@ -15,7 +15,7 @@ from build import ImageReceipt, MAX_IMAGE_BYTES, private_archive
 # A service ID by itself would silently select a teammate's newer build.
 READY = '''SELECT c.digest,c.archive_bytes,c.manifest_digest,c.config_digest FROM "AdPatchCandidates" c
     JOIN "AdPatchBuilds" b USING(service_id,revision)
-    JOIN "AdPatchBuildEligibleServices" e USING(service_id)
+    JOIN "AdPatchZipEligibleServices" e USING(service_id)
     WHERE c.service_id=%s AND c.revision=%s AND b.attempt=%s AND b.status='Ready' '''
 
 

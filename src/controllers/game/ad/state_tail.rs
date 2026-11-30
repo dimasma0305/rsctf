@@ -84,7 +84,8 @@ WITH current_round AS (
 ), team_services AS (
     SELECT service.id, service.challenge_id, service.host, service.port,
            service.container_id, service.last_reset_at,
-           NOT challenge.ad_self_hosted AND COALESCE(starter.zip_patch_enabled, FALSE) AS zip_patch_enabled
+           NOT challenge.ad_self_hosted AND COALESCE(starter.zip_patch_enabled, FALSE) AS zip_patch_enabled,
+           unlock.service_id IS NOT NULL AS patch_unlocked
       FROM "AdTeamServices" service
       JOIN "Participations" participation
         ON participation.id = service.participation_id
@@ -93,6 +94,8 @@ WITH current_round AS (
         ON challenge.id = service.challenge_id
        AND challenge.game_id = service.game_id
       LEFT JOIN "AdPatchStarters" starter ON starter.challenge_id = challenge.id
+      LEFT JOIN "AdPatchUnlocks" unlock ON unlock.service_id = service.id
+       AND starter.zip_patch_enabled AND NOT challenge.ad_self_hosted
      WHERE service.game_id = $1
        AND service.participation_id = $2
        AND participation.status = $3
@@ -125,6 +128,7 @@ SELECT game.event_started, game.event_ended,
   LEFT JOIN "Files" snapshot_file ON snapshot_file.id = snapshot.local_file_id
   LEFT JOIN "AdFlags" flag
     ON flag.round_id = round.id AND flag.team_service_id = service.id
+   AND (NOT service.zip_patch_enabled OR service.patch_unlocked)
   LEFT JOIN LATERAL (
       SELECT result.status
         FROM "AdCheckResults" result
@@ -285,6 +289,7 @@ mod tests {
               challenge_id INTEGER PRIMARY KEY, zip_patch_enabled BOOLEAN NOT NULL
             );
             INSERT INTO "AdPatchStarters" VALUES (10, TRUE);
+            CREATE TEMP TABLE "AdPatchUnlocks" (service_id INTEGER PRIMARY KEY);
             CREATE TEMP TABLE "AdPreviousImageTargets" (service_id INTEGER PRIMARY KEY);
             INSERT INTO "AdPreviousImageTargets" VALUES (21);
             CREATE TEMP TABLE "AdTeamServices" (
@@ -406,13 +411,21 @@ mod tests {
         assert!(!tail.services[1].previous_image_available);
         assert!(tail.services[0].snapshot_available);
         assert!(!tail.services[1].snapshot_available);
-        assert_eq!(
-            tail.services[0].current_flag.as_deref(),
-            Some("current-flag")
-        );
+        assert_eq!(tail.services[0].current_flag, None);
         assert_eq!(tail.services[0].last_check_status, Some(0));
         assert_eq!(tail.services[1].current_flag, None);
         assert_eq!(tail.services[1].last_check_status, Some(1));
+
+        sqlx::query(r#"INSERT INTO "AdPatchUnlocks" VALUES (21)"#)
+            .execute(&mut connection)
+            .await
+            .unwrap();
+        let unlocked = load(&mut connection, 1, 7).await.unwrap();
+        assert_eq!(
+            unlocked.services[0].current_flag.as_deref(),
+            Some("current-flag")
+        );
+        assert_eq!(unlocked.services[1].current_flag, None);
 
         let no_round = load(&mut connection, 2, 8).await.unwrap();
         assert_eq!(no_round.current_round, 0);

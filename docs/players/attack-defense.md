@@ -320,8 +320,10 @@ When SSH is enabled, add or generate the key shown by the toolkit and use the
 exact command displayed by rsctf. The username normally identifies the
 challenge, while your registered key identifies your participation.
 
-For hosted challenges with ZIP patching enabled, open **Patch your service** in
-the Toolkit and upload a ZIP revision. SSH is disabled for those challenges.
+For hosted ZIP challenges, recover a recent flag from your own service and
+submit it in **A&D Toolkit → Patch your service**. One teammate unlocks ZIP
+upload, build, and deployment for the whole team on that challenge. This
+submission awards zero points. SSH is disabled for those challenges.
 
 Keep a backup and a repeatable patch script outside the running container.
 A hosted reset replaces the container's writable layer. On local Docker,

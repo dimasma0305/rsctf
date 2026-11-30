@@ -76,20 +76,23 @@ pub(super) async fn check(
             .execute(pool)
             .await
             .unwrap();
-        sqlx::raw_sql(crate::migrations::m0385_ad_zip_access::ACTIVATION_SQL)
+        sqlx::raw_sql(crate::migrations::m0386_ad_patch_unlocks::WORKER_SQL)
             .execute(pool)
             .await
             .unwrap();
     }
-    // A pending team deletion fences both source export and candidate publication.
-    // Other eligible teams in the same challenge keep their own queue.
+    // A pending team deletion and a missing unlock both fence worker operations.
     let mut tx = pool.begin().await.unwrap();
+    sqlx::query(r#"DELETE FROM "AdPatchUnlocks" WHERE service_id=31"#)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     sqlx::query(r#"UPDATE "Teams" SET deletion_pending=true WHERE id=30"#)
         .execute(&mut *tx)
         .await
         .unwrap();
     let visible: Vec<i32> = sqlx::query_scalar(
-        r#"SELECT service_id FROM "AdPatchBuildEligibleServices" WHERE service_id IN (20,30)"#,
+        r#"SELECT service_id FROM "AdPatchZipEligibleServices" WHERE service_id IN (20,30,31)"#,
     )
     .fetch_all(&mut *tx)
     .await

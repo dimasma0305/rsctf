@@ -376,12 +376,18 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
   let staged = false
   let deployed = false
   let allowStarterDownload = false
+  let patchUnlocked = false
   await page.route('**/*', async route => {
     const req = route.request()
     const url = new URL(req.url())
     if (url.origin !== server.origin) return route.abort()
     const path = url.pathname.toLowerCase()
     if (!path.startsWith('/api/') && !path.startsWith('/hub')) return route.continue()
+    if (path === root + '/patch-unlock') {
+      expect(req.postDataJSON()).toEqual({ flag: 'flag{example}' })
+      patchUnlocked = true
+      return route.fulfill({ status: 204 })
+    }
     if (path === root + '/patch-activity') return route.fulfill({ json: publishedRounds })
     if (path === root + '/patch-starter') return route.fulfill({
       headers: { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="starter.zip"' },
@@ -389,7 +395,7 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
     })
     if (path === root + '/patch-preview') {
       if (req.method() === 'GET') return route.fulfill({
-        json: { treeId: 'a'.repeat(64), archiveBytes: starter.length, zipPatchEnabled: true, allowStarterDownload },
+        json: { treeId: 'a'.repeat(64), archiveBytes: starter.length, zipPatchEnabled: true, allowStarterDownload, patchUnlocked },
       })
       writes.push(req.postDataBuffer())
       const base = url.searchParams.get('base')
@@ -472,6 +478,14 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
   allowStarterDownload = true
   await page.reload()
   await expect(panel.getByRole('button', { name: 'Download starter ZIP' })).toBeVisible()
+  await expect(panel.getByLabel('Preview a patch ZIP')).toHaveCount(0)
+  await page.addScriptTag({ path: resolve(repositoryRoot, 'web/node_modules/axe-core/axe.min.js') })
+  expect(await panel.evaluate(async el => (await window.axe.run(el, {
+    runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] },
+  })).violations.map(issue => issue.id))).toEqual([])
+  await panel.getByLabel('Your service flag').fill('flag{example}')
+  await panel.getByRole('button', { name: 'Unlock ZIP patching' }).click()
+  await expect(panel.getByLabel('Preview a patch ZIP')).toBeVisible()
   const activity = panel.getByText('Patch activity across teams', { exact: true })
   await activity.click()
   await expect(panel.getByText('No rounds are available yet.')).toBeVisible()

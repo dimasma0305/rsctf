@@ -88,6 +88,10 @@ pub(super) async fn check(
     let (config, image) = publish_test_image(&tag.0, &repo);
     assert_ne!(config, original);
     let pool = state.pg();
+    sqlx::query(r#"INSERT INTO "AdPatchUnlocks" VALUES (900041) ON CONFLICT DO NOTHING"#)
+        .execute(pool)
+        .await
+        .unwrap();
     let attempt = ready_candidate(pool, captain, &config, &image).await;
     let activate = |service: i32, attempt: Uuid, operation: Uuid| {
         player_post(

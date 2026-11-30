@@ -112,6 +112,11 @@ fn common_router() -> Router<SharedState> {
             "/api/game/{id}/ad/challenges/{challengeId}/patch-starter",
             limited(Policy::Query, get(patch_preview::download)),
         )
+        .route(
+            "/api/game/{id}/ad/challenges/{challengeId}/patch-unlock",
+            limited(Policy::Submit, post(patch_preview::unlock::submit))
+                .layer(DefaultBodyLimit::max(512)),
+        )
         .route("/api/game/{id}/ad/scoreboard", get(scoreboard))
         .route("/api/Game/{id}/Ad/Scoreboard", get(scoreboard))
         .route(
