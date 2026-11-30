@@ -38,7 +38,7 @@ class CandidateFixture(unittest.TestCase):
                                              manifest_digest text, config_digest text);
             CREATE TABLE "AdPatchCandidateChunks"(service_id int, part int, payload bytea, PRIMARY KEY(service_id,part));
             CREATE TABLE "AdPatchBuilds"(service_id int, revision int, attempt uuid, status text);
-            CREATE TABLE "AdPatchBuildEligibleServices"(service_id int PRIMARY KEY, challenge_id int);
+            CREATE TABLE "AdPatchZipEligibleServices"(service_id int PRIMARY KEY, challenge_id int);
         ''')
         migration = Path(__file__).resolve().parents[2] / "src/migrations/m0375_ad_patch_registry_receipt.rs"
         self.db.execute(migration.read_text().split('r#"', 1)[1].split('"#;', 1)[0])
@@ -46,7 +46,7 @@ class CandidateFixture(unittest.TestCase):
         self.first = b"a" * 1048576
         self.data = self.first + b"tail"
         self.digest = hashlib.sha256(self.data).hexdigest()
-        self.db.execute('INSERT INTO "AdPatchBuildEligibleServices" VALUES (1,11), (2,11)')
+        self.db.execute('INSERT INTO "AdPatchZipEligibleServices" VALUES (1,11), (2,11)')
         self.db.execute('INSERT INTO "AdPatchBuilds" VALUES (1,4,%s,\'Ready\')', (self.attempt,))
         self.db.execute('INSERT INTO "AdPatchCandidates" VALUES (1,4,%s,%s)', (self.digest, len(self.data)))
         self.db.execute('INSERT INTO "AdPatchCandidateChunks" VALUES (1,1,%s),(1,0,%s)', (b"tail", self.first))
@@ -72,7 +72,7 @@ class ExportTests(CandidateFixture):
         for identity in ((2, 4, self.attempt), (1, 5, self.attempt), (1, 4, uuid.uuid4())):
             with self.subTest(identity=identity), self.assertRaisesRegex(ValueError, "ready candidate"):
                 export_candidate(self.db, *identity, self.path)
-        self.db.execute('DELETE FROM "AdPatchBuildEligibleServices" WHERE service_id=1')
+        self.db.execute('DELETE FROM "AdPatchZipEligibleServices" WHERE service_id=1')
         with self.assertRaisesRegex(ValueError, "ready candidate"):
             self.export()
         self.assertFalse(self.path.exists())
@@ -175,7 +175,7 @@ class StagingTests(CandidateFixture):
             self.stage()
         self.assertIsNone(self.stored_ref())
         def revoke(*args):
-            self.other.execute('DELETE FROM "AdPatchBuildEligibleServices" WHERE service_id=1')
+            self.other.execute('DELETE FROM "AdPatchZipEligibleServices" WHERE service_id=1')
         with patch("stage.push_candidate", side_effect=revoke), self.assertRaisesRegex(ValueError, "eligibility"):
             self.stage()
         self.assertIsNone(self.stored_ref())
@@ -210,7 +210,7 @@ class StagingTests(CandidateFixture):
             stage_candidate(self.db, 1, 4, self.attempt, self.prefix, challenge=12)
         push.assert_not_called()
         def move(*args):
-            self.other.execute('UPDATE "AdPatchBuildEligibleServices" SET challenge_id=12 WHERE service_id=1')
+            self.other.execute('UPDATE "AdPatchZipEligibleServices" SET challenge_id=12 WHERE service_id=1')
         with patch("stage.push_candidate", side_effect=move):
             stage_pending(self.db, 11, self.prefix)
         self.assertIsNone(self.stored_ref())

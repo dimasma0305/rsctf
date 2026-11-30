@@ -233,13 +233,16 @@ pub async fn execute_job(
     let resuming = replacement_checkpointed || recovering_preparation;
     if (rollback || activation) && resuming {
         // Recovery may be claimed after a division lost challenge access.
-        let eligible = sqlx::query_scalar::<_, bool>(
-            r#"SELECT EXISTS(SELECT 1 FROM "AdPatchBuildEligibleServices" WHERE service_id=$1)"#,
-        )
-        .bind(service.id)
-        .fetch_one(st.pg())
-        .await
-        .map_err(|e| AppError::internal(e.to_string()))?;
+        let eligibility = if activation {
+            r#"SELECT EXISTS(SELECT 1 FROM "AdPatchZipEligibleServices" WHERE service_id=$1)"#
+        } else {
+            r#"SELECT EXISTS(SELECT 1 FROM "AdPatchBuildEligibleServices" WHERE service_id=$1)"#
+        };
+        let eligible = sqlx::query_scalar::<_, bool>(eligibility)
+            .bind(service.id)
+            .fetch_one(st.pg())
+            .await
+            .map_err(|e| AppError::internal(e.to_string()))?;
         if !eligible {
             return Err(AppError::Forbidden);
         }

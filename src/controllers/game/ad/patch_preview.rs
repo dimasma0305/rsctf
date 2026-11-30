@@ -26,6 +26,7 @@ pub(super) mod revisions;
 pub(super) mod source;
 pub(super) mod ssh_comparison;
 pub(super) mod ssh_recovery;
+pub(super) mod unlock;
 pub(super) async fn ssh_history(
     State(st): State<SharedState>,
     user: CurrentUser,
@@ -65,6 +66,7 @@ struct StarterAccess {
     source: Starter,
     zip_patch_enabled: bool,
     allow_starter_download: bool,
+    patch_unlocked: bool,
 }
 
 async fn caller<'a>(
@@ -102,6 +104,12 @@ async fn lock_source(
     challenge: i32,
 ) -> AppResult<SourceLock<Option<Starter>>> {
     let (roster, service, access) = lock_starter(pool, who, challenge).await?;
+    if access
+        .as_ref()
+        .is_some_and(|access| access.zip_patch_enabled && !access.patch_unlocked)
+    {
+        return Err(AppError::Forbidden);
+    }
     let source = access
         .filter(|access| access.zip_patch_enabled)
         .map(|access| access.source);
@@ -128,15 +136,17 @@ async fn lock_starter(
 ) -> AppResult<SourceLock<Option<StarterAccess>>> {
     let (mut roster, service) = lock_team_service(pool, who, challenge).await?;
     let db = &mut **roster.transaction_mut();
-    let (tree, size, zip_patch_enabled, allow_starter_download) =
-        sqlx::query_as::<_, (Option<String>, Option<i32>, bool, bool)>(
+    let (tree, size, zip_patch_enabled, allow_starter_download, patch_unlocked) =
+        sqlx::query_as::<_, (Option<String>, Option<i32>, bool, bool, bool)>(
         r#"SELECT starter.tree_id, starter.archive_bytes,
-                  COALESCE(starter.zip_patch_enabled,FALSE), COALESCE(starter.allow_starter_download,FALSE)
+                  COALESCE(starter.zip_patch_enabled,FALSE), COALESCE(starter.allow_starter_download,FALSE),
+                  EXISTS(SELECT 1 FROM "AdPatchUnlocks" WHERE service_id=$3)
              FROM "Games" g LEFT JOIN "AdPatchStarters" starter ON starter.challenge_id=$2
             WHERE g.id=$1 AND g.start_time_utc <= clock_timestamp() AND clock_timestamp() < g.end_time_utc"#,
         )
         .bind(who.game_id)
         .bind(challenge)
+        .bind(service)
         .fetch_optional(db)
         .await
         .map_err(revisions::db_error)?
@@ -150,6 +160,7 @@ async fn lock_starter(
             },
             zip_patch_enabled,
             allow_starter_download,
+            patch_unlocked,
         });
     Ok((roster, service, access))
 }

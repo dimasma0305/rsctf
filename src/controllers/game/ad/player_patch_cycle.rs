@@ -96,6 +96,10 @@ pub(crate) async fn exercise(
 ) -> String {
     let [starter, previous, candidate] = images;
     let pool = state.pg();
+    sqlx::query(r#"INSERT INTO "AdPatchUnlocks" VALUES (900041) ON CONFLICT DO NOTHING"#)
+        .execute(pool)
+        .await
+        .unwrap();
     let token = state
         .token
         .issue(captain, Role::User, "fixture-one", "kind-test")

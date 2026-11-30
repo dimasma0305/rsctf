@@ -1,4 +1,4 @@
-import { Button, FileInput, Group, NativeSelect, Stack, Text } from '@mantine/core'
+import { Button, FileInput, Group, NativeSelect, PasswordInput, Stack, Text } from '@mantine/core'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import api, { type AdPatchPreview } from '@Api'
@@ -17,7 +17,7 @@ export function AdPatchPreviewPanel({ gameId, challengeId, serviceId }: { gameId
     assertJsonResponse(await api.game.getAdPatchPreviewInfo(gameId, challengeId, { signal })), [gameId, challengeId])
   const { data, error, mutate } = useChallengePolling({
     key: `/api/game/${gameId}/ad/challenges/${challengeId}/patch-preview`,
-    active: true, refreshInterval: 0, request,
+    active: true, refreshInterval: access => access?.zipPatchEnabled && !access.patchUnlocked ? 15_000 : 0, request,
   })
   const [file, setFile] = useState<File | null>(null)
   const [base, setBase] = useState<'latest' | 'starter'>('latest')
@@ -25,6 +25,8 @@ export function AdPatchPreviewPanel({ gameId, challengeId, serviceId }: { gameId
   const [busy, setBusy] = useState(false)
   const [saving, setSaving] = useState(false)
   const [downloading, setDownloading] = useState(false)
+  const [flag, setFlag] = useState('')
+  const [unlocking, setUnlocking] = useState(false)
   const pending = useRef<AbortController | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
 
@@ -40,6 +42,38 @@ export function AdPatchPreviewPanel({ gameId, challengeId, serviceId }: { gameId
     )}>{t('game.ad.patch.download', 'Download starter ZIP')}</Button>
   )
   if (!data.zipPatchEnabled) return downloadStarter || null
+  if (!data.patchUnlocked) {
+    return (
+      <Stack gap="xs" data-ad-patch-preview>
+        <Text size="sm">{t('game.ad.patch.locked', 'Recover a recent flag from your own service and submit it to unlock ZIP patching for your team.')}</Text>
+        <form onSubmit={async event => {
+          event.preventDefault()
+          const proof = flag.trim()
+          if (!proof || unlocking) return
+          setUnlocking(true)
+          try {
+            await api.game.unlockAdPatch(gameId, challengeId, proof)
+            setFlag('')
+            await mutate()
+          } catch (cause) {
+            showErrorMsg(cause, t)
+          } finally {
+            setUnlocking(false)
+          }
+        }}>
+          <Stack gap="xs" align="flex-start">
+            <PasswordInput w="100%" autoComplete="off" maxLength={128} value={flag}
+              label={t('game.ad.patch.own_flag', 'Your service flag')}
+              onChange={event => setFlag(event.currentTarget.value)} />
+            <Button type="submit" size="xs" disabled={!flag.trim()} loading={unlocking}>
+              {t('game.ad.patch.unlock', 'Unlock ZIP patching')}
+            </Button>
+          </Stack>
+        </form>
+        <Group gap="xs">{downloadStarter}</Group>
+      </Stack>
+    )
+  }
   const tooLarge = !!file && file.size > 72 * 1024 * 1024
   const preview = async () => {
     if (!file || tooLarge || pending.current) return

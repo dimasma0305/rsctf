@@ -43,8 +43,8 @@ def claim_next(db, challenge):
     return db.execute('''WITH next AS (
         SELECT b.attempt,r.tree_id FROM "AdPatchBuilds" b JOIN "AdTeamServices" s ON s.id=b.service_id
         JOIN "AdPatchRevisions" r ON r.service_id=b.service_id AND r.revision=b.revision
-        JOIN "AdPatchStarters" st ON st.challenge_id=s.challenge_id
-        WHERE s.challenge_id=%s AND b.status IN ('Building','Queued') AND st.zip_patch_enabled
+        JOIN "AdPatchZipEligibleServices" eligible ON eligible.service_id=b.service_id
+        WHERE s.challenge_id=%s AND b.status IN ('Building','Queued')
         ORDER BY b.queued_at,b.service_id LIMIT 1 FOR UPDATE OF b)
         UPDATE "AdPatchBuilds" b SET status='Building',claim=%s,claimed_by=pg_backend_pid() FROM next
         WHERE b.attempt=next.attempt RETURNING b.service_id,b.revision,b.attempt,b.claim,b.profile,next.tree_id''',
@@ -83,7 +83,7 @@ def publish(db, job, image, receipt):
                    (service,))
         changed = db.execute('''UPDATE "AdPatchBuilds" b SET status='Ready',claim=NULL,claimed_by=NULL
                      WHERE attempt=%s AND claim=%s AND EXISTS (
-                        SELECT 1 FROM "AdPatchBuildEligibleServices" e WHERE e.service_id=b.service_id)''',
+                        SELECT 1 FROM "AdPatchZipEligibleServices" e WHERE e.service_id=b.service_id)''',
                      (job["attempt"],job["claim"])).rowcount
         if changed != 1:
             raise ValueError("service is no longer eligible for patch builds")

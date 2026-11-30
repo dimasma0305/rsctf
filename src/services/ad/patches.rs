@@ -24,7 +24,7 @@ pub async fn claimed_source(
       SELECT b.service_id,t.tree_id,t.manifest,st.archive,st.tree_id
         FROM "AdPatchBuilds" b JOIN "AdPatchRevisions" r USING(service_id,revision)
         JOIN "AdPatchSourceTrees" t USING(service_id,tree_id)
-        JOIN "AdPatchBuildEligibleServices" s ON s.service_id=b.service_id
+        JOIN "AdPatchZipEligibleServices" s ON s.service_id=b.service_id
         JOIN "AdPatchOnlineBuilders" w ON w.challenge_id=s.challenge_id AND w.backend_pid=b.claimed_by AND w.profile=b.profile
         JOIN "AdPatchStarters" st ON st.challenge_id=s.challenge_id
         WHERE b.attempt=$1 AND b.claim=$2 AND b.status='Building' AND st.zip_patch_enabled

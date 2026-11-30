@@ -6,7 +6,7 @@ use axum::response::{IntoResponse, Response};
 /// RSCTF `Game.AdFlagLifetimeTicks` fallback — a flag planted in round `N` stays
 /// submittable while the live round number is `< N + lifetime`. Used only when
 /// the game row leaves `ad_flag_lifetime_ticks` null.
-const AD_FLAG_LIFETIME_TICKS_DEFAULT: i32 = 5;
+pub(super) const AD_FLAG_LIFETIME_TICKS_DEFAULT: i32 = 5;
 
 /// Max flags accepted in one batch submit (RSCTF bounds this server-side).
 const AD_MAX_BATCH: usize = 100;
@@ -587,7 +587,7 @@ fn repeated_batch_result(
     }
 }
 
-fn is_plausible_flag(value: &str) -> bool {
+pub(super) fn is_plausible_flag(value: &str) -> bool {
     crate::utils::flag_policy::validate_ad(value).is_ok()
 }
 

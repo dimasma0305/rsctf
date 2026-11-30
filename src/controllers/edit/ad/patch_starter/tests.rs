@@ -159,6 +159,10 @@ async fn starter_http_scope_replay_and_concurrent_registration() {
             .execute(&db.pool)
             .await
             .unwrap();
+        sqlx::raw_sql(crate::migrations::m0386_ad_patch_unlocks::ACCESS_SQL)
+            .execute(&db.pool)
+            .await
+            .unwrap();
         sqlx::raw_sql(crate::migrations::m0371_ad_patch_starter_images::UP_SQL)
             .execute(&db.pool)
             .await
