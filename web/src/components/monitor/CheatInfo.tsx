@@ -1,5 +1,4 @@
 import {
-  Alert,
   Badge,
   Button,
   Combobox,
@@ -70,6 +69,8 @@ import { FC, useState, useMemo, useCallback, useRef, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { ScrollingText } from '@Components/ScrollingText'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { evidenceContribution } from '@Utils/AntiCheat'
 import { useLanguage } from '@Utils/I18n'
 import { showErrorMsg, tryGetErrorMsg, useParticipationStatusMap } from '@Utils/Shared'
@@ -180,7 +181,7 @@ const AnalysisEmptyState: FC<{
             : description}
         </Text>
         {filtered && (
-          <Button size="xs" variant="outline" color="gray" onClick={onClearFilters}>
+          <Button size="xs" variant="default" onClick={onClearFilters}>
             {t('game.cheat_analysis.clear_filters', 'Clear filters')}
           </Button>
         )}
@@ -374,8 +375,7 @@ const CopyButton: FC<{ value: string }> = ({ value }) => {
       position="top"
     >
       <ActionIcon
-        size={14}
-        variant="subtle"
+        size="xs"
         color={clipboard.copied ? 'green' : 'gray'}
         onClick={(e) => {
           e.stopPropagation()
@@ -659,8 +659,7 @@ const SmartSearch: FC<{
             rightSection={
               value ? (
                 <ActionIcon
-                  size={14}
-                  variant="subtle"
+                  size="xs"
                   color="gray"
                   onClick={() => {
                     onChange('')
@@ -738,8 +737,7 @@ const SmartSearch: FC<{
                 variant="filled"
                 rightSection={
                   <ActionIcon
-                    size={10}
-                    variant="transparent"
+                    size="xs"
                     c="white"
                     onClick={() => removeFilter(f.field, f.value)}
                     style={{ marginLeft: 1 }}
@@ -754,7 +752,7 @@ const SmartSearch: FC<{
               </Badge>
             )
           })}
-          <Button variant="subtle" size="compact-xs" color="gray" onClick={() => onChange('')}>
+          <Button variant="subtle" size="xs" color="gray" onClick={() => onChange('')}>
             <Text size="xs" c="dimmed">
               {t('game.cheat_analysis.clear_all', 'Clear all')}
             </Text>
@@ -907,9 +905,8 @@ const SuspicionRow = React.memo<{
       <Table.Td style={{ textAlign: 'center' }}>
         <Tooltip label={t('game.cheat_analysis.view_suspicion', 'View suspicion details')} withArrow>
           <ActionIcon
-            variant="subtle"
             color="brand"
-            size="sm"
+            size="md"
             onClick={(event) => {
               event.stopPropagation()
               openDetails()
@@ -1184,9 +1181,8 @@ const CollusionGroupRow = React.memo<{
       <Table.Td style={{ textAlign: 'center' }}>
         <Tooltip label={t('game.cheat_analysis.view_collusion', 'View similarity details')} withArrow>
           <ActionIcon
-            variant="subtle"
             color="violet"
-            size="sm"
+            size="md"
             onClick={() => onView(item)}
             aria-label={t('game.cheat_analysis.view_collusion', 'View similarity details')}
           >
@@ -1791,17 +1787,13 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
             </Group>
 
             {drillError && (
-              <Alert
-                color="red"
-                role="alert"
-                icon={<Icon path={mdiAlertCircle} size={0.9} aria-hidden />}
+              <StatusAlert
+                tone="error"
                 title={t('game.cheat_analysis.comparison_failed', 'Could not load this pair comparison')}
-              >
-                <Stack gap="xs" align="flex-start">
-                  <Text size="sm">{tryGetErrorMsg(drillError, t)}</Text>
+                action={
                   <Button
                     size="xs"
-                    variant="outline"
+                    variant="subtle"
                     color="red"
                     leftSection={<Icon path={mdiRefresh} size={0.65} aria-hidden />}
                     onClick={() => void retryDrill()}
@@ -1809,21 +1801,24 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                   >
                     {t('common.button.retry', 'Retry')}
                   </Button>
-                </Stack>
-              </Alert>
+                }
+              >
+                <Text size="sm">{tryGetErrorMsg(drillError, t)}</Text>
+              </StatusAlert>
             )}
 
             {teamAId === null || teamBId === null ? (
-              <Alert color="yellow" icon={<Icon path={mdiInformation} size={0.9} aria-hidden />}>
+              <StatusAlert tone="warning" iconPath={mdiInformation}>
                 {t(
                   'game.cheat_analysis.comparison_unavailable',
                   'Choose two teams with valid participation records to compare solve timing.'
                 )}
-              </Alert>
+              </StatusAlert>
             ) : isDrilling && !activeComparison ? (
-              <Center h={400}>
-                <Loader aria-label={t('game.cheat_analysis.loading_comparison', 'Loading pair comparison')} />
-              </Center>
+              <LoadingState
+                height={400}
+                label={t('game.cheat_analysis.loading_comparison', 'Loading pair comparison')}
+              />
             ) : !drillError && activeComparison?.details && activeComparison.details.length > 0 ? (
               <ScrollArea
                 h={400}
@@ -1971,8 +1966,8 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                 )}
               </Text>
             </Box>
-            <Alert
-              color="blue"
+            <StatusAlert
+              tone="info"
               title={t('game.cheat_analysis.triage_not_verdict', 'This score is triage, not a verdict')}
             >
               <Text size="sm">
@@ -1981,7 +1976,7 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                   'Open Review evidence for each incident and verify its source records. Only a verified direct-evidence source can stand as proof; indicators and context require independent corroboration.'
                 )}
               </Text>
-            </Alert>
+            </StatusAlert>
             {canManageParticipations && selectedSuspicion.participationId !== undefined && (
               <>
                 <Divider />
@@ -2096,8 +2091,8 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                           </Table.Td>
                           <Table.Td miw="9rem">
                             <Button
-                              size="compact-xs"
-                              variant={reviewEventId === evt.eventId ? 'filled' : 'light'}
+                              size="xs"
+                              variant={reviewEventId === evt.eventId ? 'filled' : 'default'}
                               color={reviewEventId === evt.eventId ? 'blue' : 'gray'}
                               disabled={evt.eventId == null}
                               onClick={() =>

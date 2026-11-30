@@ -1,6 +1,5 @@
 import {
   ActionIcon,
-  Alert,
   Badge,
   Button,
   Center,
@@ -11,7 +10,6 @@ import {
   HoverCard,
   Indicator,
   List as MList,
-  Loader,
   Menu,
   Paper,
   Skeleton,
@@ -22,7 +20,6 @@ import {
   Switch,
   Table,
   Text,
-  TextInput,
   ThemeIcon,
   Title,
   Tooltip,
@@ -46,7 +43,6 @@ import {
   mdiFolderOutline,
   mdiHelpCircle,
   mdiInformationOutline,
-  mdiMagnify,
   mdiPauseCircleOutline,
   mdiPlayCircle,
   mdiRefresh,
@@ -59,13 +55,15 @@ import { FC, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { AccessibleModal } from '@Components/AccessibleModal'
-import { ByocSourceHistory } from '@Components/competition/ByocSourceHistory'
-import { useUser } from '@Hooks/useUser'
 import { SnapshotDownloadButton } from '@Components/SnapshotDownloadButton'
 import { CompetitionMaintenancePanel } from '@Components/admin/CompetitionMaintenancePanel'
 import { ContainerExecModal } from '@Components/admin/ContainerExecModal'
 import { KothOpsPanel } from '@Components/admin/KothOpsPanel'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
+import { ByocSourceHistory } from '@Components/competition/ByocSourceHistory'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { SearchInput } from '@Components/ui/SearchInput'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { filterAdOpsTeams, type AdOpsHealthFilter } from '@Utils/AdOpsPresentation'
 import { controlJobResultCount, createOperationId, waitForControlJob } from '@Utils/ControlJobs'
 import { httpErrorStatus } from '@Utils/HttpError'
@@ -85,6 +83,7 @@ import {
   type AdminKothHill,
 } from '@Hooks/useGame'
 import { useUrlTab } from '@Hooks/useUrlTab'
+import { useUser } from '@Hooks/useUser'
 import api, {
   Role,
   AdCheckStatus,
@@ -395,13 +394,7 @@ const FileDetail: FC<{ gameId: number; sid: number; path: string; onBack: () => 
     <Stack gap="sm">
       <Group justify="space-between" wrap="nowrap" gap="sm">
         <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
-          <ActionIcon
-            size={44}
-            variant="subtle"
-            color="gray"
-            aria-label={t('common.button.back', 'Back to file list')}
-            onClick={onBack}
-          >
+          <ActionIcon size="xl" color="gray" aria-label={t('common.button.back', 'Back to file list')} onClick={onBack}>
             <Icon path={mdiArrowLeft} size={0.9} />
           </ActionIcon>
           <Text className={misc.ffmono} size="sm" fw="bold" style={{ wordBreak: 'break-all' }}>
@@ -420,20 +413,19 @@ const FileDetail: FC<{ gameId: number; sid: number; path: string; onBack: () => 
       </Group>
 
       {loading ? (
-        <Center h={200}>
-          <Loader size="sm" />
-        </Center>
+        <LoadingState height={200} />
       ) : loadError || !data ? (
-        <Alert color="orange" title={t('admin.content.ad_ops.file.load_failed', 'File preview unavailable')}>
-          <Stack gap="xs">
-            <Text size="sm">
-              {loadError ?? t('admin.content.ad_ops.file.load_failed', 'Could not read this file.')}
-            </Text>
-            <Button variant="light" size="xs" onClick={() => setRetryGeneration((value) => value + 1)}>
+        <StatusAlert
+          tone="warning"
+          title={t('admin.content.ad_ops.file.load_failed', 'File preview unavailable')}
+          action={
+            <Button variant="default" size="xs" onClick={() => setRetryGeneration((value) => value + 1)}>
               {t('common.button.retry', 'Retry')}
             </Button>
-          </Stack>
-        </Alert>
+          }
+        >
+          {loadError ?? t('admin.content.ad_ops.file.load_failed', 'Could not read this file.')}
+        </StatusAlert>
       ) : view === 'diff' ? (
         data.unifiedDiff ? (
           <ShikiBlock code={data.unifiedDiff} lang="diff" />
@@ -524,12 +516,7 @@ const SnapshotHistory: FC<{ gameId: number; sid: number; onSelect: (path: string
     }
   }, [gameId, sid, fromId, toId])
 
-  if (loading)
-    return (
-      <Center h={120}>
-        <Loader size="sm" />
-      </Center>
-    )
+  if (loading) return <LoadingState height={120} />
   if (points.length < 2)
     return (
       <Text size="sm" c="dimmed">
@@ -582,9 +569,7 @@ const SnapshotHistory: FC<{ gameId: number; sid: number; onSelect: (path: string
         />
       </Group>
       {diffLoading ? (
-        <Center h={120}>
-          <Loader size="sm" />
-        </Center>
+        <LoadingState height={120} />
       ) : diff && (diff.added.length > 0 || diff.removed.length > 0) ? (
         <ScrollArea h={280} type="auto" viewportProps={{ tabIndex: 0, 'aria-label': 'Snapshot history' }}>
           <Stack gap={2}>
@@ -760,8 +745,7 @@ const SnapshotModal: FC<{
             <HoverCard width={360} shadow="md" withArrow position="bottom-end" openDelay={100}>
               <HoverCard.Target>
                 <ActionIcon
-                  size={44}
-                  variant="subtle"
+                  size="xl"
                   color="gray"
                   aria-label={t('admin.tooltip.ad_ops.filter_info', 'File filter help')}
                 >
@@ -852,18 +836,19 @@ const SnapshotModal: FC<{
                 <SnapshotHistory gameId={gameId} sid={sid} onSelect={onSelectPath} />
               ) : null
             ) : loading ? (
-              <Center h={120}>
-                <Loader size="sm" />
-              </Center>
+              <LoadingState height={120} />
             ) : changesError ? (
-              <Alert color="orange" title={t('admin.content.ad_ops.snapshot.load_failed', 'Changes unavailable')}>
-                <Stack gap="xs">
-                  <Text size="sm">{changesError}</Text>
-                  <Button variant="light" size="xs" onClick={() => setChangesRetry((value) => value + 1)}>
+              <StatusAlert
+                tone="warning"
+                title={t('admin.content.ad_ops.snapshot.load_failed', 'Changes unavailable')}
+                action={
+                  <Button variant="default" size="xs" onClick={() => setChangesRetry((value) => value + 1)}>
                     {t('common.button.retry', 'Retry')}
                   </Button>
-                </Stack>
-              </Alert>
+                }
+              >
+                {changesError}
+              </StatusAlert>
             ) : changes.length === 0 ? (
               <Text size="sm" c="dimmed">
                 {t(
@@ -874,21 +859,20 @@ const SnapshotModal: FC<{
             ) : (
               <>
                 {changesTruncated && (
-                  <Alert color="orange" title={t('admin.content.ad_ops.snapshot.bounded', 'Bounded result')}>
+                  <StatusAlert tone="warning" title={t('admin.content.ad_ops.snapshot.bounded', 'Bounded result')}>
                     {t(
                       'admin.content.ad_ops.snapshot.bounded_detail',
                       'The container reported {{observed}} changes. Only a safe bounded subset is shown; narrow the investigation with the shell if needed.',
                       { observed: observedChanges }
                     )}
-                  </Alert>
+                  </StatusAlert>
                 )}
-                <TextInput
+                <SearchInput
                   size="xs"
-                  aria-label={t('admin.placeholder.ad_ops.search_file', 'Filter files')}
-                  leftSection={<Icon path={mdiMagnify} size={0.8} />}
+                  label={t('admin.placeholder.ad_ops.search_file', 'Filter files')}
                   placeholder={t('admin.placeholder.ad_ops.search_file', 'Filter files…')}
                   value={fileSearch}
-                  onChange={(e) => setFileSearch(e.currentTarget.value)}
+                  onChange={setFileSearch}
                 />
                 <ScrollArea h={320} type="auto" viewportProps={{ tabIndex: 0, 'aria-label': 'Changed files' }}>
                   {filtered.length === 0 ? (
@@ -1391,14 +1375,24 @@ const AdOps: FC = () => {
       />
       <Stack gap="md" className={ops.workspace} data-ad-workspace>
         {showKoth && (koth?.excludedHills?.length ?? 0) > 0 && (
-          <Alert color="orange" styles={{ title: { color: 'var(--mantine-color-text)' } }} title={t('admin.ad_console.excluded_hills', 'Hills excluded from scoring')}>
-            <Text size="sm">{t('admin.ad_console.excluded_hills_help', 'These hills were not ready when scoring started. Repairing them does not add them to this competition’s frozen scoring set.')}</Text>
+          <StatusAlert
+            tone="warning"
+            styles={{ title: { color: 'var(--mantine-color-text)' } }}
+            title={t('admin.ad_console.excluded_hills', 'Hills excluded from scoring')}
+          >
+            <Text size="sm">
+              {t(
+                'admin.ad_console.excluded_hills_help',
+                'These hills were not ready when scoring started. Repairing them does not add them to this competition’s frozen scoring set.'
+              )}
+            </Text>
             {koth?.excludedHills?.map((hill) => (
               <Text size="sm" key={hill.challengeId}>
-                #{hill.challengeId}: {hill.reasons.map((reason) => t(`admin.ad_console.exclusion_${reason}`, reason)).join(', ')}
+                #{hill.challengeId}:{' '}
+                {hill.reasons.map((reason) => t(`admin.ad_console.exclusion_${reason}`, reason)).join(', ')}
               </Text>
             ))}
-          </Alert>
+          </StatusAlert>
         )}
         {!eventEnded && !eventUpcoming && <CompetitionMaintenancePanel key={numId} gameId={numId} />}
         <Group justify="space-between" align="center" className={ops.toolbar}>
@@ -1421,9 +1415,9 @@ const AdOps: FC = () => {
           )}
         </Group>
         {(showKoth ? kothError : error) && (
-          <Alert color="orange" role="alert" title={t('admin.ad_console.stale')}>
+          <StatusAlert tone="warning" title={t('admin.ad_console.stale')}>
             {t('admin.ad_console.stale_hint')}
-          </Alert>
+          </StatusAlert>
         )}
         <Paper p="md" withBorder className={ops.surface}>
           <Stack gap="md">
@@ -1558,13 +1552,13 @@ const AdOps: FC = () => {
           {!showKoth && (
             <Stack gap="sm" mb="md">
               <div className={ops.filters}>
-                <TextInput
+                <SearchInput
+                  visibleLabel
                   data-ad-search
                   label={t('admin.ad_console.team_search')}
-                  leftSection={<Icon path={mdiMagnify} size={0.8} />}
                   placeholder={t('admin.placeholder.ad_ops.search_team', 'Filter teams…')}
                   value={search}
-                  onChange={(e) => setSearch(e.currentTarget.value)}
+                  onChange={setSearch}
                 />
                 <Select
                   label={t('admin.ad_console.challenge')}
@@ -1632,12 +1626,12 @@ const AdOps: FC = () => {
               onMutate={() => mutateKoth()}
             />
           ) : adState.teams.length === 0 ? (
-            <Alert color="orange" icon={<Icon path={mdiAlertCircleOutline} size={1} />}>
+            <StatusAlert tone="warning">
               {t(
                 'admin.content.ad_ops.no_teams',
                 'No accepted teams yet. Once you accept teams from the participations page, their containers will spin up automatically.'
               )}
-            </Alert>
+            </StatusAlert>
           ) : (
             <ScrollArea.Autosize
               mah="70vh"
@@ -1774,8 +1768,7 @@ const AdOps: FC = () => {
                                         withArrow
                                       >
                                         <ActionIcon
-                                          size={44}
-                                          variant="subtle"
+                                          size="xl"
                                           color="blue"
                                           aria-label={t('admin.tooltip.ad_ops.shell', 'Open a shell in this container')}
                                           onClick={() =>
@@ -1798,8 +1791,7 @@ const AdOps: FC = () => {
                                         withArrow
                                       >
                                         <ActionIcon
-                                          size={44}
-                                          variant="subtle"
+                                          size="xl"
                                           color="gray"
                                           loading={resettingServices.has(cell.adTeamServiceId)}
                                           disabled={resettingServices.has(cell.adTeamServiceId)}
@@ -1833,8 +1825,7 @@ const AdOps: FC = () => {
                                           offset={3}
                                         >
                                           <ActionIcon
-                                            size={44}
-                                            variant="subtle"
+                                            size="xl"
                                             color="grape"
                                             aria-label={t('admin.tooltip.ad_ops.snapshot', 'Open file snapshot')}
                                             onClick={() => openSnapshot(cell)}
@@ -1858,7 +1849,13 @@ const AdOps: FC = () => {
                                     </Badge>
                                   </Tooltip>
                                 )}
-                                {user?.role === Role.Admin && <ByocSourceHistory hostedSsh={!cell.selfHosted} gameId={numId} serviceId={cell.adTeamServiceId} />}
+                                {user?.role === Role.Admin && (
+                                  <ByocSourceHistory
+                                    hostedSsh={!cell.selfHosted}
+                                    gameId={numId}
+                                    serviceId={cell.adTeamServiceId}
+                                  />
+                                )}
                                 {cell.containerIp && (
                                   <CopyButton value={`${cell.containerIp}:${cell.containerPort ?? ''}`}>
                                     {({ copied, copy }) => (

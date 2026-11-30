@@ -35,6 +35,7 @@ import localizedFormat from 'dayjs/plugin/localizedFormat'
 import { FC, FormEvent, Ref, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSWRConfig } from 'swr'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import {
   aiChatDisclosureBlocksClose,
   aiChatHostname,
@@ -269,7 +270,7 @@ export const AiChatLinksSection: FC<AiChatLinksSectionProps> = ({ gameId, challe
           </Text>
         </Group>
         <Button
-          size="compact-sm"
+          size="xs"
           variant="subtle"
           aria-expanded={expanded}
           aria-controls={panelId}
@@ -306,7 +307,7 @@ export const AiChatLinksSection: FC<AiChatLinksSectionProps> = ({ gameId, challe
       )}
       {!state && !isLoading && (
         <Group gap="xs">
-          <Button size="compact-xs" variant="default" onClick={() => void mutate()}>
+          <Button size="xs" variant="default" onClick={() => void mutate()}>
             {t('common.button.retry', 'Retry')}
           </Button>
         </Group>
@@ -330,13 +331,13 @@ export const AiChatLinksSection: FC<AiChatLinksSectionProps> = ({ gameId, challe
             </Text>
           )}
           {!editable && (
-            <Alert color="gray" p="xs" icon={<Icon path={mdiLockOutline} size={0.8} />}>
+            <StatusAlert tone="neutral" p="xs" iconPath={mdiLockOutline}>
               <Text size="xs">
                 {state.solved
                   ? t('challenge.ai_chat.closed', 'The window for changing AI chat links has closed.')
                   : t('challenge.ai_chat.unsolved', 'Solve this challenge to attach AI chat links.')}
               </Text>
-            </Alert>
+            </StatusAlert>
           )}
           {editable && (
             <form onSubmit={onAdd}>
@@ -373,7 +374,7 @@ export const AiChatLinksSection: FC<AiChatLinksSectionProps> = ({ gameId, challe
                     <div style={{ flex: 1, minWidth: 0 }}>{field}</div>
                     <Button
                       type="submit"
-                      variant="light"
+                      variant="default"
                       disabled={status.kind !== 'ok'}
                       leftSection={<Icon path={mdiPlus} size={0.75} aria-hidden="true" />}
                     >
@@ -450,9 +451,7 @@ export const AiChatLinksSection: FC<AiChatLinksSectionProps> = ({ gameId, challe
                       <Group gap={2} wrap="nowrap">
                         <Tooltip label={t('challenge.ai_chat.copy', 'Copy link')}>
                           <ActionIcon
-                            variant="subtle"
                             color="gray"
-                            size="lg"
                             aria-label={t('challenge.ai_chat.copy', 'Copy link')}
                             onClick={() => onCopy(url)}
                           >
@@ -466,9 +465,7 @@ export const AiChatLinksSection: FC<AiChatLinksSectionProps> = ({ gameId, challe
                               href={href}
                               target="_blank"
                               rel="noopener noreferrer nofollow"
-                              variant="subtle"
                               color="gray"
-                              size="lg"
                               aria-label={t('challenge.ai_chat.open', 'Open link in a new tab')}
                             >
                               <Icon path={mdiOpenInNew} size={0.75} aria-hidden="true" />
@@ -478,9 +475,7 @@ export const AiChatLinksSection: FC<AiChatLinksSectionProps> = ({ gameId, challe
                         {editable && (
                           <Tooltip label={t('challenge.ai_chat.remove', 'Remove link')}>
                             <ActionIcon
-                              variant="subtle"
                               color="red"
-                              size="lg"
                               aria-label={t('challenge.ai_chat.remove', 'Remove link')}
                               onClick={() => onRemove(url)}
                             >
@@ -500,7 +495,7 @@ export const AiChatLinksSection: FC<AiChatLinksSectionProps> = ({ gameId, challe
               <Button
                 ref={noAiRef}
                 variant="default"
-                size="compact-sm"
+                size="xs"
                 disabled={saving}
                 onClick={() => setConfirmingNoAi(true)}
               >
@@ -518,10 +513,10 @@ export const AiChatLinksSection: FC<AiChatLinksSectionProps> = ({ gameId, challe
                   )}
                 </Text>
                 <Group gap="xs" justify="flex-end">
-                  <Button variant="default" size="compact-sm" disabled={saving} onClick={cancelNoAi}>
+                  <Button variant="default" size="xs" disabled={saving} onClick={cancelNoAi}>
                     {t('challenge.ai_chat.no_ai.cancel', 'Cancel')}
                   </Button>
-                  <Button ref={confirmNoAiRef} size="compact-sm" loading={saving} onClick={() => void save([], true)}>
+                  <Button ref={confirmNoAiRef} size="xs" loading={saving} onClick={() => void save([], true)}>
                     {t('challenge.ai_chat.no_ai.confirm_button', 'Confirm: no AI used')}
                   </Button>
                 </Group>
@@ -555,11 +550,11 @@ export const AiChatLinksSection: FC<AiChatLinksSectionProps> = ({ gameId, challe
               </Text>
               <Group gap="xs">
                 {dirty && (
-                  <Button variant="default" size="compact-sm" disabled={saving} onClick={() => setDraft(null)}>
+                  <Button variant="default" size="xs" disabled={saving} onClick={() => setDraft(null)}>
                     {t('challenge.ai_chat.discard', 'Discard')}
                   </Button>
                 )}
-                <Button size="compact-sm" loading={saving} disabled={!dirty} onClick={onSave}>
+                <Button size="xs" loading={saving} disabled={!dirty} onClick={onSave}>
                   {t('challenge.ai_chat.save', 'Save links')}
                 </Button>
               </Group>

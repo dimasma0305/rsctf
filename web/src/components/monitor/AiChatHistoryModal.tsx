@@ -1,10 +1,12 @@
-import { Alert, Badge, Code, Group, Loader, Modal, Paper, Stack, Text, useComputedColorScheme } from '@mantine/core'
-import { mdiAlertCircleOutline, mdiMinus, mdiPlus } from '@mdi/js'
+import { Badge, Code, Group, Modal, Paper, Stack, Text, useComputedColorScheme } from '@mantine/core'
+import { mdiMinus, mdiPlus } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
 import type { TFunction } from 'i18next'
 import { FC } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { aiChatDelay } from '@Utils/AiChatLinks'
 import { useLanguage } from '@Utils/I18n'
 import { tryGetErrorMsg } from '@Utils/Shared'
@@ -154,15 +156,12 @@ export const AiChatHistoryModal: FC<AiChatHistoryModalProps> = ({ gameId, record
             )}
           </Text>
           {isLoading && (
-            <Group gap="xs" role="status">
-              <Loader size="xs" />
-              <Text size="sm">{t('game.ai_chat.history.loading', 'Loading history…')}</Text>
-            </Group>
+            <LoadingState variant="inline" showLabel label={t('game.ai_chat.history.loading', 'Loading history…')} />
           )}
           {error && (
-            <Alert color="red" p="xs" icon={<Icon path={mdiAlertCircleOutline} size={0.8} aria-hidden="true" />}>
+            <StatusAlert tone="error" p="xs">
               <Text size="sm">{tryGetErrorMsg(error, t)}</Text>
-            </Alert>
+            </StatusAlert>
           )}
           {data && data.items.length === 0 && (
             <Text size="sm" c="dimmed">

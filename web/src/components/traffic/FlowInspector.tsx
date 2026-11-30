@@ -1,5 +1,4 @@
 import {
-  Alert,
   Badge,
   Box,
   Button,
@@ -7,7 +6,6 @@ import {
   Grid,
   Group,
   Input,
-  Loader,
   Modal,
   Pagination,
   ScrollArea,
@@ -25,6 +23,8 @@ import { useDebouncedValue } from '@mantine/hooks'
 import dayjs from 'dayjs'
 import { FC, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { HunamizeSize } from '@Utils/Shared'
 import { useIsMobile } from '@Utils/ThemeOverride'
 import { useTrafficFlowPage } from '@Hooks/useTrafficInspector'
@@ -206,8 +206,8 @@ export const FlowInspector: FC<FlowInspectorProps> = ({ challengeId, participati
         </Group>
 
         {error && (
-          <Alert
-            color="orange"
+          <StatusAlert
+            tone="warning"
             role="status"
             aria-live="polite"
             title={t('game.label.flow.refresh_failed', 'Refresh failed')}
@@ -223,21 +223,21 @@ export const FlowInspector: FC<FlowInspectorProps> = ({ challengeId, participati
                   })}`}
               </Text>
               {retryAfterMs === null && (
-                <Button size="xs" variant="light" onClick={retry}>
+                <Button size="xs" variant="default" onClick={retry}>
                   {t('common.retry', 'Retry')}
                 </Button>
               )}
             </Group>
-          </Alert>
+          </StatusAlert>
         )}
 
         {flowPage?.payloadTruncated && (
-          <Alert color="yellow" role="status">
+          <StatusAlert tone="warning" role="status">
             {t(
               'game.label.flow.payload_truncated',
               'Payload detail and regex coverage are bounded; some large-flow payload was not indexed.'
             )}
-          </Alert>
+          </StatusAlert>
         )}
 
         <Grid gap={isCompact ? 'md' : 0} style={{ flex: isCompact ? undefined : 1, minHeight: 0 }}>
@@ -252,12 +252,7 @@ export const FlowInspector: FC<FlowInspectorProps> = ({ challengeId, participati
           >
             <Stack gap={4} h="100%">
               {loading && flowPage && (
-                <Group gap="xs" role="status" aria-live="polite" px="xs">
-                  <Loader size="xs" />
-                  <Text size="xs" c="dimmed">
-                    {t('game.label.flow.refreshing', 'Refreshing flows…')}
-                  </Text>
-                </Group>
+                <LoadingState variant="inline" showLabel label={t('game.label.flow.refreshing', 'Refreshing flows…')} />
               )}
               <ScrollArea
                 type="auto"
@@ -268,14 +263,7 @@ export const FlowInspector: FC<FlowInspectorProps> = ({ challengeId, participati
                 }}
               >
                 {loading && !flowPage ? (
-                  <Center py="xl">
-                    <Stack gap="xs" align="center" role="status" aria-live="polite">
-                      <Loader size="sm" />
-                      <Text size="sm" c="dimmed">
-                        {t('game.label.flow.loading', 'Indexing capture…')}
-                      </Text>
-                    </Stack>
-                  </Center>
+                  <LoadingState showLabel label={t('game.label.flow.loading', 'Indexing capture…')} />
                 ) : flows.length === 0 ? (
                   <Center py="xl">
                     <Text c="dimmed" size="sm">

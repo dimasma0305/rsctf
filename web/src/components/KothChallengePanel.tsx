@@ -1,11 +1,13 @@
-import { Alert, Badge, Button, CopyButton, Group, Loader, Stack, Text, Tooltip } from '@mantine/core'
+import { Badge, Button, CopyButton, Group, Stack, Text, Tooltip } from '@mantine/core'
 import { useModals } from '@mantine/modals'
 import { showNotification } from '@mantine/notifications'
-import { mdiAlertCircleOutline, mdiApi, mdiCheck, mdiCrown, mdiRefresh } from '@mdi/js'
+import { mdiApi, mdiCheck, mdiCrown, mdiRefresh } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useSWR from 'swr'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { assertJsonResponse } from '@Utils/ChallengePolling'
 import {
   claimPlayerCredentialOperation,
@@ -295,14 +297,14 @@ export const KothChallengePanel: FC<KothChallengePanelProps> = ({ gameId, challe
   if (!tokenData && !stateData) {
     if (tokenError || stateError) {
       return (
-        <Alert icon={<Icon path={mdiAlertCircleOutline} size={0.9} />} color="red" variant="light">
+        <StatusAlert tone="error" variant="light">
           <Stack gap="xs">
             <Text size="sm">
               {t('game.content.koth.live_load_error', 'The live hill information could not be loaded.')}
             </Text>
             <Button
-              size="compact-xs"
-              variant="light"
+              size="xs"
+              variant="default"
               leftSection={<Icon path={mdiRefresh} size={0.7} />}
               onClick={() => {
                 void mutateToken()
@@ -312,26 +314,22 @@ export const KothChallengePanel: FC<KothChallengePanelProps> = ({ gameId, challe
               {t('common.button.retry', 'Retry')}
             </Button>
           </Stack>
-        </Alert>
+        </StatusAlert>
       )
     }
-    return (
-      <Group justify="center" py="md">
-        <Loader size="sm" />
-      </Group>
-    )
+    return <LoadingState />
   }
 
   return (
     <Stack gap={6}>
       {(tokenError || stateError) && (
-        <Alert icon={<Icon path={mdiAlertCircleOutline} size={0.9} />} color="orange" variant="light" p="xs">
+        <StatusAlert tone="warning" variant="light" p="xs">
           <Group justify="space-between" gap="xs" wrap="wrap">
             <Text size="xs">
               {t('game.content.koth.live_partial_error', 'Some live hill information could not be refreshed.')}
             </Text>
             <Button
-              size="compact-xs"
+              size="xs"
               variant="subtle"
               leftSection={<Icon path={mdiRefresh} size={0.65} />}
               onClick={() => {
@@ -342,7 +340,7 @@ export const KothChallengePanel: FC<KothChallengePanelProps> = ({ gameId, challe
               {t('common.button.retry', 'Retry')}
             </Button>
           </Group>
-        </Alert>
+        </StatusAlert>
       )}
       {/* Hill state — who holds it right now + functional verdict */}
       <Group justify="space-between" wrap="wrap" align="center">
@@ -408,14 +406,14 @@ export const KothChallengePanel: FC<KothChallengePanelProps> = ({ gameId, challe
       </Group>
 
       {isApiArena && (
-        <Alert color="blue" variant="light" p="xs">
+        <StatusAlert tone="info" variant="light" p="xs" hideIcon>
           <Text size="xs">
             {t(
               'game.content.koth.api_play',
               'Every team can score in each challenge-native wave. Complete a fresh run through the challenge’s documented actions; RSCTF awards 95% from performance relative to that wave’s best result and 5% for its first-place Crown. Failed hacking attempts are not negative points, and an absent team receives zero.'
             )}
           </Text>
-        </Alert>
+        </StatusAlert>
       )}
 
       {isApiArena ? (
@@ -470,7 +468,7 @@ export const KothChallengePanel: FC<KothChallengePanelProps> = ({ gameId, challe
       ) : null}
 
       {isResetting && (
-        <Alert color={resetPhase === 'Failed' ? 'red' : 'orange'} variant="light" p="xs">
+        <StatusAlert tone={resetPhase === 'Failed' ? 'error' : 'warning'} variant="light" p="xs" hideIcon>
           <Text size="xs">
             {t(
               'game.content.koth.reset_pause',
@@ -479,11 +477,11 @@ export const KothChallengePanel: FC<KothChallengePanelProps> = ({ gameId, challe
                 : 'The hill is being rebuilt and checked. Reset/readiness time is excluded from scoring.'
             )}
           </Text>
-        </Alert>
+        </StatusAlert>
       )}
 
       {!isApiArena && cooldown.length > 0 && (
-        <Alert color={stateData?.isYouCooldown ? 'orange' : 'violet'} variant="light" p="xs">
+        <StatusAlert tone={stateData?.isYouCooldown ? 'warning' : 'info'} variant="light" p="xs" hideIcon>
           <Text size="xs">
             {stateData?.isYouCooldown
               ? t('game.content.koth.cooldown_you', {
@@ -497,7 +495,7 @@ export const KothChallengePanel: FC<KothChallengePanelProps> = ({ gameId, challe
                   defaultValue: 'Champion cooldown: {{teams}} · {{count}} tick(s) remaining.',
                 })}
           </Text>
-        </Alert>
+        </StatusAlert>
       )}
 
       {/* Hill IP:port — copy-button to drop into curl */}
@@ -622,7 +620,7 @@ export const KothChallengePanel: FC<KothChallengePanelProps> = ({ gameId, challe
         )}
         {isApiArena && tokenData?.status === 'ready' && (
           <Button
-            size="compact-xs"
+            size="xs"
             color="orange"
             variant="subtle"
             loading={rotating}
@@ -637,14 +635,14 @@ export const KothChallengePanel: FC<KothChallengePanelProps> = ({ gameId, challe
       {/* No hill rendered yet — the operator has not ensured containers, or a
           lifecycle transition is rebuilding it. Surface a hint instead of silence. */}
       {!stateData?.ip && stateData && !isResetting && (
-        <Alert icon={<Icon path={mdiAlertCircleOutline} size={0.9} />} color="orange" variant="light" p="xs">
+        <StatusAlert tone="warning" variant="light" p="xs">
           <Text size="xs">
             {t(
               'game.content.koth.no_hill',
               'Hill not running yet. If this persists, ask the operator to ensure containers.'
             )}
           </Text>
-        </Alert>
+        </StatusAlert>
       )}
 
       <Text size="xs" c="dimmed">

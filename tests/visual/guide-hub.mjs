@@ -94,8 +94,13 @@ try {
     await cdp.send('Input.insertText',{text:' no-match-123'})
     await wait(`document.querySelectorAll('[data-guide-topic]').length===0`)
     await audit(`${name}-no-results`)
-    await evaluate(`[...document.querySelectorAll('[data-guide-hub] button')].find(button=>['Clear search','Hapus pencarian'].includes(button.textContent.trim())).click()`)
+    const clearLabel = language === 'id-ID' ? 'Hapus pencarian' : 'Clear search'
+    const clearButtons = `[...document.querySelectorAll('[data-guide-hub] button')].filter(button => (button.getAttribute('aria-label') || button.textContent.trim()) === ${JSON.stringify(clearLabel)})`
+    assert.equal(await evaluate(`${clearButtons}.length`), 1)
+    await evaluate(`${clearButtons}[0].focus()`)
+    await press('Enter', 13)
     await wait(`document.querySelectorAll('[data-guide-topic]').length===8`)
+    assert.equal(await evaluate("document.activeElement === document.querySelector('[data-guide-search]')"), true)
     // A legacy deep link and browser history both select a real, readable topic.
     await cdp.send('Page.navigate',{url:`${target}/guide#play-challenge`})
     await wait(`document.querySelector('[data-guide-article]')?.dataset.guideArticle==='play-challenge'`)

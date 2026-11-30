@@ -238,7 +238,6 @@ const Dashboard: FC = () => {
   }) => (
     <Group justify="flex-end" mt="md">
       <ActionIcon
-        size="lg"
         disabled={page <= 1}
         aria-label={t('common.pagination.previous', 'Previous page')}
         onClick={() => setPage(page - 1)}
@@ -249,7 +248,6 @@ const Dashboard: FC = () => {
         {page}
       </Text>
       <ActionIcon
-        size="lg"
         disabled={currentLength < TABLE_PAGE_SIZE}
         aria-label={t('common.pagination.next', 'Next page')}
         onClick={() => setPage(page + 1)}
@@ -264,8 +262,6 @@ const Dashboard: FC = () => {
       isLoading={isLoading && !dashboard}
       headerActions={
         <ActionIcon
-          variant="subtle"
-          size="lg"
           loading={isDashboardValidating || isTrendValidating}
           aria-label={t('interface.dashboard.refresh', 'Refresh dashboard')}
           onClick={() => void refreshVisibleDashboard().catch(() => undefined)}

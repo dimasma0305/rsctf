@@ -386,7 +386,8 @@
         "create": "Create",
         "destroy": "Destroy",
         "shell": "Shell"
-      }
+      },
+      "create": "Create challenge"
     },
     "divisions": {
       "edit": "Edit Division",
@@ -623,7 +624,7 @@
           "logarithmic": "Logarithmic (gentle)"
         },
         "network_mode": {
-            "description": "Open supports player access. On Docker, Isolated is for exec-only workloads and cannot publish challenge ports.",
+          "description": "Open supports player access. On Docker, Isolated is for exec-only workloads and cannot publish challenge ports.",
           "label": "Network Mode",
           "modes": {
             "custom": "Custom",

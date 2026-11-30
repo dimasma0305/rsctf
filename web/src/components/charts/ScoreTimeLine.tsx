@@ -36,8 +36,11 @@ export const ScoreTimeLine: FC<TimeLineProps> = ({ divisionId, scoreboard }) => 
   const weekStart = progress - weekProgress
   const weekEnd = progress
 
+  // While an event runs, open on the elapsed part instead of mostly-empty future time.
+  // The end snaps to 10% bands so the per-minute clock does not keep resetting a user's zoom.
+  const elapsedEnd = Math.min(100, Math.ceil((progress + 5) / 10) * 10)
   const drawStart = longGame && !finished ? weekStart : 0
-  const drawEnd = longGame && !finished ? weekEnd : 100
+  const drawEnd = finished ? 100 : longGame ? weekEnd : elapsedEnd
 
   const { colorScheme } = useMantineColorScheme()
   const { t } = useTranslation()

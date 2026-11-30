@@ -6,7 +6,6 @@ import {
   Code,
   Divider,
   Group,
-  Loader,
   Modal,
   ModalProps,
   Paper,
@@ -19,9 +18,10 @@ import { mdiDownload, mdiFileDocumentOutline, mdiFolderZipOutline, mdiHammerWren
 import { Icon } from '@mdi/react'
 import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CompletionPollSWRConfig, useCompletionPolling } from '@Hooks/useCompletionPolling'
-import { HunamizeSize, showErrorMsg } from '@Utils/Shared'
+import { LoadingState } from '@Components/ui/LoadingState'
 import { createOperationId, startControlJob, waitForControlJob } from '@Utils/ControlJobs'
+import { HunamizeSize, showErrorMsg } from '@Utils/Shared'
+import { CompletionPollSWRConfig, useCompletionPolling } from '@Hooks/useCompletionPolling'
 import api, { ChallengeAuditModel } from '@Api'
 
 const AUDIT_PROJECTION_CACHE_LIMIT = 16
@@ -238,9 +238,7 @@ export const ChallengeAuditModal: FC<ChallengeAuditModalProps> = (props) => {
       {...rest}
     >
       {loading || statusQuery.isLoading ? (
-        <Center py="xl">
-          <Loader />
-        </Center>
+        <LoadingState />
       ) : !audit ? (
         <Center py="xl">
           <Text c="dimmed">{t('admin.content.audit.unavailable')}</Text>

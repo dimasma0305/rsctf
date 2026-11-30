@@ -1,7 +1,6 @@
 import {
   Accordion,
   ActionIcon,
-  Alert,
   Avatar,
   Badge,
   Box,
@@ -10,7 +9,6 @@ import {
   Grid,
   Group,
   Input,
-  Loader,
   Pagination,
   ScrollArea,
   Select,
@@ -25,7 +23,6 @@ import { showNotification } from '@mantine/notifications'
 import {
   mdiAccountGroupOutline,
   mdiAccountOutline,
-  mdiAlertCircleOutline,
   mdiBadgeAccountHorizontalOutline,
   mdiCheck,
   mdiClose,
@@ -44,6 +41,8 @@ import { ScrollingText } from '@Components/ScrollingText'
 import { ParticipationDivisionEditModal } from '@Components/admin/ParticipationDivisionEditModal'
 import { ParticipationStatusControl } from '@Components/admin/ParticipationStatusControl'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { showErrorMsg, useParticipationStatusMap } from '@Utils/Shared'
 import { OnceSWRConfig } from '@Hooks/useConfig'
 import api, {
@@ -203,7 +202,7 @@ const ParticipationItem: FC<ParticipationItemProps> = (props) => {
         <Group gap={4} wrap="nowrap" className={reviewClasses.participationActions}>
           {hasDivisions && participation.status !== ParticipationStatus.Rejected && (
             <ActionIcon
-              size="sm"
+              size="md"
               onClick={(event) => {
                 event.stopPropagation()
                 onEditDiv()
@@ -228,22 +227,17 @@ const ParticipationItem: FC<ParticipationItemProps> = (props) => {
             team: participation.teamName,
           })}
         >
-          {detailLoading && (
-            <Center py="lg" role="status" aria-live="polite">
-              <Loader size="sm" />
-              <Text ms="sm">{t('common.content.loading', 'Loading roster…')}</Text>
-            </Center>
-          )}
+          {detailLoading && <LoadingState label={t('common.content.loading', 'Loading roster…')} showLabel />}
           {detailError && (
-            <Alert
-              color="red"
-              icon={<Icon path={mdiAlertCircleOutline} size={1} aria-hidden />}
+            <StatusAlert
+              tone="error"
               title={t('common.error.fetch_failed', 'Could not load roster')}
-            >
-              <Button mt="xs" size="compact-sm" variant="light" color="red" onClick={() => void retryDetail()}>
-                {t('common.button.retry', 'Retry')}
-              </Button>
-            </Alert>
+              action={
+                <Button size="xs" variant="subtle" color="red" onClick={() => void retryDetail()}>
+                  {t('common.button.retry', 'Retry')}
+                </Button>
+              }
+            />
           )}
           {!detailError && detail && detail.members.length === 0 && (
             <Text c="dimmed" role="status">
@@ -424,21 +418,15 @@ const GameTeamReview: FC = () => {
         }}
       >
         {participationError ? (
-          <Alert
-            color="red"
-            icon={<Icon path={mdiAlertCircleOutline} size={1} aria-hidden />}
+          <StatusAlert
+            tone="error"
             title={t('common.error.fetch_failed', 'Could not load participations')}
-          >
-            <Button
-              mt="xs"
-              size="compact-sm"
-              variant="light"
-              color="red"
-              onClick={() => void mutateParticipationPage()}
-            >
-              {t('common.button.retry', 'Retry')}
-            </Button>
-          </Alert>
+            action={
+              <Button size="xs" variant="subtle" color="red" onClick={() => void mutateParticipationPage()}>
+                {t('common.button.retry', 'Retry')}
+              </Button>
+            }
+          />
         ) : participations && participations.length === 0 ? (
           <Center h="calc(100vh - 240px)">
             <Stack gap={0} ta="center">

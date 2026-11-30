@@ -22,6 +22,36 @@
 - Reuse SWR keys and mutate the correct cache after writes. Avoid a second profile or
   config cache with different semantics.
 
+## Shared UI primitives
+
+Use the shared kit in `web/src/components/ui/` instead of hand-building these
+patterns. Each owns one look and one accessibility contract; extend it with a prop
+when a page needs something new, rather than writing a local look-alike.
+
+| Need | Component | Replaces |
+| --- | --- | --- |
+| Error, warning, info, or success notice | `StatusAlert` (`tone`) | `<Alert color=... icon=...>` |
+| Spinner while a section or page loads | `LoadingState` (`variant`) | `<Center><Loader/></Center>` |
+| Filter field for a list or table | `SearchInput` | `TextInput` + `mdiMagnify` |
+| Bordered page section with heading/actions | `SectionCard` | `<Paper withBorder>` + `<Title>` |
+| Number with a label (compact or tile) | `Metric` | local `*Metric` components |
+
+Buttons use one scale, defined in `web/src/components/ui/buttonScale.ts` and enforced
+for every `Button`/`ActionIcon` by `buttonScale.test.ts`:
+
+- `Button` variant: none (primary, filled), `default` (secondary), `subtle` (quiet);
+  add `color="red"` for destructive actions. Size: none (standard) or `xs` (dense rows,
+  toolbars, cards).
+- `ActionIcon` variant: none (subtle), `default` (beside secondary buttons), `filled`
+  (primary icon action). Size: none (`lg`), `md` (dense), `xl` (44px touch target),
+  `xs` (inline in text, inputs, or badges). Always give it an `aria-label`.
+- Toggle buttons switch between `filled` (selected) and `default`.
+- One primary (filled) button per group; the others are `default` or `subtle`.
+
+Failed reads keep using `RequestError` (built on `StatusAlert`) and empty results keep
+using `Empty`; page titles keep using `PageHeader`. The kit's contract tests live in
+`web/src/components/ui/ui.test.ts`.
+
 ## WCAG 2.1 AA baseline
 
 - Use semantic landmarks and one visible `h1`. Keep heading levels sequential.

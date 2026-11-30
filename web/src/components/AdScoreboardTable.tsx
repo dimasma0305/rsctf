@@ -1,13 +1,11 @@
 import {
   ActionIcon,
-  Alert,
   Avatar,
   Badge,
   Box,
   Center,
   Divider,
   Group,
-  Loader,
   Modal,
   Paper,
   SimpleGrid,
@@ -20,7 +18,6 @@ import {
   useMantineTheme,
 } from '@mantine/core'
 import {
-  mdiAlertCircleOutline,
   mdiClockOutline,
   mdiCounter,
   mdiInformationOutline,
@@ -49,6 +46,9 @@ import {
   useAdLikeScoreboardState,
 } from '@Components/AdLikeScoreboard'
 import { ScoreboardPagination } from '@Components/ScoreboardPagination'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { Metric, readableMetricColor } from '@Components/ui/Metric'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { useIsMobile } from '@Utils/ThemeOverride'
 import { epochProgress } from '@Utils/epochProgress'
 import { useGame } from '@Hooks/useGame'
@@ -65,40 +65,10 @@ const formatPercent = (rate: number) => `${(Math.max(0, Math.min(1, rate)) * 100
 const formatMultiplier = (value: number | undefined) =>
   `×${(Number.isFinite(value) ? (value as number) : 1).toFixed(2)}`
 const hasProjection = (settled: number, projected: number) => Math.abs(settled - projected) > 0.05
-const readableMetricColor = (color: string, dark: boolean) => `${color}.${dark ? 4 : 9}`
 const servicesFor = (team: AdTeamScoreModel) => team.services ?? []
 
 const captureCount = (team: AdTeamScoreModel) =>
   servicesFor(team).reduce((total, service) => total + service.captureCount, 0)
-
-interface CompactMetricProps {
-  label: string
-  value: string
-  color?: string
-}
-
-const CompactMetric: FC<CompactMetricProps> = ({ label, value, color }) => (
-  <CompactMetricValue label={label} value={value} color={color} />
-)
-
-const CompactMetricValue: FC<CompactMetricProps> = ({ label, value, color }) => {
-  const { colorScheme } = useMantineColorScheme()
-  return (
-    <Stack gap={1} ta="center">
-      <Text
-        size="sm"
-        fw={800}
-        c={color ? readableMetricColor(color, colorScheme === 'dark') : undefined}
-        className={misc.ffmono}
-      >
-        {value}
-      </Text>
-      <Text size="xs" c="dimmed">
-        {label}
-      </Text>
-    </Stack>
-  )
-}
 
 interface ServiceCardProps {
   challenge: AdScoreboardChallenge
@@ -130,22 +100,22 @@ const ServiceCard: FC<ServiceCardProps> = ({ challenge, service }) => {
         {service ? (
           <>
             <SimpleGrid cols={{ base: 2, xs: 4 }} spacing="xs">
-              <CompactMetric
+              <Metric
                 label={t('game.content.scoreboard.ad.epoch.column.contribution', 'Contribution')}
                 value={fmtPts(service.settledPoints)}
                 color="cyan"
               />
-              <CompactMetric
+              <Metric
                 label={t('game.content.scoreboard.ad.epoch.column.offense', 'Offense')}
                 value={formatPercent(service.offenseRate)}
                 color="teal"
               />
-              <CompactMetric
+              <Metric
                 label={t('game.content.scoreboard.ad.epoch.column.defense', 'Defense')}
                 value={formatPercent(service.defenseRate)}
                 color="blue"
               />
-              <CompactMetric
+              <Metric
                 label={t('game.content.scoreboard.ad.epoch.column.sla', 'SLA')}
                 value={formatPercent(service.slaRate)}
                 color="orange"
@@ -222,27 +192,27 @@ const AdScoreDetailModal: FC<AdScoreDetailModalProps> = ({ team, challenges, det
       {team && (
         <Stack gap="md">
           <SimpleGrid cols={{ base: 2, sm: 5 }} spacing="sm">
-            <CompactMetric
+            <Metric
               label={t('game.content.scoreboard.ad.epoch.column.settled', 'Settled')}
               value={fmtPts(team.settledTotal)}
               color="cyan"
             />
-            <CompactMetric
+            <Metric
               label={t('game.content.scoreboard.ad.epoch.column.projected', 'Live')}
               value={fmtPts(team.projectedTotal)}
               color="orange"
             />
-            <CompactMetric
+            <Metric
               label={t('game.content.scoreboard.ad.epoch.column.offense', 'Offense')}
               value={formatPercent(team.offenseRate)}
               color="teal"
             />
-            <CompactMetric
+            <Metric
               label={t('game.content.scoreboard.ad.epoch.column.defense', 'Defense')}
               value={formatPercent(team.defenseRate)}
               color="blue"
             />
-            <CompactMetric
+            <Metric
               label={t('game.content.scoreboard.ad.epoch.column.sla', 'SLA')}
               value={formatPercent(team.slaRate)}
               color="orange"
@@ -250,14 +220,14 @@ const AdScoreDetailModal: FC<AdScoreDetailModalProps> = ({ team, challenges, det
           </SimpleGrid>
 
           {latestEpoch && !latestEpoch.finalized && (
-            <Alert color="orange" variant="light" icon={<Icon path={mdiAlertCircleOutline} size={0.85} />}>
+            <StatusAlert tone="warning" variant="light">
               <Text size="sm">
                 {t('game.content.scoreboard.ad.epoch.detail.current_warning', {
                   defaultValue: 'Epoch {{epoch}} is still live. Orange values are projections, not ranking points.',
                   epoch: latestEpoch.epoch,
                 })}
               </Text>
-            </Alert>
+            </StatusAlert>
           )}
 
           <Stack gap="xs">
@@ -506,18 +476,14 @@ export const AdScoreboardTable: FC<AdScoreboardTableProps> = ({ numId, scoreboar
 
   if (error) {
     return (
-      <Alert color="red" icon={<Icon path={mdiAlertCircleOutline} size={0.9} />}>
+      <StatusAlert tone="error">
         {t('game.content.scoreboard.ad.epoch.load_error', 'The A&D scoreboard could not be loaded.')}
-      </Alert>
+      </StatusAlert>
     )
   }
 
   if (!scoreboard) {
-    return (
-      <Center py="xl">
-        <Loader color="cyan" />
-      </Center>
-    )
+    return <LoadingState color="cyan" />
   }
 
   const selectedTeam = scoreboard.teams.find((team) => team.participationId === detailParticipationId) ?? null
@@ -543,8 +509,7 @@ export const AdScoreboardTable: FC<AdScoreboardTableProps> = ({ numId, scoreboar
                 >
                   <ActionIcon
                     type="button"
-                    size={44}
-                    variant="subtle"
+                    size="xl"
                     color="cyan"
                     radius="xl"
                     aria-haspopup="dialog"
@@ -598,36 +563,36 @@ export const AdScoreboardTable: FC<AdScoreboardTableProps> = ({ numId, scoreboar
         />
 
         {!scoreboard.started && (
-          <Alert color="yellow" variant="light" icon={<Icon path={mdiAlertCircleOutline} size={0.85} />}>
+          <StatusAlert tone="warning" variant="light">
             <Text size="sm">
               {t(
                 'game.content.scoreboard.ad.epoch.not_started',
                 'Scoring is waiting for a complete roster and prepared exact checkers.'
               )}
             </Text>
-          </Alert>
+          </StatusAlert>
         )}
 
         {scoreboard.started && sparseEvidence && (
-          <Alert color="yellow" variant="light" icon={<Icon path={mdiAlertCircleOutline} size={0.85} />}>
+          <StatusAlert tone="warning" variant="light">
             <Text size="sm">
               {t(
                 'game.content.scoreboard.ad.epoch.evidence.sparse',
                 'No eligible flag evidence is available yet. Live values remain provisional.'
               )}
             </Text>
-          </Alert>
+          </StatusAlert>
         )}
 
         {scoreboard.started && !sparseEvidence && noDefenseEvidence && (
-          <Alert color="yellow" variant="light" icon={<Icon path={mdiAlertCircleOutline} size={0.85} />}>
+          <StatusAlert tone="warning" variant="light">
             <Text size="sm">
               {t(
                 'game.content.scoreboard.ad.epoch.evidence.no_defense',
                 'No defense opportunities are qualified yet; exact healthy checks are required.'
               )}
             </Text>
-          </Alert>
+          </StatusAlert>
         )}
 
         {!isMobile && (

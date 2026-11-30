@@ -1,9 +1,7 @@
 import {
-  Alert,
   Badge,
   Button,
   Group,
-  Loader,
   Pagination,
   Paper,
   Progress,
@@ -20,6 +18,9 @@ import { useParams } from 'react-router'
 import { PDFViewer } from '@Components/admin/PDFViewer'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
 import { WriteupGradeRow } from '@Components/admin/WriteupGradeRow'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { SectionCard } from '@Components/ui/SectionCard'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { downloadBlob } from '@Utils/ApiHelper'
 import { rankWriteupTeams, type GradingView } from '@Utils/WriteupGrading'
 import { OnceSWRConfig } from '@Hooks/useConfig'
@@ -82,53 +83,50 @@ export default function GameWriteups() {
       }
     >
       <Stack w="100%" gap="md" data-writeup-grading>
-        <Paper withBorder p="md" radius="md">
-          <Group justify="space-between" gap="sm">
-            <Title order={2} size="h3">
-              {t('admin.grading.title', 'Writeup review & private ranking')}
-            </Title>
-            <Badge variant="outline">{t('admin.grading.private', 'Admin only')}</Badge>
-          </Group>
-          <Text size="sm" mt="xs">
-            {t(
-              'admin.grading.explanation',
-              'Graded points = earned points × writeup grade. Ungraded challenges retain 100%. Public scores never change.'
-            )}
-          </Text>
-          <Text size="xs" c="dimmed" mt={4}>
-            {t(
-              'admin.grading.formats',
-              'Overall uses the event’s format weights. Jeopardy includes solve bonuses; A&D and KoTH use finalized challenge contributions. Equal projected scores share a rank.'
-            )}
-          </Text>
-          {data && (
-            <Text size="xs" c="dimmed" mt={4}>
-              {t('admin.grading.snapshot', 'Score snapshot: {{time}}', {
-                time: new Date(data.generatedAt).toLocaleString(),
-              })}
+        <SectionCard
+          title={t('admin.grading.title', 'Writeup review & private ranking')}
+          order={2}
+          actions={<Badge variant="outline">{t('admin.grading.private', 'Admin only')}</Badge>}
+        >
+          <div>
+            <Text size="sm">
+              {t(
+                'admin.grading.explanation',
+                'Graded points = earned points × writeup grade. Ungraded challenges retain 100%. Public scores never change.'
+              )}
             </Text>
-          )}
-        </Paper>
+            <Text size="xs" c="dimmed" mt={4}>
+              {t(
+                'admin.grading.formats',
+                'Overall uses the event’s format weights. Jeopardy includes solve bonuses; A&D and KoTH use finalized challenge contributions. Equal projected scores share a rank.'
+              )}
+            </Text>
+            {data && (
+              <Text size="xs" c="dimmed" mt={4}>
+                {t('admin.grading.snapshot', 'Score snapshot: {{time}}', {
+                  time: new Date(data.generatedAt).toLocaleString(),
+                })}
+              </Text>
+            )}
+          </div>
+        </SectionCard>
         {error ? (
-          <Alert color="red" title={t('admin.grading.failed', 'Writeup grading could not be loaded')}>
+          <StatusAlert tone="error" title={t('admin.grading.failed', 'Writeup grading could not be loaded')}>
             {t(
               'admin.grading.retry',
               'Administrator access is required. Try refreshing; existing grades have not been changed.'
             )}
-          </Alert>
+          </StatusAlert>
         ) : isLoading ? (
-          <Group role="status">
-            <Loader size="sm" />
-            <Text>{t('admin.grading.loading', 'Loading scores and writeups…')}</Text>
-          </Group>
+          <LoadingState variant="inline" label={t('admin.grading.loading', 'Loading scores and writeups…')} showLabel />
         ) : null}
         {data && !data.fullySettled && (
-          <Alert color="yellow">
+          <StatusAlert tone="warning">
             {t(
               'admin.grading.unsettled',
               'Some rounds are not finalized yet. These results are provisional; refresh after scoring settles.'
             )}
-          </Alert>
+          </StatusAlert>
         )}
         <Text size="sm" role="status" aria-live="polite">
           {status}
@@ -346,7 +344,7 @@ export default function GameWriteups() {
                             <Table.Th scope="row">
                               <Button
                                 variant="subtle"
-                                size="compact-sm"
+                                size="xs"
                                 className={classes.teamButton}
                                 onClick={() => {
                                   setSelectedId(String(row.team.participationId))

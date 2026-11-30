@@ -10,9 +10,6 @@ import {
   Stack,
   Table,
   Text,
-  TextInput,
-  ThemeIcon,
-  Title,
   Tooltip,
 } from '@mantine/core'
 import { showNotification } from '@mantine/notifications'
@@ -21,7 +18,6 @@ import {
   mdiCheckCircleOutline,
   mdiDotsHorizontal,
   mdiKeyChange,
-  mdiMagnify,
   mdiPackageVariantClosed,
   mdiPlus,
   mdiRefresh,
@@ -46,6 +42,9 @@ import {
   WorkerInstallCommands,
   WorkerState,
 } from '@Components/admin/workers/types'
+import { Metric } from '@Components/ui/Metric'
+import { SearchInput } from '@Components/ui/SearchInput'
+import { SectionCard } from '@Components/ui/SectionCard'
 import { requireApiCollection } from '@Utils/ApiCollection'
 import { showErrorMsg } from '@Utils/Shared'
 import {
@@ -59,33 +58,6 @@ import api, { ContentType } from '@Api'
 import classes from '@Styles/AdminWorkers.module.css'
 
 dayjs.extend(relativeTime)
-
-interface SummaryMetricProps {
-  label: string
-  value: number
-  helper: string
-  color: string
-  icon: string
-}
-
-const SummaryMetric: FC<SummaryMetricProps> = ({ label, value, helper, color, icon }) => (
-  <Paper component="article" withBorder p="md" className={classes.metric}>
-    <Group justify="space-between" align="flex-start" wrap="nowrap">
-      <Stack gap={2}>
-        <Text size="xs" fw={750} tt="uppercase" c="dimmed" className={classes.metricLabel}>
-          {label}
-        </Text>
-        <Text className={classes.metricValue}>{value}</Text>
-        <Text size="xs" c="dimmed" className={classes.metricHelper}>
-          {helper}
-        </Text>
-      </Stack>
-      <ThemeIcon color={color} variant="light" size={42} radius="md">
-        <Icon path={icon} size={1.05} aria-hidden="true" />
-      </ThemeIcon>
-    </Group>
-  </Paper>
-)
 
 const formatMemory = (bytes: number): string => {
   if (!Number.isFinite(bytes) || bytes <= 0) return '—'
@@ -388,7 +360,6 @@ const Workers: FC = () => {
         <Menu.Target>
           <Tooltip label={t('admin.workers.actions_for', 'Actions for {{name}}', { name: worker.name })}>
             <ActionIcon
-              variant="subtle"
               aria-label={t('admin.workers.actions_for', 'Actions for {{name}}', { name: worker.name })}
               disabled={busy}
             >
@@ -467,28 +438,36 @@ const Workers: FC = () => {
           </Paper>
         )}
         <SimpleGrid cols={{ base: 2, md: 4 }} spacing="md">
-          <SummaryMetric
+          <Metric
+            variant="card"
+            className={classes.metric}
             label={t('admin.workers.summary.total', 'Registered')}
             value={workers.length}
             helper={t('admin.workers.summary.total_helper', 'Trusted worker records')}
             color="blue"
             icon={mdiServerNetwork}
           />
-          <SummaryMetric
+          <Metric
+            variant="card"
+            className={classes.metric}
             label={t('admin.workers.summary.online', 'Online')}
             value={summary.online}
             helper={t('admin.workers.summary.online_helper', 'Heartbeat is current')}
             color="teal"
             icon={mdiCheckCircleOutline}
           />
-          <SummaryMetric
+          <Metric
+            variant="card"
+            className={classes.metric}
             label={t('admin.workers.summary.ready', 'Ready')}
             value={summary.ready}
             helper={t('admin.workers.summary.ready_helper', 'Online and enabled')}
             color="green"
             icon={mdiCheck}
           />
-          <SummaryMetric
+          <Metric
+            variant="card"
+            className={classes.metric}
             label={t('admin.workers.summary.slots', 'Active slots')}
             value={summary.activeSlots}
             helper={t('admin.workers.summary.slots_helper', 'On ready workers')}
@@ -497,35 +476,33 @@ const Workers: FC = () => {
           />
         </SimpleGrid>
 
-        <Paper component="section" withBorder p="md" className={classes.inventory} aria-labelledby="worker-inventory">
-          <Group justify="space-between" align="flex-end" gap="md" mb="md" wrap="wrap">
-            <Stack gap={2}>
-              <Title order={2} size="h4" id="worker-inventory">
-                {t('admin.workers.inventory.title', 'Worker inventory')}
-              </Title>
-              <Text size="sm" c="dimmed">
-                {t('admin.workers.inventory.description', 'Search connectivity, runtime, and administrative state.')}
-              </Text>
-            </Stack>
-            {workers.length > 0 && (
+        <SectionCard
+          className={classes.inventory}
+          title={t('admin.workers.inventory.title', 'Worker inventory')}
+          order={2}
+          description={t(
+            'admin.workers.inventory.description',
+            'Search connectivity, runtime, and administrative state.'
+          )}
+          actions={
+            workers.length > 0 && (
               <Text size="sm" c="dimmed" aria-live="polite">
                 {t('admin.workers.inventory.showing', 'Showing {{shown}} of {{total}}', {
                   shown: filteredWorkers.length,
                   total: workers.length,
                 })}
               </Text>
-            )}
-          </Group>
-
+            )
+          }
+        >
           {workers.length > 0 && (
             <Group gap="sm" align="flex-end" mb="lg" className={classes.filters}>
-              <TextInput
-                type="search"
+              <SearchInput
+                visibleLabel
                 label={t('admin.workers.search.label', 'Search workers')}
                 placeholder={t('admin.workers.search.placeholder', 'Name, ID, OS, or runtime')}
-                leftSection={<Icon path={mdiMagnify} size={0.8} aria-hidden="true" />}
                 value={query}
-                onChange={(event) => setQuery(event.currentTarget.value)}
+                onChange={setQuery}
                 className={classes.search}
               />
               <Select
@@ -568,7 +545,7 @@ const Workers: FC = () => {
                     {t('admin.workers.add', 'Add worker')}
                   </Button>
                 ) : (
-                  <Button variant="light" onClick={clearFilters}>
+                  <Button variant="default" onClick={clearFilters}>
                     {t('admin.workers.filter.clear', 'Clear filters')}
                   </Button>
                 )
@@ -681,7 +658,7 @@ const Workers: FC = () => {
 
                         <Group grow align="stretch">
                           <Button
-                            variant="light"
+                            variant="default"
                             leftSection={<Icon path={mdiKeyChange} size={0.75} />}
                             disabled={busy}
                             onClick={() => void issueToken(worker)}
@@ -693,7 +670,7 @@ const Workers: FC = () => {
                               <Button
                                 fullWidth
                                 color="red"
-                                variant="light"
+                                variant="subtle"
                                 leftSection={<Icon path={mdiTrashCanOutline} size={0.75} />}
                                 disabled={busy || Boolean(deleteReason)}
                                 onClick={() => openDelete(worker)}
@@ -710,7 +687,7 @@ const Workers: FC = () => {
               </Stack>
             </>
           )}
-        </Paper>
+        </SectionCard>
 
         <WorkerRetirement commands={installCommands} />
       </Stack>

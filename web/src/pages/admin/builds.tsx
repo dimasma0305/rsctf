@@ -1,8 +1,6 @@
 import {
   ActionIcon,
-  Alert,
   Skeleton,
-  TextInput,
   UnstyledButton,
   Anchor,
   Badge,
@@ -34,7 +32,6 @@ import {
   mdiContentCopy,
   mdiDatabaseOutline,
   mdiDeleteOutline,
-  mdiMagnify,
   mdiImageBrokenVariant,
   mdiRefresh,
   mdiTextBoxOutline,
@@ -58,6 +55,8 @@ import {
   formatBuildDuration,
   matchesBuildQuery,
 } from '@Components/admin/builds/buildPresentation'
+import { SearchInput } from '@Components/ui/SearchInput'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { refreshAdminBuildImageViews } from '@Utils/AdminBuildImages'
 import { createOperationId, startControlJob, waitForControlJob } from '@Utils/ControlJobs'
 import { showErrorMsg } from '@Utils/Shared'
@@ -403,21 +402,19 @@ const Builds: FC = () => {
             <Tabs.Panel value="log" pt="md" className={classes.panel}>
               <Stack gap="lg">
                 <Group justify="space-between" gap="sm" wrap="wrap" className={ops.toolbar}>
-                  <TextInput
+                  <SearchInput
+                    visibleLabel
                     className={ops.search}
                     label={t('admin.operations.search_builds')}
                     placeholder={t('admin.operations.search_placeholder')}
-                    leftSection={<Icon path={mdiMagnify} size={0.8} aria-hidden="true" />}
                     value={search}
-                    onChange={(event) => {
-                      setSearch(event.currentTarget.value)
+                    onChange={(value) => {
+                      setSearch(value)
                       setPage(1)
                     }}
                   />
                   {selected.size > 0 && (
                     <Button
-                      size="sm"
-                      variant="filled"
                       color="red"
                       leftSection={<Icon path={mdiDeleteOutline} size={0.9} />}
                       onClick={onBulkDelete}
@@ -427,7 +424,6 @@ const Builds: FC = () => {
                     </Button>
                   )}
                   <Button
-                    size="sm"
                     variant="default"
                     color="red"
                     leftSection={<Icon path={mdiTrashCanOutline} size={0.9} />}
@@ -489,11 +485,15 @@ const Builds: FC = () => {
                     {t('admin.content.builds.in_progress_title')}
                   </Title>
                   {inProgressQuery.error ? (
-                    <Alert color="orange" role="alert" title={t('admin.operations.activity_error')}>
-                      <Button size="xs" variant="default" onClick={() => void mutateInProgress()}>
-                        {t('admin.operations.retry')}
-                      </Button>
-                    </Alert>
+                    <StatusAlert
+                      tone="warning"
+                      title={t('admin.operations.activity_error')}
+                      action={
+                        <Button size="xs" variant="default" onClick={() => void mutateInProgress()}>
+                          {t('admin.operations.retry')}
+                        </Button>
+                      }
+                    />
                   ) : !inProgress ? (
                     <Skeleton h={48} animate={false} role="status" aria-label={t('admin.operations.loading')} />
                   ) : inProgress.length === 0 ? (
@@ -549,14 +549,17 @@ const Builds: FC = () => {
                   </Text>
                 </Group>
                 {historyError && (
-                  <Alert color={history ? 'orange' : 'red'} role="alert" title={t('admin.operations.history_error')}>
-                    <Text size="sm" mb="sm">
-                      {t(history ? 'admin.operations.stale_history' : 'admin.operations.retry_hint')}
-                    </Text>
-                    <Button size="xs" variant="default" onClick={() => void mutateHistory()}>
-                      {t('admin.operations.retry')}
-                    </Button>
-                  </Alert>
+                  <StatusAlert
+                    tone={history ? 'warning' : 'error'}
+                    title={t('admin.operations.history_error')}
+                    action={
+                      <Button size="xs" variant="default" onClick={() => void mutateHistory()}>
+                        {t('admin.operations.retry')}
+                      </Button>
+                    }
+                  >
+                    {t(history ? 'admin.operations.stale_history' : 'admin.operations.retry_hint')}
+                  </StatusAlert>
                 )}
                 {!history ? (
                   !historyError && (
@@ -583,7 +586,6 @@ const Builds: FC = () => {
                       </Title>
                       <Text c="dimmed">{t('admin.content.builds.no_match', 'No builds match this filter.')}</Text>
                       <Button
-                        size="sm"
                         variant="default"
                         onClick={() => {
                           setStatusFilter('')
@@ -775,7 +777,6 @@ const Builds: FC = () => {
                                     <Group gap={4} wrap="nowrap" justify="flex-end">
                                       <Tooltip label={t('admin.button.builds.view_log')}>
                                         <ActionIcon
-                                          variant="subtle"
                                           disabled={!b.logTail && !b.errorMessage && !b.imageRef}
                                           aria-label={t('admin.button.builds.view_log')}
                                           onClick={() => setLogRow(b)}
@@ -786,7 +787,6 @@ const Builds: FC = () => {
                                       {(b.status === 'Failed' || b.status === 'MissingDockerfile') && (
                                         <Tooltip label={t('admin.button.builds.reenqueue')}>
                                           <ActionIcon
-                                            variant="subtle"
                                             color="blue"
                                             disabled={busy}
                                             aria-label={t('admin.button.builds.reenqueue')}
@@ -798,7 +798,6 @@ const Builds: FC = () => {
                                       )}
                                       <Tooltip label={t('admin.button.builds.delete')}>
                                         <ActionIcon
-                                          variant="subtle"
                                           color="red"
                                           disabled={busy}
                                           aria-label={t('admin.button.builds.delete')}
@@ -884,7 +883,6 @@ const Builds: FC = () => {
               <Stack gap="md">
                 <Group justify="flex-end">
                   <Button
-                    size="sm"
                     variant="default"
                     color="orange"
                     leftSection={<Icon path={mdiImageBrokenVariant} size={0.9} />}
@@ -934,7 +932,6 @@ const Builds: FC = () => {
                 {formatBuildDuration(logRow.durationMs)}
               </Badge>
               <Button
-                size="sm"
                 variant="default"
                 ml="auto"
                 leftSection={<Icon path={clipboard.copied ? mdiCheck : mdiContentCopy} size={0.8} />}
@@ -957,8 +954,7 @@ const Builds: FC = () => {
                 <CopyButton value={logRow.imageRef} timeout={1500}>
                   {({ copied, copy }) => (
                     <ActionIcon
-                      variant="subtle"
-                      size="sm"
+                      size="md"
                       color={copied ? 'teal' : 'gray'}
                       aria-label={copied ? t('admin.button.builds.copied') : t('admin.button.builds.copy')}
                       onClick={copy}

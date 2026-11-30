@@ -33,6 +33,7 @@ import { useGame } from '@Hooks/useGame'
 import { usePageTitle } from '@Hooks/usePageTitle'
 import type { AdScoreboardModel, DetailedGameInfoModel } from '@Api'
 import workspace from '@Styles/GameWorkspace.module.css'
+import glassSoundUrl from '../../../lib/audio/first-blood-glass.mp3?url'
 import { buildArenaCountries, CATEGORY_COLOR, isJeopardyCountry } from './arenaCountries'
 import arenaEffects from './arenaEffects.css?inline'
 import { fractureGlass, fractureMotionCss } from './arenaFracture'
@@ -40,12 +41,11 @@ import { createArenaGlobe } from './arenaGlobe'
 import { createArenaInspector } from './arenaInspector'
 import type { JeopCategory } from './arenaJeopardy'
 import { arenaTeamInitials, arenaTeamLabel, arenaTeamPosition, initialArenaRanking } from './arenaPresentation'
+import { milestoneIcon, milestoneKinds, previewPanel, type MilestoneKind } from './arenaPreview'
 import { createArenaSpace } from './arenaSpace'
 import { createArenaTheater } from './arenaTheater'
 import arenaTheme from './arenaTheme.css?inline'
 import { createSoundEngine } from './audio'
-import glassSoundUrl from '../../../lib/audio/first-blood-glass.mp3?url'
-import { milestoneIcon, milestoneKinds, previewPanel, type MilestoneKind } from './arenaPreview'
 import { createFxRenderer } from './fxRenderer'
 import { createFzRenderer } from './fzRenderer'
 import { KothDirector, statusFromCheck, type CaptureResult } from './kothCapture'
@@ -81,6 +81,7 @@ const ARENA_BODY = `
       <button class="btn ghost" id="speedBtn" aria-pressed="false">Speed 1×</button>
       <button class="btn ghost" id="soundBtn" aria-pressed="false">Sound off</button>
       <button class="btn ghost on" id="motionBtn" aria-pressed="true">Motion on</button>
+      <button class="btn ghost on" id="alertStyleBtn" aria-pressed="true" title="Show first-blood alerts full screen or as a corner card">Alerts: full screen</button>
       <a class="btn" id="arenaModeLink"></a>
     </div>
     </div>
@@ -234,7 +235,23 @@ function runArena(
     if (!killed && game?.id === Number(gameId)) onGame(game)
   }
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
-  let motionRequested = true
+  // Spectator display choices persist per browser; they never affect scoring or other viewers.
+  const readArenaPref = (key: string) => {
+    try {
+      return window.localStorage.getItem(key)
+    } catch {
+      return null
+    }
+  }
+  const writeArenaPref = (key: string, value: string) => {
+    try {
+      window.localStorage.setItem(key, value)
+    } catch {
+      /* storage unavailable: keep the in-memory choice */
+    }
+  }
+  let motionRequested = readArenaPref('rsctf-arena-motion') !== 'off'
+  let fullScreenAlerts = readArenaPref('rsctf-arena-alerts') !== 'corner'
   let motionEnabled = !motionQuery.matches
   root.host.setAttribute('data-motion', motionEnabled ? 'on' : 'off')
   const timers: number[] = []
@@ -1111,13 +1128,21 @@ function runArena(
     updatePreviewControls()
   }
 
-  function showMilestone(kind: MilestoneKind, team: any, result: string, challenge: string, target: any, onImpact: () => void) {
+  function showMilestone(
+    kind: MilestoneKind,
+    team: any,
+    result: string,
+    challenge: string,
+    target: any,
+    onImpact: () => void
+  ) {
     clearMilestone()
     const generation = alertGeneration
     const event = milestoneKinds[kind]
     const card: HTMLElement = $('fbOverlay')
     card.style.setProperty('--event-color', event.accent)
-    card.classList.toggle('first-blood', kind !== 'koth')
+    // "Corner" keeps the compact card the KotH milestone already uses instead of a full-screen takeover.
+    card.classList.toggle('first-blood', kind !== 'koth' && fullScreenAlerts)
     $('fbMode').textContent = event.mode
     $('fbTitle').textContent = event.title
     $('fbIcon').innerHTML = milestoneIcon(kind)
@@ -1126,7 +1151,7 @@ function runArena(
     cinema = true
     card.hidden = false
     card.showPopover?.()
-    if (kind !== 'koth' && motionEnabled) {
+    if (kind !== 'koth' && fullScreenAlerts && motionEnabled) {
       for (const animation of card.getAnimations({ subtree: true })) animation.currentTime = 0
     }
     updatePreviewControls()
@@ -1142,11 +1167,15 @@ function runArena(
         stopMilestoneSound = snd.sfxFirstCrown()
       }, 800)
     }
-    ownedTimeout(() => { if (generation === alertGeneration) clearMilestone() }, 5000)
+    ownedTimeout(() => {
+      if (generation === alertGeneration) clearMilestone()
+    }, 5000)
   }
 
   function fbAd(team: any, defender: any, challenge: string, onImpact: () => void) {
-    const result = defender ? `${team.name} captured a flag from ${defender.name}.` : `${team.name} captured the first flag.`
+    const result = defender
+      ? `${team.name} captured a flag from ${defender.name}.`
+      : `${team.name} captured the first flag.`
     showMilestone('ad', team, result, challenge, defender, onImpact)
   }
 
@@ -2255,7 +2284,7 @@ function runArena(
   // to showcase first blood on demand.
   function evFlag(target?: (typeof TEAMS)[number]) {
     if (!SERVICES.length) return
-    const atkr = pick(target ? TEAMS.filter(t => t !== target) : TEAMS)
+    const atkr = pick(target ? TEAMS.filter((t) => t !== target) : TEAMS)
     let vic = target || pick(TEAMS)
     let g = 0
     while (vic === atkr && g++ < 10) vic = pick(TEAMS)
@@ -2569,7 +2598,7 @@ function runArena(
 
   $('impactBtn').onclick = () => {
     if (!preview || frozen || matchOver || cinema || !cfgAd || TEAMS.length < 2) return
-    const target = TEAMS.find(t => t.id === selectedTeamId) || TEAMS.find(t => t.globeVisible) || TEAMS[0]
+    const target = TEAMS.find((t) => t.id === selectedTeamId) || TEAMS.find((t) => t.globeVisible) || TEAMS[0]
     jeop.focusTeam(target.id)
     evFlag(target)
   }
@@ -2579,7 +2608,7 @@ function runArena(
     fbAdBtn.onclick = () => {
       if (!preview || frozen || matchOver || !cfgAd || TEAMS.length < 2) return
       const a = pick(TEAMS)
-      const v = pick(TEAMS.filter(t => t !== a))
+      const v = pick(TEAMS.filter((t) => t !== a))
       const svc = pick(v.svc)
       fbAd(a, v, svc && svc.name ? svc.name : 'a challenge', () => {
         if (!frozen && !matchOver) jeop.impactTeam(a.id, v.id)
@@ -2679,8 +2708,22 @@ function runArena(
   }
   motionBtn.onclick = () => {
     motionRequested = !motionRequested
+    writeArenaPref('rsctf-arena-motion', motionRequested ? 'on' : 'off')
     applyMotion()
   }
+
+  const alertStyleBtn: HTMLButtonElement = $('alertStyleBtn')
+  const applyAlertStyle = () => {
+    alertStyleBtn.textContent = fullScreenAlerts ? 'Alerts: full screen' : 'Alerts: corner'
+    alertStyleBtn.setAttribute('aria-pressed', String(fullScreenAlerts))
+    alertStyleBtn.classList.toggle('on', fullScreenAlerts)
+  }
+  alertStyleBtn.onclick = () => {
+    fullScreenAlerts = !fullScreenAlerts
+    writeArenaPref('rsctf-arena-alerts', fullScreenAlerts ? 'full' : 'corner')
+    applyAlertStyle()
+  }
+  applyAlertStyle()
   motionQuery.addEventListener('change', applyMotion)
   applyMotion()
 

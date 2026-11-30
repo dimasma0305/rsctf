@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Loader, PasswordInput, Text, TextInput } from '@mantine/core'
+import { Anchor, Button, PasswordInput, Text, TextInput } from '@mantine/core'
 import { useDisclosure, useInputState } from '@mantine/hooks'
 import { hideNotification, showNotification, updateNotification } from '@mantine/notifications'
 import { mdiCheck, mdiClose } from '@mdi/js'
@@ -7,11 +7,13 @@ import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { AccountView } from '@Components/AccountView'
-import { InvitationNotice } from '@Components/InvitationNotice'
 import { Captcha, useCaptchaRef } from '@Components/Captcha'
+import { InvitationNotice } from '@Components/InvitationNotice'
 import { OAuthButtons } from '@Components/OAuthButtons'
 import { StrengthPasswordInput } from '@Components/StrengthPasswordInput'
 import { TermsOfService } from '@Components/TermsOfService'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { accountPath, accountReturnPath } from '@Utils/AccountNavigation'
 import { completeSignIn } from '@Utils/CompleteSignIn'
 import { encryptApiData } from '@Utils/Crypto'
@@ -236,14 +238,19 @@ const Register: FC = () => {
         )}
       >
         {configLoading ? (
-          <Loader role="status" aria-label={t('common.content.loading', 'Loading')} />
+          <LoadingState label={t('common.content.loading', 'Loading')} />
         ) : (
-          <Alert role="alert" color="red" title={t('account.registration.policy_error_title')}>
+          <StatusAlert
+            tone="error"
+            title={t('account.registration.policy_error_title')}
+            action={
+              <Button type="button" onClick={() => void reloadConfig()}>
+                {t('common.button.retry', 'Retry')}
+              </Button>
+            }
+          >
             <Text size="sm">{t('account.registration.policy_error')}</Text>
-            <Button type="button" mt="sm" onClick={() => void reloadConfig()}>
-              {t('common.button.retry', 'Retry')}
-            </Button>
-          </Alert>
+          </StatusAlert>
         )}
         <Anchor component={Link} to={accountPath('/account/login', from)}>
           {t('account.anchor.login')}
@@ -272,11 +279,11 @@ const Register: FC = () => {
     const providerAvailable = Boolean(config.enableGoogleAuth || config.enableDiscordAuth)
     return (
       <AccountView title={t('account.title.register')} description={t('account.oauth.registration_only_description')}>
-        <Alert color={providerAvailable ? 'blue' : 'red'}>
+        <StatusAlert tone={providerAvailable ? 'info' : 'error'}>
           <Text size="sm">
             {t(providerAvailable ? 'account.oauth.registration_only_notice' : 'account.oauth.registration_unavailable')}
           </Text>
-        </Alert>
+        </StatusAlert>
         {providerAvailable && <OAuthButtons />}
         <Anchor fz="xs" className={misc.alignSelfEnd} component={Link} to={accountPath('/account/login', from)}>
           {t('account.anchor.login')}

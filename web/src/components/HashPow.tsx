@@ -87,7 +87,8 @@ export const usePowChallenge = () => {
         !challenge.difficulty ||
         !challenge.expiresAt ||
         challenge.expiresAt <= Date.now() + 1_000
-      ) throw new Error('Invalid or expired proof-of-work challenge')
+      )
+        throw new Error('Invalid or expired proof-of-work challenge')
       fetchRef.current = null
       setChall(challenge)
       setPending(false)
@@ -198,7 +199,7 @@ export const HashPow = forwardRef<CaptchaInstance, InputBaseProps>((props, ref) 
         nonce={result?.nonce}
       />
       {error && !pending && (
-        <Button mt="xs" size="xs" variant="light" onClick={() => void mutate()}>
+        <Button mt="xs" size="xs" variant="default" onClick={() => void mutate()}>
           {t('account.button.retry_captcha', 'Retry challenge')}
         </Button>
       )}

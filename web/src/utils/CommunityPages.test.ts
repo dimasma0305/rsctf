@@ -16,7 +16,7 @@ test('posts retain the requested page until its server total has arrived', () =>
 
 test('posts have distinct loading, retry and empty states without blocking the navigation', () => {
   assert.match(posts, /!postPage && !error/)
-  assert.match(posts, /role="alert"/)
+  assert.match(posts, /<StatusAlert\s+tone="error"/)
   assert.match(posts, /onClick=\{\(\) => void mutate\(\)\}/)
   assert.match(posts, /data-posts-loading/)
   assert.match(posts, /animate=\{false\}/)

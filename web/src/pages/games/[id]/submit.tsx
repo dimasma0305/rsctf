@@ -1,8 +1,7 @@
-import { Accordion, Alert, Badge, Button, Code, Group, Paper, Stack, Text, Title, useMantineTheme } from '@mantine/core'
+import { Accordion, Badge, Button, Code, Group, Paper, Stack, Text, Title, useMantineTheme } from '@mantine/core'
 import { Dropzone } from '@mantine/dropzone'
 import { showNotification } from '@mantine/notifications'
 import {
-  mdiAlertCircleOutline,
   mdiCheck,
   mdiCheckCircleOutline,
   mdiCloseCircleOutline,
@@ -18,6 +17,8 @@ import { useParams } from 'react-router'
 import { WithGameTab } from '@Components/WithGameTab'
 import { GAME_PAGE_CONTENT_WIDTH, WithNavBar } from '@Components/WithNavbar'
 import { WithRole } from '@Components/WithRole'
+import { SectionCard } from '@Components/ui/SectionCard'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { HunamizeSize, showErrorMsg } from '@Utils/Shared'
 import {
   buildAttackDefenseTemplate,
@@ -163,13 +164,13 @@ const Submit: FC = () => {
             </Stack>
 
             {disabled ? (
-              <Alert color="orange" variant="light" icon={<Icon path={mdiAlertCircleOutline} size={1} />}>
+              <StatusAlert tone="warning" variant="light">
                 {t('game.submit.disabled_notice')}
-              </Alert>
+              </StatusAlert>
             ) : (
-              <Alert color="blue" variant="light" icon={<Icon path={mdiAlertCircleOutline} size={1} />}>
+              <StatusAlert tone="info" variant="light">
                 {t('game.submit.review_notice')}
-              </Alert>
+              </StatusAlert>
             )}
 
             {!disabled && (
@@ -445,7 +446,6 @@ ad:
                 )}
 
                 <Button
-                  size="md"
                   leftSection={<Icon path={mdiUpload} size={1} />}
                   loading={busy}
                   disabled={!file}
@@ -457,9 +457,8 @@ ad:
             </Paper>
 
             {result && (
-              <Paper p="md" withBorder>
+              <SectionCard title={t('game.submit.result')} order={5}>
                 <Stack gap="xs">
-                  <Title order={5}>{t('game.submit.result')}</Title>
                   <Group gap="md">
                     <Badge color="teal" variant="light">
                       +{result.imported}
@@ -484,7 +483,7 @@ ad:
                     </Stack>
                   )}
                 </Stack>
-              </Paper>
+              </SectionCard>
             )}
           </Stack>
         </WithGameTab>

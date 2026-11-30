@@ -1,5 +1,4 @@
 import {
-  Alert,
   Badge,
   Button,
   Code,
@@ -16,10 +15,11 @@ import {
   useComputedColorScheme,
 } from '@mantine/core'
 import { modals } from '@mantine/modals'
-import { mdiAlertCircleOutline, mdiDeleteOutline, mdiPencilOutline, mdiPlus } from '@mdi/js'
+import { mdiDeleteOutline, mdiPencilOutline, mdiPlus } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, FormEvent, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import {
   AI_CHAT_PROVIDER_LABEL_MAX_LENGTH,
   AI_CHAT_PROVIDER_PATTERN_MAX_LENGTH,
@@ -158,10 +158,10 @@ export const AiChatProvidersSettings: FC = () => {
             'Wrap alternatives in a group such as (?:a|b); a top-level | would match other sites.'
           )
         : patternReason === 'syntax'
-        ? t('admin.content.settings.ai_links.pattern_syntax', 'The pattern is not a valid regular expression.')
-        : patternReason
-          ? t('admin.content.settings.ai_links.pattern_length', 'Enter a pattern of 1–512 characters.')
-          : null
+          ? t('admin.content.settings.ai_links.pattern_syntax', 'The pattern is not a valid regular expression.')
+          : patternReason
+            ? t('admin.content.settings.ai_links.pattern_length', 'Enter a pattern of 1–512 characters.')
+            : null
   const formValid = !keyError && !labelError && !patternError && !atCustomLimit
 
   const onSubmitForm = async (event: FormEvent) => {
@@ -267,7 +267,7 @@ export const AiChatProvidersSettings: FC = () => {
         {!provider.builtin && (
           <Group gap="xs" justify="flex-end">
             <Button
-              size="compact-sm"
+              size="xs"
               variant="default"
               disabled={pending !== null}
               leftSection={<Icon path={mdiPencilOutline} size={0.7} aria-hidden="true" />}
@@ -282,8 +282,8 @@ export const AiChatProvidersSettings: FC = () => {
               {t('admin.content.settings.ai_links.edit', 'Edit')}
             </Button>
             <Button
-              size="compact-sm"
-              variant="light"
+              size="xs"
+              variant="subtle"
               color="red"
               disabled={pending !== null}
               loading={pending === provider.key}
@@ -314,14 +314,14 @@ export const AiChatProvidersSettings: FC = () => {
       </Text>
       <Divider />
       {error && !data && (
-        <Alert color="red" icon={<Icon path={mdiAlertCircleOutline} size={0.9} />}>
+        <StatusAlert tone="error">
           <Group justify="space-between" gap="sm">
             <Text size="sm">{tryGetErrorMsg(error, t)}</Text>
-            <Button size="compact-sm" variant="default" onClick={() => void mutate()}>
+            <Button size="xs" variant="default" onClick={() => void mutate()}>
               {t('common.button.retry', 'Retry')}
             </Button>
           </Group>
-        </Alert>
+        </StatusAlert>
       )}
 
       <Title order={3} size="h4">

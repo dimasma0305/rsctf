@@ -1,5 +1,4 @@
 import {
-  Alert,
   Badge,
   Button,
   Code,
@@ -15,10 +14,11 @@ import {
   Title,
 } from '@mantine/core'
 import { modals } from '@mantine/modals'
-import { mdiAlertCircleOutline, mdiDeleteOutline, mdiPencilOutline, mdiPlus } from '@mdi/js'
+import { mdiDeleteOutline, mdiPencilOutline, mdiPlus } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, FormEvent, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import {
   AGENT_SIGNATURE_LABEL_MAX_LENGTH,
   AGENT_SIGNATURE_PATTERN_MAX_LENGTH,
@@ -216,7 +216,7 @@ export const AgentSignaturesSettings: FC = () => {
         {!signature.builtin && (
           <Group gap="xs" justify="flex-end">
             <Button
-              size="compact-sm"
+              size="xs"
               variant="default"
               disabled={pending !== null}
               leftSection={<Icon path={mdiPencilOutline} size={0.7} aria-hidden="true" />}
@@ -236,8 +236,8 @@ export const AgentSignaturesSettings: FC = () => {
               {t('admin.content.settings.agent_signatures.edit', 'Edit')}
             </Button>
             <Button
-              size="compact-sm"
-              variant="light"
+              size="xs"
+              variant="subtle"
               color="red"
               disabled={pending !== null}
               loading={pending === signature.key}
@@ -273,14 +273,14 @@ export const AgentSignaturesSettings: FC = () => {
       </Text>
       <Divider />
       {error && !data && (
-        <Alert color="red" icon={<Icon path={mdiAlertCircleOutline} size={0.9} aria-hidden="true" />}>
+        <StatusAlert tone="error">
           <Group justify="space-between" gap="sm">
             <Text size="sm">{tryGetErrorMsg(error, t)}</Text>
-            <Button size="compact-sm" variant="default" onClick={() => void mutate()}>
+            <Button size="xs" variant="default" onClick={() => void mutate()}>
               {t('common.button.retry', 'Retry')}
             </Button>
           </Group>
-        </Alert>
+        </StatusAlert>
       )}
 
       <Title order={3} size="h4">

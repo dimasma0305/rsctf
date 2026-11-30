@@ -48,8 +48,8 @@ import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router'
 import { IconTabs } from '@Components/IconTabs'
-import { SwitchLabel } from '@Components/admin/SwitchLabel'
 import { AdPatchActivitySetting } from '@Components/admin/AdPatchActivitySetting'
+import { SwitchLabel } from '@Components/admin/SwitchLabel'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
 import { requireApiCollection } from '@Utils/ApiCollection'
 import { downloadBlob } from '@Utils/ApiHelper'
@@ -822,7 +822,7 @@ const GameInfoEdit: FC = () => {
             disabled={disabled}
             color="red"
             leftSection={<Icon path={mdiDeleteOutline} size={1} />}
-            variant="outline"
+            variant="subtle"
             onClick={() =>
               modals.openConfirmModal({
                 title: t('admin.button.games.delete'),
@@ -838,7 +838,7 @@ const GameInfoEdit: FC = () => {
             leftSection={<Icon path={mdiDownload} size={1} />}
             disabled={disabled}
             onClick={onExportGame}
-            variant="outline"
+            variant="default"
           >
             {t('admin.button.games.export')}
           </Button>
@@ -846,7 +846,7 @@ const GameInfoEdit: FC = () => {
             leftSection={<Icon path={mdiDatabaseExportOutline} size={1} />}
             disabled={disabled}
             onClick={onExportGameData}
-            variant="outline"
+            variant="default"
           >
             {t('admin.button.games.export_data')}
           </Button>
@@ -927,7 +927,7 @@ const GameInfoEdit: FC = () => {
                   rightSectionWidth={48}
                   rightSection={
                     <ActionIcon
-                      size={44}
+                      size="xl"
                       disabled={disabled}
                       aria-label={t('admin.content.games.info.invite_code.generate', 'Generate invite code')}
                       onClick={() => game && setGame({ ...game, inviteCode: randomInviteCode() })}
@@ -1086,7 +1086,6 @@ const GameInfoEdit: FC = () => {
                     />
                     <Button
                       color="red"
-                      variant="filled"
                       disabled={disabled || !gameSource?.hidden || purgeConfirmation !== gameSource?.title}
                       onClick={() =>
                         modals.openConfirmModal({
@@ -1566,7 +1565,7 @@ const GameInfoEdit: FC = () => {
                     </Text>
                   </Stack>
                   <Button
-                    variant="outline"
+                    variant="default"
                     loading={generatingVariants}
                     disabled={disabled || generatingVariants}
                     onClick={onGenerateVariants}
@@ -1588,7 +1587,7 @@ const GameInfoEdit: FC = () => {
                       </Text>
                     </Stack>
                     <Button
-                      variant="outline"
+                      variant="default"
                       loading={eventSecurityAction === 'derive'}
                       disabled={disabled || eventSecurityAction !== null}
                       onClick={onDeriveFindings}
@@ -1615,7 +1614,7 @@ const GameInfoEdit: FC = () => {
                     </SimpleGrid>
                     <Button
                       color="orange"
-                      variant="outline"
+                      variant="subtle"
                       loading={eventSecurityAction === 'override'}
                       disabled={disabled || eventSecurityAction !== null}
                       onClick={onCreateVpnOverride}
@@ -1639,7 +1638,7 @@ const GameInfoEdit: FC = () => {
                           <Button
                             size="xs"
                             color="red"
-                            variant="outline"
+                            variant="subtle"
                             loading={eventSecurityAction === `revoke:${item.id}`}
                             disabled={disabled || eventSecurityAction !== null}
                             onClick={() => onRevokeVpnOverride(item.id)}
@@ -1670,7 +1669,7 @@ const GameInfoEdit: FC = () => {
                     />
                     <Button
                       color="red"
-                      variant="outline"
+                      variant="subtle"
                       loading={eventSecurityAction === 'purge'}
                       disabled={disabled || eventSecurityAction !== null}
                       onClick={() =>
@@ -1785,8 +1784,6 @@ const GameInfoEdit: FC = () => {
               </Text>
             </Group>
             <Button
-              size="md"
-              variant="filled"
               leftSection={<Icon path={disabled ? mdiDotsHorizontal : mdiContentSaveOutline} size={0.9} />}
               disabled={disabled || !dirty || timeRangeInvalid || vpnPolicyReasonInvalid}
               onClick={onUpdateInfo}

@@ -1,4 +1,4 @@
-import { Center, Loader, MantineProvider } from '@mantine/core'
+import { MantineProvider } from '@mantine/core'
 import { DatesProvider } from '@mantine/dates'
 import { emotionTransform, MantineEmotionProvider } from '@mantine/emotion'
 import { ModalsProvider } from '@mantine/modals'
@@ -14,6 +14,7 @@ import { ErrorFallback } from '@Components/ErrorFallback'
 import { RoutePrefetcher } from '@Components/RoutePrefetcher'
 import { WsrxProvider } from '@Components/WsrxProvider'
 import { PlayerGuideProvider } from '@Components/guide/PlayerGuide'
+import { LoadingState } from '@Components/ui/LoadingState'
 import { shouldRedirectOnUnauthorized } from '@Utils/AuthState'
 import { boundedCacheMiddleware } from '@Utils/BoundedCacheMiddleware'
 import { localCacheProvider } from '@Utils/Cache'
@@ -150,9 +151,7 @@ const ThemedApp: FC = () => {
                     <RouteAccessibility />
                     <Suspense
                       fallback={
-                        <Center h="100vh" w="100vw" role="status" aria-live="polite">
-                          <Loader aria-label={t('common.content.loading', 'Loading')} />
-                        </Center>
+                        <LoadingState variant="page" height="100vh" label={t('common.content.loading', 'Loading')} />
                       }
                     >
                       <RoutedContent />

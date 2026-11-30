@@ -242,7 +242,7 @@ const Games: FC = () => {
                     className={uploadClasses.button}
                     disabled={disabled}
                     color={progress !== 0 ? 'cyan' : theme.primaryColor}
-                    variant="outline"
+                    variant="subtle"
                     h={44}
                     w={isNarrow ? '100%' : undefined}
                   >
@@ -268,7 +268,7 @@ const Games: FC = () => {
                     className={uploadClasses.button}
                     disabled={disabled}
                     color={dataProgress !== 0 ? 'cyan' : theme.primaryColor}
-                    variant="outline"
+                    variant="subtle"
                     h={44}
                     w={isNarrow ? '100%' : undefined}
                   >
@@ -304,7 +304,7 @@ const Games: FC = () => {
             </Text>
             <Group role="group" gap="xs" wrap="nowrap" aria-label={t('common.pagination.label', 'Pagination')}>
               <ActionIcon
-                size={44}
+                size="xl"
                 disabled={page <= 1}
                 aria-label={t('common.pagination.previous', 'Previous page')}
                 onClick={() => setPage(page - 1)}
@@ -315,7 +315,7 @@ const Games: FC = () => {
                 {page}
               </Text>
               <ActionIcon
-                size={44}
+                size="xl"
                 disabled={page * ITEM_COUNT_PER_PAGE >= total}
                 aria-label={t('common.pagination.next', 'Next page')}
                 onClick={() => setPage(page + 1)}
@@ -410,7 +410,6 @@ const Games: FC = () => {
                           <Group justify="right" gap="xs">
                             {user?.role === Role.Admin && (
                               <ActionIcon
-                                variant="subtle"
                                 color="cyan"
                                 aria-label={t('admin.button.games.clone', 'Clone {{name}}', { name: game.title })}
                                 onClick={() => setCloneTarget(game)}
@@ -540,7 +539,7 @@ const Games: FC = () => {
                     {user?.role === Role.Admin && (
                       <Button
                         h={44}
-                        variant="light"
+                        variant="subtle"
                         color="cyan"
                         leftSection={<Icon path={mdiContentDuplicate} size={0.85} />}
                         aria-label={t('admin.button.games.clone', 'Clone {{name}}', { name: gameTitle })}

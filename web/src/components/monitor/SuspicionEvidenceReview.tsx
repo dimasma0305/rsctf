@@ -1,6 +1,8 @@
-import { Alert, Badge, Box, Button, Card, Divider, Group, Loader, Stack, Table, Text } from '@mantine/core'
+import { Badge, Box, Button, Card, Divider, Group, Stack, Table, Text } from '@mantine/core'
 import { useCallback, type FC } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { useChallengePolling } from '@Hooks/useChallengePolling'
 import api from '@Api'
 
@@ -45,30 +47,32 @@ export const SuspicionEvidenceReviewPanel: FC<SuspicionEvidenceReviewProps> = ({
 
   if (isLoading && !data) {
     return (
-      <Group justify="center" py="lg" role="status">
-        <Loader size="sm" />
-        <Text size="sm" c="dimmed">
-          {t('game.cheat_analysis.evidence_loading', 'Loading immutable evidence sources…')}
-        </Text>
-      </Group>
+      <LoadingState
+        variant="inline"
+        showLabel
+        label={t('game.cheat_analysis.evidence_loading', 'Loading immutable evidence sources…')}
+      />
     )
   }
 
   if (error || !data) {
     return (
-      <Alert color="red" title={t('game.cheat_analysis.evidence_load_failed', 'Evidence could not be loaded')}>
-        <Stack gap="xs">
-          <Text size="sm">
-            {t(
-              'game.cheat_analysis.evidence_load_failed_detail',
-              'The score row is not enough to support an administrative decision. Retry the source review.'
-            )}
-          </Text>
-          <Button size="xs" variant="outline" color="red" w="fit-content" onClick={() => void mutate()}>
+      <StatusAlert
+        tone="error"
+        title={t('game.cheat_analysis.evidence_load_failed', 'Evidence could not be loaded')}
+        action={
+          <Button size="xs" variant="subtle" color="red" w="fit-content" onClick={() => void mutate()}>
             {t('common.action.retry', 'Retry')}
           </Button>
-        </Stack>
-      </Alert>
+        }
+      >
+        <Text size="sm">
+          {t(
+            'game.cheat_analysis.evidence_load_failed_detail',
+            'The score row is not enough to support an administrative decision. Retry the source review.'
+          )}
+        </Text>
+      </StatusAlert>
     )
   }
 
@@ -109,14 +113,14 @@ export const SuspicionEvidenceReviewPanel: FC<SuspicionEvidenceReviewProps> = ({
             <Text size="xs" ff="monospace">
               {displayTime(data.observedAt)}
             </Text>
-            <Button size="compact-xs" variant="outline" color="gray" mt={4} onClick={downloadReview}>
+            <Button size="xs" variant="default" mt={4} onClick={downloadReview}>
               {t('game.cheat_analysis.download_evidence', 'Download evidence JSON')}
             </Button>
           </Stack>
         </Group>
 
-        <Alert
-          color={proofVerified ? 'green' : data.assessment === 'contextOnly' ? 'gray' : 'orange'}
+        <StatusAlert
+          tone={proofVerified ? 'success' : data.assessment === 'contextOnly' ? 'neutral' : 'warning'}
           title={
             proofVerified
               ? t('game.cheat_analysis.direct_proof_verified', 'Direct source verified')
@@ -124,7 +128,7 @@ export const SuspicionEvidenceReviewPanel: FC<SuspicionEvidenceReviewProps> = ({
           }
         >
           <Text size="sm">{data.explanation}</Text>
-        </Alert>
+        </StatusAlert>
 
         <Group gap="xl" align="flex-start" wrap="wrap">
           <Box>

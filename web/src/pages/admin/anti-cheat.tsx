@@ -1,5 +1,4 @@
 import {
-  Alert,
   Badge,
   Button,
   Center,
@@ -14,7 +13,7 @@ import {
   Title,
 } from '@mantine/core'
 import { showNotification } from '@mantine/notifications'
-import { mdiAlertCircle, mdiCheck, mdiRefresh, mdiShieldCheck } from '@mdi/js'
+import { mdiCheck, mdiRefresh, mdiShieldCheck } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
@@ -22,6 +21,7 @@ import { FC } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ActionIconWithConfirm } from '@Components/ActionIconWithConfirm'
 import { AdminPage } from '@Components/admin/AdminPage'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { antiCheatExemptionState } from '@Utils/AntiCheat'
 import { showErrorMsg } from '@Utils/Shared'
 import api, { AntiCheatBlockModel } from '@Api'
@@ -63,7 +63,7 @@ const AntiCheat: FC = () => {
             </Stack>
             <Button
               size="xs"
-              variant="outline"
+              variant="default"
               leftSection={<Icon path={mdiRefresh} size={0.7} aria-hidden />}
               onClick={() => void mutate()}
               loading={isValidating}
@@ -72,44 +72,38 @@ const AntiCheat: FC = () => {
             </Button>
           </Group>
 
-          <Alert color="blue" variant="light" icon={<Icon path={mdiAlertCircle} size={1} aria-hidden />}>
+          <StatusAlert tone="info" variant="light">
             {t(
               'admin.content.anti_cheat.probabilistic_note',
               'IP and browser-fingerprint matches are probabilistic signals, not proof of account sharing. Shared devices, privacy settings, proxies, and NAT can cause legitimate overlap.'
             )}
-          </Alert>
+          </StatusAlert>
 
           {error && blocks && (
-            <Alert
-              color="yellow"
-              role="alert"
-              icon={<Icon path={mdiAlertCircle} size={1} aria-hidden />}
+            <StatusAlert
+              tone="warning"
               title={t(
                 'admin.content.anti_cheat.refresh_failed_title',
                 'Refresh failed — showing the last conflict history'
               )}
             >
               {error.title ?? t('admin.content.anti_cheat.load_failed', 'The anti-cheat blocks could not be loaded.')}
-            </Alert>
+            </StatusAlert>
           )}
 
           {error && !blocks ? (
-            <Alert
-              color="red"
+            <StatusAlert
+              tone="error"
               variant="light"
-              icon={<Icon path={mdiAlertCircle} size={1} />}
               title={t('admin.content.anti_cheat.load_failed_title', 'Failed to load anti-cheat blocks')}
-            >
-              <Stack gap="sm" align="flex-start">
-                <Text size="sm">
-                  {error.title ??
-                    t('admin.content.anti_cheat.load_failed', 'The anti-cheat blocks could not be loaded.')}
-                </Text>
-                <Button size="xs" variant="outline" color="red" onClick={() => void mutate()}>
+              action={
+                <Button size="xs" variant="subtle" color="red" onClick={() => void mutate()}>
                   {t('admin.button.anti_cheat.retry', 'Retry')}
                 </Button>
-              </Stack>
-            </Alert>
+              }
+            >
+              {error.title ?? t('admin.content.anti_cheat.load_failed', 'The anti-cheat blocks could not be loaded.')}
+            </StatusAlert>
           ) : !blocks || blocks.length === 0 ? (
             <Center h="30vh" role="status">
               <Stack gap={0} align="center">

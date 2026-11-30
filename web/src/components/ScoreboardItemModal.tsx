@@ -213,8 +213,7 @@ export const ScoreboardItemModal: FC<ScoreboardItemModalProps> = (props) => {
               </Group>
               <Tooltip label={t('common.button.back', 'Back to team view')}>
                 <ActionIcon
-                  size={44}
-                  variant="subtle"
+                  size="xl"
                   color="blue"
                   aria-label={t('common.button.back', 'Back to team view')}
                   onClick={() => setSelectedUser(null)}

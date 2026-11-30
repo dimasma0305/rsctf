@@ -67,7 +67,7 @@ test('detail and solver diagnostics share one recovery owner and carry safe requ
 })
 
 test('solver-only failure remains secondary and typed failures do not collapse into one message', () => {
-  assert.match(shell, /solverError[\s\S]*color="yellow"/)
+  assert.match(shell, /solverError[\s\S]*tone="warning"/)
   // The typed Event-VPN copy lives in one shared helper so challenge polling
   // and attachment grants cannot drift apart.
   assert.match(modal, /isEventVpnAccessError\(error\)[\s\S]*eventVpnAccessErrorMessage\(error, t\)/)

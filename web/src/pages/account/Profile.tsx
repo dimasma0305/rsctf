@@ -1,5 +1,4 @@
 import {
-  Alert,
   Avatar,
   Box,
   Button,
@@ -28,6 +27,7 @@ import { PageHeader } from '@Components/PageHeader'
 import { PasswordChangeModal } from '@Components/PasswordChangeModal'
 import { WithNavBar } from '@Components/WithNavbar'
 import { StatsPanel } from '@Components/account/StatsPanel'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { BlobUploadOperation, retainBlobUploadOperation } from '@Utils/BlobUploadOperations'
 import { beginMailOperation, finishMailOperation, type MailOperationOwner } from '@Utils/MailOperation'
 import { profileFields, refreshedProfileDraft, sameProfile } from '@Utils/ProfileDraft'
@@ -317,9 +317,9 @@ const Profile: FC = () => {
         </SimpleGrid>
       </section>
       {saveError && (
-        <Alert color="red" role="alert" mx="lg" mb="md" title={t('account.profile_ui.save_failed')}>
+        <StatusAlert tone="error" mx="lg" mb="md" title={t('account.profile_ui.save_failed')}>
           {saveError}
-        </Alert>
+        </StatusAlert>
       )}
       <div className={classes.saveBar}>
         <Text role="status" aria-live="polite" className={classes.saveStatus}>
@@ -353,21 +353,26 @@ const Profile: FC = () => {
         />
         {!user ? (
           error ? (
-            <Alert role="alert" title={t('account.profile_ui.load_error')} mt="lg">
-              {profileErrorDisposition(error) === 'anonymous' ? (
-                <Button
-                  component={Link}
-                  to={`/account/login?from=${encodeURIComponent(location.pathname + location.search + location.hash)}`}
-                  mt="sm"
-                >
-                  {t('account.button.login')}
-                </Button>
-              ) : (
-                <Button variant="default" mt="sm" onClick={() => void mutate()}>
-                  {t('common.button.retry', 'Retry')}
-                </Button>
-              )}
-            </Alert>
+            <StatusAlert
+              tone={profileErrorDisposition(error) === 'anonymous' ? 'info' : 'error'}
+              role="alert"
+              title={t('account.profile_ui.load_error')}
+              mt="lg"
+              action={
+                profileErrorDisposition(error) === 'anonymous' ? (
+                  <Button
+                    component={Link}
+                    to={`/account/login?from=${encodeURIComponent(location.pathname + location.search + location.hash)}`}
+                  >
+                    {t('account.button.login')}
+                  </Button>
+                ) : (
+                  <Button variant="default" onClick={() => void mutate()}>
+                    {t('common.button.retry', 'Retry')}
+                  </Button>
+                )
+              }
+            />
           ) : (
             <Stack mt="lg" role="status" aria-label={t('account.profile_ui.loading')} data-profile-loading>
               <Skeleton h={120} animate={false} />

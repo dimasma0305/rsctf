@@ -1,6 +1,6 @@
-import { Alert, Button, Center, Divider, Group, ScrollArea, Stack, Text, Title } from '@mantine/core'
+import { Button, Center, Divider, Group, ScrollArea, Stack, Text, Title } from '@mantine/core'
 import { useElementSize, useLocalStorage } from '@mantine/hooks'
-import { mdiAlertCircleOutline, mdiCrown, mdiFlagOutline, mdiSwordCross, mdiVpn } from '@mdi/js'
+import { mdiCrown, mdiFlagOutline, mdiSwordCross, mdiVpn } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useCallback, useEffect, useState, useMemo, useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -22,6 +22,7 @@ import {
   sortChallenges,
   type ChallengeView,
 } from '@Components/competition/model'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { closeEventChallengeHash, eventChallengeHash } from '@Utils/ChallengeLinks'
 import { downloadEventVpnConfig } from '@Utils/EventVpnDownload'
 import { allowEventVpnReconnectRetry, isEventVpnAccessError } from '@Utils/EventVpnProof'
@@ -302,9 +303,9 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
   if (teamInfoError && !teamInfo) {
     return (
       <Center h={isCompact ? undefined : 'calc(100vh - 100px)'} w="100%" p="md">
-        <Alert
-          color={eventVpnDisconnected ? 'cyan' : 'red'}
-          icon={<Icon path={eventVpnDisconnected ? mdiVpn : mdiAlertCircleOutline} size={0.9} aria-hidden="true" />}
+        <StatusAlert
+          tone={eventVpnDisconnected ? 'info' : 'error'}
+          iconPath={eventVpnDisconnected ? mdiVpn : undefined}
           title={
             eventVpnDisconnected
               ? t('game.vpn.challenge_list_title', 'Connect to the event VPN to load challenges')
@@ -336,14 +337,14 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
                   {t('game.button.event_vpn', 'Download event VPN')}
                 </Button>
               )}
-              <Button fullWidth variant="outline" onClick={retryTeamInfo}>
+              <Button fullWidth variant="default" onClick={retryTeamInfo}>
                 {eventVpnDisconnected
                   ? t('challenge.vpn.retry', 'I’m connected — retry')
                   : t('common.button.retry', 'Retry')}
               </Button>
             </Stack>
           </Stack>
-        </Alert>
+        </StatusAlert>
       </Center>
     )
   }

@@ -1,5 +1,4 @@
 import {
-  Alert,
   Badge,
   Button,
   Code,
@@ -13,20 +12,14 @@ import {
   TextInput,
   Title,
 } from '@mantine/core'
-import {
-  mdiAlertCircleOutline,
-  mdiCheck,
-  mdiContentCopy,
-  mdiInformationOutline,
-  mdiPlus,
-  mdiTrashCanOutline,
-} from '@mdi/js'
+import { mdiCheck, mdiContentCopy, mdiPlus, mdiTrashCanOutline } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
 import { FC } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CopyCommand } from '@Components/admin/workers/CopyCommand'
 import { Enrollment, Worker, WorkerInstallCommands } from '@Components/admin/workers/types'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import classes from '@Styles/AdminWorkers.module.css'
 
 interface WorkerDialogsProps {
@@ -90,12 +83,12 @@ export const WorkerDialogs: FC<WorkerDialogsProps> = ({
             autoComplete="off"
             data-autofocus
           />
-          <Alert color="blue" icon={<Icon path={mdiInformationOutline} size={0.9} />}>
+          <StatusAlert tone="info">
             {t(
               'admin.workers.create.security',
               'The bootstrap is public, but only this one-time token can enroll the new worker.'
             )}
-          </Alert>
+          </StatusAlert>
           <Group justify="flex-end" className={classes.modalActions}>
             <Button variant="default" disabled={busy} onClick={onCloseCreate}>
               {t('common.button.cancel', 'Cancel')}
@@ -120,16 +113,15 @@ export const WorkerDialogs: FC<WorkerDialogsProps> = ({
         closeOnClickOutside={false}
       >
         <Stack gap="lg">
-          <Alert
-            color="orange"
-            icon={<Icon path={mdiAlertCircleOutline} size={0.95} />}
+          <StatusAlert
+            tone="warning"
             title={t('admin.workers.enrollment.dedicated_title', 'Dedicated challenge host required')}
           >
             {t(
               'admin.workers.enrollment.dedicated_description',
               'Do not enroll a daily-use computer or a machine containing unrelated secrets. The installer verifies the server and release before changing the host.'
             )}
-          </Alert>
+          </StatusAlert>
 
           <Paper withBorder p="md" className={classes.tokenPanel}>
             <Stack gap="sm">
@@ -151,7 +143,7 @@ export const WorkerDialogs: FC<WorkerDialogsProps> = ({
                 {({ copied, copy }) => (
                   <Button
                     color={copied ? 'teal' : 'orange'}
-                    variant="light"
+                    variant="subtle"
                     leftSection={<Icon path={copied ? mdiCheck : mdiContentCopy} size={0.8} />}
                     onClick={copy}
                   >
@@ -225,12 +217,12 @@ export const WorkerDialogs: FC<WorkerDialogsProps> = ({
         closeOnClickOutside={!busy}
       >
         <Stack gap="md">
-          <Alert color="red" icon={<Icon path={mdiAlertCircleOutline} size={0.9} />}>
+          <StatusAlert tone="error">
             {t(
               'admin.workers.delete.warning',
               'This permanently revokes the registered certificate and any outstanding enrollment token. Records with workload history remain available for audit and cannot be deleted.'
             )}
-          </Alert>
+          </StatusAlert>
           <TextInput
             label={
               deleteTarget

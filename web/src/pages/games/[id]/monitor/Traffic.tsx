@@ -1,6 +1,5 @@
 import {
   ActionIcon,
-  Alert,
   Button,
   Center,
   Divider,
@@ -26,6 +25,7 @@ import { ScrollSelect } from '@Components/ScrollSelect'
 import { ChallengeItem, FileItem, TeamItem } from '@Components/TrafficItems'
 import { WithGameMonitor } from '@Components/WithGameMonitor'
 import { FlowInspector } from '@Components/traffic/FlowInspector'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { runDownloadSingleFlight } from '@Utils/DownloadSingleFlight'
 import { useLanguage } from '@Utils/I18n'
 import { showErrorMsg } from '@Utils/Shared'
@@ -309,9 +309,9 @@ const Traffic: FC = () => {
   return (
     <WithGameMonitor isLoading={challengesLoading && challengeTraffic.length === 0}>
       {inventoryError != null && (
-        <Alert color="red" mb="sm" role="alert" title={t('common.error.encountered')}>
+        <StatusAlert tone="error" mb="sm" title={t('common.error.encountered')}>
           {tryGetErrorMsg(inventoryError, t)}
-        </Alert>
+        </StatusAlert>
       )}
       {challengeTraffic.length === 0 ? (
         <Center mih={isCompact ? rem(240) : 'calc(100vh - 140px)'}>
@@ -340,7 +340,7 @@ const Traffic: FC = () => {
               {hasMoreChallenges && (
                 <Button
                   fullWidth
-                  size="compact-xs"
+                  size="xs"
                   variant="subtle"
                   loading={challengesLoading}
                   onClick={() => void loadMoreChallenges()}
@@ -366,7 +366,7 @@ const Traffic: FC = () => {
               {hasMoreTeams && (
                 <Button
                   fullWidth
-                  size="compact-xs"
+                  size="xs"
                   variant="subtle"
                   loading={teamsLoading}
                   onClick={() => void loadMoreTeams()}
@@ -432,7 +432,7 @@ const Traffic: FC = () => {
               {hasMoreFiles && (
                 <Button
                   fullWidth
-                  size="compact-xs"
+                  size="xs"
                   variant="subtle"
                   loading={filesLoading}
                   onClick={() => void loadMoreFiles()}

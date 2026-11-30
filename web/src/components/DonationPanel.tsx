@@ -1,8 +1,9 @@
-import { Alert, Badge, Button, Group, Paper, SimpleGrid, Skeleton, Stack, Text, ThemeIcon, Title } from '@mantine/core'
+import { Badge, Button, Group, Paper, SimpleGrid, Skeleton, Stack, Text, ThemeIcon, Title } from '@mantine/core'
 import { mdiAccountMultipleOutline, mdiHandHeart, mdiMessageTextOutline, mdiOpenInNew, mdiPodium } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import api from '@Api'
 import classes from '@Styles/DonationPanel.module.css'
 
@@ -59,7 +60,6 @@ const DonationPanel: FC<DonationPanelProps> = ({ donateUrl }) => {
               target="_blank"
               rel="noopener noreferrer"
               color="pink"
-              size="sm"
               rightSection={<Icon path={mdiOpenInNew} size={0.7} aria-hidden="true" />}
               aria-label={t('common.content.donations.donate_external', 'Donate on Trakteer (opens in a new tab)')}
             >
@@ -73,9 +73,12 @@ const DonationPanel: FC<DonationPanelProps> = ({ donateUrl }) => {
       </Group>
 
       {error ? (
-        <Alert color="gray" title={t('common.content.donations.unavailable_title', 'Supporter wall unavailable')}>
+        <StatusAlert
+          tone="neutral"
+          title={t('common.content.donations.unavailable_title', 'Supporter wall unavailable')}
+        >
           {t('common.content.donations.unavailable', 'Please check back later.')}
-        </Alert>
+        </StatusAlert>
       ) : !data ? (
         <SimpleGrid cols={{ base: 1, md: 2 }}>
           <Skeleton h={180} radius="md" />

@@ -89,9 +89,8 @@ export const HintList: FC<HintListProps> = (props) => {
                   </Badge>
                   {lastReleased && onUnreleaseHint && (
                     <Button
-                      size="compact-xs"
-                      variant="light"
-                      color="gray"
+                      size="xs"
+                      variant="default"
                       leftSection={<Icon path={mdiLightbulbOffOutline} size={0.8} />}
                       disabled={disabled || releaseDisabled}
                       loading={unreleasingHint}
@@ -104,8 +103,8 @@ export const HintList: FC<HintListProps> = (props) => {
                   )}
                   {!released && onReleaseHint && (
                     <Button
-                      size="compact-xs"
-                      variant="light"
+                      size="xs"
+                      variant="default"
                       leftSection={<Icon path={mdiLightbulbOnOutline} size={0.8} />}
                       disabled={disabled || releaseDisabled || !next || !kv.hint.trim()}
                       loading={releasingHint && next}

@@ -184,7 +184,6 @@ export const BuildHistoryCard: FC<BuildHistoryCardProps> = ({
 
         <Group gap="xs" wrap="wrap" className={classes.cardActions}>
           <Button
-            size="sm"
             variant="default"
             leftSection={<Icon path={mdiTextBoxOutline} size={0.8} />}
             disabled={!build.logTail && !build.errorMessage && !build.imageRef}
@@ -195,8 +194,7 @@ export const BuildHistoryCard: FC<BuildHistoryCardProps> = ({
           </Button>
           {(build.status === 'Failed' || build.status === 'MissingDockerfile') && (
             <Button
-              size="sm"
-              variant="light"
+              variant="subtle"
               color="blue"
               leftSection={<Icon path={mdiRefresh} size={0.8} />}
               disabled={busy}
@@ -207,8 +205,7 @@ export const BuildHistoryCard: FC<BuildHistoryCardProps> = ({
             </Button>
           )}
           <Button
-            size="sm"
-            variant="light"
+            variant="subtle"
             color="red"
             leftSection={<Icon path={mdiDeleteOutline} size={0.8} />}
             disabled={busy}

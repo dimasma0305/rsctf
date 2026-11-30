@@ -1,5 +1,4 @@
 import {
-  ActionIcon,
   Button,
   Group,
   NativeSelect,
@@ -10,20 +9,18 @@ import {
   Switch,
   Tabs,
   Text,
-  TextInput,
   VisuallyHidden,
 } from '@mantine/core'
 import {
-  mdiClose,
   mdiEarth,
   mdiFileUploadOutline,
   mdiFilterVariant,
   mdiFormatListBulleted,
-  mdiMagnify,
   mdiViewGridOutline,
 } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { useRef, useState } from 'react'
+import { SearchInput } from '@Components/ui/SearchInput'
 import { useTranslation } from 'react-i18next'
 import { useChallengeCategoryLabelMap } from '@Utils/Shared'
 import type { ChallengeCategory } from '@Api'
@@ -54,7 +51,6 @@ export function ChallengeToolbar(props: {
   onWriteup?: () => void
 }) {
   const { t } = useTranslation()
-  const searchRef = useRef<HTMLInputElement>(null)
   const filterRef = useRef<HTMLButtonElement>(null)
   const [filtersOpened, setFiltersOpened] = useState(false)
   const categoryLabels = useChallengeCategoryLabelMap()
@@ -87,29 +83,14 @@ export function ChallengeToolbar(props: {
   return (
     <div className={classes.toolbar} data-challenge-toolbar>
       <div className={classes.toolbarMain}>
-        <TextInput
+        <SearchInput
           id="challenge-search"
-          ref={searchRef}
+          visibleLabel
           className={classes.search}
           label={t('common.workspace.search_challenges', 'Find a challenge')}
           placeholder={t('game.arena.search_placeholder', 'Name, ID or category')}
-          leftSection={<Icon path={mdiMagnify} size={0.8} aria-hidden="true" />}
-          rightSection={
-            props.search ? (
-              <ActionIcon
-                variant="subtle"
-                aria-label={t('common.workspace.clear_search', 'Clear search')}
-                onClick={() => {
-                  props.onSearch('')
-                  searchRef.current?.focus()
-                }}
-              >
-                <Icon path={mdiClose} size={0.8} aria-hidden="true" />
-              </ActionIcon>
-            ) : undefined
-          }
           value={props.search}
-          onChange={(event) => props.onSearch(event.currentTarget.value)}
+          onChange={props.onSearch}
         />
         <div className={classes.desktopSort}>{sortControl}</div>
         <div className={classes.desktopView}>
@@ -146,7 +127,7 @@ export function ChallengeToolbar(props: {
               ref={filterRef}
               onClick={() => setFiltersOpened((opened) => !opened)}
               className={classes.filterButton}
-              variant={activeFilters ? 'light' : 'default'}
+              variant={activeFilters ? 'filled' : 'default'}
               leftSection={<Icon path={mdiFilterVariant} size={0.8} aria-hidden="true" />}
             >
               {t('common.workspace.filters', 'Filters')}
@@ -198,7 +179,7 @@ export function ChallengeToolbar(props: {
                 />
                 {props.onWriteup && (
                   <Button
-                    variant="light"
+                    variant="default"
                     leftSection={<Icon path={mdiFileUploadOutline} size={0.8} aria-hidden="true" />}
                     onClick={() => {
                       setFiltersOpened(false)
@@ -220,7 +201,7 @@ export function ChallengeToolbar(props: {
         </Popover>
         {props.onWriteup && (
           <Button
-            variant="light"
+            variant="default"
             className={classes.writeupButton}
             leftSection={<Icon path={mdiFileUploadOutline} size={0.8} aria-hidden="true" />}
             onClick={props.onWriteup}
@@ -280,7 +261,7 @@ export function ChallengeToolbar(props: {
             </VisuallyHidden>
           </Text>
           {(props.search || props.category !== 'All' || props.kind !== 'all') && (
-            <Button variant="subtle" size="compact-xs" onClick={props.onReset}>
+            <Button variant="subtle" size="xs" onClick={props.onReset}>
               {t('common.workspace.reset_filters', 'Reset filters')}
             </Button>
           )}

@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Divider, FileInput, Group, Paper, Stack, Text, Title } from '@mantine/core'
+import { Badge, Button, Divider, FileInput, Group, Paper, Stack, Text, Title } from '@mantine/core'
 import { showNotification } from '@mantine/notifications'
 import { mdiCheck, mdiChevronDown, mdiChevronUp, mdiCodeBraces, mdiFileCodeOutline, mdiLockOutline } from '@mdi/js'
 import { Icon } from '@mdi/react'
@@ -6,6 +6,7 @@ import dayjs from 'dayjs'
 import localizedFormat from 'dayjs/plugin/localizedFormat'
 import { FC, FormEvent, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { BlobUploadOperation, retainBlobUploadOperation } from '@Utils/BlobUploadOperations'
 import { httpErrorStatus } from '@Utils/HttpError'
 import { HunamizeSize, showErrorMsg } from '@Utils/Shared'
@@ -105,7 +106,7 @@ export const SolverUploadSection: FC<SolverUploadSectionProps> = ({ gameId, chal
           </Text>
         </Group>
         <Button
-          size="compact-sm"
+          size="xs"
           variant="subtle"
           aria-expanded={expanded}
           aria-controls={panelId}
@@ -122,7 +123,7 @@ export const SolverUploadSection: FC<SolverUploadSectionProps> = ({ gameId, chal
       </Group>
       {!state && !isLoading && (
         <Group gap="xs">
-          <Button size="compact-xs" variant="default" onClick={() => void mutate()}>
+          <Button size="xs" variant="default" onClick={() => void mutate()}>
             {t('common.button.retry', 'Retry')}
           </Button>
         </Group>
@@ -136,7 +137,7 @@ export const SolverUploadSection: FC<SolverUploadSectionProps> = ({ gameId, chal
             )}
           </Text>
           {!editable && (
-            <Alert color="gray" p="xs" icon={<Icon path={mdiLockOutline} size={0.8} aria-hidden="true" />}>
+            <StatusAlert tone="neutral" p="xs" iconPath={mdiLockOutline}>
               <Text size="xs">
                 {!state.solved
                   ? t('challenge.solver.unsolved', 'Solve this challenge to upload a solver.')
@@ -146,7 +147,7 @@ export const SolverUploadSection: FC<SolverUploadSectionProps> = ({ gameId, chal
                       ? t('challenge.solver.quota_full', 'Your team has used all of its solver storage for this event.')
                       : t('challenge.solver.closed', 'The window for uploading solvers has closed.')}
               </Text>
-            </Alert>
+            </StatusAlert>
           )}
           {editable && (
             <form onSubmit={(event) => void onUpload(event)}>
@@ -175,7 +176,7 @@ export const SolverUploadSection: FC<SolverUploadSectionProps> = ({ gameId, chal
                   leftSection={<Icon path={mdiFileCodeOutline} size={0.8} aria-hidden="true" />}
                 />
                 <Group justify="flex-end">
-                  <Button type="submit" size="compact-sm" loading={uploading} disabled={!file || Boolean(fileError)}>
+                  <Button type="submit" size="xs" loading={uploading} disabled={!file || Boolean(fileError)}>
                     {t('challenge.solver.upload', 'Upload solver')}
                   </Button>
                 </Group>

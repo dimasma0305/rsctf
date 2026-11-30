@@ -8,7 +8,6 @@ import {
   SegmentedControl,
   Table,
   Text,
-  TextInput,
   Tooltip,
   VisuallyHidden,
   useMantineColorScheme,
@@ -26,7 +25,6 @@ import {
   mdiDownload,
   mdiExclamationThick,
   mdiFlag,
-  mdiMagnify,
   mdiReplay,
 } from '@mdi/js'
 import { Icon } from '@mdi/react'
@@ -37,6 +35,7 @@ import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { ScrollingText } from '@Components/ScrollingText'
 import { WithGameMonitor } from '@Components/WithGameMonitor'
+import { SearchInput } from '@Components/ui/SearchInput'
 import { downloadBlob, handleAxiosError } from '@Utils/ApiHelper'
 import { useLanguage } from '@Utils/I18n'
 import { LatestRequest } from '@Utils/LatestRequest'
@@ -384,13 +383,13 @@ const Submissions: FC = () => {
             ]}
           />
         </Input.Wrapper>
-        <TextInput
+        <SearchInput
+          visibleLabel
           label={t('game.label.submissions.search', 'Search submissions')}
           placeholder={t('game.label.submissions.search_placeholder', 'Search submissions...')}
-          leftSection={<Icon path={mdiMagnify} size={0.8} />}
           value={search}
-          onChange={(e) => {
-            setSearch(e.currentTarget.value)
+          onChange={(value) => {
+            setSearch(value)
             setPage(1)
           }}
           style={{ width: 250 }}
@@ -400,14 +399,12 @@ const Submissions: FC = () => {
             <ActionIcon
               aria-label={t('game.button.download.submissionsheet', 'Download submissions')}
               disabled={disabled}
-              size="lg"
               onClick={onDownloadSubmissionSheet}
             >
               <Icon path={mdiDownload} size={1} />
             </ActionIcon>
           </Tooltip>
           <ActionIcon
-            size="lg"
             aria-label={t('common.pagination.first', 'First page')}
             disabled={activePage <= 1}
             onClick={() => setPage(1)}
@@ -415,7 +412,6 @@ const Submissions: FC = () => {
             <Icon path={mdiReplay} size={1} />
           </ActionIcon>
           <ActionIcon
-            size="lg"
             aria-label={t('common.pagination.previous', 'Previous page')}
             disabled={activePage <= 1}
             onClick={() => setPage(activePage - 1)}
@@ -423,7 +419,6 @@ const Submissions: FC = () => {
             <Icon path={mdiArrowLeftBold} size={1} />
           </ActionIcon>
           <ActionIcon
-            size="lg"
             aria-label={t('common.pagination.next', 'Next page')}
             disabled={submissions && submissions.length < ITEM_COUNT_PER_PAGE}
             onClick={() => setPage(activePage + 1)}
@@ -466,9 +461,7 @@ const Submissions: FC = () => {
                 <Table.Th scope="col" miw="3rem">
                   {t('common.label.challenge')}
                 </Table.Th>
-                <Table.Th scope="col">
-                  {t('common.label.flag')}
-                </Table.Th>
+                <Table.Th scope="col">{t('common.label.flag')}</Table.Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>{rows}</Table.Tbody>

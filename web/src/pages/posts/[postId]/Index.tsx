@@ -105,9 +105,7 @@ const Post: FC = () => {
         <Button
           component={Link}
           className={misc.fixedButton}
-          variant="filled"
           radius="xl"
-          size="md"
           leftSection={<Icon path={mdiPencilOutline} size={1} />}
           to={`/posts/${postId}/edit`}
         >

@@ -1,6 +1,5 @@
 import {
   Accordion,
-  Alert,
   Anchor,
   Button,
   Code,
@@ -33,6 +32,7 @@ import { FC, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import useSWR from 'swr'
 import { AdTokenOwner, AdTokenSection, AdVpnSection, AdTokenRevealModal } from '@Components/AdToolkitSections'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import type { KothScoreboardModel } from '@Hooks/useGame'
 import misc from '@Styles/Misc.module.css'
 
@@ -76,12 +76,7 @@ const CopyCurlButton: FC<{ value: string }> = ({ value }) => {
     <Group justify="flex-end">
       <CopyButton value={value}>
         {({ copied, copy }) => (
-          <Button
-            size="compact-xs"
-            variant="subtle"
-            leftSection={<Icon path={mdiContentCopy} size={0.7} />}
-            onClick={copy}
-          >
+          <Button size="xs" variant="subtle" leftSection={<Icon path={mdiContentCopy} size={0.7} />} onClick={copy}>
             {copied ? t('game.tooltip.copy.copied', 'Copied') : t('game.button.ad.copy_curl', 'Copy curl')}
           </Button>
         )}
@@ -192,15 +187,15 @@ write_to_hill "/koth/king" "$TOKEN"`,
             </Text>
 
             {hasApiArena && (
-              <Alert
-                color="blue"
+              <StatusAlert
+                tone="info"
                 title={t('game.content.koth.guide.api_notice_title', 'Leaderboards are not king-takes-all')}
               >
                 {t(
                   'game.content.koth.guide.api_notice',
                   'Every eligible team can score in each finalized challenge wave. Complete a fresh run every wave; the managed arena sends evidence and one unique-leader Crown when there is no exact tie, never points or your raw capability.'
                 )}
-              </Alert>
+              </StatusAlert>
             )}
 
             <Accordion
@@ -326,7 +321,7 @@ write_to_hill "/koth/king" "$TOKEN"`,
                         <CopyButton value={tokenCurlExample}>
                           {({ copied, copy }) => (
                             <Button
-                              size="compact-xs"
+                              size="xs"
                               variant="subtle"
                               leftSection={<Icon path={mdiContentCopy} size={0.7} />}
                               onClick={copy}
@@ -411,7 +406,7 @@ write_to_hill "/koth/king" "$TOKEN"`,
                         <CopyButton value={hillsCurlExample}>
                           {({ copied, copy }) => (
                             <Button
-                              size="compact-xs"
+                              size="xs"
                               variant="subtle"
                               leftSection={<Icon path={mdiContentCopy} size={0.7} />}
                               onClick={copy}

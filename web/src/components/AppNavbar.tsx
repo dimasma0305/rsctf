@@ -1,4 +1,5 @@
 import {
+  Group,
   ActionIcon,
   AppShell,
   Avatar,
@@ -26,7 +27,7 @@ import {
   mdiWeatherSunny,
 } from '@mdi/js'
 import { Icon } from '@mdi/react'
-import { FC } from 'react'
+import { FC, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router'
 import { LogoBox } from '@Components/LogoBox'
@@ -48,6 +49,16 @@ export interface NavbarLinkProps {
   isActive?: boolean
   compact?: boolean
 }
+
+/** Expanded: one row of two compact buttons. Collapsed: the usual icon column. */
+const PreferenceRow: FC<{ compact: boolean; children: ReactNode }> = ({ compact, children }) =>
+  compact ? (
+    <Stack gap={4}>{children}</Stack>
+  ) : (
+    <Group gap={4} grow wrap="nowrap">
+      {children}
+    </Group>
+  )
 
 const NavbarLink: FC<NavbarLinkProps> = ({ icon, label, link, onClick, isActive, compact = false }) => {
   const { t } = useTranslation()
@@ -152,8 +163,7 @@ export const AppNavbar: FC<AppNavbarProps> = ({ openColorModal, compact, onToggl
           <Tooltip label={toggleLabel} position={compact ? 'right' : 'bottom'} withinPortal openDelay={350}>
             <ActionIcon
               id="navigation-rail-toggle"
-              variant="subtle"
-              size={44}
+              size="xl"
               className={classes.railToggle}
               onClick={onToggleCompact}
               aria-label={toggleLabel}
@@ -204,11 +214,6 @@ export const AppNavbar: FC<AppNavbarProps> = ({ openColorModal, compact, onToggl
       </AppShell.Section>
 
       <AppShell.Section className={classes.utilitySection}>
-        {!compact && (
-          <Text className={classes.sectionLabel} component="span">
-            {t('common.tab.preferences', 'Preferences')}
-          </Text>
-        )}
         <Stack gap={4}>
           {config.portMapping === ContainerPortMappingType.PlatformProxy && (
             <Popover position="right-end" offset={18} width={340}>
@@ -235,65 +240,53 @@ export const AppNavbar: FC<AppNavbarProps> = ({ openColorModal, compact, onToggl
             </Popover>
           )}
 
-          <Menu position="right-end" offset={18} width={210}>
-            <Menu.Target>
-              <UnstyledButton
-                className={classes.link}
-                aria-label={compact ? t('common.tab.language', 'Language') : undefined}
-                title={compact ? t('common.tab.language', 'Language') : undefined}
-              >
-                <span className={classes.linkIcon} aria-hidden="true">
-                  <Icon path={mdiTranslate} size={0.92} />
-                </span>
-                {!compact && (
-                  <Stack gap={0} className={classes.linkText}>
-                    <Text component="span" size="sm" fw={650} truncate>
-                      {t('common.tab.language', 'Language')}
-                    </Text>
-                    <Text component="span" size="xs" c="dimmed" truncate>
+          {/* Language and appearance share one row so the menu above keeps its room. */}
+          <PreferenceRow compact={compact}>
+            <Menu position="right-end" offset={18} width={210}>
+              <Menu.Target>
+                <UnstyledButton
+                  className={compact ? classes.link : classes.preferenceButton}
+                  aria-label={`${t('common.tab.language', 'Language')}: ${LanguageMap[language] ?? language}`}
+                  title={t('common.tab.language', 'Language')}
+                >
+                  <span className={classes.linkIcon} aria-hidden="true">
+                    <Icon path={mdiTranslate} size={0.85} />
+                  </span>
+                  {!compact && (
+                    <Text component="span" size="xs" fw={650} truncate>
                       {LanguageMap[language] ?? language}
                     </Text>
-                  </Stack>
-                )}
-              </UnstyledButton>
-            </Menu.Target>
-            <Menu.Dropdown>
-              <Menu.Label>{t('common.tab.language', 'Language')}</Menu.Label>
-              {supportedLanguages.map((lang: SupportedLanguages) => (
-                <Menu.Item key={lang} fw={500} onClick={() => setLanguage(lang)}>
-                  {LanguageMap[lang] ?? lang}
-                </Menu.Item>
-              ))}
-            </Menu.Dropdown>
-          </Menu>
+                  )}
+                </UnstyledButton>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Label>{t('common.tab.language', 'Language')}</Menu.Label>
+                {supportedLanguages.map((lang: SupportedLanguages) => (
+                  <Menu.Item key={lang} fw={500} onClick={() => setLanguage(lang)}>
+                    {LanguageMap[lang] ?? lang}
+                  </Menu.Item>
+                ))}
+              </Menu.Dropdown>
+            </Menu>
 
-          <Tooltip
-            label={t('common.tab.theme.title', 'Appearance')}
-            position="right"
-            withinPortal
-            openDelay={350}
-            disabled={!compact}
-          >
             <UnstyledButton
               onClick={() => toggleColorScheme()}
-              className={classes.link}
-              aria-label={compact ? t('common.tab.theme.title', 'Appearance') : undefined}
+              className={compact ? classes.link : classes.preferenceButton}
+              aria-label={`${t('common.tab.theme.title', 'Appearance')}: ${
+                colorScheme === 'dark' ? t('common.tab.theme.dark') : t('common.tab.theme.light')
+              }`}
+              title={t('common.tab.theme.title', 'Appearance')}
             >
               <span className={classes.linkIcon} aria-hidden="true">
-                <Icon path={colorScheme === 'dark' ? mdiWeatherSunny : mdiWeatherNight} size={0.92} />
+                <Icon path={colorScheme === 'dark' ? mdiWeatherSunny : mdiWeatherNight} size={0.85} />
               </span>
               {!compact && (
-                <Stack gap={0} className={classes.linkText}>
-                  <Text component="span" size="sm" fw={650} truncate>
-                    {t('common.tab.theme.title', 'Appearance')}
-                  </Text>
-                  <Text component="span" size="xs" c="dimmed" truncate>
-                    {colorScheme === 'dark' ? t('common.tab.theme.dark') : t('common.tab.theme.light')}
-                  </Text>
-                </Stack>
+                <Text component="span" size="xs" fw={650} truncate>
+                  {colorScheme === 'dark' ? t('common.tab.theme.dark') : t('common.tab.theme.light')}
+                </Text>
               )}
             </UnstyledButton>
-          </Tooltip>
+          </PreferenceRow>
 
           <Menu position="right-end" offset={18} width={240} withinPortal={false} withInitialFocusPlaceholder={false}>
             <Menu.Target>

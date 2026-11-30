@@ -500,7 +500,8 @@
       "title": "Writeup Management",
       "unsubmitted": "Not yet submitted",
       "unsubmitted_note": "Your team has not submitted yet"
-    }
+    },
+    "countdown_value": "{{hours}}h {{minutes}}m {{seconds}}s"
   },
   "event": {
     "answer": {
@@ -540,7 +541,9 @@
       "score_total": "Score",
       "solved_count": "Solved",
       "team": "Team",
-      "type": "Type"
+      "type": "Type",
+      "rank": "Rank",
+      "unranked": "No score yet"
     },
     "traffic": "Traffic",
     "flow": {
@@ -679,7 +682,7 @@
       "solvers": "Solvers"
     },
     "scoreboard": "Scoreboard",
-    "submit": "Submit",
+    "submit": "Submit challenge",
     "ad": "Attack & Defense"
   },
   "tag": {

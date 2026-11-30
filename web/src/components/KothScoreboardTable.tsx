@@ -1,13 +1,11 @@
 import {
   ActionIcon,
-  Alert,
   Avatar,
   Badge,
   Box,
   Center,
   Divider,
   Group,
-  Loader,
   Modal,
   Paper,
   SimpleGrid,
@@ -20,7 +18,6 @@ import {
   useMantineTheme,
 } from '@mantine/core'
 import {
-  mdiAlertCircleOutline,
   mdiClockOutline,
   mdiCounter,
   mdiCrown,
@@ -49,6 +46,9 @@ import {
   useAdLikeScoreboardState,
 } from '@Components/AdLikeScoreboard'
 import { ScoreboardPagination } from '@Components/ScoreboardPagination'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { Metric, readableMetricColor } from '@Components/ui/Metric'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { useIsMobile } from '@Utils/ThemeOverride'
 import { epochProgress } from '@Utils/epochProgress'
 import { isKothResetTransition, kothConfirmationProgress, maxKothCooldownTicks } from '@Utils/kothLifecycle'
@@ -77,34 +77,8 @@ const normalizedSettled = (score: KothHillScore) =>
 const normalizedProjected = (score: KothHillScore) =>
   Number.isFinite(score.projectedNormalizedPoints) ? score.projectedNormalizedPoints : score.projectedPoints
 const hasProjection = (settled: number, projected: number) => Math.abs(settled - projected) > 0.05
-const readableMetricColor = (color: string, dark: boolean) => `${color}.${dark ? 4 : 9}`
 const acquisitionWindowCount = (team: KothTeamScoreRow) =>
   team.hills.reduce((total, hill) => total + hill.acquisitionWindows, 0)
-
-interface CompactMetricProps {
-  label: string
-  value: string
-  color?: string
-}
-
-const CompactMetric: FC<CompactMetricProps> = ({ label, value, color }) => {
-  const { colorScheme } = useMantineColorScheme()
-  return (
-    <Stack gap={1} ta="center">
-      <Text
-        size="sm"
-        fw={800}
-        c={color ? readableMetricColor(color, colorScheme === 'dark') : undefined}
-        className={misc.ffmono}
-      >
-        {value}
-      </Text>
-      <Text size="xs" c="dimmed">
-        {label}
-      </Text>
-    </Stack>
-  )
-}
 
 const KothLifecycleBadges: FC<{
   hill: KothScoreboardHill
@@ -153,8 +127,12 @@ const KothLifecycleBadges: FC<{
     <Group gap={4} justify="center" wrap="wrap">
       {hill.cycleNumber > 0 && (
         <Badge size="xs" color="violet" variant="light">
-          C{hill.cycleNumber}
-          {` · ${hill.cycleTick}/${cycleTicks}`}
+          {t('game.content.scoreboard.koth.cycle_short', {
+            cycle: hill.cycleNumber,
+            tick: hill.cycleTick,
+            total: cycleTicks,
+            defaultValue: 'Cycle {{cycle}} · tick {{tick}}/{{total}}',
+          })}
         </Badge>
       )}
       {isTransition ? (
@@ -168,7 +146,7 @@ const KothLifecycleBadges: FC<{
         <Badge size="xs" color="gray" variant="light">
           {t('game.content.scoreboard.koth.reset_in_short', {
             count: hill.nextResetTicks,
-            defaultValue: 'Reset {{count}}t',
+            defaultValue: 'Reset in {{count}} tick(s)',
           })}
         </Badge>
       ) : null}
@@ -204,7 +182,7 @@ const KothLifecycleBadges: FC<{
           <Badge size="xs" color="grape" variant="light">
             {t('game.content.scoreboard.koth.cooldown_short', {
               count: maxKothCooldownTicks(cooldown),
-              defaultValue: 'Cooldown {{count}}t',
+              defaultValue: 'Cooldown {{count}} tick(s)',
             })}
           </Badge>
         </Tooltip>
@@ -269,14 +247,14 @@ const HillCard: FC<HillCardProps> = ({ hill, score, cycleTicks, confirmationTick
         {score ? (
           <>
             <SimpleGrid cols={{ base: 2, xs: 4 }} spacing="xs">
-              <CompactMetric
+              <Metric
                 label={t('game.content.scoreboard.koth.epoch.column.hill_score', 'Hill score')}
                 value={fmtPts(normalizedSettled(score))}
                 color="cyan"
               />
-              <CompactMetric label={firstMetric} value={formatPercent(score.acquisitionRate)} color="teal" />
-              <CompactMetric label={secondMetric} value={formatPercent(score.controlRate)} color="blue" />
-              <CompactMetric label={thirdMetric} value={formatPercent(score.reliabilityRate)} color="orange" />
+              <Metric label={firstMetric} value={formatPercent(score.acquisitionRate)} color="teal" />
+              <Metric label={secondMetric} value={formatPercent(score.controlRate)} color="blue" />
+              <Metric label={thirdMetric} value={formatPercent(score.reliabilityRate)} color="orange" />
             </SimpleGrid>
             <Group justify="space-between" gap="xs" wrap="wrap">
               <Text size="xs" c="dimmed">
@@ -393,22 +371,22 @@ const KothScoreDetailModal: FC<KothScoreDetailModalProps> = ({
       {team && (
         <Stack gap="md">
           <SimpleGrid cols={{ base: 2, sm: 5 }} spacing="sm">
-            <CompactMetric
+            <Metric
               label={t('game.content.scoreboard.koth.epoch.column.event_score', 'Event score')}
               value={fmtPts(team.settledTotal)}
               color="cyan"
             />
-            <CompactMetric
+            <Metric
               label={t('game.content.scoreboard.koth.epoch.column.live_event_score', 'Live event score')}
               value={fmtPts(team.projectedTotal)}
               color="orange"
             />
-            <CompactMetric label={firstMetric} value={formatPercent(team.acquisitionRate)} color="teal" />
-            <CompactMetric label={secondMetric} value={formatPercent(team.controlRate)} color="blue" />
-            <CompactMetric label={thirdMetric} value={formatPercent(team.reliabilityRate)} color="orange" />
+            <Metric label={firstMetric} value={formatPercent(team.acquisitionRate)} color="teal" />
+            <Metric label={secondMetric} value={formatPercent(team.controlRate)} color="blue" />
+            <Metric label={thirdMetric} value={formatPercent(team.reliabilityRate)} color="orange" />
           </SimpleGrid>
 
-          <Alert color="cyan" variant="light" icon={<Icon path={mdiInformationOutline} size={0.85} />}>
+          <StatusAlert tone="info" variant="light">
             <Stack gap={4}>
               <Text size="sm" fw={700}>
                 {t('game.content.scoreboard.koth.epoch.detail.event_formula_title', {
@@ -462,17 +440,17 @@ const KothScoreDetailModal: FC<KothScoreDetailModalProps> = ({
                 </Text>
               )}
             </Stack>
-          </Alert>
+          </StatusAlert>
 
           {latestEpoch && !latestEpoch.finalized && (
-            <Alert color="orange" variant="light" icon={<Icon path={mdiAlertCircleOutline} size={0.85} />}>
+            <StatusAlert tone="warning" variant="light">
               <Text size="sm">
                 {t('game.content.scoreboard.koth.epoch.detail.current_warning', {
                   defaultValue: 'Epoch {{epoch}} is still live. Orange values are projections, not ranking points.',
                   epoch: latestEpoch.epoch,
                 })}
               </Text>
-            </Alert>
+            </StatusAlert>
           )}
 
           <Stack gap="xs">
@@ -666,7 +644,7 @@ const ScoringInfoModal: FC<ScoringInfoModalProps> = ({
         <Divider />
 
         {hasApiArena && (
-          <Alert color="blue" variant="light">
+          <StatusAlert tone="info" variant="light">
             <Stack gap={4}>
               <Text size="sm" fw={700}>
                 {t('game.content.scoreboard.koth.api.info_title', 'Leaderboard scoring')}
@@ -693,7 +671,7 @@ const ScoringInfoModal: FC<ScoringInfoModalProps> = ({
                 )}
               </Text>
             </Stack>
-          </Alert>
+          </StatusAlert>
         )}
 
         <Group gap="xs" align="flex-start" wrap="nowrap">
@@ -819,18 +797,14 @@ export const KothScoreboardTable: FC<KothScoreboardTableProps> = ({ numId, score
 
   if (error) {
     return (
-      <Alert color="red" icon={<Icon path={mdiAlertCircleOutline} size={0.9} />}>
+      <StatusAlert tone="error">
         {t('game.content.scoreboard.koth.error', 'The King of the Hill scoreboard could not be loaded.')}
-      </Alert>
+      </StatusAlert>
     )
   }
 
   if (!scoreboard) {
-    return (
-      <Center py="xl">
-        <Loader color="violet" />
-      </Center>
-    )
+    return <LoadingState color="violet" />
   }
 
   if (scoreboard.hills.length === 0) {
@@ -888,8 +862,7 @@ export const KothScoreboardTable: FC<KothScoreboardTableProps> = ({ numId, score
                 >
                   <ActionIcon
                     type="button"
-                    size={44}
-                    variant="subtle"
+                    size="xl"
                     color="violet"
                     radius="xl"
                     aria-haspopup="dialog"
@@ -951,29 +924,29 @@ export const KothScoreboardTable: FC<KothScoreboardTableProps> = ({ numId, score
         />
 
         {!scoreboard.started && (
-          <Alert color="yellow" variant="light" icon={<Icon path={mdiAlertCircleOutline} size={0.85} />}>
+          <StatusAlert tone="warning" variant="light">
             <Text size="sm">
               {t(
                 'game.content.scoreboard.koth.epoch.not_started',
                 'Scoring is waiting for active, healthy KotH runtimes and ready hills.'
               )}
             </Text>
-          </Alert>
+          </StatusAlert>
         )}
 
         {scoreboard.started && !hasEvidence && (
-          <Alert color="yellow" variant="light" icon={<Icon path={mdiAlertCircleOutline} size={0.85} />}>
+          <StatusAlert tone="warning" variant="light">
             <Text size="sm">
               {t(
                 'game.content.scoreboard.koth.epoch.evidence.sparse',
                 'No scorable control evidence is available yet. Live values remain provisional.'
               )}
             </Text>
-          </Alert>
+          </StatusAlert>
         )}
 
         {transitioningHills.length > 0 && (
-          <Alert color="orange" variant="light" icon={<Icon path={mdiClockOutline} size={0.85} />}>
+          <StatusAlert tone="warning" variant="light" iconPath={mdiClockOutline}>
             <Text size="sm">
               {t('game.content.scoreboard.koth.reset_pause', {
                 hills: transitioningHills.map((hill) => hill.title).join(', '),
@@ -981,7 +954,7 @@ export const KothScoreboardTable: FC<KothScoreboardTableProps> = ({ numId, score
                   '{{hills}} is recovering or proving readiness. This time is excluded from every scoring denominator.',
               })}
             </Text>
-          </Alert>
+          </StatusAlert>
         )}
 
         {!isMobile && (
@@ -1175,6 +1148,11 @@ export const KothScoreboardTable: FC<KothScoreboardTableProps> = ({ numId, score
                           score: fmtPts(team.settledTotal),
                         })}
                         onOpenDetail={() => openDetail(team)}
+                        unranked={
+                          team.settledTotal === 0 &&
+                          team.projectedTotal === 0 &&
+                          team.hills.every((hill) => hill.acquisitionWindows === 0 && hill.controlledTicks === 0)
+                        }
                       />
 
                       {scoreboard.hills.flatMap((hill) => {

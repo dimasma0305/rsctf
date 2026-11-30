@@ -1,7 +1,6 @@
 import {
   ActionIcon,
   Skeleton,
-  Alert,
   Anchor,
   Badge,
   Box,
@@ -25,7 +24,6 @@ import {
 import { useMediaQuery } from '@mantine/hooks'
 import { showNotification } from '@mantine/notifications'
 import {
-  mdiAlertCircleOutline,
   mdiCheck,
   mdiClockOutline,
   mdiDeleteOutline,
@@ -44,6 +42,7 @@ import { Link } from 'react-router'
 import useSWR from 'swr'
 import { AccessibleModal } from '@Components/AccessibleModal'
 import { AdminPage } from '@Components/admin/AdminPage'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { apiCollectionPageCount, apiCollectionView, decodeApiCollection } from '@Utils/ApiCollection'
 import { showErrorMsg } from '@Utils/Shared'
 import api, { RepoBindingInfoModel, RepoBindingScanHistoryModel, RepoBindingScanResultModel } from '@Api'
@@ -426,9 +425,8 @@ const RepoBindings: FC = () => {
           )}
 
           {bindingView === 'stale' && (
-            <Alert
-              color="yellow"
-              icon={<Icon path={mdiAlertCircleOutline} size={1} />}
+            <StatusAlert
+              tone="warning"
               title={t(
                 'admin.content.repo_binding.refresh_failed_title',
                 'Refresh failed — showing the last repository bindings'
@@ -442,11 +440,11 @@ const RepoBindings: FC = () => {
                     'The latest refresh failed. Existing binding actions remain available.'
                   )}
                 </Text>
-                <Button size="xs" variant="light" onClick={() => void mutate()}>
+                <Button size="xs" variant="default" onClick={() => void mutate()}>
                   {t('admin.button.repo_binding.retry', 'Retry')}
                 </Button>
               </Group>
-            </Alert>
+            </StatusAlert>
           )}
 
           {bindingView === 'loading' ? (
@@ -455,24 +453,20 @@ const RepoBindings: FC = () => {
               <Skeleton h={200} animate={false} radius="md" />
             </Stack>
           ) : bindingView === 'failed' ? (
-            <Alert
-              color="red"
-              icon={<Icon path={mdiAlertCircleOutline} size={1} />}
+            <StatusAlert
+              tone="error"
               title={t('admin.content.repo_binding.load_failed_title', 'Repository bindings could not be loaded')}
-              role="alert"
-            >
-              <Stack gap="sm" align="flex-start">
-                <Text size="sm">
-                  {t(
-                    'admin.content.repo_binding.load_failed',
-                    'The server returned an invalid response or the request failed.'
-                  )}
-                </Text>
-                <Button size="xs" variant="light" onClick={() => void mutate()}>
+              action={
+                <Button size="xs" variant="default" onClick={() => void mutate()}>
                   {t('admin.button.repo_binding.retry', 'Retry')}
                 </Button>
-              </Stack>
-            </Alert>
+              }
+            >
+              {t(
+                'admin.content.repo_binding.load_failed',
+                'The server returned an invalid response or the request failed.'
+              )}
+            </StatusAlert>
           ) : !bindings || bindings.length === 0 ? (
             <Center className={classes.empty}>
               <Stack gap={0} align="center">
@@ -521,7 +515,6 @@ const RepoBindings: FC = () => {
                         <Tooltip label={t('admin.button.repo_binding.scan')}>
                           <Button
                             variant="default"
-                            size="sm"
                             disabled={busy}
                             onClick={() => onScan(b)}
                             leftSection={<Icon path={mdiRefresh} size={0.8} aria-hidden="true" />}
@@ -532,7 +525,6 @@ const RepoBindings: FC = () => {
                         <Tooltip label={t('admin.button.repo_binding.history')}>
                           <Button
                             variant="default"
-                            size="sm"
                             onClick={() => onOpenHistory(b)}
                             leftSection={<Icon path={mdiClockOutline} size={0.8} aria-hidden="true" />}
                           >
@@ -547,7 +539,6 @@ const RepoBindings: FC = () => {
                           )}
                         >
                           <ActionIcon
-                            variant="subtle"
                             disabled={busy}
                             aria-label={t(
                               b.status === 'Active'
@@ -561,7 +552,6 @@ const RepoBindings: FC = () => {
                         </Tooltip>
                         <Tooltip label={t('admin.button.repo_binding.delete')}>
                           <ActionIcon
-                            variant="subtle"
                             color="red"
                             disabled={busy}
                             aria-label={t('admin.button.repo_binding.delete')}
@@ -663,8 +653,14 @@ const RepoBindings: FC = () => {
                     {(b.scanOutcome === 'PolicyBlocked' || b.scanOutcome === 'PermanentFailure') && (
                       <Text size="sm" className={classes.warningText} role="status">
                         {b.scanOutcome === 'PolicyBlocked'
-                          ? t('admin.content.repo_binding.policy_blocked', 'Import paused by competition rules. An unchanged commit will not be imported again; review the reason below.')
-                          : t('admin.content.repo_binding.permanent_failure', 'This revision needs a source or configuration fix. Push a new commit or use Scan after fixing the issue.')}
+                          ? t(
+                              'admin.content.repo_binding.policy_blocked',
+                              'Import paused by competition rules. An unchanged commit will not be imported again; review the reason below.'
+                            )
+                          : t(
+                              'admin.content.repo_binding.permanent_failure',
+                              'This revision needs a source or configuration fix. Push a new commit or use Scan after fixing the issue.'
+                            )}
                       </Text>
                     )}
                     {b.lastScanMessage && (
@@ -815,30 +811,26 @@ const RepoBindings: FC = () => {
         ) : (
           <Stack gap="sm" aria-busy={historyLoading}>
             {historyLoadFailed && (
-              <Alert
-                color="red"
-                icon={<Icon path={mdiAlertCircleOutline} size={1} />}
+              <StatusAlert
+                tone="error"
                 title={t('admin.content.repo_binding.history_load_failed_title', 'Scan history could not be loaded')}
-                role="alert"
-              >
-                <Stack gap="sm" align="flex-start">
-                  <Text size="sm">
-                    {t(
-                      'admin.content.repo_binding.history_load_failed',
-                      'The server returned an invalid response or the request failed.'
-                    )}
-                  </Text>
-                  {historyTarget && (
+                action={
+                  historyTarget ? (
                     <Button
                       size="xs"
-                      variant="light"
+                      variant="default"
                       onClick={() => void loadHistory(historyTarget, historyRequestedPage)}
                     >
                       {t('admin.button.repo_binding.retry', 'Retry')}
                     </Button>
-                  )}
-                </Stack>
-              </Alert>
+                  ) : undefined
+                }
+              >
+                {t(
+                  'admin.content.repo_binding.history_load_failed',
+                  'The server returned an invalid response or the request failed.'
+                )}
+              </StatusAlert>
             )}
             {historyLoading && (
               <Text size="sm" c="dimmed" role="status">

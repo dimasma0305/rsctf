@@ -1,6 +1,6 @@
-import { Center, Loader } from '@mantine/core'
 import React, { FC, useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router'
+import { LoadingState } from '@Components/ui/LoadingState'
 import { useUser } from '@Hooks/useUser'
 import { Role } from '@Api'
 
@@ -59,11 +59,7 @@ export const WithRole: FC<WithRoleProps> = ({ requiredRole, allowEventAdmin, chi
 
   const current = role ? RoleMap.get(role)! : -1
   if (role && current < required && !(allowEventAdmin && user?.hasManagedGames)) {
-    return (
-      <Center h="calc(100vh - 32px)">
-        <Loader />
-      </Center>
-    )
+    return <LoadingState variant="page" height="calc(100vh - 32px)" />
   }
 
   return <>{children}</>

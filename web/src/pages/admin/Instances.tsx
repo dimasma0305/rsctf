@@ -38,16 +38,13 @@ import { ActionIconWithConfirm } from '@Components/ActionIconWithConfirm'
 import { AdminPage } from '@Components/admin/AdminPage'
 import { ContainerExecModal } from '@Components/admin/ContainerExecModal'
 import {
-  ADMIN_INSTANCE_FILTER_OPTIONS_CONFIG,
-  useAdminInstancePollingConfig,
-} from '@Utils/AdminInstancePolling'
-import {
   ADMIN_INSTANCE_PAGE_SIZE,
   INITIAL_ADMIN_INSTANCE_VIEW,
   adminInstancePageQuery,
   mergeAdminInstanceFilterOptions,
   reduceAdminInstanceView,
 } from '@Utils/AdminInstanceFilters'
+import { ADMIN_INSTANCE_FILTER_OPTIONS_CONFIG, useAdminInstancePollingConfig } from '@Utils/AdminInstancePolling'
 import { containerOwnerLabel, hasContainerProxy } from '@Utils/ContainerInstance'
 import { useLanguage } from '@Utils/I18n'
 import { showErrorMsg } from '@Utils/Shared'
@@ -269,8 +266,7 @@ const Instances: FC = () => {
 
       if (instances?.data.length === 1 && view.page > 1) {
         dispatchView({ type: 'setPage', page: view.page - 1 })
-      }
-      else await mutate()
+      } else await mutate()
     } catch (e: any) {
       showErrorMsg(e, t)
     } finally {
@@ -329,7 +325,7 @@ const Instances: FC = () => {
               searchValue={teamSearch}
               onSearchChange={setTeamSearch}
               onChange={(id) => {
-                const option = id === null ? null : teamOptions.find((item) => item.id === Number(id)) ?? null
+                const option = id === null ? null : (teamOptions.find((item) => item.id === Number(id)) ?? null)
                 dispatchView({ type: 'setTeam', option })
                 if (id === null) setTeamSearch('')
               }}
@@ -338,8 +334,11 @@ const Instances: FC = () => {
                 teamOptionsLoading
                   ? t('common.content.loading', 'Loading…')
                   : teamOptionsError
-                    ? t('admin.content.instances.filter_options_unavailable', 'Filter options are temporarily unavailable.')
-                  : t('admin.placeholder.instances.teams.not_found')
+                    ? t(
+                        'admin.content.instances.filter_options_unavailable',
+                        'Filter options are temporarily unavailable.'
+                      )
+                    : t('admin.placeholder.instances.teams.not_found')
               }
               renderOption={SelectTeamItem}
               filter={({ options }) => options}
@@ -356,7 +355,7 @@ const Instances: FC = () => {
               searchValue={challengeSearch}
               onSearchChange={setChallengeSearch}
               onChange={(id) => {
-                const option = id === null ? null : challengeOptions.find((item) => item.id === Number(id)) ?? null
+                const option = id === null ? null : (challengeOptions.find((item) => item.id === Number(id)) ?? null)
                 dispatchView({ type: 'setChallenge', option })
                 if (id === null) setChallengeSearch('')
               }}
@@ -365,8 +364,11 @@ const Instances: FC = () => {
                 challengeOptionsLoading
                   ? t('common.content.loading', 'Loading…')
                   : challengeOptionsError
-                    ? t('admin.content.instances.filter_options_unavailable', 'Filter options are temporarily unavailable.')
-                  : t('admin.placeholder.instances.challenges.not_found')
+                    ? t(
+                        'admin.content.instances.filter_options_unavailable',
+                        'Filter options are temporarily unavailable.'
+                      )
+                    : t('admin.placeholder.instances.challenges.not_found')
               }
               renderOption={SelectChallengeItem}
               filter={({ options }) => options}
@@ -391,7 +393,7 @@ const Instances: FC = () => {
             </Text>
             <Group role="group" gap="xs" wrap="nowrap" aria-label={t('common.pagination.label', 'Pagination')}>
               <ActionIcon
-                size={44}
+                size="xl"
                 disabled={view.page <= 1}
                 aria-label={t('common.pagination.previous', 'Previous page')}
                 onClick={() => dispatchView({ type: 'setPage', page: view.page - 1 })}
@@ -406,7 +408,7 @@ const Instances: FC = () => {
                 })}
               </Text>
               <ActionIcon
-                size={44}
+                size="xl"
                 disabled={view.page >= totalPages}
                 aria-label={t('common.pagination.next', 'Next page')}
                 onClick={() => dispatchView({ type: 'setPage', page: Math.min(totalPages, view.page + 1) })}
@@ -556,7 +558,6 @@ const Instances: FC = () => {
                       <Group wrap="nowrap" gap="xs" justify="right">
                         <Tooltip label={t('admin.button.exec.open')} withArrow position="left">
                           <ActionIcon
-                            variant="subtle"
                             disabled={!inst.containerGuid}
                             aria-label={t('admin.button.exec.open')}
                             onClick={() =>

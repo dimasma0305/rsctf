@@ -13,7 +13,6 @@ import {
   Skeleton,
   Stack,
   Text,
-  TextInput,
   ThemeIcon,
   Title,
 } from '@mantine/core'
@@ -23,7 +22,6 @@ import {
   mdiThumbDown,
   mdiAccount,
   mdiClockOutline,
-  mdiMagnify,
   mdiChartBar,
   mdiCommentTextOutline,
   mdiCommentSearchOutline,
@@ -36,6 +34,7 @@ import { useParams } from 'react-router'
 import { ScrollingText } from '@Components/ScrollingText'
 import { ChallengeReviewsRefresh } from '@Components/admin/ChallengeReviewsRefresh'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
+import { SearchInput } from '@Components/ui/SearchInput'
 import { useIsMobile } from '@Utils/ThemeOverride'
 import { OnceSWRConfig } from '@Hooks/useConfig'
 import api, { ReviewRating } from '@Api'
@@ -309,15 +308,13 @@ const ChallengeReviews: FC = () => {
                 data={ratingOptions}
               />
             )}
-            <TextInput
+            <SearchInput
               style={{ flex: 1 }}
               miw={isMobile ? 'calc(100% - 52px)' : 180}
-              leftSection={<Icon path={mdiMagnify} size={1} />}
-              aria-label={t('common.placeholder.search', 'Search')}
-              placeholder={t('common.placeholder.search', 'Search')}
+              label={t('common.placeholder.search', 'Search')}
               value={search}
-              onChange={(e) => {
-                setSearch(e.currentTarget.value)
+              onChange={(value) => {
+                setSearch(value)
                 setPage(1)
               }}
             />

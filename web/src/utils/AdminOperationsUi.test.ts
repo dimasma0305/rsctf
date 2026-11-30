@@ -25,7 +25,9 @@ test('operation pages use one admin heading and non-blocking data recovery', () 
     const source = readFileSync('src/pages/admin/' + file + '.tsx', 'utf8')
     assert.doesNotMatch(source, /<AdminPage isLoading=/)
     assert.match(source, /<Skeleton[^>]*animate=\{false\}/)
-    assert.match(source, /role="alert"/)
+    // Load errors are announced: either an explicit alert role or a StatusAlert whose
+    // error/warning tone defaults to role="alert".
+    assert.match(source, /role="alert"|<StatusAlert\s+tone=(?:"(?:error|warning)"|\{[^}]*'(?:error|warning)')/)
     assert.doesNotMatch(source, /<Title order=\{2\}>\{t\('admin\.content\.(?:builds|repo_binding)\.title'/)
   }
   const builds = readFileSync('src/pages/admin/builds.tsx', 'utf8')

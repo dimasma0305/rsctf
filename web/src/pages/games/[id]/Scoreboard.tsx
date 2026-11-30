@@ -1,4 +1,4 @@
-import { Alert, Center, SegmentedControl, Stack } from '@mantine/core'
+import { Center, SegmentedControl, Stack } from '@mantine/core'
 import { useLocalStorage } from '@mantine/hooks'
 import { mdiCrown, mdiFlagOutline, mdiScaleBalance, mdiSnowflake, mdiSwordCross } from '@mdi/js'
 import { Icon } from '@mdi/react'
@@ -16,6 +16,7 @@ import { WithGameTab } from '@Components/WithGameTab'
 import { GAME_PAGE_CONTENT_WIDTH, WithNavBar } from '@Components/WithNavbar'
 import { ScoreTimeLine } from '@Components/charts/ScoreTimeLine'
 import { MobileScoreboardTable } from '@Components/mobile/ScoreboardTable'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { useIsMobile } from '@Utils/ThemeOverride'
 import {
   useAdScoreboard,
@@ -206,11 +207,11 @@ const Scoreboard: FC = () => {
   // not promise a future reveal or format a missing freeze timestamp.
   const freezeBanner =
     frozenView && !finished && frozenAt ? (
-      <Alert color="blue" icon={<Icon path={mdiSnowflake} size={1} />}>
+      <StatusAlert tone="info" iconPath={mdiSnowflake}>
         {t('game.content.frozen_banner', {
           time: frozenAt ? dayjs(frozenAt).format('LLL') : '',
         })}
-      </Alert>
+      </StatusAlert>
     ) : null
 
   const tabNavbar = showTabs ? (

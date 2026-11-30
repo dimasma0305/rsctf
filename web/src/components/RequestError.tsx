@@ -1,7 +1,6 @@
-import { Alert, Button, Text } from '@mantine/core'
-import { mdiAlertCircleOutline } from '@mdi/js'
-import { Icon } from '@mdi/react'
+import { Button, Text } from '@mantine/core'
 import { useTranslation } from 'react-i18next'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 
 /** Failed reads remain distinguishable from successfully loaded empty data. */
 export function RequestError(props: {
@@ -12,22 +11,17 @@ export function RequestError(props: {
 }) {
   const { t } = useTranslation()
   return (
-    <Alert
-      role="alert"
-      color="red"
+    <StatusAlert
+      tone="error"
       data-request-error
       title={t('interface.request.failed', { name: props.name })}
-      icon={<Icon path={mdiAlertCircleOutline} size={0.9} aria-hidden="true" />}
+      action={
+        <Button variant="default" loading={props.retrying} onClick={() => void props.onRetry().catch(() => undefined)}>
+          {t('interface.actions.retry')}
+        </Button>
+      }
     >
       <Text size="sm">{t(props.stale ? 'interface.request.stale' : 'interface.request.hint')}</Text>
-      <Button
-        mt="sm"
-        variant="outline"
-        loading={props.retrying}
-        onClick={() => void props.onRetry().catch(() => undefined)}
-      >
-        {t('interface.actions.retry')}
-      </Button>
-    </Alert>
+    </StatusAlert>
   )
 }

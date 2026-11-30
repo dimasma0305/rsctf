@@ -225,7 +225,6 @@ export const Managers: FC = () => {
                   <Table.Td>
                     <ActionIcon
                       color="red"
-                      variant="subtle"
                       aria-label={t('admin.button.games.managers.remove', 'Remove {{name}}', {
                         name: admin.userName,
                       })}

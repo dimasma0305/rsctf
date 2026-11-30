@@ -41,7 +41,11 @@ const GameCountdown: FC<{ game: DetailedGameInfoModel }> = ({ game }) => {
         {countdown.asHours() > 999
           ? t('game.content.game_lasts_long')
           : countdown.asSeconds() > 0
-            ? `${Math.floor(countdown.asHours())} : ${countdown.format('mm : ss')}`
+            ? t('game.content.countdown_value', '{{hours}}h {{minutes}}m {{seconds}}s', {
+                hours: Math.floor(countdown.asHours()),
+                minutes: countdown.format('mm'),
+                seconds: countdown.format('ss'),
+              })
             : t('game.content.game_ended')}
       </Text>
       <Card.Section mt={4}>

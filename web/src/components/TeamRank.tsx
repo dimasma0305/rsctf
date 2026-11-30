@@ -131,7 +131,7 @@ export const TeamRank: FC<TeamRankProps> = ({ teamState, compact = false, ...pro
                   }}
                 />
               )}
-              <Button component="a" href={`/games/${numId}/scoreboard`} variant="default" size="sm">
+              <Button component="a" href={`/games/${numId}/scoreboard`} variant="default">
                 {t('game.tab.scoreboard')}
               </Button>
             </Stack>

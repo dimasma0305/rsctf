@@ -52,6 +52,10 @@ route matching, follow Vite's configuration and React Router.
 
 ## Shared concerns
 
+Shared presentation primitives (notices, loading, search fields, sections, metrics)
+live in [components/ui](../../../../web/src/components/ui/); the usage rules are in
+[frontend-quality.md](frontend-quality.md#shared-ui-primitives).
+
 Toolkit SSH mutations are owned by [AdGuideModal.tsx](../../../../web/src/components/AdGuideModal.tsx).
 It projects only operation ID/revision onto API requests; local retry metadata stays
 in [PlayerCredentialOperations.ts](../../../../web/src/utils/PlayerCredentialOperations.ts).

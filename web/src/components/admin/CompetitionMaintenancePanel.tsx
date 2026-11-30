@@ -1,6 +1,7 @@
-import { Alert, Button, Group, Stack, Text } from '@mantine/core'
+import { Button, Group, Stack, Text } from '@mantine/core'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { createOperationId, startControlJob, waitForControlJob } from '@Utils/ControlJobs'
 import { showErrorMsg } from '@Utils/Shared'
 import { useCompetitionMaintenance } from '@Hooks/useCompetitionMaintenance'
@@ -92,9 +93,9 @@ export const CompetitionMaintenancePanel = ({
     }
   }
   return (
-    <Alert
+    <StatusAlert
       data-competition-maintenance
-      color={editing || applying ? 'orange' : 'blue'}
+      tone={editing || applying ? 'warning' : 'info'}
       styles={{ title: { color: 'var(--mantine-color-text)' } }}
       title={t('admin.maintenance.title', 'Live challenge updates')}
     >
@@ -154,6 +155,6 @@ export const CompetitionMaintenancePanel = ({
           )}
         </Group>
       </Stack>
-    </Alert>
+    </StatusAlert>
   )
 }

@@ -10,19 +10,20 @@ import {
   Stack,
   Table,
   Text,
-  TextInput,
   Tooltip,
   UnstyledButton,
   useMantineColorScheme,
   useMantineTheme,
+  VisuallyHidden,
 } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
-import { mdiAccountGroup, mdiClockOutline, mdiCrosshairsGps, mdiMagnify } from '@mdi/js'
+import { mdiAccountGroup, mdiClockOutline, mdiCrosshairsGps } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import cx from 'clsx'
 import { CSSProperties, FC, ReactNode, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ScrollingText } from '@Components/ScrollingText'
+import { SearchInput } from '@Components/ui/SearchInput'
 import { useServerNow } from '@Utils/ServerClock'
 import { useChallengeCategoryLabelMap } from '@Utils/Shared'
 import { ChallengeCategory } from '@Api'
@@ -304,7 +305,7 @@ export const AdLikeToolbar: FC<AdLikeToolbarProps> = ({
       {myTeamName && (
         <Grid.Col span={{ base: 12, xs: 6, md: 3 }}>
           <Button
-            variant="light"
+            variant="default"
             h={44}
             leftSection={<Icon path={mdiCrosshairsGps} size={0.9} />}
             onClick={onFindMyTeam}
@@ -320,12 +321,10 @@ export const AdLikeToolbar: FC<AdLikeToolbarProps> = ({
         </Group>
       </Grid.Col>
       <Grid.Col span={{ base: 12, xs: 6, md: 3 }}>
-        <TextInput
-          placeholder={t('game.placeholder.search_team', 'Search Team')}
+        <SearchInput
+          label={t('game.placeholder.search_team', 'Search Team')}
           value={keyword}
-          onChange={(e) => onKeywordChange(e.currentTarget.value)}
-          leftSection={<Icon path={mdiMagnify} size={1} />}
-          aria-label={t('game.placeholder.search_team', 'Search Team')}
+          onChange={(value) => onKeywordChange(value)}
           styles={{ input: { minHeight: 44 } }}
         />
       </Grid.Col>
@@ -452,6 +451,8 @@ interface AdLikePinnedRowCellsProps {
   totalTooltip?: ReactNode
   /** When set, the team avatar+name becomes a button that opens team detail. */
   onOpenDetail?: () => void
+  /** No score or activity yet: show a dash instead of a shared tie rank. */
+  unranked?: boolean
 }
 
 /** Pinned-left body cells: rank, division rank, team avatar+name, count, total. */
@@ -465,9 +466,16 @@ export const AdLikePinnedRowCells: FC<AdLikePinnedRowCellsProps> = ({
   countValue,
   totalTooltip,
   onOpenDetail,
+  unranked,
 }) => {
   const theme = useMantineTheme()
   const { t } = useTranslation()
+  const unrankedMark = (
+    <span title={t('game.label.score_table.unranked', 'No score yet')}>
+      <span aria-hidden="true">—</span>
+      <VisuallyHidden>{t('game.label.score_table.unranked', 'No score yet')}</VisuallyHidden>
+    </span>
+  )
 
   const teamContent = (
     <Group justify="left" gap={5} wrap="nowrap" maw={AD_LIKE_WIDTHS[2] - 10}>
@@ -495,10 +503,10 @@ export const AdLikePinnedRowCells: FC<AdLikePinnedRowCellsProps> = ({
   return (
     <>
       <Table.Td className={cx(classes.mono, classes.left)} style={{ left: adLikeLefts[0] }}>
-        {rank || '-'}
+        {unranked ? unrankedMark : rank || '-'}
       </Table.Td>
       <Table.Td className={cx(classes.mono, classes.left)} style={{ left: adLikeLefts[1] }}>
-        {allRank ? rank : tableRank}
+        {unranked ? unrankedMark : allRank ? rank : tableRank}
       </Table.Td>
       <Table.Td className={classes.left} style={{ left: adLikeLefts[2] }}>
         {onOpenDetail ? (

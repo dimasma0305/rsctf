@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Grid, PasswordInput, TextInput } from '@mantine/core'
+import { Anchor, Button, Grid, PasswordInput, TextInput } from '@mantine/core'
 import { useDisclosure, useInputState } from '@mantine/hooks'
 import { hideNotification, showNotification, updateNotification } from '@mantine/notifications'
 import { mdiCheck, mdiClose } from '@mdi/js'
@@ -7,10 +7,11 @@ import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { AccountView } from '@Components/AccountView'
-import { InvitationNotice } from '@Components/InvitationNotice'
 import { Captcha, useCaptchaRef } from '@Components/Captcha'
+import { InvitationNotice } from '@Components/InvitationNotice'
 import { OAuthButtons } from '@Components/OAuthButtons'
 import { TermsOfService } from '@Components/TermsOfService'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { accountPath, accountReturnPath } from '@Utils/AccountNavigation'
 import { completeSignIn } from '@Utils/CompleteSignIn'
 import { encryptApiData } from '@Utils/Crypto'
@@ -189,13 +190,12 @@ const Login: FC = () => {
     >
       <InvitationNotice from={from} />
       {oauthError && (
-        <Alert
-          role="alert"
-          color={oauthError.pending ? 'orange' : 'red'}
+        <StatusAlert
+          tone={oauthError.pending ? 'warning' : 'error'}
           title={t(oauthError.pending ? 'account.oauth.error.info_title' : 'account.oauth.error.title')}
         >
           {t(oauthError.messageKey)}
-        </Alert>
+        </StatusAlert>
       )}
       <TextInput
         data-guide="account-access"
@@ -266,7 +266,7 @@ const Login: FC = () => {
       <Grid grow w="100%">
         {config.allowRegister !== false && (
           <Grid.Col span={2}>
-            <Button fullWidth variant="outline" component={Link} to={accountPath('/account/register', from)}>
+            <Button fullWidth variant="default" component={Link} to={accountPath('/account/register', from)}>
               {t('account.button.register')}
             </Button>
           </Grid.Col>

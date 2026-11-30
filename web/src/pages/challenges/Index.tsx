@@ -196,8 +196,8 @@ const ChallengeCatalog: FC = () => {
               </Badge>
             )}
             <Button
-              size="compact-sm"
-              variant="light"
+              size="xs"
+              variant="default"
               loading={isValidating}
               leftSection={<Icon path={mdiRefresh} size={0.72} aria-hidden="true" />}
               onClick={() => void mutate()}
@@ -228,8 +228,7 @@ const ChallengeCatalog: FC = () => {
               search ? (
                 <ActionIcon
                   type="button"
-                  size="sm"
-                  variant="subtle"
+                  size="md"
                   aria-label={t('challenge.catalog.clear_search', 'Clear challenge search')}
                   onClick={() => {
                     setSearch('')
@@ -302,7 +301,6 @@ const ChallengeCatalog: FC = () => {
             <Button
               variant="subtle"
               color="gray"
-              size="sm"
               leftSection={<Icon path={mdiClose} size={0.7} />}
               onClick={clearFilters}
             >
@@ -326,7 +324,7 @@ const ChallengeCatalog: FC = () => {
                 )}
                 action={
                   <Button
-                    variant="light"
+                    variant="default"
                     leftSection={<Icon path={mdiRefresh} size={0.8} aria-hidden="true" />}
                     onClick={() => void mutate()}
                   >

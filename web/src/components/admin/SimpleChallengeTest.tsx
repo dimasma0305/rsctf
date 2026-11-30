@@ -1,9 +1,10 @@
-import { Alert, Button, Stack, Text, TextInput } from '@mantine/core'
+import { Button, Stack, Text, TextInput } from '@mantine/core'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AccessibleModal } from '@Components/AccessibleModal'
 import { Markdown } from '@Components/MarkdownRenderer'
 import { RequestError } from '@Components/RequestError'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { RetryableMutationOwner } from '@Utils/RetryableMutationOwner'
 import { showErrorMsg } from '@Utils/Shared'
 import { OnceSWRConfig } from '@Hooks/useConfig'
@@ -104,11 +105,11 @@ export function SimpleChallengeTest({
               </Stack>
             </form>
             {result && (
-              <Alert role="status" color={result.correct ? 'teal' : 'red'}>
+              <StatusAlert role="status" tone={result.correct ? 'success' : 'error'}>
                 {result.correct
                   ? t('admin.easy.correct', 'Correct! You can enable this challenge now.')
                   : t('admin.easy.incorrect', 'That answer does not match. Try again or edit the challenge.')}
-              </Alert>
+              </StatusAlert>
             )}
             <Button disabled={!canEnable || challenge.isEnabled} loading={busy} onClick={() => void enable()}>
               {challenge.isEnabled

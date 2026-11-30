@@ -330,3 +330,32 @@
     padding-inline-start: 0 !important;
   }
 }
+
+/* Compact language/appearance toggles that share one row in the expanded sidebar. */
+.preferenceButton {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 40px;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--app-border-subtle);
+  border-radius: var(--mantine-radius-md);
+  color: var(--app-text-secondary);
+  transition:
+    color 140ms ease,
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.preferenceButton:hover {
+  color: var(--app-text-primary);
+  background: var(--app-hover-surface);
+  border-color: var(--app-border);
+}
+
+.preferenceButton .linkIcon {
+  flex-basis: 22px;
+  width: 22px;
+  height: 22px;
+}

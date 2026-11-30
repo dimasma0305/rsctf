@@ -1,6 +1,5 @@
 import {
   Accordion,
-  Alert,
   Anchor,
   Box,
   Button,
@@ -22,7 +21,6 @@ import {
 import { useDisclosure } from '@mantine/hooks'
 import { showNotification } from '@mantine/notifications'
 import {
-  mdiAlertCircleOutline,
   mdiCheck,
   mdiConsole,
   mdiContentCopy,
@@ -43,6 +41,8 @@ import dayjs from 'dayjs'
 import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AdTokenOwner, AdTokenSection, AdVpnSection, AdTokenRevealModal } from '@Components/AdToolkitSections'
+import { StatusAlert } from '@Components/ui/StatusAlert'
+import { eventChallengeHash } from '@Utils/ChallengeLinks'
 import {
   claimPlayerCredentialOperation,
   clearPlayerCredentialOperation,
@@ -57,7 +57,6 @@ import {
   withPlayerCredentialLock,
 } from '@Utils/PlayerCredentialOperations'
 import { showErrorMsg } from '@Utils/Shared'
-import { eventChallengeHash } from '@Utils/ChallengeLinks'
 import { useViewerIdentity } from '@Utils/ViewerIdentity'
 import { OnceSWRConfig } from '@Hooks/useConfig'
 import api from '@Api'
@@ -342,16 +341,28 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({ gameId, tokenOwner, patc
             </Text>
 
             <Accordion variant="separated" defaultValue={['token', 'vpn']} radius="md" chevronPosition="left" multiple>
-              {patchChallenges.length > 0 && <Accordion.Item value="patch-service">
-                <Accordion.Control>{t('game.ad.patch.open_service', 'Patch your service')}</Accordion.Control>
-                <Accordion.Panel>
-                  <Stack align="flex-start" gap="xs">
-                    {patchChallenges.map(challenge => <Anchor key={challenge.id}
-                      href={eventChallengeHash(challenge.id, challenge.title, typeof window === 'undefined' ? '' : window.location.hash)}
-                      onClick={modalProps.onClose}>{challenge.title}</Anchor>)}
-                  </Stack>
-                </Accordion.Panel>
-              </Accordion.Item>}
+              {patchChallenges.length > 0 && (
+                <Accordion.Item value="patch-service">
+                  <Accordion.Control>{t('game.ad.patch.open_service', 'Patch your service')}</Accordion.Control>
+                  <Accordion.Panel>
+                    <Stack align="flex-start" gap="xs">
+                      {patchChallenges.map((challenge) => (
+                        <Anchor
+                          key={challenge.id}
+                          href={eventChallengeHash(
+                            challenge.id,
+                            challenge.title,
+                            typeof window === 'undefined' ? '' : window.location.hash
+                          )}
+                          onClick={modalProps.onClose}
+                        >
+                          {challenge.title}
+                        </Anchor>
+                      ))}
+                    </Stack>
+                  </Accordion.Panel>
+                </Accordion.Item>
+              )}
               {/* TOKEN — shared with KotH (see AdToolkitSections) */}
               <AdTokenSection
                 hint={adTokenHint}
@@ -518,7 +529,7 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({ gameId, tokenOwner, patc
                       <CopyButton value={sshExample}>
                         {({ copied, copy }) => (
                           <Button
-                            size="compact-xs"
+                            size="xs"
                             variant="subtle"
                             leftSection={<Icon path={mdiContentCopy} size={0.7} />}
                             onClick={copy}
@@ -666,7 +677,7 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({ gameId, tokenOwner, patc
                       <CopyButton value={targetsCurlExample}>
                         {({ copied, copy }) => (
                           <Button
-                            size="compact-xs"
+                            size="xs"
                             variant="subtle"
                             leftSection={<Icon path={mdiContentCopy} size={0.7} />}
                             onClick={copy}
@@ -731,7 +742,7 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({ gameId, tokenOwner, patc
                       <CopyButton value={curlExample}>
                         {({ copied, copy }) => (
                           <Button
-                            size="compact-xs"
+                            size="xs"
                             variant="subtle"
                             leftSection={<Icon path={mdiContentCopy} size={0.7} />}
                             onClick={copy}
@@ -917,12 +928,12 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({ gameId, tokenOwner, patc
         centered
       >
         <Stack gap="sm">
-          <Alert color="orange" icon={<Icon path={mdiAlertCircleOutline} size={1} />}>
+          <StatusAlert tone="warning">
             {t(
               'game.content.ad.ssh_modal.warning',
               'Download the private key now — it will not be shown again. Save it somewhere ssh-agent can find it (e.g. ~/.ssh/) and chmod 600.'
             )}
-          </Alert>
+          </StatusAlert>
           <Text size="xs" fw={600}>
             {t('game.content.ad.ssh_modal.fingerprint', 'Fingerprint')}
           </Text>
@@ -931,7 +942,12 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({ gameId, tokenOwner, patc
             {t('game.content.ad.ssh_modal.private', 'Private key (PEM, OpenSSH format)')}
           </Text>
           <Box style={{ position: 'relative' }}>
-            <Code block tabIndex={0} className={misc.ffmono} style={{ maxHeight: 220, overflow: 'auto', fontSize: '0.7rem' }}>
+            <Code
+              block
+              tabIndex={0}
+              className={misc.ffmono}
+              style={{ maxHeight: 220, overflow: 'auto', fontSize: '0.7rem' }}
+            >
               {freshPrivKey?.privateKey}
             </Code>
           </Box>
@@ -951,6 +967,7 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({ gameId, tokenOwner, patc
               {t('game.button.ad.ssh.download_key', 'Download .key')}
             </Button>
             <Button
+              variant="default"
               onClick={() => {
                 closePrivKeyModal()
                 setFreshPrivKey(null)

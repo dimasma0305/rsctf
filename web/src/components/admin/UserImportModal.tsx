@@ -1,6 +1,5 @@
 import {
   ActionIcon,
-  Alert,
   Badge,
   Button,
   FileButton,
@@ -30,19 +29,19 @@ import {
   mdiAccountMultiplePlus,
   mdiAlertCircleOutline,
   mdiCheck,
-  mdiCheckCircleOutline,
   mdiClose,
   mdiDeleteOutline,
   mdiDownload,
   mdiEmailOutline,
   mdiFileDelimited,
-  mdiInformationOutline,
   mdiPlus,
   mdiUpload,
 } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Metric } from '@Components/ui/Metric'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import {
   AdminImportOperation,
   adminImportRequestSignature,
@@ -754,7 +753,6 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
             <Group justify="space-between">
               <Button
                 variant="subtle"
-                size="sm"
                 leftSection={<Icon path={mdiDownload} size={0.8} />}
                 onClick={() => triggerDownload(new Blob([TEMPLATE_CSV], { type: 'text/csv' }), 'import_template.csv')}
               >
@@ -763,7 +761,7 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
               <Group gap="sm">
                 <FileButton onChange={onFile} accept=".csv,.txt,text/csv,text/plain">
                   {(fp) => (
-                    <Button variant="outline" {...fp} leftSection={<Icon path={mdiUpload} size={0.8} />}>
+                    <Button variant="default" {...fp} leftSection={<Icon path={mdiUpload} size={0.8} />}>
                       Browse File
                     </Button>
                   )}
@@ -875,15 +873,15 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
             </SimpleGrid>
 
             {!canNext1 && (
-              <Alert icon={<Icon path={mdiAlertCircleOutline} size={1} />} color="orange">
+              <StatusAlert tone="warning">
                 <Text size="sm">
                   Map at least <strong>Real Name</strong> and <strong>Email</strong> columns to continue.
                 </Text>
-              </Alert>
+              </StatusAlert>
             )}
 
             <Group justify="space-between">
-              <Button variant="outline" onClick={() => setStep(0)}>
+              <Button variant="default" onClick={() => setStep(0)}>
                 ← Back
               </Button>
               <Button disabled={!canNext1} onClick={toEditStep}>
@@ -926,17 +924,17 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                   </Badge>
                 )}
               </Group>
-              <Button size="xs" variant="light" leftSection={<Icon path={mdiPlus} size={0.8} />} onClick={addRow}>
+              <Button size="xs" variant="default" leftSection={<Icon path={mdiPlus} size={0.8} />} onClick={addRow}>
                 Add Row
               </Button>
             </Group>
 
-            <Alert icon={<Icon path={mdiInformationOutline} size={1} />} color="blue" p="xs">
+            <StatusAlert tone="info" p="xs">
               <Text size="xs">
                 Edit any cell inline. <strong>Username Override</strong> — leave blank to auto-generate from Real Name.
                 Red X deletes the row (undo by clicking Restore). Deleted rows are not imported.
               </Text>
-            </Alert>
+            </StatusAlert>
 
             <Paper withBorder>
               <ScrollArea h="calc(100vh - 460px)" mih={200}>
@@ -1060,8 +1058,7 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                             <Tooltip label="Delete row (won't be imported)" position="left">
                               <ActionIcon
                                 color="red"
-                                size="sm"
-                                variant="subtle"
+                                size="md"
                                 aria-label={t('admin.button.users.import.delete_row', "Delete row (won't be imported)")}
                                 onClick={() => deleteRow(row.id)}
                               >
@@ -1088,8 +1085,7 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                               <Tooltip label="Restore row" position="left">
                                 <ActionIcon
                                   color="teal"
-                                  size="sm"
-                                  variant="subtle"
+                                  size="md"
                                   aria-label={t('admin.button.users.import.restore_row', 'Restore row')}
                                   onClick={() => restoreRow(row.id)}
                                 >
@@ -1118,7 +1114,7 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
             {totalPages > 1 && (
               <Group justify="center" gap="xs">
                 <ActionIcon
-                  size="sm"
+                  size="md"
                   disabled={page <= 1}
                   aria-label={t('common.pagination.previous', 'Previous page')}
                   onClick={() => setPage((p) => p - 1)}
@@ -1129,7 +1125,7 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                   Page {page} / {totalPages}
                 </Text>
                 <ActionIcon
-                  size="sm"
+                  size="md"
                   disabled={page >= totalPages}
                   aria-label={t('common.pagination.next', 'Next page')}
                   onClick={() => setPage((p) => p + 1)}
@@ -1140,17 +1136,17 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
             )}
 
             {hasErrors && (
-              <Alert icon={<Icon path={mdiAlertCircleOutline} size={1} />} color="orange">
+              <StatusAlert tone="warning">
                 <Text size="sm">
                   {invalidEmails.length > 0 && <>{invalidEmails.length} row(s) have invalid emails. </>}
                   {duplicateEmails.size > 0 && <>{duplicateEmails.size} duplicate email(s). </>}
                   Fix or delete these rows before proceeding — the server will skip them.
                 </Text>
-              </Alert>
+              </StatusAlert>
             )}
 
             <Group justify="space-between">
-              <Button variant="outline" onClick={() => setStep(1)}>
+              <Button variant="default" onClick={() => setStep(1)}>
                 ← Back
               </Button>
               <Button disabled={activeRows.length === 0} onClick={() => setStep(3)}>
@@ -1163,7 +1159,7 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
         {/* ── Step 3: Options ── */}
         {step === 3 && (
           <Stack gap="md">
-            <Alert icon={<Icon path={mdiInformationOutline} size={1} />} color="blue">
+            <StatusAlert tone="info">
               <Stack gap={4}>
                 <Text size="sm">
                   <strong>{activeRows.length}</strong> rows reviewed and ready. The server generates unique usernames
@@ -1174,7 +1170,7 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                   hour so it can send email; the response itself is never browser/proxy cached.
                 </Text>
               </Stack>
-            </Alert>
+            </StatusAlert>
 
             <Paper p="md" withBorder>
               <Stack gap="sm">
@@ -1254,15 +1250,15 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                   aria-label="Events for imported teams"
                 />
                 {importEventPage && (importEventPage.total ?? 0) > importEventPage.data.length && (
-                  <Alert color="orange" icon={<Icon path={mdiAlertCircleOutline} size={1} />}>
+                  <StatusAlert tone="warning">
                     Only the newest 100 events are available here. Archive or delete older events before assigning them
                     through CSV import.
-                  </Alert>
+                  </StatusAlert>
                 )}
                 {importEventsError && (
-                  <Alert color="red" icon={<Icon path={mdiAlertCircleOutline} size={1} />}>
+                  <StatusAlert tone="error">
                     Could not load events. You can still import users without event enrollment.
-                  </Alert>
+                  </StatusAlert>
                 )}
                 {selectedEventIds.map((gameId) => {
                   const divisions = eventDivisions[gameId]
@@ -1289,27 +1285,21 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                     Loading event divisions…
                   </Text>
                 )}
-                {eventDivisionError && (
-                  <Alert color="red" icon={<Icon path={mdiAlertCircleOutline} size={1} />}>
-                    {eventDivisionError}
-                  </Alert>
-                )}
+                {eventDivisionError && <StatusAlert tone="error">{eventDivisionError}</StatusAlert>}
                 {rowsMissingTeam && (
-                  <Alert color="orange" icon={<Icon path={mdiAlertCircleOutline} size={1} />}>
-                    Every row needs a team name before events can be assigned.
-                  </Alert>
+                  <StatusAlert tone="warning">Every row needs a team name before events can be assigned.</StatusAlert>
                 )}
                 {eventAssignmentLimitExceeded && (
-                  <Alert color="orange" icon={<Icon path={mdiAlertCircleOutline} size={1} />}>
+                  <StatusAlert tone="warning">
                     This would create {eventAssignmentCount} team-event assignments. Reduce the teams or events to at
                     most {MAX_TEAM_EVENT_ASSIGNMENTS} assignments per import.
-                  </Alert>
+                  </StatusAlert>
                 )}
               </Stack>
             </Paper>
 
             <Group justify="space-between">
-              <Button variant="outline" onClick={() => setStep(2)}>
+              <Button variant="default" onClick={() => setStep(2)}>
                 ← Back to Edit
               </Button>
               <Button
@@ -1351,11 +1341,11 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
 
             {!loading && importError && (
               <Stack gap="sm">
-                <Alert icon={<Icon path={mdiAlertCircleOutline} size={1} />} color="red" title="Import failed">
+                <StatusAlert tone="error" title="Import failed">
                   <Text size="sm">{importError}</Text>
-                </Alert>
+                </StatusAlert>
                 <Group>
-                  <Button variant="outline" onClick={() => setStep(3)}>
+                  <Button variant="default" onClick={() => setStep(3)}>
                     ← Go Back
                   </Button>
                 </Group>
@@ -1365,30 +1355,9 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
             {!loading && importResult && (
               <Stack gap="md">
                 <SimpleGrid cols={3} spacing="sm">
-                  <Paper p="md" withBorder ta="center" style={{ borderColor: 'var(--mantine-color-teal-4)' }}>
-                    <Text size="xl" fw={700} c="teal">
-                      {importResult.created}
-                    </Text>
-                    <Text size="xs" c="dimmed">
-                      Created
-                    </Text>
-                  </Paper>
-                  <Paper p="md" withBorder ta="center" style={{ borderColor: 'var(--mantine-color-blue-4)' }}>
-                    <Text size="xl" fw={700} c="blue">
-                      {importResult.updated}
-                    </Text>
-                    <Text size="xs" c="dimmed">
-                      Updated
-                    </Text>
-                  </Paper>
-                  <Paper p="md" withBorder ta="center" style={{ borderColor: 'var(--mantine-color-orange-4)' }}>
-                    <Text size="xl" fw={700} c="orange">
-                      {importResult.skipped}
-                    </Text>
-                    <Text size="xs" c="dimmed">
-                      Skipped
-                    </Text>
-                  </Paper>
+                  <Metric variant="card" label="Created" value={importResult.created} color="teal" />
+                  <Metric variant="card" label="Updated" value={importResult.updated} color="blue" />
+                  <Metric variant="card" label="Skipped" value={importResult.skipped} color="orange" />
                 </SimpleGrid>
 
                 {importResult.skipped > 0 && (
@@ -1416,24 +1385,16 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                 )}
 
                 {importResult.created + importResult.updated > 0 && (
-                  <Alert icon={<Icon path={mdiCheckCircleOutline} size={1} />} color="teal">
+                  <StatusAlert tone="success">
                     <Text size="sm">
                       Import complete. Download the credentials CSV now. This tab can recover the encrypted result for
                       one hour if the response is interrupted.
                     </Text>
-                  </Alert>
+                  </StatusAlert>
                 )}
 
                 {emailSendResult && (
-                  <Alert
-                    icon={
-                      <Icon
-                        path={emailSendResult.failed === 0 ? mdiCheckCircleOutline : mdiAlertCircleOutline}
-                        size={1}
-                      />
-                    }
-                    color={emailSendResult.failed === 0 ? 'teal' : 'orange'}
-                  >
+                  <StatusAlert tone={emailSendResult.failed === 0 ? 'success' : 'warning'}>
                     <Stack gap="xs">
                       <Text size="sm">
                         Credentials emailed: <strong>{emailSendResult.sent}</strong> sent
@@ -1467,7 +1428,7 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                           <Group>
                             <Button
                               size="xs"
-                              variant="light"
+                              variant="subtle"
                               color="orange"
                               loading={sendingEmail}
                               disabled={sendingEmail}
@@ -1480,16 +1441,16 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                         </>
                       )}
                     </Stack>
-                  </Alert>
+                  </StatusAlert>
                 )}
 
                 <Group justify="space-between">
                   <Group gap="sm">
-                    <Button variant="outline" onClick={reset}>
+                    <Button variant="default" onClick={reset}>
                       Import Another File
                     </Button>
                     {importResult.skipped > 0 && (
-                      <Button variant="light" color="orange" onClick={goFixFailedRows}>
+                      <Button variant="subtle" color="orange" onClick={goFixFailedRows}>
                         ← Fix Failed Rows ({importResult.skipped})
                       </Button>
                     )}
@@ -1498,7 +1459,7 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                     {importResult.created + importResult.updated > 0 && (
                       <>
                         <Button
-                          variant="outline"
+                          variant="default"
                           leftSection={sendingEmail ? <Loader size="xs" /> : <Icon path={mdiEmailOutline} size={0.9} />}
                           loading={sendingEmail}
                           disabled={sendingEmail || !!emailSendResult}
@@ -1517,7 +1478,6 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                       </>
                     )}
                     <Button
-                      variant="filled"
                       onClick={() => {
                         reset()
                         props.onClose()

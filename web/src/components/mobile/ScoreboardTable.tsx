@@ -1,24 +1,20 @@
 import {
-  Alert,
   Avatar,
   Badge,
   Box,
   Button,
-  Center,
   Group,
-  Loader,
   LoadingOverlay,
   Paper,
   Select,
   Stack,
   Table,
   Text,
-  TextInput,
   UnstyledButton,
   alpha,
   useMantineTheme,
 } from '@mantine/core'
-import { mdiAlertCircleOutline, mdiCrosshairsGps, mdiMagnify } from '@mdi/js'
+import { mdiCrosshairsGps } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import cx from 'clsx'
 import React, { FC, useEffect, useMemo, useState } from 'react'
@@ -28,6 +24,9 @@ import { ScoreboardPagination } from '@Components/ScoreboardPagination'
 import { ScoreboardProps } from '@Components/ScoreboardTable'
 import { ScrollingText } from '@Components/ScrollingText'
 import { MobileScoreboardItemModal } from '@Components/mobile/ScoreboardItemModal'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { SearchInput } from '@Components/ui/SearchInput'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { BloodBonus, BloodsTypes, useBonusLabels } from '@Utils/Shared'
 import { useGame } from '@Hooks/useGame'
 import { useScoreboardSelection } from '@Hooks/useScoreboardSelection'
@@ -86,7 +85,13 @@ const TableRow: FC<{
   )
 })
 
-export const MobileScoreboardTable: FC<ScoreboardProps> = ({ divisionId, setDivisionId, scoreboard, error, paging }) => {
+export const MobileScoreboardTable: FC<ScoreboardProps> = ({
+  divisionId,
+  setDivisionId,
+  scoreboard,
+  error,
+  paging,
+}) => {
   const { id } = useParams()
   const numId = parseInt(id ?? '-1')
   const { page: activePage, setPage, keyword, setKeyword } = paging
@@ -143,18 +148,14 @@ export const MobileScoreboardTable: FC<ScoreboardProps> = ({ divisionId, setDivi
 
   if (error && !scoreboard) {
     return (
-      <Alert color="red" icon={<Icon path={mdiAlertCircleOutline} size={0.9} aria-hidden="true" />} role="alert">
+      <StatusAlert tone="error">
         {t('game.content.scoreboard.load_error', 'The scoreboard could not be loaded for this event.')}
-      </Alert>
+      </StatusAlert>
     )
   }
 
   if (!scoreboard) {
-    return (
-      <Center py="xl" role="status" aria-live="polite">
-        <Loader aria-label={t('common.content.loading', 'Loading')} />
-      </Center>
-    )
+    return <LoadingState label={t('common.content.loading', 'Loading')} />
   }
 
   const findMyTeam = () => {
@@ -183,17 +184,17 @@ export const MobileScoreboardTable: FC<ScoreboardProps> = ({ divisionId, setDivi
             />
           )}
           <Group gap="xs" wrap="nowrap" align="flex-end">
-            <TextInput
+            <SearchInput
+              visibleLabel
               label={t('game.placeholder.search_team', 'Search teams')}
               value={keyword}
-              onChange={(event) => setKeyword(event.currentTarget.value)}
-              leftSection={<Icon path={mdiMagnify} size={0.9} />}
+              onChange={setKeyword}
               style={{ flex: 1 }}
               styles={{ input: { minHeight: 44 } }}
             />
             {myTeamName && (
               <Button
-                variant="light"
+                variant="default"
                 px="sm"
                 h={44}
                 aria-label={`${t('game.button.mine', 'Mine')}: ${t('game.button.find_my_team', 'Find my team')}`}
@@ -207,9 +208,12 @@ export const MobileScoreboardTable: FC<ScoreboardProps> = ({ divisionId, setDivi
         </Stack>
 
         {!!error && (
-          <Alert color="red" role="alert">
-            {t('game.content.scoreboard.refresh_error', 'The scoreboard could not be refreshed. Previous results are shown.')}
-          </Alert>
+          <StatusAlert tone="error">
+            {t(
+              'game.content.scoreboard.refresh_error',
+              'The scoreboard could not be refreshed. Previous results are shown.'
+            )}
+          </StatusAlert>
         )}
         <Box
           pos="relative"
@@ -219,7 +223,10 @@ export const MobileScoreboardTable: FC<ScoreboardProps> = ({ divisionId, setDivi
           tabIndex={0}
           aria-label={t('game.label.score_table.caption', 'Team rankings and total scores')}
         >
-          <LoadingOverlay visible={paging.pending} loaderProps={{ role: 'status', 'aria-label': t('common.content.loading', 'Loading') }} />
+          <LoadingOverlay
+            visible={paging.pending}
+            loaderProps={{ role: 'status', 'aria-label': t('common.content.loading', 'Loading') }}
+          />
           <Table className={classes.table}>
             <Table.Caption className="app-sr-only">
               {t('game.label.score_table.caption', 'Team rankings and total scores')}

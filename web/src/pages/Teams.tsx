@@ -1,4 +1,4 @@
-import { Button, Center, Group, Loader, SimpleGrid, Stack, Text, Title } from '@mantine/core'
+import { Button, Center, Group, SimpleGrid, Stack, Text, Title } from '@mantine/core'
 import { mdiAccountMultiplePlus, mdiClose, mdiHumanGreetingVariant } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useEffect, useState } from 'react'
@@ -13,6 +13,7 @@ import { TeamJoinModal } from '@Components/TeamJoinModal'
 import { WithNavBar } from '@Components/WithNavbar'
 import { WithRole } from '@Components/WithRole'
 import { usePlayerGuide } from '@Components/guide/PlayerGuide'
+import { LoadingState } from '@Components/ui/LoadingState'
 import { useIsMobile } from '@Utils/ThemeOverride'
 import { useConfig } from '@Hooks/useConfig'
 import { usePageTitle } from '@Hooks/usePageTitle'
@@ -70,7 +71,7 @@ const Teams: FC = () => {
     <Group gap="sm" className={className}>
       <Button
         leftSection={<Icon path={mdiHumanGreetingVariant} size={1} />}
-        variant="outline"
+        variant="default"
         onClick={() => setJoinOpened(true)}
         data-guide="team-join"
       >
@@ -79,7 +80,6 @@ const Teams: FC = () => {
       {allowTeamCreation && (
         <Button
           leftSection={<Icon path={mdiAccountMultiplePlus} size={1} />}
-          variant="filled"
           onClick={() => setCreateOpened(true)}
           data-guide="team-create"
         >
@@ -122,7 +122,7 @@ const Teams: FC = () => {
                   )}
                 </Text>
                 <Button
-                  variant="outline"
+                  variant="default"
                   onClick={() => {
                     mutateTeams()
                     mutateUser()
@@ -166,12 +166,7 @@ const Teams: FC = () => {
             )
           ) : (
             <Center className={classes.stateSection}>
-              <Stack align="center" gap="sm" role="status" aria-live="polite">
-                <Loader aria-hidden="true" />
-                <Text size="sm" c="dimmed">
-                  {t('team.content.loading', 'Loading teams…')}
-                </Text>
-              </Stack>
+              <LoadingState label={t('team.content.loading', 'Loading teams…')} showLabel />
             </Center>
           )}
         </Stack>

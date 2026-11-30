@@ -177,7 +177,7 @@ const PendingChallenges: FC = () => {
                           <Button
                             size="xs"
                             color="red"
-                            variant="outline"
+                            variant="subtle"
                             disabled={busy}
                             onClick={() => onReject(row.id, row.title)}
                           >
