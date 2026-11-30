@@ -1,7 +1,8 @@
-import { Button, FileInput, Group, NativeSelect, PasswordInput, Stack, Text } from '@mantine/core'
+import { Button, FileInput, Group, NativeSelect, Stack, Text } from '@mantine/core'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import api, { type AdPatchPreview } from '@Api'
+import { FlagInput } from '@Components/FlagInput'
 import { useChallengePolling } from '@Hooks/useChallengePolling'
 import { downloadBlob } from '@Utils/ApiHelper'
 import { assertJsonResponse } from '@Utils/ChallengePolling'
@@ -62,10 +63,9 @@ export function AdPatchPreviewPanel({ gameId, challengeId, serviceId }: { gameId
           }
         }}>
           <Stack gap="xs" align="flex-start">
-            <PasswordInput w="100%" autoComplete="off" maxLength={128} value={flag}
-              label={t('game.ad.patch.own_flag', 'Your service flag')}
+            <FlagInput w="100%" challengeId={challengeId} maxLength={128} value={flag} disabled={unlocking}
               onChange={event => setFlag(event.currentTarget.value)} />
-            <Button type="submit" size="xs" disabled={!flag.trim()} loading={unlocking}>
+            <Button type="submit" disabled={!flag.trim()} loading={unlocking}>
               {t('game.ad.patch.unlock', 'Unlock ZIP patching')}
             </Button>
           </Stack>

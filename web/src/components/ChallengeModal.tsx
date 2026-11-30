@@ -13,7 +13,6 @@ import {
   ModalProps,
   ScrollArea,
   Stack,
-  TextInput,
   Text,
   Title,
   useMantineTheme,
@@ -60,6 +59,7 @@ import { useTranslation } from 'react-i18next'
 import { AdChallengePanel } from '@Components/AdChallengePanel'
 import type { AdStateOwner } from '@Components/AdChallengePanel'
 import { ChallengeDeadlineNotice } from '@Components/ChallengeDeadlineNotice'
+import { FlagInput } from '@Components/FlagInput'
 import { FlagVerdictDialog } from '@Components/FlagVerdictOverlay'
 import { InstanceEntry } from '@Components/InstanceEntry'
 import { KothChallengePanel } from '@Components/KothChallengePanel'
@@ -74,7 +74,6 @@ import { getServerNowMilliseconds, useServerClockTimeout } from '@Utils/ServerCl
 import { ChallengeCategoryItemProps, HunamizeSize } from '@Utils/Shared'
 import { ChallengeDetailModel, ChallengeType, ReviewRating, SolveReceiptMode, SubmissionType } from '@Api'
 import classes from '@Styles/ChallengeModal.module.css'
-import misc from '@Styles/Misc.module.css'
 
 dayjs.extend(relativeTime)
 
@@ -219,15 +218,6 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
   const colorScheme = useComputedColorScheme('dark')
   const reviewOutlineShade = colorScheme === 'dark' ? 4 : 9
   const { locale } = useLanguage()
-
-  const placeholders = t('challenge.content.flag_placeholders', {
-    returnObjects: true,
-  }) as string[]
-
-  const [placeholder, setPlaceholder] = useState('')
-  useEffect(() => {
-    setPlaceholder(placeholders[Math.floor(Math.random() * placeholders.length)])
-  }, [challenge])
 
   const [rating, setRating] = useState<ReviewRating>(ReviewRating.None)
   const [comment, setComment] = useState('')
@@ -966,15 +956,13 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
                   align="flex-end"
                   className={embedded ? classes.inlineSubmit : undefined}
                 >
-                  <TextInput
+                  <FlagInput
+                    challengeId={challenge?.id}
                     ref={flagInputRef}
                     data-autofocus={(focusAfterVerdict === 'wrong' && !inputDisabled) || undefined}
-                    label={t('challenge.label.flag', 'Flag')}
-                    placeholder={placeholder}
                     value={inputValue}
                     disabled={inputDisabled}
                     onChange={setFlag}
-                    classNames={{ root: misc.flexGrow, input: misc.ffmono }}
                   />
                   <Button miw="6rem" type="submit" disabled={inputDisabled} loading={submitting}>
                     {t('challenge.button.submit_flag')}
