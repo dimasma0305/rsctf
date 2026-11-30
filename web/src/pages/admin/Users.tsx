@@ -1,5 +1,4 @@
 import {
-  ActionIcon,
   Avatar,
   Badge,
   Box,
@@ -16,29 +15,31 @@ import {
   Switch,
   Table,
   Text,
-  TextInput,
 } from '@mantine/core'
-import { useClipboard, useInputState } from '@mantine/hooks'
+import { useClipboard } from '@mantine/hooks'
 import { useModals } from '@mantine/modals'
 import { showNotification } from '@mantine/notifications'
-import { mdiAccountMultiplePlus, mdiArrowLeftBold, mdiArrowRightBold, mdiCheck, mdiHistory, mdiMagnify } from '@mdi/js'
+import { mdiAccountMultiplePlus, mdiCheck, mdiHistory } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { Empty } from '@Components/Empty'
 import { RequestError } from '@Components/RequestError'
 import { ScrollingText } from '@Components/ScrollingText'
 import { AdminPage } from '@Components/admin/AdminPage'
+import { DirectoryPager, DirectorySearch } from '@Components/admin/DirectoryControls'
 import { UserActions } from '@Components/admin/UserActions'
 import { UserEditModal, RoleColorMap } from '@Components/admin/UserEditModal'
 import { UserImportHistoryModal } from '@Components/admin/UserImportHistoryModal'
 import { UserImportModal } from '@Components/admin/UserImportModal'
+import { LoadingState } from '@Components/ui/LoadingState'
 import {
   clearAdminPasswordResetOperation,
   retainAdminPasswordResetOperation,
 } from '@Utils/AdminPasswordResetOperations'
 import { isRetryableHttpError } from '@Utils/HttpError'
 import { showErrorMsg } from '@Utils/Shared'
-import { useArrayResponse } from '@Hooks/useArrayResponse'
+import { useAdminDirectory } from '@Hooks/useAdminDirectory'
 import { useUser } from '@Hooks/useUser'
 import api, { Role, UserInfoModel } from '@Api'
 import classes from '@Styles/AdminUsers.module.css'
@@ -48,20 +49,18 @@ import mobileClasses from './AdminMobileList.module.css'
 const ITEM_COUNT_PER_PAGE = 20
 
 const Users: FC = () => {
-  const [page, setPage] = useState(1)
-  const [update, setUpdate] = useState(new Date())
+  const directory = useAdminDirectory<UserInfoModel>({
+    name: 'users',
+    pageSize: ITEM_COUNT_PER_PAGE,
+    list: api.admin.adminUsers,
+    search: api.admin.adminSearchUsers,
+  })
+  const { rows: users, current, total, error: readError, loading, refresh, pager } = directory
   const [editModalOpened, setEditModalOpened] = useState(false)
   const [importModalOpened, setImportModalOpened] = useState(false)
   const [importHistoryOpened, setImportHistoryOpened] = useState(false)
   const [activeUser, setActiveUser] = useState<UserInfoModel>({})
-  const { data: users, total, setData: setUsers, updateData: updateUsers } = useArrayResponse<UserInfoModel>()
-  const [hint, setHint] = useInputState('')
-  const [searching, setSearching] = useState(false)
-  const [loading, setLoading] = useState(true)
-  const [readError, setReadError] = useState<unknown>(null)
-  const searchOwner = useRef(false)
   const [disabled, setDisabled] = useState(false)
-  const [current, setCurrent] = useState(0)
 
   const modals = useModals()
   const { user: currentUser } = useUser()
@@ -74,54 +73,7 @@ const Users: FC = () => {
 
   useEffect(() => {
     viewport.current?.scrollTo({ top: 0, behavior: 'smooth' })
-  }, [page, viewport])
-
-  useEffect(() => {
-    const fetchData = async () => {
-      setLoading(true)
-      try {
-        const res = await api.admin.adminUsers({
-          count: ITEM_COUNT_PER_PAGE,
-          skip: (page - 1) * ITEM_COUNT_PER_PAGE,
-        })
-        setUsers(res.data)
-        setCurrent((page - 1) * ITEM_COUNT_PER_PAGE + res.data.length)
-        setReadError(null)
-      } catch (err) {
-        setReadError(err)
-      } finally {
-        setLoading(false)
-      }
-    }
-
-    fetchData()
-  }, [page, update])
-
-  const onSearch = async () => {
-    if (searchOwner.current) return
-    searchOwner.current = true
-    setSearching(true)
-    try {
-      if (!hint) {
-        const res = await api.admin.adminUsers({
-          count: ITEM_COUNT_PER_PAGE,
-          skip: (page - 1) * ITEM_COUNT_PER_PAGE,
-        })
-        setUsers(res.data)
-        setCurrent((page - 1) * ITEM_COUNT_PER_PAGE + res.data.length)
-      } else {
-        const res = await api.admin.adminSearchUsers({ hint })
-        setUsers(res.data)
-        setCurrent(res.data.length)
-      }
-      setReadError(null)
-    } catch (e) {
-      setReadError(e)
-    } finally {
-      searchOwner.current = false
-      setSearching(false)
-    }
-  }
+  }, [pager.page])
 
   const onToggleEmailVerified = async (user: UserInfoModel) => {
     setDisabled(true)
@@ -130,18 +82,7 @@ const Users: FC = () => {
       await api.admin.adminUpdateUserInfo(user.id!, {
         emailConfirmed: !user.emailConfirmed,
       })
-      if (users) {
-        updateUsers(
-          users.map((u) =>
-            u.id === user.id
-              ? {
-                  ...u,
-                  emailConfirmed: !u.emailConfirmed,
-                }
-              : u
-          )
-        )
-      }
+      await refresh()
     } catch (e) {
       showErrorMsg(e, t)
     } finally {
@@ -271,11 +212,7 @@ const Users: FC = () => {
         color: 'teal',
         icon: <Icon path={mdiCheck} size={1} />,
       })
-      if (users) {
-        updateUsers(users.filter((x) => x.id !== user.id))
-      }
-      setCurrent(current - 1)
-      setUpdate(new Date())
+      await refresh()
     } catch (e: any) {
       showErrorMsg(e, t)
     } finally {
@@ -300,30 +237,9 @@ const Users: FC = () => {
 
   return (
     <AdminPage
-      isLoading={searching || (loading && !users)}
       head={
         <div className={classes.tools}>
-          <form
-            className={classes.search}
-            onSubmit={(event) => {
-              event.preventDefault()
-              void onSearch()
-            }}
-          >
-            <TextInput
-              id="admin-user-search"
-              aria-label={t('interface.users.search')}
-              placeholder={t('interface.users.search')}
-              value={hint}
-              onChange={setHint}
-              rightSectionWidth={44}
-              rightSection={
-                <ActionIcon type="submit" size="xl" loading={searching} aria-label={t('interface.users.search')}>
-                  <Icon path={mdiMagnify} size={0.9} aria-hidden="true" />
-                </ActionIcon>
-              }
-            />
-          </form>
+          <DirectorySearch id="admin-user-search" label={t('interface.users.search')} {...directory.search} />
           <Menu position="bottom-end" withinPortal withInitialFocusPlaceholder={false}>
             <Menu.Target>
               <Button
@@ -348,13 +264,10 @@ const Users: FC = () => {
       }
     >
       {readError != null && (
-        <RequestError
-          name={t('common.label.user')}
-          stale={Boolean(users)}
-          retrying={searching || loading}
-          onRetry={onSearch}
-        />
+        <RequestError name={t('common.label.user')} stale={Boolean(users)} retrying={loading} onRetry={refresh} />
       )}
+      {loading && !users && <LoadingState />}
+      {users?.length === 0 && !readError && <Empty />}
       <Paper shadow="md" p="xs" w="100%">
         <Box visibleFrom="lg">
           <ScrollArea viewportRef={viewport} offsetScrollbars scrollbarSize={4} h="calc(100vh - 190px)">
@@ -537,43 +450,21 @@ const Users: FC = () => {
             )
           })}
         </SimpleGrid>
-        {users && (
+        {(users || total > 0) && (
           <Group justify="space-between" className={classes.footer}>
             <Text size="sm">
               <Trans i18nKey="admin.content.users.stats" values={{ current, total }}>
                 _<Code>_</Code>_
               </Trans>
             </Text>
-            {total > ITEM_COUNT_PER_PAGE && (
-              <Group role="group" gap="xs" wrap="nowrap" aria-label={t('common.pagination.label', 'Pagination')}>
-                <ActionIcon
-                  size="xl"
-                  disabled={page <= 1 || loading || searching}
-                  aria-label={t('common.pagination.previous', 'Previous page')}
-                  onClick={() => setPage(page - 1)}
-                >
-                  <Icon path={mdiArrowLeftBold} size={1} />
-                </ActionIcon>
-                <Text size="sm" aria-live="polite">
-                  {page}
-                </Text>
-                <ActionIcon
-                  size="xl"
-                  disabled={page * ITEM_COUNT_PER_PAGE >= total || loading || searching}
-                  aria-label={t('common.pagination.next', 'Next page')}
-                  onClick={() => setPage(page + 1)}
-                >
-                  <Icon path={mdiArrowRightBold} size={1} />
-                </ActionIcon>
-              </Group>
-            )}
+            <DirectoryPager {...pager} />
           </Group>
         )}
         <UserImportModal
           title=""
           opened={importModalOpened}
           onClose={() => setImportModalOpened(false)}
-          onImportComplete={() => setUpdate(new Date())}
+          onImportComplete={() => void refresh()}
         />
         <UserImportHistoryModal
           opened={importHistoryOpened}
@@ -586,11 +477,7 @@ const Users: FC = () => {
           user={activeUser}
           opened={editModalOpened}
           onClose={() => setEditModalOpened(false)}
-          mutateUser={(user: UserInfoModel) => {
-            updateUsers(
-              [user, ...(users?.filter((n) => n.id !== user.id) ?? [])].sort((a, b) => (a.id! < b.id! ? -1 : 1))
-            )
-          }}
+          mutateUser={() => void refresh()}
         />
       </Paper>
     </AdminPage>

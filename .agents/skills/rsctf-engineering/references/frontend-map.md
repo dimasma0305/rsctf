@@ -52,6 +52,10 @@ route matching, follow Vite's configuration and React Router.
 
 ## Shared concerns
 
+Admin Users and Teams share [directory search and paging](../../../../web/src/hooks/useAdminDirectory.ts)
+and [toolbar controls](../../../../web/src/components/admin/DirectoryControls.tsx).
+The [browser regression](../../../../web/e2e/admin-directory.spec.mjs) covers late responses, clearing, paging, and retry.
+
 Shared presentation primitives (notices, loading, search fields, sections, metrics)
 live in [components/ui](../../../../web/src/components/ui/); the usage rules are in
 [frontend-quality.md](frontend-quality.md#shared-ui-primitives).

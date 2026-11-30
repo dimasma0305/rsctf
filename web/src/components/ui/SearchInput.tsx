@@ -1,4 +1,4 @@
-import { CloseButton, TextInput, TextInputProps } from '@mantine/core'
+import { ActionIcon, CloseButton, TextInput, TextInputProps } from '@mantine/core'
 import { mdiMagnify } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useRef } from 'react'
@@ -11,6 +11,8 @@ export interface SearchInputProps extends Omit<TextInputProps, 'leftSection' | '
   onChange: (value: string) => void
   /** Show a clear button while the field has text. Defaults to true. */
   clearable?: boolean
+  /** Use the search icon to submit the enclosing form. */
+  submitButton?: boolean
   /** Render `label` as a visible field label (for forms and filter rows) instead of only naming the field. */
   visibleLabel?: boolean
 }
@@ -24,6 +26,7 @@ export const SearchInput: FC<SearchInputProps> = ({
   value,
   onChange,
   clearable = true,
+  submitButton = false,
   visibleLabel = false,
   placeholder,
   type = 'search',
@@ -41,7 +44,16 @@ export const SearchInput: FC<SearchInputProps> = ({
       label={visibleLabel ? label : undefined}
       aria-label={visibleLabel ? undefined : label}
       placeholder={placeholder ?? (visibleLabel ? undefined : label)}
-      leftSection={<Icon path={mdiMagnify} size={0.8} aria-hidden="true" />}
+      leftSectionPointerEvents={submitButton ? 'auto' : props.leftSectionPointerEvents}
+      leftSection={
+        submitButton ? (
+          <ActionIcon type="submit" size="md" disabled={props.disabled} aria-label={label}>
+            <Icon path={mdiMagnify} size={0.8} aria-hidden="true" />
+          </ActionIcon>
+        ) : (
+          <Icon path={mdiMagnify} size={0.8} aria-hidden="true" />
+        )
+      }
       rightSection={
         clearable && value && !props.readOnly && !props.disabled ? (
           <CloseButton

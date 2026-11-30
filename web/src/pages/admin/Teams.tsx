@@ -12,31 +12,23 @@ import {
   Stack,
   Table,
   Text,
-  TextInput,
   Tooltip,
 } from '@mantine/core'
-import { useInputState } from '@mantine/hooks'
 import { showNotification } from '@mantine/notifications'
-import {
-  mdiAccountGroupOutline,
-  mdiArrowLeftBold,
-  mdiArrowRightBold,
-  mdiCheck,
-  mdiDeleteOutline,
-  mdiLockOpenVariantOutline,
-  mdiLockOutline,
-  mdiMagnify,
-  mdiPencilOutline,
-} from '@mdi/js'
+import { mdiCheck, mdiDeleteOutline, mdiLockOpenVariantOutline, mdiLockOutline, mdiPencilOutline } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { ActionIconWithConfirm } from '@Components/ActionIconWithConfirm'
+import { Empty } from '@Components/Empty'
+import { RequestError } from '@Components/RequestError'
 import { ScrollingText } from '@Components/ScrollingText'
 import { AdminPage } from '@Components/admin/AdminPage'
+import { DirectoryPager, DirectorySearch } from '@Components/admin/DirectoryControls'
 import { TeamEditModal } from '@Components/admin/TeamEditModal'
+import { LoadingState } from '@Components/ui/LoadingState'
 import { showErrorMsg } from '@Utils/Shared'
-import { useArrayResponse } from '@Hooks/useArrayResponse'
+import { useAdminDirectory } from '@Hooks/useAdminDirectory'
 import api, { TeamInfoModel } from '@Api'
 import tableClasses from '@Styles/Table.module.css'
 import mobileClasses from './AdminMobileList.module.css'
@@ -44,13 +36,14 @@ import mobileClasses from './AdminMobileList.module.css'
 const ITEM_COUNT_PER_PAGE = 30
 
 const Teams: FC = () => {
-  const [page, setPage] = useState(1)
-  const [update, setUpdate] = useState(new Date())
-  const { data: teams, total, setData: setTeams, updateData: updateTeams } = useArrayResponse<TeamInfoModel>()
-  const [hint, setHint] = useInputState('')
-  const [searching, setSearching] = useState(false)
+  const directory = useAdminDirectory<TeamInfoModel>({
+    name: 'teams',
+    pageSize: ITEM_COUNT_PER_PAGE,
+    list: api.admin.adminTeams,
+    search: api.admin.adminSearchTeams,
+  })
+  const { rows: teams, current, total, error: readError, loading, refresh, pager } = directory
   const [disabled, setDisabled] = useState(false)
-  const [current, setCurrent] = useState(0)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [activeTeam, setActiveTeam] = useState<TeamInfoModel>({})
 
@@ -59,49 +52,7 @@ const Teams: FC = () => {
 
   useEffect(() => {
     viewport.current?.scrollTo({ top: 0, behavior: 'smooth' })
-  }, [page, viewport])
-
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const res = await api.admin.adminTeams({
-          count: ITEM_COUNT_PER_PAGE,
-          skip: (page - 1) * ITEM_COUNT_PER_PAGE,
-        })
-
-        setTeams(res.data)
-        setCurrent((page - 1) * ITEM_COUNT_PER_PAGE + res.data.length)
-      } catch (e) {
-        showErrorMsg(e, t)
-      }
-    }
-
-    fetchData()
-  }, [page, update])
-
-  const onSearch = async () => {
-    try {
-      if (!hint) {
-        const res = await api.admin.adminTeams({
-          count: ITEM_COUNT_PER_PAGE,
-          skip: (page - 1) * ITEM_COUNT_PER_PAGE,
-        })
-
-        setTeams(res.data)
-        setCurrent((page - 1) * ITEM_COUNT_PER_PAGE + res.data.length)
-      } else {
-        setSearching(true)
-
-        const res = await api.admin.adminSearchTeams({ hint })
-        setTeams(res.data)
-        setCurrent(res.data.length)
-      }
-    } catch (e) {
-      showErrorMsg(e, t)
-    } finally {
-      setSearching(false)
-    }
-  }
+  }, [pager.page])
 
   const onDelete = async (team: TeamInfoModel) => {
     try {
@@ -117,9 +68,7 @@ const Teams: FC = () => {
         color: 'teal',
         icon: <Icon path={mdiCheck} size={1} />,
       })
-      if (teams) updateTeams(teams.filter((x) => x.id !== team.id))
-      setCurrent(current - 1)
-      setUpdate(new Date())
+      await refresh()
     } catch (e: any) {
       showErrorMsg(e, t)
     } finally {
@@ -142,12 +91,7 @@ const Teams: FC = () => {
         icon: <Icon path={mdiCheck} size={1} />,
       })
 
-      updateTeams(
-        [{ ...team, locked: !team.locked }, ...(teams?.filter((n) => n.id !== team.id) ?? [])].sort((a, b) =>
-          a.id! < b.id! ? -1 : 1
-        )
-      )
-      setUpdate(new Date())
+      await refresh()
     } catch (e: any) {
       showErrorMsg(e, t)
     } finally {
@@ -157,21 +101,11 @@ const Teams: FC = () => {
 
   return (
     <AdminPage
-      isLoading={searching || !teams}
       head={
         <>
-          <TextInput
-            w={{ base: '100%', sm: '36%' }}
-            aria-label={t('admin.placeholder.teams.search')}
-            leftSection={<Icon path={mdiMagnify} size={1} />}
-            placeholder={t('admin.placeholder.teams.search')}
-            value={hint}
-            onChange={setHint}
-            onKeyDown={(e) => {
-              if (!searching && e.key === 'Enter') onSearch()
-            }}
-            rightSection={<Icon path={mdiAccountGroupOutline} size={1} />}
-          />
+          <Box w={{ base: '100%', sm: '36%' }}>
+            <DirectorySearch label={t('admin.placeholder.teams.search')} {...directory.search} />
+          </Box>
           <Group justify="right" wrap="wrap">
             <Text fw="bold" size="sm">
               <Trans
@@ -184,27 +118,16 @@ const Teams: FC = () => {
                 _<Code>_</Code>_
               </Trans>
             </Text>
-            <ActionIcon
-              disabled={page <= 1}
-              aria-label={t('common.pagination.previous', 'Previous page')}
-              onClick={() => setPage(page - 1)}
-            >
-              <Icon path={mdiArrowLeftBold} size={1} />
-            </ActionIcon>
-            <Text fw="bold" size="sm">
-              {page}
-            </Text>
-            <ActionIcon
-              disabled={page * ITEM_COUNT_PER_PAGE >= total}
-              aria-label={t('common.pagination.next', 'Next page')}
-              onClick={() => setPage(page + 1)}
-            >
-              <Icon path={mdiArrowRightBold} size={1} />
-            </ActionIcon>
+            <DirectoryPager {...pager} />
           </Group>
         </>
       }
     >
+      {readError != null && (
+        <RequestError name={t('common.label.team')} stale={Boolean(teams)} retrying={loading} onRetry={refresh} />
+      )}
+      {loading && !teams && <LoadingState />}
+      {teams?.length === 0 && !readError && <Empty />}
       <Paper shadow="md" p="md" w="100%">
         <Box visibleFrom="sm">
           <ScrollArea viewportRef={viewport} offsetScrollbars scrollbarSize={4} h="calc(100vh - 190px)">
@@ -455,11 +378,7 @@ const Teams: FC = () => {
           team={activeTeam}
           opened={isEditModalOpen}
           onClose={() => setIsEditModalOpen(false)}
-          mutateTeam={(team: TeamInfoModel) => {
-            updateTeams(
-              [team, ...(teams?.filter((n) => n.id !== team.id) ?? [])].sort((a, b) => (a.id! < b.id! ? -1 : 1))
-            )
-          }}
+          mutateTeam={() => void refresh()}
         />
       </Paper>
     </AdminPage>
