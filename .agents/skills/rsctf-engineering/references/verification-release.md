@@ -1,85 +1,46 @@
-# Verification, release, and production
+# Verification and release
 
-## Evidence by risk
+## Choose evidence for the change
 
-- Backend logic: focused unit/integration test plus `cargo test`.
-- SQL/authorization: exercise a real disposable PostgreSQL database and include
-  negative visibility/permission cases.
-- Frontend: strict typecheck, lint, client tests, production build, and visual/Axe
-  audit for changed screens.
-- Containers/workers/installers: exercise the real lifecycle or preflight, not only a
-  mocked DTO.
-- Polled reads, A&D/KotH engine, BYOC, or optimization: run the applicable fixed-rate
-  load harness and integrity checks from the performance reference.
+Use the [checks map](checks-map.md) for bounded commands and fixtures. Follow the
+[local development sequence](fast-development.md#local-first-feedback-loop) from
+focused reproduction through CI. Record the source revision, what ran, and skipped
+or environment-dependent tests.
 
-Before release, require:
+| Change | Evidence |
+| --- | --- |
+| Backend behavior, SQL, or authorization | Focused regression and Rust gates. Exercise SQL and negative permission cases against disposable PostgreSQL. |
+| Player or admin UI | Typecheck, lint, tests, production build, and [browser and accessibility checks](frontend-quality.md#frontend-evidence). |
+| Containers, workers, or installers | Run the actual lifecycle or preflight with the candidate image and applicable topology. |
+| Polling, A&D/KotH engine, BYOC, or performance | Run the applicable [fixed-rate load checks](performance-load.md) and verify integrity. |
 
-```sh
-python3 scripts/check-release-versions.py
-cargo fmt --all -- --check
-cargo build --all-targets
-cargo test
-find src -name '*.rs' -print0 | xargs -0 wc -l | awk '$1>1000 && $2!="total"'
-cd web && pnpm check && pnpm lint:check && pnpm test && pnpm build
-```
+For topology-dependent behavior, use an isolated, hidden admin-only event on
+`https://dev.1pc.tf` and clean up its resources. Restore release thresholds and
+remove local diagnostic overrides before staging.
 
-Run the version check before building: the server, BYOC agent and worker agent
-manifests and lockfiles, plus chart `version` and `appVersion`, must agree.
+## Publish a release
 
-`cargo build` must finish with zero errors and zero warnings. Keep focused test output
-in the handoff, including expected environment-only skips or ignored tests.
+For changes that affect a shipped artifact, publish automatically after the required
+checks pass. Prose, comments, and tests that cannot change the artifact can skip
+publication and deployment. State the scope in the handoff.
 
-## Local-first feedback loop
+1. Before building, run `python3 scripts/check-release-versions.py` to check the
+   three Rust manifests and lockfiles against both Helm version fields.
+2. Run the applicable [local gates](checks-map.md) and repository conventions,
+   including the Rust file-size limit, then push the verified changes.
+3. Dispatch the [image workflow](../../../../.github/workflows/image.yml) on
+   `main`. Verify the commit SHA and successful quality checks. Tag the verified
+   commit with its coordinated `vX.Y.Z` version. Wait for the tag image, Helm chart,
+   and [release assets](../../../../.github/workflows/worker-agent-release.yml).
+   Record the version and immutable digest.
 
-Use GitHub Actions as the final clean-room gate, not as the primary debugger.
+## Verify production
 
-1. Reproduce the failure with the smallest focused local test or the exact failing
-   harness phase. Add diagnostics locally and keep the evidence that identifies the
-   failed invariant.
-2. Run the affected workflow in a disposable local environment. For container and
-   lifecycle work, use the exact candidate image or digest and preserve the same
-   topology, configuration, and release thresholds where the host permits it.
-3. When the behavior depends on the deployed proxy, browser, worker, or multi-host
-   topology, test it on `https://dev.1pc.tf` in a hidden event that only administrators
-   can discover. Keep this test scoped and clean up its disposable resources.
-4. Run focused regressions, then the applicable broader local checks. Local diagnostic
-   overrides for a contended development host must remain uncommitted; restore and
-   verify the release values before staging.
-5. Inspect `git diff --cached` and the committed files before pushing. Start the full
-   GitHub gate only after the local and, when applicable, dev checks pass.
-
-If a GitHub gate fails, reproduce that failure locally before another code push. A
-remote rerun without a code change is appropriate only for a documented external or
-runner failure.
-
-## Immutable production release
-
-Publish completed fixes automatically after the required checks pass; do not stop
-at an open pull request or ask for release confirmation again. Release publication
-and production deployment are separate actions: honor any explicit user instruction
-to skip production, and report that scope in the handoff.
-
-Any completed change that can affect a built/deployed artifact—Rust, React, agents,
-installers, migrations, compose/release configuration, or tooling shipped in the
-image—must be built and deployed to `https://tcp.1pc.tf`. Prose, comments, and tests
-that cannot alter an artifact may skip deployment; state that explicitly.
-
-1. Run local checks before publishing.
-2. Commit and push the intended branch, use the repository release process, and wait
-   for every required workflow/image job to succeed.
-3. Resolve and deploy the immutable image digest. Do not deploy a local build or trust
-   a mutable tag.
-4. Roll every applicable web/control replica to the same expected release and digest,
-   preserving data/secrets and applying only registered forward migrations.
-5. Verify `GET https://tcp.1pc.tf/healthz` is HTTP 200 with exact body `ok`.
-6. Verify every production container is healthy and reports the expected version and
-   digest. Inspect recent logs for panic, migration failure, restart loop, and
-   unexpected 5xx.
-7. Smoke-test the exact changed behavior, including negative authorization cases when
-   relevant. If a worker/installer changed, fetch both public Linux and Windows
-   bootstrap endpoints and exercise their preflight/install regression.
-
-Do not report completion until all live checks pass. The final evidence must state the
-release version, immutable digest, replica health, smoke-test results, and log result.
-If credentials, artifacts, workflows, or the host block deployment, say production is
-not deployed and identify the blocker.
+Deploy that digest to every applicable `tcp.1pc.tf` replica unless the user
+explicitly scoped out production. Preserve data and secrets and apply registered
+forward migrations. Verify each replica's health, version, and digest, and HTTP
+200 with the exact body `ok` from `/healthz`. Exercise the changed behavior and
+relevant denied cases. Inspect recent logs for panics, migration failures,
+restart loops, and unexpected 5xx responses. For worker or installer changes,
+check the public Linux and Windows bootstrap endpoints and run their install or
+preflight regression. Report deployment evidence or the specific blocker.

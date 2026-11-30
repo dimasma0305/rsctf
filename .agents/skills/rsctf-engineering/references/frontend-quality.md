@@ -1,56 +1,21 @@
 # Frontend quality and accessibility
 
-## Product and code fit
-
-- Before designing UI, inspect the rendered neighboring workflows and inventory the
-  shared components and patterns already used for the same interaction. Prefer the
-  established option with the best semantic, visual, responsive, and accessibility
-  fit; reuse or compose it instead of creating a slightly different look-alike.
-- Use the existing Mantine, CSS-module, navigation, page-header, API-hook, locale, and
-  theme patterns. Add a new component only when the existing choices cannot represent
-  the requested behavior cleanly, and document that reason in the implementation
-  handoff or review evidence.
-- Derive behavior from the effective `/api/config` and game DTOs. Do not hard-code a
-  login method, connection mode, donation provider, VPN behavior, event type, or
-  registration policy that can differ by deployment or event.
-- Keep server authorization authoritative. Protected routes should redirect or show a
-  clear authenticated state, but must not rely on route hiding to protect data.
-- Status notices must explain the condition, its scope and impact, and a useful next
-  action. Use an accessible disclosure when details would crowd the normal layout;
-  never rely on hover-only text. Do not claim someone was notified without backend
-  evidence, or present an event-wide count as a fault in the current team's service.
-- Reuse SWR keys and mutate the correct cache after writes. Avoid a second profile or
-  config cache with different semantics.
-
 ## Shared UI primitives
 
-Use the shared kit in `web/src/components/ui/` instead of hand-building these
-patterns. Each owns one look and one accessibility contract; extend it with a prop
-when a page needs something new, rather than writing a local look-alike.
+Apply the [frontend rules](../../../../AGENTS.md#frontend-rules). Inspect a neighboring
+player or admin workflow before adding a control. Check the [shared components](../../../../web/src/components/ui/)
+for `SearchInput`, `SectionCard`, `Metric`, `StatusAlert`, and `LoadingState`.
+Use `RequestError` for failed reads, `Empty` for empty results, and `PageHeader` for page titles.
 
-| Need | Component | Replaces |
-| --- | --- | --- |
-| Error, warning, info, or success notice | `StatusAlert` (`tone`) | `<Alert color=... icon=...>` |
-| Spinner while a section or page loads | `LoadingState` (`variant`) | `<Center><Loader/></Center>` |
-| Filter field for a list or table | `SearchInput` | `TextInput` + `mdiMagnify` |
-| Bordered page section with heading/actions | `SectionCard` | `<Paper withBorder>` + `<Title>` |
-| Number with a label (compact or tile) | `Metric` | local `*Metric` components |
+Use Mantine `Button` and `ActionIcon` with the [button scale](../../../../web/src/components/ui/buttonScale.ts).
+Keep one primary action per task, label icon buttons, and group occasional actions
+when space is tight. Check the [button hierarchy tests](../../../../web/src/components/ui/buttonScale.test.ts)
+and [shared component contracts](../../../../web/src/components/ui/ui.test.ts) when a shared behavior changes.
 
-Buttons use one scale, defined in `web/src/components/ui/buttonScale.ts` and enforced
-for every `Button`/`ActionIcon` by `buttonScale.test.ts`:
-
-- `Button` variant: none (primary, filled), `default` (secondary), `subtle` (quiet);
-  add `color="red"` for destructive actions. Size: none (standard) or `xs` (dense rows,
-  toolbars, cards).
-- `ActionIcon` variant: none (subtle), `default` (beside secondary buttons), `filled`
-  (primary icon action). Size: none (`lg`), `md` (dense), `xl` (44px touch target),
-  `xs` (inline in text, inputs, or badges). Always give it an `aria-label`.
-- Toggle buttons switch between `filled` (selected) and `default`.
-- One primary (filled) button per group; the others are `default` or `subtle`.
-
-Failed reads keep using `RequestError` (built on `StatusAlert`) and empty results keep
-using `Empty`; page titles keep using `PageHeader`. The kit's contract tests live in
-`web/src/components/ui/ui.test.ts`.
+Derive options and permissions shown to the viewer from `/api/config` and game DTOs.
+Enforce permissions on the server. Reuse viewer-scoped SWR keys and update the
+owning cache after writes. Explain what a status affects and what the viewer can do.
+Use an accessible disclosure for details.
 
 ## WCAG 2.1 AA baseline
 
@@ -78,17 +43,9 @@ using `Empty`; page titles keep using `PageHeader`. The kit's contract tests liv
 
 ## Frontend evidence
 
-Run at minimum:
-
-```sh
-cd web
-pnpm check
-pnpm lint:check
-pnpm test
-pnpm build
-```
-
-For changed pages/dialogs, run `tests/visual/audit.mjs` at desktop and mobile/compact,
-inspect its screenshots, and require zero relevant Axe violations, overflow, unnamed
-controls, heading skips, and runtime errors. Add a pure/source regression test under
-`web/src/**/*.test.ts` when DOM infrastructure is unnecessary.
+Run the [bounded frontend checks](checks-map.md#frontend-and-browser-commands).
+Exercise changed screens with keyboard input at desktop and compact sizes. Inspect
+the screenshots and Axe results for overflow, unnamed controls, skipped headings,
+and runtime errors. For shared controls, exercise representative player and admin
+callers. The [layout scan](../../../../tests/visual/full-layout-scan.mjs) and
+[interaction suite](../../../../web/e2e/interaction-map.spec.mjs) cover cross-page regressions.

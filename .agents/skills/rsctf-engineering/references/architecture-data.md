@@ -13,18 +13,16 @@
 - Split services and model domains the same way (`services/ad/engine/`,
   `services/suspicion/`, `models/data/<domain>.rs`). Preserve flat model paths with
   `pub use` when appropriate.
-- No `.rs` file may exceed approximately 1000 lines. Split by responsibility, not at
-  an arbitrary line boundary. Check with:
-
-  ```sh
-  find src -name '*.rs' -print0 | xargs -0 wc -l | awk '$1>1000 && $2!="total"'
-  ```
+- Split modules by responsibility before they exceed 1000 lines. Run
+  `node scripts/check-architecture.mjs` for server module size, names, and
+  service dependencies. The [CI conventions job](../../../../.github/workflows/ci.yml)
+  also checks agent and worker-protocol source sizes.
 
 ## Data access
 
-- New reads and writes use the SeaORM-owned `PgPool` through raw `sqlx`. Do not add new
-  `Entity::find/insert/update/delete` or `ActiveModel` code unless raw SQL would be
-  materially more error-prone; document that exception.
+- Use bound raw `sqlx` through the existing `PgPool` for new reads and writes.
+  Follow the [backend rules](../../../../AGENTS.md#backend-rules) for query
+  placement, transaction boundaries, and PostgreSQL tests.
 - Quote PascalCase tables, bind every value with `$1..`, and never interpolate user or
   domain values into SQL.
 - Bound list queries and push filtering, aggregate, count, `DISTINCT ON`, and ordering

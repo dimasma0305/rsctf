@@ -221,7 +221,7 @@ must be read on their branch until merged; do not invent commands on main.
 | --- | --- |
 | Which checks run and whether skips are allowed | [scripts/ci-plan.mjs](../../../../scripts/ci-plan.mjs); unknown paths/manual/publication runs select all |
 | CI jobs, service fixtures, required aggregate | [.github/workflows/ci.yml](../../../../.github/workflows/ci.yml) |
-| Formatting, size, installer/proxy/convention checks | `repository-conventions` in the CI workflow, including engineering navigation links; no universal folder linter on this baseline |
+| Formatting, size, installer/proxy/convention checks | `repository-conventions` in the CI workflow, including engineering navigation links and the 1000-line limit across server, agent, and worker-protocol source |
 | Docs/PDF verification and publication | [.github/workflows/docs-build.yml](../../../../.github/workflows/docs-build.yml), [.github/workflows/docs.yml](../../../../.github/workflows/docs.yml), [docs/package.json](../../../../docs/package.json) |
 | Server and BYOC native/multiarch image build, assembly, attestation | [.github/workflows/image.yml](../../../../.github/workflows/image.yml), [Dockerfile](../../../../Dockerfile), [agents/byoc-agent/Dockerfile](../../../../agents/byoc-agent/Dockerfile), [deploy/Dockerfile.release](../../../../deploy/Dockerfile.release) |
 | Coordinated version and main-ancestry checks | [.github/workflows/release-validation.yml](../../../../.github/workflows/release-validation.yml) |
@@ -234,14 +234,4 @@ before direct-link and rotation checks. Its [session regressions](../../../../te
 cover failed logins and missing live-event identity evidence; a synthetic JWT alone
 does not satisfy an active event's admission boundary.
 
-Merging main does not automatically publish a server image. Read the publisher's
-manual/tag triggers and same-run quality/attestation requirements before release.
-Version-bearing files include root/BYOC/worker Cargo manifests and their lockfiles,
-plus the chart version/appVersion. Never assume a green PR is a published version
-or that a published image is deployed.
-
-For an authorized production rollout, follow the immutable-digest gate in
-[verification-release.md](verification-release.md). Verify the exact `ok` health
-body, every applicable replica's version/digest, changed behavior, installer
-endpoints when relevant, and recent logs. Report missing access explicitly.
-Prose-only skill navigation changes do not require a server release/deployment.
+Follow the [publication and production checklist](verification-release.md) for the verified commit, image digest, and rollout evidence.

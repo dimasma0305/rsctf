@@ -49,9 +49,8 @@ cycle-capability rejection.
 - Export full avg/p50/p90/p95/p99/max distributions with `SUMMARY_JSON`, sample RSCTF
   and PostgreSQL CPU/RAM, and update the repository performance report and optimization
   ledger whenever numbers change.
-- Current reference workload: 500 teams, 400 VUs plus 80 tunnels on eight cores,
-  approximately 1.4k req/s, around 2.4 cores, 284 MiB peak, and zero 5xx/integrity
-  errors. Host noise makes peak-throughput comparisons invalid.
+- Choose the matching scenario and topology from the [load report](../../../../tests/load/REPORT.md).
+  Record its source revision and fixture size when comparing against a historical run.
 - The Jeopardy submit tail is write-bound. Do not add more read caching as a claimed
   fix; defer non-critical on-solve event/notice writes only with durability and ordering
   tests.
