@@ -2927,6 +2927,7 @@ export interface AdTeamServiceStateModel {
   lastResetAt?: number | null;
   canReset: boolean;
   previousImageAvailable?: boolean;
+  zipPatchEnabled?: boolean;
   resetCooldownSecondsRemaining?: number | null;
   /** True once a post-game snapshot exists for this service — team can download their own box. */
   snapshotAvailable: boolean;

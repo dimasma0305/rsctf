@@ -118,8 +118,8 @@ async fn hosted_team_ssh_disconnect_records_only_its_registered_source() {
     let st = docker_state(db);
     sqlx::raw_sql(r#"UPDATE "Games" SET end_time_utc=now()+interval '1 hour' WHERE id=900001;
         UPDATE "GameChallenges" SET ad_self_hosted=false WHERE id=900031;
-        INSERT INTO "AdPatchStarters"(challenge_id,tree_id,archive,ssh_sources)
-          VALUES(900031,repeat('a',64),'fixture','[{"sourcePath":"game.py","containerPath":"/tmp/game.py"}]')"#)
+        INSERT INTO "AdPatchStarters"(challenge_id,tree_id,archive,ssh_sources,zip_patch_enabled)
+          VALUES(900031,repeat('a',64),'fixture','[{"sourcePath":"game.py","containerPath":"/tmp/game.py"}]',false)"#)
         .execute(db).await.unwrap();
     sqlx::query(r#"UPDATE "AspNetUsers" SET role=$1 WHERE id IN (SELECT captain_id FROM "Teams" WHERE id IN (900011,900012))"#)
         .bind(Role::User as i16).execute(db).await.unwrap();
@@ -191,6 +191,48 @@ async fn hosted_team_ssh_disconnect_records_only_its_registered_source() {
         ON a.service_id=900041 AND b.service_id=900042 AND a.files=b.files WHERE a.files::jsonb->'game.py'->>'blob' IS NOT NULL"#)
         .fetch_one(db).await.unwrap();
     assert_eq!(distinct, 0);
+
+    let (key_id, fingerprint) = sqlx::query_as::<_, (i32, String)>(
+        r#"SELECT id,fingerprint FROM "AdSshKeys" WHERE participation_id=900021"#,
+    )
+    .fetch_one(db)
+    .await
+    .unwrap();
+    let lease = tokio::spawn(wait_for_ssh_revocation(
+        st.clone(),
+        key_id,
+        900021,
+        900031,
+        fingerprint.clone(),
+    ));
+    assert!(
+        validate_ssh_access(&st, key_id, 900021, 900031, &fingerprint)
+            .await
+            .is_ok()
+    );
+    assert!(!lease.is_finished());
+    sqlx::query(r#"UPDATE "AdPatchStarters" SET zip_patch_enabled=true,allow_starter_download=true WHERE challenge_id=900031"#)
+        .execute(db).await.unwrap();
+    let (_, key, _) = &services[0];
+    let rejected = bastion.session(&st, key, "exit\n").await;
+    assert_eq!(rejected.status.code(), Some(255));
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("Permission denied"));
+    tokio::time::timeout(Duration::from_secs(20), lease)
+        .await
+        .expect("switching to ZIP patches must revoke a live SSH lease")
+        .unwrap();
+
+    sqlx::query(
+        r#"UPDATE "AdPatchStarters" SET zip_patch_enabled=false WHERE challenge_id=900031"#,
+    )
+    .execute(db)
+    .await
+    .unwrap();
+    assert!(
+        validate_ssh_access(&st, key_id, 900021, 900031, &fingerprint)
+            .await
+            .is_ok()
+    );
     drop(services);
     fixture.cleanup().await;
 }

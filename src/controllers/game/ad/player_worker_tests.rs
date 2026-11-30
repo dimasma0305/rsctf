@@ -346,6 +346,12 @@ async fn scenario() {
     .unwrap();
     assert_eq!(round.flags.len(), 2);
     use crate::services::ad_ssh::source_session_tests::{enroll, LocalBastion};
+    sqlx::query(
+        r#"UPDATE "AdPatchStarters" SET zip_patch_enabled=false WHERE challenge_id=900031"#,
+    )
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
     let bastion = LocalBastion::new(&state, &dir.0).await;
     for (participant, marker) in [(900021, "first"), (900022, "second")] {
         let key = dir.0.join(format!("team-{participant}"));
@@ -423,6 +429,10 @@ async fn scenario() {
     }
     let before_toolkit =
         revisions::exercise(&state, worker, [targets[0].1, targets[1].1], &round, &image).await;
+    sqlx::query(r#"UPDATE "AdPatchStarters" SET zip_patch_enabled=true WHERE challenge_id=900031"#)
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
     let candidate = std::env::var("RSCTF_WORKER_TEST_CANDIDATE").unwrap();
     let config = std::env::var("RSCTF_WORKER_TEST_CANDIDATE_CONFIG").unwrap();
     let receipts = revisions::scored_receipts(state.pg(), round.id).await;

@@ -391,7 +391,7 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({ gameId, tokenOwner, patc
                     <Text size="sm">
                       {t(
                         'game.content.ad.guide.ssh.intro',
-                        "Direct shell into your team's container for any A&D challenge — patch the binary, tail logs, read /flag, install tools. Auth is your SSH key, identity is the SSH username (= the challenge id)."
+                        "Use your registered SSH key and the challenge ID to open your team's shell on challenges that allow SSH. Hosted ZIP-only challenges use the patch controls instead."
                       )}
                     </Text>
 

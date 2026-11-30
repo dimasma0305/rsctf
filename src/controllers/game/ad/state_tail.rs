@@ -19,6 +19,7 @@ pub(super) struct AdStateService {
     pub(super) container_id: Option<String>,
     pub(super) snapshot_available: bool,
     pub(super) previous_image_available: bool,
+    pub(super) zip_patch_enabled: bool,
     pub(super) last_reset_at: Option<DateTime<Utc>>,
     pub(super) current_flag: Option<String>,
     pub(super) last_check_status: Option<i16>,
@@ -59,6 +60,7 @@ struct AdStateTailRow {
     container_id: Option<String>,
     snapshot_available: Option<bool>,
     previous_image_available: Option<bool>,
+    zip_patch_enabled: Option<bool>,
     last_reset_at: Option<DateTime<Utc>>,
     current_flag: Option<String>,
     last_check_status: Option<i16>,
@@ -81,7 +83,8 @@ WITH current_round AS (
      WHERE id = $1
 ), team_services AS (
     SELECT service.id, service.challenge_id, service.host, service.port,
-           service.container_id, service.last_reset_at
+           service.container_id, service.last_reset_at,
+           NOT challenge.ad_self_hosted AND COALESCE(starter.zip_patch_enabled, FALSE) AS zip_patch_enabled
       FROM "AdTeamServices" service
       JOIN "Participations" participation
         ON participation.id = service.participation_id
@@ -89,6 +92,7 @@ WITH current_round AS (
       JOIN "GameChallenges" challenge
         ON challenge.id = service.challenge_id
        AND challenge.game_id = service.game_id
+      LEFT JOIN "AdPatchStarters" starter ON starter.challenge_id = challenge.id
      WHERE service.game_id = $1
        AND service.participation_id = $2
        AND participation.status = $3
@@ -108,7 +112,7 @@ SELECT game.event_started, game.event_ended,
        EXISTS(SELECT 1 FROM "AdPreviousImageTargets" t WHERE t.service_id=service.id) AS previous_image_available,
        snapshot.id IS NOT NULL AND snapshot_file.reference_count > 0
            AS snapshot_available,
-       service.last_reset_at,
+       service.last_reset_at, service.zip_patch_enabled,
        flag.flag AS current_flag, latest.status AS last_check_status
   FROM (VALUES (1)) singleton(dummy)
   LEFT JOIN current_round round ON TRUE
@@ -184,6 +188,7 @@ fn reduce(rows: Vec<AdStateTailRow>) -> AppResult<AdStateTail> {
             container_id: row.container_id,
             snapshot_available: row.snapshot_available.unwrap_or(false),
             previous_image_available: row.previous_image_available.unwrap_or(false),
+            zip_patch_enabled: row.zip_patch_enabled.unwrap_or(false),
             last_reset_at: row.last_reset_at,
             current_flag: row.current_flag,
             last_check_status: row.last_check_status,
@@ -216,6 +221,7 @@ mod tests {
             container_id: None,
             snapshot_available: Some(false),
             previous_image_available: Some(false),
+            zip_patch_enabled: None,
             last_reset_at: None,
             current_flag: None,
             last_check_status: None,
@@ -272,8 +278,13 @@ mod tests {
             );
             CREATE TEMP TABLE "GameChallenges" (
               id INTEGER PRIMARY KEY, game_id INTEGER NOT NULL, is_enabled BOOLEAN NOT NULL,
-              review_status SMALLINT NOT NULL, "Type" SMALLINT NOT NULL
+              review_status SMALLINT NOT NULL, "Type" SMALLINT NOT NULL,
+              ad_self_hosted BOOLEAN NOT NULL DEFAULT FALSE
             );
+            CREATE TEMP TABLE "AdPatchStarters" (
+              challenge_id INTEGER PRIMARY KEY, zip_patch_enabled BOOLEAN NOT NULL
+            );
+            INSERT INTO "AdPatchStarters" VALUES (10, TRUE);
             CREATE TEMP TABLE "AdPreviousImageTargets" (service_id INTEGER PRIMARY KEY);
             INSERT INTO "AdPreviousImageTargets" VALUES (21);
             CREATE TEMP TABLE "AdTeamServices" (
@@ -335,7 +346,7 @@ mod tests {
             .await
             .unwrap();
         sqlx::query(
-            r#"INSERT INTO "GameChallenges" VALUES
+            r#"INSERT INTO "GameChallenges" (id,game_id,is_enabled,review_status,"Type") VALUES
                (10, 1, TRUE, $1, $2), (11, 1, FALSE, $1, $2),
                (12, 1, TRUE, $1, $3), (20, 2, TRUE, $1, $2)"#,
         )
@@ -387,6 +398,10 @@ mod tests {
         assert!(tail.scoring_paused);
         assert!(tail.scoring_paused_at.is_some());
         assert_eq!(tail.services.len(), 2);
+        assert!(tail
+            .services
+            .iter()
+            .all(|service| service.zip_patch_enabled));
         assert!(tail.services[0].previous_image_available);
         assert!(!tail.services[1].previous_image_available);
         assert!(tail.services[0].snapshot_available);
@@ -402,6 +417,7 @@ mod tests {
         let no_round = load(&mut connection, 2, 8).await.unwrap();
         assert_eq!(no_round.current_round, 0);
         assert_eq!(no_round.services.len(), 1);
+        assert!(!no_round.services[0].zip_patch_enabled);
         assert_eq!(no_round.services[0].last_check_status, Some(1));
         assert_eq!(no_round.services[0].current_flag, None);
     }

@@ -36,6 +36,7 @@
       "replaced": "Another revision is the current candidate.",
       "waiting_worker": "Waiting for the challenge builder to reconnect.",
       "open_service": "Patch your service",
+      "ssh_disabled": "SSH is disabled for this challenge. Use ZIP patches to edit your service.",
       "label": "Preview a patch ZIP",
       "compare_with": "Compare with",
       "latest_team_source": "Latest team revision",

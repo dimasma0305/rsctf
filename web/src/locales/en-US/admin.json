@@ -10,7 +10,7 @@
       "byoc_zip": "Teams patch on their own host. Starter ZIP uploads are available for RSCTF-hosted A&D challenges.",
       "save_hosting": "Save the hosting change to upload a starter ZIP.",
       "byoc_ssh": "Teams manage shell access on their host. Toolkit SSH requires the optional BYOC shell.",
-      "hosted_ssh": "Players register their SSH key in the A&D Toolkit to edit their team’s running service."
+      "hosted_ssh": "With ZIP patching off, players can edit their team’s service over SSH using a key registered in the Toolkit."
     },
     "patch_activity": {
       "label": "Share patch activity",
