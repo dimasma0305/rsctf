@@ -143,7 +143,7 @@ try {
     await fill('[role="dialog"] input[autocomplete="off"]', 'flag{piano}')
     await audit(`${width}-simple-form`, `document.querySelector('[role="dialog"]')`, width===1440 ? 'create-challenge' : null)
     if (width === 320) {
-      await click('New Challenge', `document.querySelector('[role="dialog"]')`)
+      await click('Create challenge', `document.querySelector('[role="dialog"]')`)
       await wait(`document.body.innerText.includes('The secret word') && !document.querySelector('[role="dialog"]')`)
       assert.equal(writes.at(-1).body.initialFlag, 'flag{piano}')
       assert.equal(writes.at(-1).body.content, 'I have keys but no locks. What am I?')
