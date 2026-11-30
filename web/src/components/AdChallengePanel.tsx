@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next'
 import useSWR, { type KeyedMutator } from 'swr'
 import { SnapshotDownloadButton } from '@Components/SnapshotDownloadButton'
 import { FlagDeliveryNotice } from '@Components/competition/FlagDeliveryNotice'
-import { AdPatchPreviewPanel } from '@Components/competition/AdPatchPreviewPanel'
+import { AdPatchPreviewPanel, type PatchUnlockResult } from '@Components/competition/AdPatchPreviewPanel'
 import { ByocSourceHistory } from '@Components/competition/ByocSourceHistory'
 import { downloadBlob } from '@Utils/ApiHelper'
 import { assertJsonResponse } from '@Utils/ChallengePolling'
@@ -54,6 +54,8 @@ interface AdChallengePanelProps {
    */
   snapshotOnly?: boolean
   stateOwner?: AdStateOwner
+  onPatchUnlockResult?: (result: PatchUnlockResult) => void
+  focusAfterPatchUnlock?: PatchUnlockResult['kind']
 }
 
 export interface AdStateOwner {
@@ -203,6 +205,8 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
   selfHosted = false,
   snapshotOnly,
   stateOwner,
+  onPatchUnlockResult,
+  focusAfterPatchUnlock,
 }) => {
   const { t } = useTranslation()
   const stateRequest = useCallback(
@@ -666,7 +670,8 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
       {active && !isSelfHosted && !stateFailure && <ByocSourceHistory hostedSsh gameId={gameId} challengeId={challengeId} />}
 
       {active && !isSelfHosted && !stateFailure && (
-        <AdPatchPreviewPanel key={`${gameId}:${service.adTeamServiceId}`} gameId={gameId} challengeId={challengeId} serviceId={service.adTeamServiceId} />
+        <AdPatchPreviewPanel key={`${gameId}:${service.adTeamServiceId}`} gameId={gameId} challengeId={challengeId}
+          serviceId={service.adTeamServiceId} onUnlockResult={onPatchUnlockResult} focusAfterUnlock={focusAfterPatchUnlock} />
       )}
 
       {snapshotDownload}

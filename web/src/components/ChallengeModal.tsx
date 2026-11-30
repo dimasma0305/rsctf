@@ -58,6 +58,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import { AdChallengePanel } from '@Components/AdChallengePanel'
 import type { AdStateOwner } from '@Components/AdChallengePanel'
+import type { PatchUnlockResult } from '@Components/competition/AdPatchPreviewPanel'
 import { ChallengeDeadlineNotice } from '@Components/ChallengeDeadlineNotice'
 import { FlagInput } from '@Components/FlagInput'
 import { FlagVerdictDialog } from '@Components/FlagVerdictOverlay'
@@ -191,7 +192,7 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
     solverTotal,
     solverError,
     gameId,
-    flagVerdict,
+    flagVerdict: submissionVerdict,
     onDismissFlagVerdict,
     adStateOwner,
     solvedExtras,
@@ -230,7 +231,11 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
   const reviewCommentRef = useRef<HTMLTextAreaElement>(null)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
   const panelHeadingRef = useRef<HTMLHeadingElement>(null)
-  const [focusAfterVerdict, setFocusAfterVerdict] = useState<FlagVerdictKind | null>(null)
+  const [patchResult, setPatchResult] = useState<(PatchUnlockResult & FlagVerdictState & { challengeId?: number }) | null>(null)
+  const patchSequence = useRef(0)
+  const patchVerdict = patchResult?.challengeId === challenge?.id && modalProps.opened ? patchResult : null
+  const flagVerdict = patchVerdict ?? submissionVerdict
+  const [focusAfterVerdict, setFocusAfterVerdict] = useState<FlagVerdictKind | PatchUnlockResult | null>(null)
   // This component is also mounted already-open from a challenge card. Give
   // Mantine's portal a closed first frame so its entrance can run in that case.
   // Only presentation waits; the caller's data/request ownership is unchanged.
@@ -240,13 +245,23 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
     return () => window.cancelAnimationFrame(frame)
   }, [])
   useEffect(() => {
+    setPatchResult(null)
     setFocusAfterVerdict(null)
   }, [challenge?.id, modalProps.opened])
   useEffect(() => {
     if (embedded && modalProps.opened) panelHeadingRef.current?.focus({ preventScroll: true })
   }, [embedded, modalProps.opened, challenge?.id])
 
+  const showPatchUnlockResult = (result: PatchUnlockResult) => {
+    setPatchResult({ ...result, context: 'patch-unlock', sequence: ++patchSequence.current, challengeId: challenge?.id })
+  }
+
   const dismissFlagVerdict = () => {
+    if (patchVerdict) {
+      setFocusAfterVerdict(patchVerdict)
+      setPatchResult(null)
+      return
+    }
     if (!flagVerdict || !onDismissFlagVerdict) return
     setFocusAfterVerdict(flagVerdict.kind)
     onDismissFlagVerdict()
@@ -259,8 +274,10 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
     // The underlying dialog reactivates its focus trap after the result closes.
     // Its autofocus target and explicit focus restoration must agree.
     const frame = window.requestAnimationFrame(() => {
-      const preferredTarget = focusAfterVerdict === 'success' ? reviewStartRef.current : flagInputRef.current
-      const target = preferredTarget && !preferredTarget.disabled ? preferredTarget : closeButtonRef.current
+      const preferredTarget = typeof focusAfterVerdict === 'object'
+        ? focusAfterVerdict.focusTarget()
+        : focusAfterVerdict === 'success' ? reviewStartRef.current : flagInputRef.current
+      const target = preferredTarget && !preferredTarget.disabled ? preferredTarget : (closeButtonRef.current ?? panelHeadingRef.current)
       target?.focus({ preventScroll: true })
     })
 
@@ -888,6 +905,8 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
             active={Boolean(modalProps.opened)}
             selfHosted={challenge?.adSelfHosted === true}
             stateOwner={adStateOwner}
+            onPatchUnlockResult={showPatchUnlockResult}
+            focusAfterPatchUnlock={typeof focusAfterVerdict === 'object' ? focusAfterVerdict?.kind : undefined}
           />
         )}
         {eventAction}

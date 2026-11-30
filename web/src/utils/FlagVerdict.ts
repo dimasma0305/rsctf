@@ -3,6 +3,7 @@ export type FlagVerdictKind = 'success' | 'wrong'
 export interface FlagVerdictState {
   kind: FlagVerdictKind
   sequence: number
+  context?: 'patch-unlock'
 }
 
 export type FlagVerdictAction =
