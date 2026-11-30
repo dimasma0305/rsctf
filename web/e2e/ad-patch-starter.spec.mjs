@@ -483,8 +483,12 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
   expect(await panel.evaluate(async el => (await window.axe.run(el, {
     runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] },
   })).violations.map(issue => issue.id))).toEqual([])
-  await panel.getByLabel('Your service flag').fill('flag{example}')
-  await panel.getByRole('button', { name: 'Unlock ZIP patching' }).click()
+  const flagInput = panel.getByRole('textbox', { name: 'Flag', exact: true })
+  await expect(flagInput).toHaveAttribute('type', 'text')
+  await expect(flagInput).toHaveAttribute('placeholder', /flag/i)
+  await expect(panel.getByRole('button', { name: 'Unlock ZIP patching' })).toBeDisabled()
+  await flagInput.fill('flag{example}')
+  await flagInput.press('Enter')
   await expect(panel.getByLabel('Preview a patch ZIP')).toBeVisible()
   const activity = panel.getByText('Patch activity across teams', { exact: true })
   await activity.click()

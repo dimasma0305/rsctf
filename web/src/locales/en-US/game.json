@@ -38,7 +38,6 @@
       "open_service": "Patch your service",
       "ssh_disabled": "SSH is disabled for this challenge. Use ZIP patches to edit your service.",
       "locked": "Recover a recent flag from your own service and submit it to unlock ZIP patching for your team.",
-      "own_flag": "Your service flag",
       "unlock": "Unlock ZIP patching",
       "label": "Preview a patch ZIP",
       "compare_with": "Compare with",
