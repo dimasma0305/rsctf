@@ -126,10 +126,14 @@ const Teams: FC = () => {
       {readError != null && (
         <RequestError name={t('common.label.team')} stale={Boolean(teams)} retrying={loading} onRetry={refresh} />
       )}
-      {loading && !teams && <LoadingState />}
-      {teams?.length === 0 && !readError && <Empty />}
-      <Paper shadow="md" p="md" w="100%">
-        <Box visibleFrom="sm">
+      <Paper shadow="md" p="md" w="100%" pos="relative" mih="8rem">
+        {loading && !teams && (
+          <Box pos="absolute" inset={0}>
+            <LoadingState height="8rem" />
+          </Box>
+        )}
+        {teams?.length === 0 && !readError && <Empty />}
+        <Box visibleFrom="sm" display={teams?.length === 0 ? 'none' : undefined}>
           <ScrollArea viewportRef={viewport} offsetScrollbars scrollbarSize={4} h="calc(100vh - 190px)">
             <Table className={tableClasses.table}>
               <Table.Caption>{t('admin.content.teams.table_caption', 'Registered teams')}</Table.Caption>
@@ -244,7 +248,12 @@ const Teams: FC = () => {
           </ScrollArea>
         </Box>
 
-        <Stack hiddenFrom="sm" gap="sm" className={mobileClasses.mobileList}>
+        <Stack
+          display={teams?.length === 0 ? 'none' : undefined}
+          hiddenFrom="sm"
+          gap="sm"
+          className={mobileClasses.mobileList}
+        >
           {teams?.map((team) => {
             const members = [...(team.members ?? [])].sort((a, b) => (a.captain ? (b.captain ? 0 : -1) : 1))
             const displayName = team.name || t('common.label.team')

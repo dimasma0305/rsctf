@@ -266,10 +266,14 @@ const Users: FC = () => {
       {readError != null && (
         <RequestError name={t('common.label.user')} stale={Boolean(users)} retrying={loading} onRetry={refresh} />
       )}
-      {loading && !users && <LoadingState />}
-      {users?.length === 0 && !readError && <Empty />}
-      <Paper shadow="md" p="xs" w="100%">
-        <Box visibleFrom="lg">
+      <Paper shadow="md" p="xs" w="100%" pos="relative" mih="8rem">
+        {loading && !users && (
+          <Box pos="absolute" inset={0}>
+            <LoadingState height="8rem" />
+          </Box>
+        )}
+        {users?.length === 0 && !readError && <Empty />}
+        <Box visibleFrom="lg" display={users?.length === 0 ? 'none' : undefined}>
           <ScrollArea viewportRef={viewport} offsetScrollbars scrollbarSize={4} h="calc(100vh - 190px)">
             <Table className={tableClasses.table}>
               <Table.Caption className="app-sr-only">
@@ -348,7 +352,13 @@ const Users: FC = () => {
             </Table>
           </ScrollArea>
         </Box>
-        <SimpleGrid hiddenFrom="lg" cols={{ base: 1, sm: 2 }} spacing="sm" className={mobileClasses.mobileList}>
+        <SimpleGrid
+          display={users?.length === 0 ? 'none' : undefined}
+          hiddenFrom="lg"
+          cols={{ base: 1, sm: 2 }}
+          spacing="sm"
+          className={mobileClasses.mobileList}
+        >
           {users?.map((user) => {
             const userHeadingId = `mobile-user-${user.id}`
             const displayName = user.userName || t('common.label.user')
