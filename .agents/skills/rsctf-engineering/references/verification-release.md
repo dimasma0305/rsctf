@@ -28,11 +28,11 @@ publication and deployment. State the scope in the handoff.
    three Rust manifests and lockfiles against both Helm version fields.
 2. Run the applicable [local gates](checks-map.md) and repository conventions,
    including the Rust file-size limit, then push the verified changes.
-3. Dispatch the [image workflow](../../../../.github/workflows/image.yml) on
-   `main`. Verify the commit SHA and successful quality checks. Tag the verified
-   commit with its coordinated `vX.Y.Z` version. Wait for the tag image, Helm chart,
-   and [release assets](../../../../.github/workflows/worker-agent-release.yml).
-   Record the version and immutable digest.
+3. Run `python3 scripts/release.py` from a maintainer checkout. The
+   [release command](../../../../scripts/release.py) selects the next patch version,
+   coordinates the package and chart metadata, and tags the verified commit after
+   the main image passes CI. It waits for the image, Helm chart, and release assets.
+   Record the published version and immutable digest.
 
 ## Verify production
 

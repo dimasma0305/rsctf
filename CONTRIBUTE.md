@@ -105,11 +105,20 @@ publishes the site to GitHub Pages.
   the worker archives, installers, checksums, and verified deployment bundle.
 - [chart.yml](.github/workflows/chart.yml) publishes the Helm chart.
 
-Before publishing, verify that coordinated package and chart versions agree:
+With the release changes on `origin/main`, run this command using a maintainer
+account authenticated with Git and the GitHub CLI (Python 3.11+):
 
 ```bash
-python3 scripts/check-release-versions.py
+python3 scripts/release.py
 ```
+
+Use `--dry-run` to preview the version. The command prepares one patch version
+across the three Rust packages, their lockfiles, and the Helm chart in a temporary
+worktree. It pushes the version commit, waits for the verified main image, tags
+that commit, and waits for all three tag publishers. Run it again to resume an
+untagged version or check a tagged HEAD. Inspect failed Actions runs before
+retrying them. This command uses the maintainer's Git credentials so the tag
+push triggers GitHub Actions.
 
 Follow the [verification and release workflow](.agents/skills/rsctf-engineering/references/verification-release.md)
 for exact-source checks, immutable image digests, migrations, and production
