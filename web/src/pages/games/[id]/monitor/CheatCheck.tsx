@@ -1,10 +1,8 @@
 import {
-  Alert,
   Badge,
   Box,
   Button,
   Group,
-  Loader,
   ScrollArea,
   Stack,
   Table,
@@ -14,7 +12,7 @@ import {
   Title,
   VisuallyHidden,
 } from '@mantine/core'
-import { mdiAlertCircle, mdiChartBox, mdiFileSearchOutline, mdiFlagVariant, mdiRefresh, mdiShieldSearch } from '@mdi/js'
+import { mdiChartBox, mdiFileSearchOutline, mdiFlagVariant, mdiRefresh, mdiShieldSearch } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -22,6 +20,8 @@ import { useParams } from 'react-router'
 import { WithGameMonitor } from '@Components/WithGameMonitor'
 import { CheatInfo } from '@Components/monitor/CheatInfo'
 import { CheatSubmissionLog } from '@Components/monitor/CheatSubmissionLog'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { isCheatReportStale } from '@Utils/AntiCheat'
 import { showErrorMsg, showSuccessMsg, tryGetErrorMsg } from '@Utils/Shared'
 import { useIsMobile } from '@Utils/ThemeOverride'
@@ -108,30 +108,24 @@ const CheatCheck: FC = () => {
   if (isLoading && !report)
     return (
       <WithGameMonitor>
-        <Stack align="center" justify="center" h="60vh" gap="md">
-          <Loader size="lg" />
-          <Text c="dimmed" size="sm">
-            {t('game.content.cheat.loading', 'Loading cheat analysis…')}
-          </Text>
-        </Stack>
+        <LoadingState variant="page" label={t('game.content.cheat.loading', 'Loading cheat analysis…')} />
       </WithGameMonitor>
     )
 
   if (error && !report)
     return (
       <WithGameMonitor>
-        <Alert
-          color="alert"
+        <StatusAlert
+          tone="error"
           title={t('game.content.cheat.load_failed', 'Failed to load report')}
-          icon={<Icon path={mdiAlertCircle} size={1} />}
-        >
-          <Stack gap="sm" align="flex-start">
-            <Text size="sm">{tryGetErrorMsg(error, t)}</Text>
-            <Button size="xs" variant="outline" color="red" onClick={refresh} loading={isValidating}>
+          action={
+            <Button size="xs" variant="subtle" color="red" onClick={refresh} loading={isValidating}>
               {t('common.button.retry', 'Retry')}
             </Button>
-          </Stack>
-        </Alert>
+          }
+        >
+          <Text size="sm">{tryGetErrorMsg(error, t)}</Text>
+        </StatusAlert>
       </WithGameMonitor>
     )
 
@@ -170,7 +164,7 @@ const CheatCheck: FC = () => {
             </Text>
             <Button
               size="xs"
-              variant="outline"
+              variant="default"
               leftSection={<Icon path={mdiRefresh} size={0.7} aria-hidden />}
               onClick={refresh}
               loading={isValidating}
@@ -197,49 +191,39 @@ const CheatCheck: FC = () => {
         </Group>
 
         {error && report && (
-          <Alert
-            color="yellow"
-            role="alert"
+          <StatusAlert
+            tone="warning"
             title={t('game.content.cheat.refresh_failed', 'Refresh failed — showing the last report')}
-            icon={<Icon path={mdiAlertCircle} size={1} aria-hidden />}
           >
             {tryGetErrorMsg(error, t)}
-          </Alert>
+          </StatusAlert>
         )}
 
         {!error && report && reportIsStale && (
-          <Alert
-            color="yellow"
-            role="alert"
-            title={t('game.content.cheat.report_stale', 'This report is stale')}
-            icon={<Icon path={mdiAlertCircle} size={1} aria-hidden />}
-          >
+          <StatusAlert tone="warning" title={t('game.content.cheat.report_stale', 'This report is stale')}>
             {t(
               'game.content.cheat.report_stale_detail',
               'Refresh the report before using its signals to make a participation decision.'
             )}
-          </Alert>
+          </StatusAlert>
         )}
 
         {report?.lastError && (
-          <Alert
-            color="red"
-            role="alert"
+          <StatusAlert
+            tone="error"
             title={t('game.content.cheat.reconciliation_failed', 'Detector reconciliation failed')}
-            icon={<Icon path={mdiAlertCircle} size={1} aria-hidden />}
           >
             <Text size="sm">{report.lastError}</Text>
-          </Alert>
+          </StatusAlert>
         )}
 
         {pendingJobs > 0 && (
-          <Alert
-            color="yellow"
+          <StatusAlert
+            tone="warning"
             role="status"
             title={t('game.content.cheat.pending_jobs', '{{count}} evaluation jobs pending', {
               count: pendingJobs,
             })}
-            icon={<Icon path={mdiAlertCircle} size={1} aria-hidden />}
           >
             {oldestPending
               ? t('game.content.cheat.oldest_pending', 'Oldest pending evidence: {{time}}', {
@@ -249,28 +233,27 @@ const CheatCheck: FC = () => {
                   'game.content.cheat.pending_jobs_detail',
                   'The report may change after durable evaluation catches up.'
                 )}
-          </Alert>
+          </StatusAlert>
         )}
 
         {finalizing && pendingJobs === 0 && !report?.lastError && (
-          <Alert
-            color="blue"
-            role="status"
+          <StatusAlert
+            tone="info"
             title={t('game.content.cheat.finalizing', 'Final reconciliation pending')}
-            icon={<Icon path={mdiShieldSearch} size={1} aria-hidden />}
+            iconPath={mdiShieldSearch}
           >
             {t(
               'game.content.cheat.finalizing_detail',
               'Competitive evidence is closed while the immutable final detector snapshot completes.'
             )}
-          </Alert>
+          </StatusAlert>
         )}
 
         {capabilityCounts && (
-          <Alert
-            color={capabilityCounts.unimplemented > 0 || capabilityCounts.telemetryOnly > 0 ? 'yellow' : 'blue'}
+          <StatusAlert
+            tone={capabilityCounts.unimplemented > 0 || capabilityCounts.telemetryOnly > 0 ? 'warning' : 'info'}
             title={t('game.content.cheat.detector_coverage', 'Detector coverage')}
-            icon={<Icon path={mdiShieldSearch} size={1} aria-hidden />}
+            iconPath={mdiShieldSearch}
           >
             <Group gap="xs" wrap="wrap">
               <Badge color="green" variant="light">
@@ -365,7 +348,7 @@ const CheatCheck: FC = () => {
                 </Table>
               </ScrollArea>
             </details>
-          </Alert>
+          </StatusAlert>
         )}
 
         {/* ── Top-level tabs ────────────────────── */}

@@ -1,9 +1,10 @@
-import { Alert, Button, Divider, Stack, Text } from '@mantine/core'
+import { Button, Divider, Stack, Text } from '@mantine/core'
 import { mdiGoogle, mdiShieldLockOutline } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { accountReturnPath } from '@Utils/AccountNavigation'
 import { useConfig } from '@Hooks/useConfig'
 
@@ -28,12 +29,12 @@ export const OAuthButtons: FC = () => {
 
   if (config.enableBrowserFingerprint) {
     return (
-      <Alert
+      <StatusAlert
         w="100%"
-        color="blue"
+        tone="info"
         variant="light"
         role="note"
-        icon={<Icon path={mdiShieldLockOutline} size={0.9} aria-hidden />}
+        iconPath={mdiShieldLockOutline}
         title={t('account.oauth.fingerprint_disabled_title', 'External sign-in unavailable')}
       >
         <Text size="sm">
@@ -42,7 +43,7 @@ export const OAuthButtons: FC = () => {
             'Browser Fingerprinting is enabled, but an external-provider redirect cannot return a validated fingerprint. Use your username or email and password.'
           )}
         </Text>
-      </Alert>
+      </StatusAlert>
     )
   }
 

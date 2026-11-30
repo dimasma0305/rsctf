@@ -1,10 +1,9 @@
-import { Alert, Badge, Button, Group, Stack, Text, Title } from '@mantine/core'
+import { Badge, Button, Group, Stack, Text, Title } from '@mantine/core'
 import dayjs from 'dayjs'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useSWR from 'swr'
-import api, { type ImagePreflightCapacity, type ImagePreflightModel } from '@Api'
-import { CompletionPollSWRConfig, useCompletionPolling } from '@Hooks/useCompletionPolling'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { createOperationId, startControlJob } from '@Utils/ControlJobs'
 import {
   PREFLIGHT_STATE_COLOR,
@@ -16,6 +15,8 @@ import {
   preflightRowState,
 } from '@Utils/ImagePreflight'
 import { showErrorMsg } from '@Utils/Shared'
+import { CompletionPollSWRConfig, useCompletionPolling } from '@Hooks/useCompletionPolling'
+import api, { type ImagePreflightCapacity, type ImagePreflightModel } from '@Api'
 import classes from '@Styles/EventReadiness.module.css'
 
 interface ImagePreflightPanelProps {
@@ -184,7 +185,9 @@ export const ImagePreflightPanel = ({ eventId, enabled }: ImagePreflightPanelPro
         <Group gap="xs" wrap="wrap">
           {job && (
             <Badge
-              color={active ? 'blue' : job.status === 'Succeeded' ? 'teal' : job.status === 'Cancelled' ? 'gray' : 'red'}
+              color={
+                active ? 'blue' : job.status === 'Succeeded' ? 'teal' : job.status === 'Cancelled' ? 'gray' : 'red'
+              }
               variant="light"
               autoContrast
             >
@@ -204,16 +207,16 @@ export const ImagePreflightPanel = ({ eventId, enabled }: ImagePreflightPanelPro
           </Text>
         )}
         {query.error && !loading && (
-          <Alert color="orange" role="alert" title={t('admin.readiness.preflight.load_failed')}>
+          <StatusAlert tone="warning" title={t('admin.readiness.preflight.load_failed')}>
             {t('admin.readiness.preflight.load_failed_note')}
-          </Alert>
+          </StatusAlert>
         )}
         {job?.error && (
-          <Alert color="red" role="alert" title={t('admin.readiness.preflight.job_failed')}>
+          <StatusAlert tone="error" title={t('admin.readiness.preflight.job_failed')}>
             <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
               {job.error}
             </Text>
-          </Alert>
+          </StatusAlert>
         )}
         {summary && <CapacityTable capacity={summary.capacity} />}
         {results.length > 0 && (

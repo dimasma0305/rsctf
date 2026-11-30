@@ -19,7 +19,7 @@ export const CopyCommand: FC<CopyCommandProps> = ({ command, label, copiedLabel,
     <CopyButton value={command} timeout={1800}>
       {({ copied, copy }) => (
         <Button
-          variant="light"
+          variant="subtle"
           color={copied ? 'teal' : undefined}
           leftSection={<Icon path={copied ? mdiCheck : icon} size={0.8} aria-hidden="true" />}
           onClick={copy}

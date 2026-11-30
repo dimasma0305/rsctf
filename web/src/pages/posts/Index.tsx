@@ -1,5 +1,5 @@
-import { Alert, Badge, Button, Group, Pagination, Skeleton, Stack, Text, Title } from '@mantine/core'
-import { mdiAlertCircleOutline, mdiNewspaperVariantOutline, mdiPlus } from '@mdi/js'
+import { Badge, Button, Group, Pagination, Skeleton, Stack, Text, Title } from '@mantine/core'
+import { mdiNewspaperVariantOutline, mdiPlus } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -10,6 +10,7 @@ import { PageHeader } from '@Components/PageHeader'
 import { PostCard } from '@Components/PostCard'
 import { WithNavBar } from '@Components/WithNavbar'
 import { RequireRole } from '@Components/WithRole'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { invalidatePostPageCaches } from '@Utils/PostFeed'
 import { showErrorMsg } from '@Utils/Shared'
 import { useIsMobile } from '@Utils/ThemeOverride'
@@ -94,24 +95,17 @@ const Posts: FC = () => {
             )}
           </Group>
           {error && (
-            <Alert
-              icon={<Icon path={mdiAlertCircleOutline} size={0.9} />}
-              color="red"
+            <StatusAlert
+              tone="error"
               title={t('post.content.load_error', 'Posts could not be loaded')}
-              role="alert"
+              action={
+                <Button variant="subtle" color="red" size="xs" loading={isValidating} onClick={() => void mutate()}>
+                  {t('common.button.retry', 'Try again')}
+                </Button>
+              }
             >
               <Text size="sm">{t('post.content.retry_hint', 'Your place is saved. Try loading this page again.')}</Text>
-              <Button
-                variant="light"
-                color="red"
-                size="xs"
-                mt="sm"
-                loading={isValidating}
-                onClick={() => void mutate()}
-              >
-                {t('common.button.retry', 'Try again')}
-              </Button>
-            </Alert>
+            </StatusAlert>
           )}
           {!postPage && !error ? (
             <Stack role="status" aria-label={t('post.content.loading', 'Loading posts')} data-posts-loading>
@@ -131,7 +125,7 @@ const Posts: FC = () => {
               title={t('post.content.empty_title', 'The notice board is quiet')}
               description={t('post.content.empty', 'No posts have been published yet.')}
               action={
-                <Button component={Link} to="/games" variant="light">
+                <Button component={Link} to="/games" variant="default">
                   {t('post.content.browse_events', 'Browse events')}
                 </Button>
               }

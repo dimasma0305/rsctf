@@ -1,16 +1,4 @@
-import {
-  Alert,
-  Badge,
-  Button,
-  Checkbox,
-  Group,
-  Paper,
-  Skeleton,
-  Stack,
-  Text,
-  Title,
-  VisuallyHidden,
-} from '@mantine/core'
+import { Badge, Button, Checkbox, Group, Paper, Skeleton, Stack, Text, Title, VisuallyHidden } from '@mantine/core'
 import {
   mdiAlertCircle,
   mdiCalendarClock,
@@ -26,6 +14,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
 import { ImagePreflightPanel } from '@Components/admin/ImagePreflightPanel'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import {
   canShowReadinessCache,
   eventReadiness,
@@ -154,7 +143,7 @@ export default function EventReadiness() {
     >
       <Stack gap="lg" data-event-readiness>
         {errorKind && (
-          <Alert color="orange" role="alert" title={t('admin.readiness.load_failed')} data-readiness-error>
+          <StatusAlert tone="warning" title={t('admin.readiness.load_failed')} data-readiness-error>
             <Stack gap="xs">
               <Text size="sm">{t(`admin.readiness.errors.${errorKind}`)}</Text>
               {hasSnapshot && (
@@ -173,7 +162,7 @@ export default function EventReadiness() {
                 </Button>
               )}
             </Stack>
-          </Alert>
+          </StatusAlert>
         )}
         {!hasSnapshot && !errorKind && (
           <Stack aria-busy="true" data-readiness-loading>
@@ -281,7 +270,7 @@ export default function EventReadiness() {
                     component={Link}
                     to={`${root}/${check.section}`}
                     variant="subtle"
-                    size="compact-sm"
+                    size="xs"
                     mih={44}
                     aria-label={t('admin.readiness.open_check', { check: t(`admin.readiness.checks.${check.key}`) })}
                   >
@@ -320,13 +309,7 @@ export default function EventReadiness() {
                           classNames={{ root: classes.manualCheck, label: classes.manualLabel }}
                         />
                         <div>
-                          <Button
-                            component={Link}
-                            to={`${root}/${item.section}`}
-                            variant="subtle"
-                            size="compact-sm"
-                            mih={44}
-                          >
+                          <Button component={Link} to={`${root}/${item.section}`} variant="subtle" size="xs" mih={44}>
                             {t(`admin.readiness.actions.${item.key}`)}
                           </Button>
                         </div>

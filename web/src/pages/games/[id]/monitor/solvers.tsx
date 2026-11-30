@@ -1,12 +1,5 @@
-import { ActionIcon, Alert, Badge, Button, Card, Group, Select, Stack, Text, Title, Tooltip } from '@mantine/core'
-import {
-  mdiAccountGroupOutline,
-  mdiAlertCircleOutline,
-  mdiArrowLeftBold,
-  mdiArrowRightBold,
-  mdiCodeBraces,
-  mdiDownload,
-} from '@mdi/js'
+import { ActionIcon, Badge, Button, Card, Group, Select, Stack, Text, Title, Tooltip } from '@mantine/core'
+import { mdiAccountGroupOutline, mdiArrowLeftBold, mdiArrowRightBold, mdiCodeBraces, mdiDownload } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
 import { FC, useMemo, useState } from 'react'
@@ -15,6 +8,7 @@ import { useParams } from 'react-router'
 import { Empty } from '@Components/Empty'
 import { WithGameMonitor } from '@Components/WithGameMonitor'
 import { aiChatDelayLabel } from '@Components/monitor/AiChatHistoryModal'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { downloadBlob } from '@Utils/ApiHelper'
 import { useLanguage } from '@Utils/I18n'
 import { HunamizeSize, tryGetErrorMsg } from '@Utils/Shared'
@@ -103,9 +97,7 @@ const Solvers: FC = () => {
       </Stack>
       <Tooltip label={t('game.solver.download', 'Download')}>
         <ActionIcon
-          variant="subtle"
           color="gray"
-          size="lg"
           disabled={downloading}
           aria-label={t('game.solver.download_label', 'Download {{file}} version {{version}}', {
             file: version.fileName,
@@ -190,14 +182,14 @@ const Solvers: FC = () => {
         </Group>
 
         {error && (
-          <Alert color="red" icon={<Icon path={mdiAlertCircleOutline} size={0.9} aria-hidden="true" />}>
+          <StatusAlert tone="error">
             <Group justify="space-between" gap="sm">
               <Text size="sm">{tryGetErrorMsg(error, t)}</Text>
-              <Button size="compact-sm" variant="default" onClick={() => void mutate()}>
+              <Button size="xs" variant="default" onClick={() => void mutate()}>
                 {t('common.button.retry', 'Retry')}
               </Button>
             </Group>
-          </Alert>
+          </StatusAlert>
         )}
 
         {data && data.items.length === 0 ? (
@@ -237,7 +229,6 @@ const Solvers: FC = () => {
           </Text>
           <Group gap="xs">
             <ActionIcon
-              size="lg"
               aria-label={t('common.pagination.previous', 'Previous page')}
               disabled={activePage <= 1}
               onClick={() => setPage(activePage - 1)}
@@ -245,7 +236,6 @@ const Solvers: FC = () => {
               <Icon path={mdiArrowLeftBold} size={1} aria-hidden="true" />
             </ActionIcon>
             <ActionIcon
-              size="lg"
               aria-label={t('common.pagination.next', 'Next page')}
               disabled={activePage >= totalPages}
               onClick={() => setPage(activePage + 1)}

@@ -35,8 +35,8 @@ import { Icon } from '@mdi/react'
 import { Dispatch, FC, SetStateAction, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
-import { useChallengeCategoryLabelMap, showErrorMsg } from '@Utils/Shared'
 import { createOperationId, startControlJob, waitForControlJob } from '@Utils/ControlJobs'
+import { useChallengeCategoryLabelMap, showErrorMsg } from '@Utils/Shared'
 import api, { ChallengeInfoModel, ChallengeCategory } from '@Api'
 import classes from '@Styles/ChallengeEditCard.module.css'
 
@@ -288,8 +288,12 @@ export const ChallengeEditCard: FC<ChallengeEditCardProps> = ({
             </Text>
           </Text>
           {challenge.type === 'AttackDefense' && (
-            <Anchor component={Link} size="sm" w="fit-content"
-              to={`/admin/games/${id}/challenges/${challenge.id}#team-patching`}>
+            <Anchor
+              component={Link}
+              size="sm"
+              w="fit-content"
+              to={`/admin/games/${id}/challenges/${challenge.id}#team-patching`}
+            >
               {t('admin.ad.team_patching.title', 'Team patching')}
             </Anchor>
           )}
@@ -308,7 +312,6 @@ export const ChallengeEditCard: FC<ChallengeEditCardProps> = ({
             >
               <ActionIcon
                 c={color}
-                variant="subtle"
                 disabled={building || inFlightBuild}
                 aria-label={
                   inFlightBuild ? t('admin.button.challenges.build_in_flight') : t('admin.button.challenges.build_now')

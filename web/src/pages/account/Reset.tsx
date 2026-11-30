@@ -1,4 +1,4 @@
-import { Alert, Button, PasswordInput, Stack, Text } from '@mantine/core'
+import { Button, PasswordInput, Stack, Text } from '@mantine/core'
 import { useInputState } from '@mantine/hooks'
 import { showNotification } from '@mantine/notifications'
 import { mdiCheck, mdiClose } from '@mdi/js'
@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router'
 import { AccountView } from '@Components/AccountView'
 import { StrengthPasswordInput } from '@Components/StrengthPasswordInput'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { encryptApiData } from '@Utils/Crypto'
 import { httpErrorStatus, isRetryableHttpError } from '@Utils/HttpError'
 import {
@@ -132,27 +133,31 @@ const Reset: FC = () => {
           error={pwd !== retypedPwd}
         />
         {intentLocked && !requiresNewLink && (
-          <Alert color="orange">
+          <StatusAlert tone="warning">
             <Text size="sm">
               {t(
                 'account.content.reset.retry_exact',
                 'The previous response was interrupted. Your password is locked so this button retries only the same reset attempt.'
               )}
             </Text>
-          </Alert>
+          </StatusAlert>
         )}
         {requiresNewLink && (
-          <Alert color="red">
+          <StatusAlert
+            tone="error"
+            action={
+              <Button type="button" variant="default" onClick={() => navigate('/account/recovery')}>
+                {t('account.button.recovery', 'Request new reset link')}
+              </Button>
+            }
+          >
             <Text size="sm">
               {t(
                 'account.content.reset.new_link_required',
                 'This link is already bound to another password attempt. Request a new reset link to choose a different password.'
               )}
             </Text>
-            <Button type="button" mt="sm" variant="light" onClick={() => navigate('/account/recovery')}>
-              {t('account.button.recovery', 'Request new reset link')}
-            </Button>
-          </Alert>
+          </StatusAlert>
         )}
         <Button fullWidth type="submit" loading={disabled} disabled={disabled || requiresNewLink}>
           {t('account.button.reset')}

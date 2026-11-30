@@ -1,7 +1,6 @@
 import { generateColors } from '@mantine/colors-generator'
 import {
   Affix,
-  Alert,
   ActionIcon,
   Badge,
   Box,
@@ -30,7 +29,6 @@ import {
 import { useMediaQuery } from '@mantine/hooks'
 import { showNotification } from '@mantine/notifications'
 import {
-  mdiAlert,
   mdiCheck,
   mdiContentSaveOutline,
   mdiDocker,
@@ -54,6 +52,7 @@ import { AgentSignaturesSettings, useAgentSignatures } from '@Components/admin/A
 import { AiChatProvidersSettings, useAiChatProviders } from '@Components/admin/AiChatProvidersSettings'
 import { SwitchLabel } from '@Components/admin/SwitchLabel'
 import { SETTINGS_SECTIONS, type SettingsSectionKey } from '@Components/admin/navigation'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { webCryptoAvailable } from '@Utils/Crypto'
 import {
   clearSettingsOperation,
@@ -305,7 +304,7 @@ const Configs: FC = () => {
 
   const SectionHelp: FC<{ description: string }> = ({ description }) => (
     <Tooltip label={description} multiline w={320} withArrow position="right">
-      <ActionIcon variant="subtle" color="gray" size={44} aria-label={description}>
+      <ActionIcon color="gray" size="xl" aria-label={description}>
         <Icon path={mdiInformationOutline} size={0.7} />
       </ActionIcon>
     </Tooltip>
@@ -497,22 +496,27 @@ const Configs: FC = () => {
     <AdminPage>
       {configFailure}
       {configConflict && (
-        <Alert data-settings-conflict color="blue" title={t('interface.settings.conflict_title')}>
-          <Text size="sm">{t('interface.settings.conflict_message')}</Text>
-          <Button
-            ref={discardTriggerRef}
-            className={classes.reloadButton}
-            mt="sm"
-            variant="default"
-            disabled={disabled}
-            onClick={() => {
-              setDiscardError(false)
-              setDiscardOpened(true)
-            }}
-          >
-            {t('interface.settings.discard_reload')}
-          </Button>
-        </Alert>
+        <StatusAlert
+          data-settings-conflict
+          tone="info"
+          title={t('interface.settings.conflict_title')}
+          action={
+            <Button
+              ref={discardTriggerRef}
+              className={classes.reloadButton}
+              variant="default"
+              disabled={disabled}
+              onClick={() => {
+                setDiscardError(false)
+                setDiscardOpened(true)
+              }}
+            >
+              {t('interface.settings.discard_reload')}
+            </Button>
+          }
+        >
+          {t('interface.settings.conflict_message')}
+        </StatusAlert>
       )}
       <AccessibleModal
         opened={discardOpened}
@@ -528,14 +532,13 @@ const Configs: FC = () => {
       >
         <Stack>
           {discardError && (
-            <Alert
-              role="alert"
-              color="red"
+            <StatusAlert
+              tone="error"
               data-settings-reload-error
               title={t('interface.request.failed', { name: t('admin.tab.settings') })}
             >
               {t('interface.request.hint')}
-            </Alert>
+            </StatusAlert>
           )}
           <Text>{t('interface.settings.discard_confirm')}</Text>
           <Group justify="flex-end">
@@ -654,7 +657,7 @@ const Configs: FC = () => {
                     rightSection={
                       <Tooltip label={t('common.button.reset')}>
                         <ActionIcon
-                          size={44}
+                          size="xl"
                           disabled={disabled}
                           onClick={onResetLogo}
                           aria-label={t('common.button.reset')}
@@ -940,31 +943,31 @@ const Configs: FC = () => {
                 />
               </SimpleGrid>
               {accountPolicy?.allowRegister && accountPolicy.allowPasswordRegistration === false && (
-                <Alert
-                  color={oauthOnlyRegistrationNeedsAttention ? 'orange' : 'blue'}
-                  icon={<Icon path={oauthOnlyRegistrationNeedsAttention ? mdiAlert : mdiKeyChainVariant} size={1} />}
+                <StatusAlert
+                  tone={oauthOnlyRegistrationNeedsAttention ? 'warning' : 'info'}
+                  iconPath={oauthOnlyRegistrationNeedsAttention ? undefined : mdiKeyChainVariant}
                 >
                   {t(
                     oauthOnlyRegistrationNeedsAttention
                       ? 'admin.content.settings.account.oauth_only_not_ready'
                       : 'admin.content.settings.account.oauth_only_ready'
                   )}
-                </Alert>
+                </StatusAlert>
               )}
               {accountPolicy?.enableBrowserFingerprint && (
-                <Alert color="yellow" icon={<Icon path={mdiAlert} size={1} />}>
+                <StatusAlert tone="warning">
                   {t('admin.content.settings.account.browser_fingerprint.warning')}
-                </Alert>
+                </StatusAlert>
               )}
               {accountUniqueness.hasIneffectiveFingerprintPolicy && (
-                <Alert color="orange" icon={<Icon path={mdiAlert} size={1} />}>
+                <StatusAlert tone="warning">
                   {t('admin.content.settings.account.browser_fingerprint.policies_ineffective')}
-                </Alert>
+                </StatusAlert>
               )}
               {accountUniqueness.hasEffectiveUniquenessPolicy && (
-                <Alert color="yellow" icon={<Icon path={mdiAlert} size={1} />}>
+                <StatusAlert tone="warning">
                   {t('admin.content.settings.account.unique_per_team_user.warning')}
-                </Alert>
+                </StatusAlert>
               )}
               <TextInput
                 label={t('admin.content.settings.account.email_domain_list.label')}
@@ -986,14 +989,13 @@ const Configs: FC = () => {
               <Divider />
               {/* Backend type is read-only; Jeopardy port mapping is editable. */}
               {containerProvider && containerProvider.storageQuotaEnforced == null && (
-                <Alert color="yellow" icon={<Icon path={mdiAlert} size={1} aria-hidden />}>
+                <StatusAlert tone="warning">
                   {t('admin.content.games.challenges.storage_limit.unknown_warning')}
-                </Alert>
+                </StatusAlert>
               )}
               {containerProvider?.storageQuotaEnforced === false && (
-                <Alert
-                  color="orange"
-                  icon={<Icon path={mdiAlert} size={1} aria-hidden />}
+                <StatusAlert
+                  tone="warning"
                   title={t('admin.content.games.challenges.storage_limit.unbounded_title')}
                   styles={{ title: { color: 'var(--mantine-color-text)' } }}
                 >
@@ -1003,7 +1005,7 @@ const Configs: FC = () => {
                       {t('admin.content.games.challenges.storage_limit.strict_warning')}
                     </Text>
                   )}
-                </Alert>
+                </StatusAlert>
               )}
               {containerProvider &&
                 (() => {
@@ -1501,12 +1503,12 @@ const Configs: FC = () => {
                 />
               </Group>
               {accountPolicy?.enableBrowserFingerprint && (
-                <Alert color="orange" icon={<Icon path={mdiAlert} size={1} aria-hidden />}>
+                <StatusAlert tone="warning">
                   {t(
                     'admin.content.settings.oauth.fingerprint_disabled',
                     'External sign-in is unavailable while Browser Fingerprinting is enabled because OAuth redirects cannot return a validated fingerprint. Password login remains available.'
                   )}
-                </Alert>
+                </StatusAlert>
               )}
               <Text size="sm" c="dimmed">
                 {t(
@@ -1677,12 +1679,12 @@ const Configs: FC = () => {
                   onChange={(event) => setDonations({ ...donations, donateUrl: event.currentTarget.value })}
                 />
               </SimpleGrid>
-              <Alert color="blue" icon={<Icon path={mdiShieldCheckOutline} size={1} />}>
+              <StatusAlert tone="info" iconPath={mdiShieldCheckOutline}>
                 {t(
                   'admin.content.settings.donations.privacy',
                   'The browser never receives the API key, supporter emails, order IDs, or payment methods. Results are cached to protect both the provider and this VPS.'
                 )}
-              </Alert>
+              </StatusAlert>
             </Stack>
           )}
           {activeSection === 'ai_links' && <AiChatProvidersSettings />}
@@ -1704,9 +1706,8 @@ const Configs: FC = () => {
               </Group>
               {ipInfo && (
                 <Stack gap={4}>
-                  <Alert
-                    color={ipInfo.proxyTrusted ? 'teal' : 'orange'}
-                    icon={<Icon path={ipInfo.proxyTrusted ? mdiCheck : mdiAlert} size={1} />}
+                  <StatusAlert
+                    tone={ipInfo.proxyTrusted ? 'success' : 'warning'}
                     title={
                       ipInfo.proxyTrusted
                         ? t('admin.content.settings.diagnostics.proxy_trusted_yes')
@@ -1731,7 +1732,7 @@ const Configs: FC = () => {
                         <code>{ipInfo.trustedNetworks.join(', ') || '—'}</code>
                       </Text>
                     </Stack>
-                  </Alert>
+                  </StatusAlert>
                 </Stack>
               )}
 
@@ -1741,12 +1742,12 @@ const Configs: FC = () => {
               <Text size="sm" c="dimmed">
                 {t('admin.content.settings.proxy_trust.description')}
               </Text>
-              <Alert
-                color={proxyTrust?.enabled ? 'blue' : 'orange'}
-                icon={<Icon path={proxyTrust?.enabled ? mdiShieldCheckOutline : mdiAlert} size={1} />}
+              <StatusAlert
+                tone={proxyTrust?.enabled ? 'info' : 'warning'}
+                iconPath={proxyTrust?.enabled ? mdiShieldCheckOutline : undefined}
               >
                 {t('admin.content.settings.proxy_trust.restart_required')}
-              </Alert>
+              </StatusAlert>
               <Textarea
                 label={t('admin.content.settings.proxy_trust.trusted_networks.label')}
                 description={t('admin.content.settings.proxy_trust.trusted_networks.description')}
@@ -1780,8 +1781,6 @@ const Configs: FC = () => {
               </Text>
             </Group>
             <Button
-              size="md"
-              variant="filled"
               leftSection={
                 <Icon path={!saved ? mdiDotsHorizontal : dirty ? mdiContentSaveOutline : mdiCheck} size={0.9} />
               }

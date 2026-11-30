@@ -115,6 +115,30 @@
 .root[data-solved] .status svg {
   color: var(--app-accent-text);
 }
+/* Finished cards step back so open work stands out. Text keeps full contrast;
+   only the surface, border, and artwork recede. */
+.root[data-faded],
+:global([data-competition-workspace]) .root[data-faded] {
+  border-color: var(--app-border-subtle);
+  background: color-mix(in srgb, var(--app-subtle-surface) 55%, transparent);
+  box-shadow: none;
+}
+.root[data-faded] .watermark {
+  opacity: 0.03;
+}
+.root[data-solved] .status {
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--app-accent-surface);
+  color: var(--app-accent-surface-text);
+  font-weight: 650;
+}
+.root[data-solved] .status svg {
+  color: inherit;
+}
+.root[data-state='closed'] {
+  border-style: dashed;
+}
 .context {
   overflow-wrap: anywhere;
 }

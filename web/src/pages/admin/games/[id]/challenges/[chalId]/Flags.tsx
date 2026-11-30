@@ -1,5 +1,4 @@
 import {
-  Alert,
   Button,
   Center,
   Chip,
@@ -33,6 +32,7 @@ import { AttachmentUploadModal } from '@Components/admin/AttachmentUploadModal'
 import { FlagCreateModal } from '@Components/admin/FlagCreateModal'
 import { FlagEditPanel } from '@Components/admin/FlagEditPanel'
 import { WithChallengeEdit } from '@Components/admin/WithChallengeEdit'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { challengeRevision, ChallengeMutationOperation, prepareChallengeMutation } from '@Utils/ChallengeMutation'
 import { showErrorMsg } from '@Utils/Shared'
 import { useDisplayInputStyles } from '@Utils/ThemeOverride'
@@ -86,7 +86,7 @@ const PagedFlagEditor: FC<
   return (
     <Stack gap="sm">
       {!!result?.violationCount && (
-        <Alert color="red" title={`${result.violationCount} legacy flag policy violation(s)`}>
+        <StatusAlert tone="error" title={`${result.violationCount} legacy flag policy violation(s)`}>
           The migration detected non-canonical legacy flag data for this challenge. It remains unsafe to enable until
           those rows are corrected. The first {result.violations.length} violation(s) are shown below.
           <List size="sm" mt="xs">
@@ -97,7 +97,7 @@ const PagedFlagEditor: FC<
               </List.Item>
             ))}
           </List>
-        </Alert>
+        </StatusAlert>
       )}
       <ScrollArea h="clamp(18rem, calc(100dvh - 32rem), 52rem)" pos="relative">
         {!flags.length && (
@@ -741,7 +741,11 @@ const FlagsWithAttachments: FC<FlagEditProps> = ({ onDelete, onFlagsChanged, ref
       <Group justify="space-between" wrap="wrap" mt="md">
         <Title order={2}>{t('admin.content.games.challenges.flag.title')}</Title>
         <Group justify="right" wrap="wrap" w={{ base: '100%', sm: 'auto' }}>
-          <Button w={{ base: '100%', sm: 'auto' }} onClick={() => setRemoteAttachmentModalOpened(true)}>
+          <Button
+            w={{ base: '100%', sm: 'auto' }}
+            variant="default"
+            onClick={() => setRemoteAttachmentModalOpened(true)}
+          >
             {t('admin.button.challenges.flag.add.remote')}
           </Button>
           <Button w={{ base: '100%', sm: 'auto' }} onClick={() => setAttachmentUploadModalOpened(true)}>

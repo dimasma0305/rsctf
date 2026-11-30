@@ -10,7 +10,7 @@ const api = readFileSync('src/Api.ts', 'utf8')
 test('event discovery provides retry and filter reset instead of indefinite loading on errors', () => {
   assert.match(page, /error: gamesError/)
   assert.match(page, /gamesError &&/)
-  assert.match(page, /role="alert"/)
+  assert.match(page, /<StatusAlert\s+tone="error"/)
   assert.match(page, /!gamesError &&/)
   assert.match(page, /mutate\(\)\.catch/)
   assert.match(page, /game\.content\.reset_filters/)

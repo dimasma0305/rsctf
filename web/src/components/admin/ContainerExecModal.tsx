@@ -1,9 +1,10 @@
-import { Alert, Button, Group, Modal, ModalProps, SegmentedControl, Stack, Text } from '@mantine/core'
+import { Button, Group, Modal, ModalProps, SegmentedControl, Stack, Text } from '@mantine/core'
 import { HubConnection, HubConnectionBuilder, JsonHubProtocol, LogLevel } from '@microsoft/signalr'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { containerExecHubPath } from '@Utils/ContainerExec'
 import {
   CappedJitterRetryPolicy,
@@ -411,26 +412,26 @@ export const ContainerExecModal: FC<ContainerExecModalProps> = (props) => {
           </Text>
         </Group>
         {(status === 'error' || status === 'exhausted') && errorMsg && (
-          <Alert color="red" variant="light" title={t('admin.content.exec.error_title', 'Connection error')}>
+          <StatusAlert tone="error" variant="light" title={t('admin.content.exec.error_title', 'Connection error')}>
             <Stack gap="xs">
               <Text size="xs" ff="monospace">
                 {errorMsg}
               </Text>
               <Button
                 size="xs"
-                variant="light"
+                variant="default"
                 onClick={() => retryRef.current?.()}
                 aria-label={t('admin.content.exec.retry_label', 'Retry container shell connection')}
               >
                 {t('admin.content.exec.retry', 'Retry connection')}
               </Button>
             </Stack>
-          </Alert>
+          </StatusAlert>
         )}
         {status === 'closed' && (
           <Button
             size="xs"
-            variant="light"
+            variant="default"
             onClick={() => retryRef.current?.()}
             aria-label={t('admin.content.exec.retry_shell_label', 'Start a replacement container shell')}
           >

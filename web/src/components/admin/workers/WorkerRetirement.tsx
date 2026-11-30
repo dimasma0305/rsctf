@@ -1,10 +1,11 @@
-import { Accordion, Alert, Group, Paper, SimpleGrid, Stack, Tabs, Text, ThemeIcon, Title } from '@mantine/core'
-import { mdiAlertCircleOutline, mdiInformationOutline, mdiTrashCanOutline } from '@mdi/js'
+import { Accordion, Group, Paper, SimpleGrid, Stack, Tabs, Text, ThemeIcon, Title } from '@mantine/core'
+import { mdiInformationOutline, mdiTrashCanOutline } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CopyCommand } from '@Components/admin/workers/CopyCommand'
 import { WorkerInstallCommands } from '@Components/admin/workers/types'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import classes from '@Styles/AdminWorkers.module.css'
 
 interface WorkerRetirementProps {
@@ -71,9 +72,8 @@ export const WorkerRetirement: FC<WorkerRetirementProps> = ({ commands }) => {
             {t('admin.workers.retire.commands', 'Show verified uninstall commands')}
           </Accordion.Control>
           <Accordion.Panel>
-            <Alert
-              color="orange"
-              icon={<Icon path={mdiAlertCircleOutline} size={0.9} />}
+            <StatusAlert
+              tone="warning"
               mb="md"
               title={t('admin.workers.retire.warning_title', 'Disable the worker first')}
             >
@@ -81,7 +81,7 @@ export const WorkerRetirement: FC<WorkerRetirementProps> = ({ commands }) => {
                 'admin.workers.retire.warning',
                 'The installer refuses to remove a host that still has managed workloads and asks before deleting its certificate and configuration.'
               )}
-            </Alert>
+            </StatusAlert>
             <Tabs defaultValue="linux">
               <Tabs.List grow>
                 <Tabs.Tab value="linux">{t('admin.workers.platform.linux', 'Linux')}</Tabs.Tab>

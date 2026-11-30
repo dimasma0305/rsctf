@@ -1,25 +1,13 @@
-import {
-  Alert,
-  Badge,
-  Button,
-  Center,
-  FileInput,
-  Group,
-  Loader,
-  Modal,
-  ModalProps,
-  Paper,
-  Progress,
-  Stack,
-  Text,
-} from '@mantine/core'
+import { Badge, Button, FileInput, Group, Modal, ModalProps, Paper, Progress, Stack, Text } from '@mantine/core'
 import { showNotification } from '@mantine/notifications'
-import { mdiAlertCircleOutline, mdiCheck, mdiFileDocumentOutline, mdiUpload } from '@mdi/js'
+import { mdiCheck, mdiFileDocumentOutline, mdiUpload } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
 import { FC, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Markdown } from '@Components/MarkdownRenderer'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { BlobUploadOperation, retainBlobUploadOperation } from '@Utils/BlobUploadOperations'
 import { useLanguage } from '@Utils/I18n'
 import { useServerNow } from '@Utils/ServerClock'
@@ -174,11 +162,14 @@ export const WriteupSubmitModal: FC<WriteupSubmitModalProps> = ({ gameId, writeu
     >
       <Stack gap="lg">
         {error && (
-          <Alert
-            color="red"
-            role="alert"
-            icon={<Icon path={mdiAlertCircleOutline} size={0.9} aria-hidden="true" />}
+          <StatusAlert
+            tone="error"
             title={t('game.content.writeup.load_failed', 'Writeup status could not be loaded')}
+            action={
+              <Button variant="default" loading={isValidating} onClick={() => void mutate().catch(() => undefined)}>
+                {t('common.button.retry', 'Retry')}
+              </Button>
+            }
           >
             <Text size="sm">
               {t(
@@ -186,21 +177,9 @@ export const WriteupSubmitModal: FC<WriteupSubmitModalProps> = ({ gameId, writeu
                 'Check your connection and refresh the status. Your selected file will stay here.'
               )}
             </Text>
-            <Button
-              mt="sm"
-              variant="outline"
-              loading={isValidating}
-              onClick={() => void mutate().catch(() => undefined)}
-            >
-              {t('common.button.retry', 'Retry')}
-            </Button>
-          </Alert>
+          </StatusAlert>
         )}
-        {!data && !error && (
-          <Center py="xl" role="status" aria-live="polite">
-            <Loader aria-label={t('common.content.loading', 'Loading')} />
-          </Center>
-        )}
+        {!data && !error && <LoadingState label={t('common.content.loading', 'Loading')} />}
         {(data || file || saved) && (
           <>
             <Paper withBorder p="md" radius="md" className={classes.summary}>
@@ -260,17 +239,17 @@ export const WriteupSubmitModal: FC<WriteupSubmitModalProps> = ({ gameId, writeu
               </section>
             )}
             {deadlinePassed && (
-              <Alert color="yellow" role="status">
+              <StatusAlert tone="warning" role="status">
                 {t('game.content.writeup.deadline_exceeded')}
-              </Alert>
+              </StatusAlert>
             )}
             {saved && !uploading && !file && (
-              <Alert color="teal" role="status" icon={<Icon path={mdiCheck} size={0.9} aria-hidden="true" />}>
+              <StatusAlert tone="success">
                 {t(
                   'game.content.writeup.saved_confirmation',
                   'Your writeup has been saved. You can close this window.'
                 )}
-              </Alert>
+              </StatusAlert>
             )}
             <form
               onSubmit={(event) => {
@@ -314,22 +293,22 @@ export const WriteupSubmitModal: FC<WriteupSubmitModalProps> = ({ gameId, writeu
                   </Text>
                 )}
                 {uploadError && (
-                  <Alert
-                    color="red"
-                    role="alert"
+                  <StatusAlert
+                    tone="error"
                     title={t('game.content.writeup.upload_failed', 'Upload not confirmed')}
+                    action={
+                      <Button
+                        variant="default"
+                        size="xs"
+                        loading={isValidating}
+                        onClick={() => void mutate().catch(() => undefined)}
+                      >
+                        {t('game.content.writeup.check_status', 'Check submission status')}
+                      </Button>
+                    }
                   >
                     {uploadError}
-                    <Button
-                      mt="sm"
-                      variant="outline"
-                      size="xs"
-                      loading={isValidating}
-                      onClick={() => void mutate().catch(() => undefined)}
-                    >
-                      {t('game.content.writeup.check_status', 'Check submission status')}
-                    </Button>
-                  </Alert>
+                  </StatusAlert>
                 )}
                 {uploading && (
                   <Stack gap="xs">

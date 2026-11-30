@@ -1,6 +1,5 @@
 import {
   ActionIcon,
-  Alert,
   Badge,
   Button,
   Center,
@@ -22,7 +21,6 @@ import {
 import { useModals } from '@mantine/modals'
 import { showNotification } from '@mantine/notifications'
 import {
-  mdiAlertCircleOutline,
   mdiCheck,
   mdiHammerWrench,
   mdiHexagonSlice6,
@@ -40,17 +38,13 @@ import { BloodBonusModel } from '@Components/admin/BloodBonusModel'
 import { ChallengeCreateModal } from '@Components/admin/ChallengeCreateModal'
 import { ChallengeEditCard } from '@Components/admin/ChallengeEditCard'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { challengeRevision, ChallengeMutationOperation, prepareChallengeMutation } from '@Utils/ChallengeMutation'
+import { controlJobResultCount, createOperationId, startControlJob, waitForControlJob } from '@Utils/ControlJobs'
 import { showErrorMsg } from '@Utils/Shared'
-import {
-  controlJobResultCount,
-  createOperationId,
-  startControlJob,
-  waitForControlJob,
-} from '@Utils/ControlJobs'
 import { ChallengeCategoryItem, ChallengeCategoryList, useChallengeCategoryLabelMap } from '@Utils/Shared'
-import { useEditChallenges } from '@Hooks/useEdit'
 import { CompletionPollSWRConfig, useCompletionPolling } from '@Hooks/useCompletionPolling'
+import { useEditChallenges } from '@Hooks/useEdit'
 import api, { BulkChallengeAction, ChallengeInfoModel, ChallengeCategory, ChallengeType } from '@Api'
 
 const MAX_BULK_SELECTION = 100
@@ -93,12 +87,13 @@ const GameChallengeEdit: FC = () => {
   useEffect(() => () => bulkBuildAbort.current.abort(), [])
 
   const { challenges, mutate } = useEditChallenges(numId)
-  const buildPollingActive = challenges?.some(
-    (challenge) =>
-      matchesEngine(challenge.type, engine) &&
-      (!category || challenge.category === category) &&
-      (challenge.buildStatus === 'Queued' || challenge.buildStatus === 'Building')
-  ) ?? false
+  const buildPollingActive =
+    challenges?.some(
+      (challenge) =>
+        matchesEngine(challenge.type, engine) &&
+        (!category || challenge.category === category) &&
+        (challenge.buildStatus === 'Queued' || challenge.buildStatus === 'Building')
+    ) ?? false
   const buildStatusesQuery = api.edit.useEditGetChallengeBuildStatuses(
     numId,
     CompletionPollSWRConfig,
@@ -206,8 +201,9 @@ const GameChallengeEdit: FC = () => {
 
   const performBulkMutation = async (action: BulkChallengeAction, ids: number[]) => {
     if (ids.length === 0 || ids.length > MAX_BULK_SELECTION || bulkMutationOwner.current) return
-    const expectedRevision = challenges?.find((challenge) => challenge.configurationRevision != null)
-      ?.configurationRevision
+    const expectedRevision = challenges?.find(
+      (challenge) => challenge.configurationRevision != null
+    )?.configurationRevision
     if (expectedRevision == null) return
     const canonicalIds = [...ids].sort((left, right) => left - right)
     const previous = bulkOperation.current
@@ -489,9 +485,7 @@ const GameChallengeEdit: FC = () => {
                   withArrow
                 >
                   <ActionIcon
-                    size="lg"
                     color="teal"
-                    variant="light"
                     disabled={disabled}
                     onClick={() => onBatchSetEnabled(true)}
                     aria-label={t('admin.button.challenges.activate_selected')}
@@ -504,9 +498,7 @@ const GameChallengeEdit: FC = () => {
                   withArrow
                 >
                   <ActionIcon
-                    size="lg"
                     color="orange"
-                    variant="light"
                     disabled={disabled}
                     onClick={() => onBatchSetEnabled(false)}
                     aria-label={t('admin.button.challenges.deactivate_selected')}
@@ -520,9 +512,7 @@ const GameChallengeEdit: FC = () => {
                 >
                   <Indicator label={visibleSelected.length} size={16} color="red">
                     <ActionIcon
-                      size="lg"
                       color="red"
-                      variant="light"
                       disabled={disabled}
                       onClick={onBatchDelete}
                       aria-label={t('admin.button.challenges.delete_selected')}
@@ -531,7 +521,7 @@ const GameChallengeEdit: FC = () => {
                     </ActionIcon>
                   </Indicator>
                 </Tooltip>
-                <Button size="sm" variant="subtle" color="gray" disabled={disabled} onClick={clearSelection}>
+                <Button variant="subtle" color="gray" disabled={disabled} onClick={clearSelection}>
                   {t('admin.button.challenges.clear_selection')}
                 </Button>
               </>
@@ -553,6 +543,7 @@ const GameChallengeEdit: FC = () => {
             <Button
               w={{ base: '100%', sm: 'auto' }}
               leftSection={<Icon path={mdiRefresh} size={1} />}
+              variant="default"
               disabled={disabled}
               onClick={onFlushScoreboard}
             >
@@ -561,6 +552,7 @@ const GameChallengeEdit: FC = () => {
             <Button
               w={{ base: '100%', sm: 'auto' }}
               leftSection={<Icon path={mdiHexagonSlice6} size={1} />}
+              variant="default"
               onClick={() => setBonusOpened(true)}
             >
               {t('admin.button.challenges.bonus')}
@@ -622,9 +614,9 @@ const GameChallengeEdit: FC = () => {
         centered
       >
         <Stack gap="sm">
-          <Alert color="red" variant="light" icon={<Icon path={mdiAlertCircleOutline} size={1} />}>
+          <StatusAlert tone="error" variant="light">
             {t('admin.content.games.challenges.delete_selected_confirm', { count: visibleSelected.length })}
-          </Alert>
+          </StatusAlert>
           <Text size="sm">{t('admin.content.games.challenges.delete_type_to_confirm')}</Text>
           <TextInput
             value={confirmText}

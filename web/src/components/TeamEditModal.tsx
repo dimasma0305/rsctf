@@ -75,7 +75,6 @@ const TeamMemberInfo: FC<TeamMemberInfoProps> = (props) => {
         <Group gap="xs" justify="right">
           <Tooltip label={t('team.label.transfer')}>
             <ActionIcon
-              variant="light"
               color="yellow"
               aria-label={t('team.label.transfer')}
               onClick={(e) => {
@@ -88,7 +87,6 @@ const TeamMemberInfo: FC<TeamMemberInfoProps> = (props) => {
           </Tooltip>
           <Tooltip label={t('team.label.kick')}>
             <ActionIcon
-              variant="light"
               color="red"
               aria-label={t('team.label.kick')}
               onClick={(e) => {
@@ -553,7 +551,7 @@ export const TeamEditModal: FC<TeamEditModalProps> = (props) => {
                   </Text>
                   <Tooltip label={t('team.label.refresh_code', 'Refresh invitation code')}>
                     <ActionIcon
-                      size="sm"
+                      size="md"
                       aria-label={t('team.label.refresh_code', 'Refresh invitation code')}
                       loading={inviteLoading}
                       disabled={locked || disabled || inviteRevision == null || inviteMutationOwner.current}
@@ -564,7 +562,7 @@ export const TeamEditModal: FC<TeamEditModalProps> = (props) => {
                   </Tooltip>
                   <Tooltip label={t('team.label.copy_code', 'Copy invitation code')}>
                     <ActionIcon
-                      size="sm"
+                      size="md"
                       aria-label={t('team.label.copy_code', 'Copy invitation code')}
                       disabled={!inviteCode}
                       onClick={copyInviteCode}
@@ -592,19 +590,14 @@ export const TeamEditModal: FC<TeamEditModalProps> = (props) => {
                 <Text size="xs" c="red">
                   {t('team.error.invite_code_load', 'Invitation code could not be loaded. Retry safely.')}
                 </Text>
-                <Button
-                  size="compact-xs"
-                  variant="subtle"
-                  loading={inviteLoading}
-                  onClick={() => void loadInviteCode()}
-                >
+                <Button size="xs" variant="subtle" loading={inviteLoading} onClick={() => void loadInviteCode()}>
                   {t('common.button.retry', 'Retry')}
                 </Button>
               </Group>
             )}
             <Button
               size="xs"
-              variant="light"
+              variant="default"
               leftSection={<Icon path={mdiLinkVariant} size={0.8} />}
               disabled={!inviteCode}
               onClick={() => {
@@ -697,7 +690,7 @@ export const TeamEditModal: FC<TeamEditModalProps> = (props) => {
           <Button
             fullWidth
             color="red"
-            variant="outline"
+            variant="subtle"
             disabled={disabled || (isCaptain && locked)}
             onClick={() => {
               modals.openConfirmModal({
@@ -782,7 +775,7 @@ export const TeamEditModal: FC<TeamEditModalProps> = (props) => {
             )}
           </Group>
         </Dropzone>
-        <Button fullWidth variant="outline" disabled={disabled} onClick={onChangeAvatar}>
+        <Button fullWidth variant="default" disabled={disabled} onClick={onChangeAvatar}>
           {t('common.avatar.save')}
         </Button>
       </Modal>

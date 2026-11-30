@@ -1,15 +1,11 @@
-import { Alert, Badge, Button, Card, Group, Loader, Select, Stack, Text, Textarea } from '@mantine/core'
+import { Badge, Button, Card, Group, Select, Stack, Text, Textarea } from '@mantine/core'
 import { showNotification } from '@mantine/notifications'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-
-import api, {
-  AntiCheatFindingRow,
-  EvidenceFamily,
-  FindingReviewStatus,
-  FusedEvidenceBreakdown,
-} from '@Api'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { tryGetErrorMsg } from '@Utils/Shared'
+import api, { AntiCheatFindingRow, EvidenceFamily, FindingReviewStatus, FusedEvidenceBreakdown } from '@Api'
 
 const familyLabels: Record<EvidenceFamily, string> = {
   identityCorrelation: 'Identity correlation',
@@ -122,12 +118,7 @@ export function FusedEvidencePanel({ gameId, participationId }: { gameId: number
   }
 
   if (loading && !result) {
-    return (
-      <Group justify="center" py="sm">
-        <Loader size="sm" />
-        <Text size="sm" c="dimmed">Loading fused evidence…</Text>
-      </Group>
-    )
+    return <LoadingState variant="inline" showLabel label="Loading fused evidence…" />
   }
 
   return (
@@ -139,11 +130,11 @@ export function FusedEvidencePanel({ gameId, participationId }: { gameId: number
             Independent signals are related for review; no combination is presented as 100% certainty.
           </Text>
         </div>
-        <Button variant="subtle" size="compact-sm" loading={loading} onClick={() => void reload()}>
+        <Button variant="subtle" size="xs" loading={loading} onClick={() => void reload()}>
           Refresh
         </Button>
       </Group>
-      {error && <Alert color="red">{error}</Alert>}
+      {error && <StatusAlert tone="error">{error}</StatusAlert>}
       {result && (
         <>
           <Group gap="xs">
@@ -159,7 +150,9 @@ export function FusedEvidencePanel({ gameId, participationId }: { gameId: number
           <Group gap="xs" align="stretch">
             {result.families.map((family) => (
               <Card key={family.family} withBorder padding="xs" miw={180}>
-                <Text size="xs" fw={700}>{familyLabels[family.family]}</Text>
+                <Text size="xs" fw={700}>
+                  {familyLabels[family.family]}
+                </Text>
                 <Text size="xs" c="dimmed">
                   context {family.contextCount} · behavioral {family.behavioral} · strong {family.strong} · hard{' '}
                   {family.hard}
@@ -173,9 +166,17 @@ export function FusedEvidencePanel({ gameId, participationId }: { gameId: number
                 <Group justify="space-between" align="flex-start">
                   <div>
                     <Group gap="xs">
-                      <Text size="sm" fw={700}>{finding.detectorCode}</Text>
-                      <Badge size="xs" variant="light">{tierLabels[finding.evidenceTier] || 'Unknown tier'}</Badge>
-                      {finding.shadow && <Badge size="xs" color="gray">shadow / no score</Badge>}
+                      <Text size="sm" fw={700}>
+                        {finding.detectorCode}
+                      </Text>
+                      <Badge size="xs" variant="light">
+                        {tierLabels[finding.evidenceTier] || 'Unknown tier'}
+                      </Badge>
+                      {finding.shadow && (
+                        <Badge size="xs" color="gray">
+                          shadow / no score
+                        </Badge>
+                      )}
                       {finding.latestReviewStatus != null && (
                         <Badge size="xs" color="blue" variant="light">
                           {reviewLabels[finding.latestReviewStatus] || 'Reviewed'}
@@ -183,12 +184,13 @@ export function FusedEvidencePanel({ gameId, participationId }: { gameId: number
                       )}
                     </Group>
                     <Text size="xs" c="dimmed">
-                      {new Date(finding.occurredAtUtc).toLocaleString()} · {relationships.get(finding.id) || 0} evidence links
+                      {new Date(finding.occurredAtUtc).toLocaleString()} · {relationships.get(finding.id) || 0} evidence
+                      links
                     </Text>
                   </div>
                   <Button
-                    size="compact-xs"
-                    variant="light"
+                    size="xs"
+                    variant="default"
                     onClick={() => {
                       const opening = activeFinding !== finding.id
                       const nextFinding = opening ? finding.id : null
@@ -228,7 +230,9 @@ export function FusedEvidencePanel({ gameId, participationId }: { gameId: number
             </Card>
           ))}
           {!result.findings.length && (
-            <Text size="sm" c="dimmed">No bounded event-network findings were recorded for this participation.</Text>
+            <Text size="sm" c="dimmed">
+              No bounded event-network findings were recorded for this participation.
+            </Text>
           )}
         </>
       )}

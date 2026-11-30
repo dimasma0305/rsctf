@@ -52,11 +52,10 @@ export const ActionIconWithConfirm: FC<ActionIconWithConfirmProps> = (props) => 
           </Text>
 
           <Group w="100%" justify="space-between">
-            <Button autoFocus size="sm" variant="outline" disabled={props.disabled} onClick={() => setOpened(false)}>
+            <Button autoFocus variant="default" disabled={props.disabled} onClick={() => setOpened(false)}>
               {t('common.modal.cancel')}
             </Button>
             <Button
-              size="sm"
               color={props.color}
               disabled={props.disabled && !loading}
               loading={loading}

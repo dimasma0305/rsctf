@@ -1,6 +1,5 @@
 import {
   ActionIcon,
-  Alert,
   Anchor,
   Button,
   Group,
@@ -17,7 +16,7 @@ import {
   useMantineTheme,
 } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
-import { mdiAlertCircleOutline, mdiClose, mdiMagnify } from '@mdi/js'
+import { mdiClose, mdiMagnify } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -27,6 +26,7 @@ import { GameCard, GameColorMap, GameStatus, getGameStatusLabel } from '@Compone
 import { PageHeader } from '@Components/PageHeader'
 import { WithNavBar } from '@Components/WithNavbar'
 import { GanttTimeLine } from '@Components/charts/GanttTimeline'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { useServerNow } from '@Utils/ServerClock'
 import { useIsMobile } from '@Utils/ThemeOverride'
 import { getGameStatus, toLimitTag, useGameTimingSWRConfig, useRecentGames } from '@Hooks/useGame'
@@ -183,8 +183,7 @@ const Games: FC = () => {
               search ? (
                 <ActionIcon
                   type="button"
-                  size="sm"
-                  variant="subtle"
+                  size="md"
                   color="gray"
                   aria-label={t('game.content.clear_search', 'Clear event search')}
                   onClick={clearSearch}
@@ -239,14 +238,17 @@ const Games: FC = () => {
         </form>
 
         {gamesError && (
-          <Alert
-            color="red"
-            role="alert"
-            icon={<Icon path={mdiAlertCircleOutline} size={0.9} aria-hidden="true" />}
+          <StatusAlert
+            tone="error"
             title={
               games
                 ? t('game.content.refresh_failed', 'Events could not be refreshed')
                 : t('game.content.load_failed', 'Events could not be loaded')
+            }
+            action={
+              <Button variant="default" loading={isValidating} onClick={() => void mutate().catch(() => undefined)}>
+                {t('common.button.retry', 'Retry')}
+              </Button>
             }
           >
             <Text size="sm">
@@ -260,15 +262,7 @@ const Games: FC = () => {
                     'Check your connection and try again. Your search and filters are kept.'
                   )}
             </Text>
-            <Button
-              mt="sm"
-              variant="outline"
-              loading={isValidating}
-              onClick={() => void mutate().catch(() => undefined)}
-            >
-              {t('common.button.retry', 'Retry')}
-            </Button>
-          </Alert>
+          </StatusAlert>
         )}
 
         <div
@@ -295,7 +289,7 @@ const Games: FC = () => {
               action={
                 (debouncedSearch || membership !== GameMembershipFilter.All) && (
                   <Button
-                    variant="light"
+                    variant="default"
                     onClick={() => {
                       setMembership(GameMembershipFilter.All)
                       clearSearch()

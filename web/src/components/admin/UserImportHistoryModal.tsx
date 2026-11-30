@@ -1,24 +1,20 @@
 import {
   ActionIcon,
-  Alert,
   Badge,
   Box,
   Button,
   Card,
   Group,
-  Loader,
   Modal,
   Paper,
   ScrollArea,
   Stack,
   Table,
   Text,
-  TextInput,
   Tooltip,
 } from '@mantine/core'
 import { showNotification } from '@mantine/notifications'
 import {
-  mdiAlertCircleOutline,
   mdiArrowLeft,
   mdiArrowLeftBold,
   mdiArrowRightBold,
@@ -26,13 +22,15 @@ import {
   mdiEmailArrowRightOutline,
   mdiHistory,
   mdiKeyChange,
-  mdiMagnify,
   mdiPencilOutline,
   mdiRefresh,
 } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { SearchInput } from '@Components/ui/SearchInput'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { isRetryableHttpError } from '@Utils/HttpError'
 import { showErrorMsg } from '@Utils/Shared'
 import api, { AdminUserImportHistoryDetail, AdminUserImportHistoryRow, AdminUserImportHistorySummary } from '@Api'
@@ -196,8 +194,7 @@ export const UserImportHistoryModal: FC<UserImportHistoryModalProps> = ({ opened
       <Group gap="xs" wrap="nowrap" justify="flex-end" aria-label={`Actions for ${row.userName}`}>
         <Tooltip label="Edit current user">
           <ActionIcon
-            size={40}
-            variant="light"
+            size="xl"
             color="blue"
             disabled={busy || !row.userExists || !row.userId}
             aria-label={`Edit ${row.userName}`}
@@ -209,8 +206,7 @@ export const UserImportHistoryModal: FC<UserImportHistoryModalProps> = ({ opened
         {detail?.credentialsAvailable && row.emailStatus !== 'Sent' && (
           <Tooltip label="Retry the original temporary credentials">
             <ActionIcon
-              size={40}
-              variant="light"
+              size="xl"
               color="teal"
               loading={busy}
               disabled={busy}
@@ -223,8 +219,7 @@ export const UserImportHistoryModal: FC<UserImportHistoryModalProps> = ({ opened
         )}
         <Tooltip label="Send a fresh, single-use password setup link">
           <ActionIcon
-            size={40}
-            variant="light"
+            size="xl"
             color="orange"
             loading={busy}
             disabled={busy || !row.userExists || !row.userId}
@@ -267,8 +262,8 @@ export const UserImportHistoryModal: FC<UserImportHistoryModalProps> = ({ opened
             </Text>
           )}
           <ActionIcon
-            size={40}
-            variant="light"
+            size="xl"
+            variant="default"
             aria-label="Refresh import history"
             disabled={loading}
             onClick={() => void (detail ? loadDetail(detail.operationId) : loadHistory())}
@@ -277,12 +272,12 @@ export const UserImportHistoryModal: FC<UserImportHistoryModalProps> = ({ opened
           </ActionIcon>
         </Group>
 
-        {loading && <Loader size="sm" aria-label="Loading import history" />}
+        {loading && <LoadingState label="Loading import history" />}
 
         {!detail && !loading && items.length === 0 && (
-          <Alert icon={<Icon path={mdiHistory} size={1} />} color="blue">
+          <StatusAlert tone="info" iconPath={mdiHistory}>
             No retained imports yet. New CSV imports will appear here.
-          </Alert>
+          </StatusAlert>
         )}
 
         {!detail && items.length > 0 && (
@@ -319,7 +314,7 @@ export const UserImportHistoryModal: FC<UserImportHistoryModalProps> = ({ opened
                     </Group>
                   </Stack>
                   <Button
-                    variant="light"
+                    variant="default"
                     disabled={!item.detailsAvailable}
                     onClick={() => void loadDetail(item.operationId)}
                   >
@@ -330,7 +325,7 @@ export const UserImportHistoryModal: FC<UserImportHistoryModalProps> = ({ opened
             ))}
             <Group justify="center" role="group" aria-label="Import history pages">
               <ActionIcon
-                size={40}
+                size="xl"
                 disabled={page <= 1}
                 aria-label="Previous history page"
                 onClick={() => setPage((value) => value - 1)}
@@ -341,7 +336,7 @@ export const UserImportHistoryModal: FC<UserImportHistoryModalProps> = ({ opened
                 Page {page}
               </Text>
               <ActionIcon
-                size={40}
+                size="xl"
                 disabled={page * PAGE_SIZE >= total}
                 aria-label="Next history page"
                 onClick={() => setPage((value) => value + 1)}
@@ -370,10 +365,10 @@ export const UserImportHistoryModal: FC<UserImportHistoryModalProps> = ({ opened
                 </Badge>
               </Group>
             </Paper>
-            <TextInput
+            <SearchInput
+              visibleLabel
               value={filter}
-              onChange={(event) => setFilter(event.currentTarget.value)}
-              leftSection={<Icon path={mdiMagnify} size={0.8} />}
+              onChange={setFilter}
               label="Filter imported users"
               placeholder="Name, email, team, or status"
             />
@@ -481,11 +476,7 @@ export const UserImportHistoryModal: FC<UserImportHistoryModalProps> = ({ opened
               ))}
             </Stack>
 
-            {filteredRows.length === 0 && (
-              <Alert color="gray" icon={<Icon path={mdiAlertCircleOutline} size={1} />}>
-                No rows match this filter.
-              </Alert>
-            )}
+            {filteredRows.length === 0 && <StatusAlert tone="neutral">No rows match this filter.</StatusAlert>}
           </Stack>
         )}
       </Stack>

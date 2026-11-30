@@ -1,32 +1,11 @@
-import {
-  Accordion,
-  ActionIcon,
-  Alert,
-  Box,
-  Button,
-  Code,
-  CopyButton,
-  Group,
-  Modal,
-  Stack,
-  Text,
-  Tooltip,
-} from '@mantine/core'
+import { Accordion, ActionIcon, Box, Button, Code, CopyButton, Group, Modal, Stack, Text, Tooltip } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
-import {
-  mdiAlertCircleOutline,
-  mdiCheck,
-  mdiContentCopy,
-  mdiDownload,
-  mdiEye,
-  mdiEyeOff,
-  mdiKeyChain,
-  mdiVpn,
-} from '@mdi/js'
+import { mdiCheck, mdiContentCopy, mdiDownload, mdiEye, mdiEyeOff, mdiKeyChain, mdiVpn } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
 import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import {
   claimPlayerCredentialOperation,
   clearPlayerCredentialOperation,
@@ -341,8 +320,7 @@ export const AdTokenSection: FC<AdTokenSectionProps> = ({
                     withArrow
                   >
                     <ActionIcon
-                      variant="subtle"
-                      size="sm"
+                      size="md"
                       onClick={() => setRevealed((v) => !v)}
                       aria-label={
                         revealed
@@ -358,8 +336,8 @@ export const AdTokenSection: FC<AdTokenSectionProps> = ({
                   <CopyButton value={storedToken}>
                     {({ copied, copy }) => (
                       <Button
-                        size="compact-xs"
-                        variant="light"
+                        size="xs"
+                        variant="default"
                         leftSection={<Icon path={copied ? mdiCheck : mdiContentCopy} size={0.7} />}
                         onClick={copy}
                       >
@@ -370,7 +348,7 @@ export const AdTokenSection: FC<AdTokenSectionProps> = ({
                     )}
                   </CopyButton>
                   {onForget && (
-                    <Button size="compact-xs" variant="subtle" color="red" onClick={onForget}>
+                    <Button size="xs" variant="subtle" color="red" onClick={onForget}>
                       {t('game.button.ad.forget_token', 'Forget')}
                     </Button>
                   )}
@@ -464,9 +442,7 @@ export const AdTokenRevealModal: FC<AdTokenRevealModalProps> = ({ opened, onClos
   return (
     <Modal opened={opened} onClose={onClose} title={title} centered>
       <Stack gap="sm">
-        <Alert color="orange" icon={<Icon path={mdiAlertCircleOutline} size={1} />}>
-          {warning}
-        </Alert>
+        <StatusAlert tone="warning">{warning}</StatusAlert>
         <Box style={{ position: 'relative' }}>
           <Code block className={misc.ffmono}>
             {freshToken}

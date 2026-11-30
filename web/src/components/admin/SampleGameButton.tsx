@@ -60,7 +60,7 @@ export function SampleGameButton() {
     }
   }
   return (
-    <Button variant="light" h={44} loading={busy} onClick={() => void create()}>
+    <Button variant="default" h={44} loading={busy} onClick={() => void create()}>
       {t('admin.easy.sample', 'Create sample game')}
     </Button>
   )

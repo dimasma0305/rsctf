@@ -53,7 +53,6 @@ export const WsrxManager: FC = () => {
         </Stack>
         <Tooltip label={t('common.button.retry')} withArrow>
           <ActionIcon
-            variant="subtle"
             aria-label={t('common.button.retry', 'Retry connection')}
             onClick={doWsrxConnect}
             loading={wsrxState === WsrxState.Pending}
@@ -63,7 +62,6 @@ export const WsrxManager: FC = () => {
         </Tooltip>
         <Tooltip label={t('wsrx.button.config')} withArrow>
           <ActionIcon
-            variant="subtle"
             aria-label={t('wsrx.button.config', 'Connection settings')}
             aria-expanded={showConfig}
             onClick={() => setShowConfig((prev) => !prev)}

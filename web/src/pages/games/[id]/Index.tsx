@@ -1,5 +1,4 @@
 import {
-  Alert,
   Anchor,
   BackgroundImage,
   Badge,
@@ -16,7 +15,6 @@ import { useModals } from '@mantine/modals'
 import { showNotification } from '@mantine/notifications'
 import {
   mdiAccountGroupOutline,
-  mdiAlertCircle,
   mdiCalendarBlankOutline,
   mdiChartLine,
   mdiCheck,
@@ -35,6 +33,7 @@ import { GameProgress } from '@Components/GameProgress'
 import { Markdown } from '@Components/MarkdownRenderer'
 import { WithNavBar } from '@Components/WithNavbar'
 import { useFeatureGuide } from '@Components/guide/PlayerGuide'
+import { StatusAlert, StatusTone } from '@Components/ui/StatusAlert'
 import { downloadEventVpnConfig } from '@Utils/EventVpnDownload'
 import { collectEncryptedFingerprintIdentity } from '@Utils/FingerprintIdentity'
 import { useLanguage } from '@Utils/I18n'
@@ -51,12 +50,15 @@ import classes from '@Styles/GameDetail.module.css'
 const GetAlert = (status: ParticipationStatus, team: string) => {
   const { t } = useTranslation()
 
-  const GameAlertMap = new Map([
+  const GameAlertMap = new Map<
+    ParticipationStatus,
+    { tone: StatusTone; iconPath?: string; title: string; content: string } | null
+  >([
     [
       ParticipationStatus.Pending,
       {
-        color: 'yellow',
-        icon: mdiTimerSand,
+        tone: 'warning',
+        iconPath: mdiTimerSand,
         title: t('game.participation.alert.pending.title', { team }),
         content: t('game.participation.alert.pending.content'),
       },
@@ -65,8 +67,7 @@ const GetAlert = (status: ParticipationStatus, team: string) => {
     [
       ParticipationStatus.Rejected,
       {
-        color: 'red',
-        icon: mdiAlertCircle,
+        tone: 'error',
         title: t('game.participation.alert.rejected.title'),
         content: t('game.participation.alert.rejected.content'),
       },
@@ -74,8 +75,7 @@ const GetAlert = (status: ParticipationStatus, team: string) => {
     [
       ParticipationStatus.Suspended,
       {
-        color: 'red',
-        icon: mdiAlertCircle,
+        tone: 'error',
         title: t('game.participation.alert.suspended.title', { team }),
         content: t('game.participation.alert.suspended.content'),
       },
@@ -86,9 +86,9 @@ const GetAlert = (status: ParticipationStatus, team: string) => {
   const data = GameAlertMap.get(status)
   if (data) {
     return (
-      <Alert color={data.color} icon={<Icon path={data.icon} />} title={data.title}>
+      <StatusAlert tone={data.tone} iconPath={data.iconPath} title={data.title}>
         {data.content}
-      </Alert>
+      </StatusAlert>
     )
   }
   return null
@@ -260,14 +260,14 @@ const GameDetail: FC = () => {
         <Button
           component={Link}
           to={`/games/${numId}/scoreboard`}
-          variant="light"
+          variant="default"
           leftSection={<Icon path={mdiChartLine} size={0.8} aria-hidden="true" />}
         >
           {t('game.button.scoreboard')}
         </Button>
       )}
       {(status === ParticipationStatus.Pending || status === ParticipationStatus.Rejected) && (
-        <Button color="red" variant="outline" onClick={onLeave}>
+        <Button color="red" variant="subtle" onClick={onLeave}>
           {t('game.button.leave')}
         </Button>
       )}
@@ -275,7 +275,7 @@ const GameDetail: FC = () => {
         <Button
           component={Link}
           to={`/games/${numId}/challenges`}
-          variant="light"
+          variant="default"
           leftSection={<Icon path={mdiFlagOutline} size={0.8} aria-hidden="true" />}
           data-guide="event-challenges"
         >
@@ -283,7 +283,7 @@ const GameDetail: FC = () => {
         </Button>
       )}
       {status === ParticipationStatus.Accepted && game?.vpnAccessRequired && !finished && (
-        <Button variant="outline" onClick={onDownloadVpnConfig} data-guide="event-vpn-download">
+        <Button variant="default" onClick={onDownloadVpnConfig} data-guide="event-vpn-download">
           {t('game.button.event_vpn', 'Download event VPN')}
         </Button>
       )}
@@ -417,19 +417,15 @@ const GameDetail: FC = () => {
         <Stack gap="md" pb={100}>
           {GetAlert(status, game?.teamName ?? '')}
           {game?.vpnAccessRequired && status === ParticipationStatus.Accepted && !finished && (
-            <Alert color="cyan" title={t('game.vpn.title', 'This event uses its own VPN')}>
+            <StatusAlert tone="info" title={t('game.vpn.title', 'This event uses its own VPN')}>
               {t(
                 'game.vpn.description',
                 'Import your personal WireGuard configuration. During the active event, protected player APIs require a short-lived proof from that tunnel.'
               )}
-            </Alert>
+            </StatusAlert>
           )}
           {teamRequire && (
-            <Alert
-              color="yellow"
-              icon={<Icon path={mdiAlertCircle} />}
-              title={t('game.participation.alert.team_required.title')}
-            >
+            <StatusAlert tone="warning" title={t('game.participation.alert.team_required.title')}>
               <Trans i18nKey="game.participation.alert.team_required.content">
                 _
                 <Anchor component={Link} size="sm" to="/teams">
@@ -437,15 +433,15 @@ const GameDetail: FC = () => {
                 </Anchor>
                 _
               </Trans>
-            </Alert>
+            </StatusAlert>
           )}
           {status === ParticipationStatus.Accepted && !started && (
-            <Alert color="teal" icon={<Icon path={mdiCheck} />} title={t('game.participation.alert.not_started.title')}>
+            <StatusAlert tone="success" title={t('game.participation.alert.not_started.title')}>
               {t('game.participation.alert.not_started.content', {
                 team: game?.teamName ?? '',
               })}
               {isMobile && t('game.participation.alert.not_started.mobile')}
-            </Alert>
+            </StatusAlert>
           )}
           <header className={classes.briefingHeader} data-guide="event-briefing">
             <Text className={classes.eyebrow}>{t('game.content.event_briefing_eyebrow', 'Mission file')}</Text>

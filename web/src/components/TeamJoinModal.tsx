@@ -156,7 +156,7 @@ export const TeamJoinModal: FC<TeamJoinModalProps> = ({
         <Button
           type="submit"
           fullWidth
-          variant="outline"
+          variant="default"
           loading={joining}
           disabled={joining || !validCode}
           data-guide="team-join-submit"

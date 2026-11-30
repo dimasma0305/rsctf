@@ -1,13 +1,10 @@
 import {
   ActionIcon,
-  Alert,
   Badge,
   Button,
-  Center,
   Code,
   CopyButton,
   Group,
-  Loader,
   Paper,
   ScrollArea,
   Stack,
@@ -25,6 +22,8 @@ import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
 import { FC, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { showErrorMsg } from '@Utils/Shared'
 import { CompletionPollSWRConfig, useCompletionPolling } from '@Hooks/useCompletionPolling'
 import api, { BuildImageModel } from '@Api'
@@ -206,7 +205,7 @@ export const BuildImagesPanel: FC = () => {
         <Group gap="xs">
           <Button
             size="xs"
-            variant="light"
+            variant="default"
             leftSection={<Icon path={mdiBroom} size={0.75} />}
             loading={busy}
             onClick={runStorageCleanup}
@@ -215,7 +214,6 @@ export const BuildImagesPanel: FC = () => {
           </Button>
           <Tooltip label={t('admin.content.builds.images.refresh', 'Refresh')}>
             <ActionIcon
-              variant="subtle"
               aria-label={t('admin.content.builds.images.refresh', 'Refresh')}
               onClick={() => Promise.all([mutate(), mutateStorage()])}
               disabled={busy}
@@ -258,23 +256,29 @@ export const BuildImagesPanel: FC = () => {
       )}
 
       {imageError && (
-        <Alert color="red" role="alert" title={t('admin.operations.images_error')}>
-          <Button size="xs" variant="default" onClick={() => void mutate()}>
-            {t('admin.operations.retry')}
-          </Button>
-        </Alert>
+        <StatusAlert
+          tone="error"
+          title={t('admin.operations.images_error')}
+          action={
+            <Button size="xs" variant="default" onClick={() => void mutate()}>
+              {t('admin.operations.retry')}
+            </Button>
+          }
+        />
       )}
       {storageQuery.error && (
-        <Alert color="orange" role="alert" title={t('admin.operations.storage_error')}>
-          <Button size="xs" variant="default" onClick={() => void mutateStorage()}>
-            {t('admin.operations.retry')}
-          </Button>
-        </Alert>
+        <StatusAlert
+          tone="warning"
+          title={t('admin.operations.storage_error')}
+          action={
+            <Button size="xs" variant="default" onClick={() => void mutateStorage()}>
+              {t('admin.operations.retry')}
+            </Button>
+          }
+        />
       )}
       {isLoading && !images ? (
-        <Center py="sm">
-          <Loader size="xs" />
-        </Center>
+        <LoadingState />
       ) : imageError && !images ? null : !images || images.length === 0 ? (
         <Text size="sm" c="dimmed">
           {t('admin.content.builds.images.empty', 'No build images on disk.')}
@@ -346,8 +350,7 @@ export const BuildImagesPanel: FC = () => {
                               }
                             >
                               <ActionIcon
-                                variant="subtle"
-                                size="sm"
+                                size="md"
                                 color={copied ? 'teal' : 'gray'}
                                 aria-label={
                                   copied
@@ -432,7 +435,6 @@ export const BuildImagesPanel: FC = () => {
                       <Group justify="flex-end">
                         <Tooltip label={t('admin.button.builds.delete', 'Delete')}>
                           <ActionIcon
-                            variant="subtle"
                             color="red"
                             disabled={busy}
                             aria-label={t('admin.button.builds.delete', 'Delete')}

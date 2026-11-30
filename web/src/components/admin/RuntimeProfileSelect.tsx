@@ -1,6 +1,7 @@
-import { Alert, Button, Select, Stack, Text } from '@mantine/core'
+import { Button, Select, Stack, Text } from '@mantine/core'
 import { useModals } from '@mantine/modals'
 import { useTranslation } from 'react-i18next'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import type { RuntimeProfile } from '@Api'
 
 interface Props {
@@ -41,9 +42,12 @@ export function RuntimeProfileSelect({
   return (
     <Stack gap="xs" data-runtime-profile-controls>
       {pending && (
-        <Alert color="orange">
-          {t('admin.runtime_profile.pending', 'An interrupted runtime update is pending. Restore the same edits and use Save and replace instances to retry it. The challenge stays disabled until recovery finishes.')}
-        </Alert>
+        <StatusAlert tone="warning">
+          {t(
+            'admin.runtime_profile.pending',
+            'An interrupted runtime update is pending. Restore the same edits and use Save and replace instances to retry it. The challenge stays disabled until recovery finishes.'
+          )}
+        </StatusAlert>
       )}
       <Select
         label={t('admin.runtime_profile.label', 'Runtime profile')}
@@ -58,12 +62,12 @@ export function RuntimeProfileSelect({
         onChange={(next) => onChange(next || null)}
       />
       {!available && (
-        <Alert color="orange">
+        <StatusAlert tone="warning">
           {t(
             'admin.runtime_profile.missing',
             'This profile is no longer configured. Ask an administrator to restore it so existing instances can be managed.'
           )}
-        </Alert>
+        </StatusAlert>
       )}
       {locked && (
         <Text size="sm" c="dimmed">
@@ -75,7 +79,6 @@ export function RuntimeProfileSelect({
       )}
       <Button
         variant="default"
-        size="sm"
         style={{ alignSelf: 'flex-start', maxWidth: '100%', height: 'auto', minHeight: 36 }}
         styles={{ label: { whiteSpace: 'normal', paddingBlock: 8 } }}
         disabled={disabled || locked || !replacementAllowed || !available}

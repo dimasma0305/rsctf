@@ -1,6 +1,5 @@
 import {
   ActionIcon,
-  Alert,
   Badge,
   Button,
   Card,
@@ -19,7 +18,6 @@ import { showNotification } from '@mantine/notifications'
 import {
   mdiAccountGroupOutline,
   mdiAccountOutline,
-  mdiAlertCircleOutline,
   mdiAlertOutline,
   mdiArrowLeftBold,
   mdiArrowRightBold,
@@ -37,6 +35,7 @@ import { useParams } from 'react-router'
 import { Empty } from '@Components/Empty'
 import { WithGameMonitor } from '@Components/WithGameMonitor'
 import { AiChatHistoryModal, aiChatDelayLabel } from '@Components/monitor/AiChatHistoryModal'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { aiChatHostname, safeAiChatHref } from '@Utils/AiChatLinks'
 import { useLanguage } from '@Utils/I18n'
 import { tryGetErrorMsg } from '@Utils/Shared'
@@ -204,7 +203,7 @@ const AiChats: FC = () => {
           </Group>
           {record.eventCount > 0 && (
             <Button
-              size="compact-xs"
+              size="xs"
               variant="default"
               leftSection={<Icon path={mdiHistory} size={0.6} aria-hidden="true" />}
               aria-label={t('game.ai_chat.history.open', 'History: {{team}} · {{challenge}}', {
@@ -255,9 +254,7 @@ const AiChats: FC = () => {
                   <Group gap={2} wrap="nowrap">
                     <Tooltip label={t('game.ai_chat.copy', 'Copy link')}>
                       <ActionIcon
-                        variant="subtle"
                         color="gray"
-                        size="lg"
                         aria-label={t('game.ai_chat.copy', 'Copy link')}
                         onClick={() => onCopy(link.url)}
                       >
@@ -271,9 +268,7 @@ const AiChats: FC = () => {
                           href={href}
                           target="_blank"
                           rel="noopener noreferrer nofollow"
-                          variant="subtle"
                           color="gray"
-                          size="lg"
                           aria-label={t('game.ai_chat.open', 'Open link in a new tab')}
                         >
                           <Icon path={mdiOpenInNew} size={0.75} aria-hidden="true" />
@@ -343,14 +338,14 @@ const AiChats: FC = () => {
         )}
 
         {error && (
-          <Alert color="red" icon={<Icon path={mdiAlertCircleOutline} size={0.9} />}>
+          <StatusAlert tone="error">
             <Group justify="space-between" gap="sm">
               <Text size="sm">{tryGetErrorMsg(error, t)}</Text>
-              <Button size="compact-sm" variant="default" onClick={() => void mutate()}>
+              <Button size="xs" variant="default" onClick={() => void mutate()}>
                 {t('common.button.retry', 'Retry')}
               </Button>
             </Group>
-          </Alert>
+          </StatusAlert>
         )}
 
         {data && data.items.length === 0 ? (
@@ -387,7 +382,6 @@ const AiChats: FC = () => {
           </Text>
           <Group gap="xs">
             <ActionIcon
-              size="lg"
               aria-label={t('common.pagination.previous', 'Previous page')}
               disabled={activePage <= 1}
               onClick={() => setPage(activePage - 1)}
@@ -395,7 +389,6 @@ const AiChats: FC = () => {
               <Icon path={mdiArrowLeftBold} size={1} aria-hidden="true" />
             </ActionIcon>
             <ActionIcon
-              size="lg"
               aria-label={t('common.pagination.next', 'Next page')}
               disabled={activePage >= totalPages}
               onClick={() => setPage(activePage + 1)}

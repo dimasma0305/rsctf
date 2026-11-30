@@ -1,6 +1,5 @@
 import {
   Accordion,
-  Alert,
   Avatar,
   Badge,
   Box,
@@ -8,7 +7,6 @@ import {
   Center,
   Group,
   Input,
-  Loader,
   Paper,
   ScrollArea,
   Stack,
@@ -21,7 +19,7 @@ import {
 } from '@mantine/core'
 import { useLocalStorage } from '@mantine/hooks'
 import { showNotification } from '@mantine/notifications'
-import { mdiAlertCircle, mdiCheck, mdiKeyAlert, mdiRefresh, mdiTarget } from '@mdi/js'
+import { mdiCheck, mdiKeyAlert, mdiRefresh, mdiTarget } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
 import { FC, useMemo, useState } from 'react'
@@ -30,6 +28,8 @@ import { ScrollingText } from '@Components/ScrollingText'
 import { RequireRole } from '@Components/WithRole'
 import { ParticipationStatusControl } from '@Components/admin/ParticipationStatusControl'
 import { SwitchLabel } from '@Components/admin/SwitchLabel'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { useLanguage } from '@Utils/I18n'
 import { showErrorMsg, tryGetErrorMsg } from '@Utils/Shared'
 import { useParticipationStatusMap } from '@Utils/Shared'
@@ -557,53 +557,46 @@ export const CheatSubmissionLog: FC<CheatSubmissionLogProps> = ({ gameId, active
 
   if (error && cheatInfo.length === 0) {
     return (
-      <Alert
-        color="red"
+      <StatusAlert
+        tone="error"
         variant="light"
-        role="alert"
-        icon={<Icon path={mdiAlertCircle} size={1} aria-hidden />}
         title={t('game.content.cheat.submissions_load_failed_title', 'Failed to load suspicious submissions')}
-      >
-        <Stack gap="sm" align="flex-start">
-          <Text size="sm">{tryGetErrorMsg(error, t)}</Text>
-          <Button size="xs" variant="outline" color="red" loading={isValidating} onClick={() => void refresh()}>
+        action={
+          <Button size="xs" variant="subtle" color="red" loading={isValidating} onClick={() => void refresh()}>
             {t('common.button.retry', 'Retry')}
           </Button>
-        </Stack>
-      </Alert>
+        }
+      >
+        <Text size="sm">{tryGetErrorMsg(error, t)}</Text>
+      </StatusAlert>
     )
   }
 
   if (isLoading) {
     return (
-      <Center h="30vh">
-        <Stack align="center" gap="sm" role="status" aria-live="polite">
-          <Loader aria-hidden="true" />
-          <Text c="dimmed" size="sm">
-            {t('game.label.cheat_info.loading', 'Loading suspicious submissions…')}
-          </Text>
-        </Stack>
-      </Center>
+      <LoadingState
+        height="30vh"
+        showLabel
+        label={t('game.label.cheat_info.loading', 'Loading suspicious submissions…')}
+      />
     )
   }
 
   return (
     <Stack gap="md">
       {error && (
-        <Alert
-          color="red"
+        <StatusAlert
+          tone="error"
           variant="light"
-          role="alert"
-          icon={<Icon path={mdiAlertCircle} size={1} aria-hidden />}
           title={t('game.content.cheat.submissions_refresh_failed_title', 'Could not refresh suspicious submissions')}
-        >
-          <Stack gap="sm" align="flex-start">
-            <Text size="sm">{tryGetErrorMsg(error, t)}</Text>
-            <Button size="xs" variant="outline" color="red" loading={isValidating} onClick={() => void refresh()}>
+          action={
+            <Button size="xs" variant="subtle" color="red" loading={isValidating} onClick={() => void refresh()}>
               {t('common.button.retry', 'Retry')}
             </Button>
-          </Stack>
-        </Alert>
+          }
+        >
+          <Text size="sm">{tryGetErrorMsg(error, t)}</Text>
+        </StatusAlert>
       )}
       <Group justify="space-between" w="100%">
         <Switch
@@ -633,7 +626,7 @@ export const CheatSubmissionLog: FC<CheatSubmissionLogProps> = ({ gameId, active
       )}
       {hasOlder && (
         <Button
-          variant="light"
+          variant="default"
           loading={loadingOlder}
           disabled={loadingOlder}
           onClick={() => void loadOlder()}

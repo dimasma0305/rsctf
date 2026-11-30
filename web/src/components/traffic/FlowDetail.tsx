@@ -1,7 +1,9 @@
-import { Alert, Badge, Button, Center, Flex, Group, Loader, SegmentedControl, Stack, Text } from '@mantine/core'
+import { Badge, Button, Center, Flex, Group, SegmentedControl, Stack, Text } from '@mantine/core'
 import dayjs from 'dayjs'
 import { FC, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { HunamizeSize } from '@Utils/Shared'
 import { useIsMobile } from '@Utils/ThemeOverride'
 import { useTrafficFlowDetail } from '@Hooks/useTrafficInspector'
@@ -89,18 +91,18 @@ export const FlowDetail: FC<FlowDetailProps> = ({
   }
 
   if (loading) {
-    return (
-      <Center h="100%">
-        <Loader />
-      </Center>
-    )
+    return <LoadingState height="100%" />
   }
 
   if (!detail) {
     return (
       <Center h="100%">
         {error ? (
-          <Alert color="orange" role="status" title={t('game.label.flow.detail.failed', 'Could not load flow detail')}>
+          <StatusAlert
+            tone="warning"
+            role="status"
+            title={t('game.label.flow.detail.failed', 'Could not load flow detail')}
+          >
             <Stack gap="xs">
               <Text size="sm">
                 {error}
@@ -111,12 +113,12 @@ export const FlowDetail: FC<FlowDetailProps> = ({
                   })}`}
               </Text>
               {retryAfterMs === null && (
-                <Button size="xs" variant="light" onClick={retry}>
+                <Button size="xs" variant="default" onClick={retry}>
                   {t('common.retry', 'Retry')}
                 </Button>
               )}
             </Stack>
-          </Alert>
+          </StatusAlert>
         ) : (
           <Text c="dimmed" size="sm">
             {t('game.label.flow.detail.empty')}
@@ -129,9 +131,9 @@ export const FlowDetail: FC<FlowDetailProps> = ({
   return (
     <Stack gap="xs" h="100%">
       {detail.payloadTruncated && (
-        <Alert color="yellow" role="status">
+        <StatusAlert tone="warning" role="status">
           {t('game.label.flow.detail.truncated', 'This flow exceeded the bounded payload-detail limit.')}
-        </Alert>
+        </StatusAlert>
       )}
       <Group justify="space-between" wrap={isCompact ? 'wrap' : 'nowrap'} align="flex-start">
         <Stack gap={0} style={{ minWidth: 0 }}>

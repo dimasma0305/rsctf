@@ -126,7 +126,7 @@ export const TeamCreateModal: FC<TeamCreateModalProps> = (props) => {
           <Button
             type="submit"
             fullWidth
-            variant="outline"
+            variant="default"
             disabled={disabled || (createTeam.name?.trim().length ?? 0) === 0}
             data-guide="team-create-submit"
           >

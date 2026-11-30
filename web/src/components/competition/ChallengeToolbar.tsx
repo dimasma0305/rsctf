@@ -97,7 +97,6 @@ export function ChallengeToolbar(props: {
           rightSection={
             props.search ? (
               <ActionIcon
-                variant="subtle"
                 aria-label={t('common.workspace.clear_search', 'Clear search')}
                 onClick={() => {
                   props.onSearch('')
@@ -146,7 +145,7 @@ export function ChallengeToolbar(props: {
               ref={filterRef}
               onClick={() => setFiltersOpened((opened) => !opened)}
               className={classes.filterButton}
-              variant={activeFilters ? 'light' : 'default'}
+              variant={activeFilters ? 'filled' : 'default'}
               leftSection={<Icon path={mdiFilterVariant} size={0.8} aria-hidden="true" />}
             >
               {t('common.workspace.filters', 'Filters')}
@@ -198,7 +197,7 @@ export function ChallengeToolbar(props: {
                 />
                 {props.onWriteup && (
                   <Button
-                    variant="light"
+                    variant="default"
                     leftSection={<Icon path={mdiFileUploadOutline} size={0.8} aria-hidden="true" />}
                     onClick={() => {
                       setFiltersOpened(false)
@@ -220,7 +219,7 @@ export function ChallengeToolbar(props: {
         </Popover>
         {props.onWriteup && (
           <Button
-            variant="light"
+            variant="default"
             className={classes.writeupButton}
             leftSection={<Icon path={mdiFileUploadOutline} size={0.8} aria-hidden="true" />}
             onClick={props.onWriteup}
@@ -280,7 +279,7 @@ export function ChallengeToolbar(props: {
             </VisuallyHidden>
           </Text>
           {(props.search || props.category !== 'All' || props.kind !== 'all') && (
-            <Button variant="subtle" size="compact-xs" onClick={props.onReset}>
+            <Button variant="subtle" size="xs" onClick={props.onReset}>
               {t('common.workspace.reset_filters', 'Reset filters')}
             </Button>
           )}

@@ -94,7 +94,7 @@ export const RecentGameCarousel: FC<RecentGameCarouselProps> = ({
         <Group justify="flex-end" mb="xs">
           <Button
             type="button"
-            size="compact-sm"
+            size="xs"
             variant="subtle"
             className={classes.rotationButton}
             leftSection={<Icon path={autoplayPaused ? mdiPlay : mdiPause} size={0.7} aria-hidden />}

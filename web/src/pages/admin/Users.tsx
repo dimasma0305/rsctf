@@ -318,13 +318,7 @@ const Users: FC = () => {
               onChange={setHint}
               rightSectionWidth={44}
               rightSection={
-                <ActionIcon
-                  type="submit"
-                  size={44}
-                  variant="subtle"
-                  loading={searching}
-                  aria-label={t('interface.users.search')}
-                >
+                <ActionIcon type="submit" size="xl" loading={searching} aria-label={t('interface.users.search')}>
                   <Icon path={mdiMagnify} size={0.9} aria-hidden="true" />
                 </ActionIcon>
               }
@@ -553,7 +547,7 @@ const Users: FC = () => {
             {total > ITEM_COUNT_PER_PAGE && (
               <Group role="group" gap="xs" wrap="nowrap" aria-label={t('common.pagination.label', 'Pagination')}>
                 <ActionIcon
-                  size={44}
+                  size="xl"
                   disabled={page <= 1 || loading || searching}
                   aria-label={t('common.pagination.previous', 'Previous page')}
                   onClick={() => setPage(page - 1)}
@@ -564,7 +558,7 @@ const Users: FC = () => {
                   {page}
                 </Text>
                 <ActionIcon
-                  size={44}
+                  size="xl"
                   disabled={page * ITEM_COUNT_PER_PAGE >= total || loading || searching}
                   aria-label={t('common.pagination.next', 'Next page')}
                   onClick={() => setPage(page + 1)}

@@ -1,0 +1,28 @@
+/* Shared number-with-label display. See components/ui/Metric.tsx. */
+.compact {
+  min-width: 0;
+}
+
+.value,
+.cardValue {
+  font-family: var(--mantine-font-family-monospace);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.card {
+  min-width: 0;
+  border-color: var(--app-border-subtle);
+  background: var(--app-raised-surface);
+}
+
+.label {
+  letter-spacing: 0.075em;
+}
+
+.cardValue {
+  color: var(--app-text-primary);
+  font-size: clamp(1.5rem, 2.6vw, 2rem);
+  font-weight: 750;
+  line-height: 1.15;
+}

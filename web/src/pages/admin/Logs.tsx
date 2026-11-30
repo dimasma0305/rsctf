@@ -9,18 +9,18 @@ import {
   Stack,
   Table,
   Text,
-  TextInput,
   useMantineTheme,
 } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
 import { showNotification } from '@mantine/notifications'
-import { mdiArrowLeftBold, mdiArrowRightBold, mdiCheck, mdiClose, mdiMagnify } from '@mdi/js'
+import { mdiArrowLeftBold, mdiArrowRightBold, mdiCheck, mdiClose } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import cx from 'clsx'
 import dayjs from 'dayjs'
 import { FC, useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AdminPage } from '@Components/admin/AdminPage'
+import { SearchInput } from '@Components/ui/SearchInput'
 import {
   ADMIN_LOG_PAGE_SIZE,
   adminLogFilterScope,
@@ -230,17 +230,14 @@ const Logs: FC = () => {
               label: role[0],
             }))}
           />
-          <TextInput
-            aria-label={t('admin.label.logs.search', 'Search logs')}
-            placeholder={t('admin.label.logs.search', 'Search logs')}
-            leftSection={<Icon path={mdiMagnify} size={0.8} />}
+          <SearchInput
+            label={t('admin.label.logs.search', 'Search logs')}
             value={search}
-            onChange={(e) => setSearch(e.currentTarget.value)}
+            onChange={setSearch}
             className={classes.search}
           />
           <Group justify="right">
             <ActionIcon
-              size="lg"
               disabled={!queryReady || activePage <= 1}
               aria-label={t('common.pagination.previous', 'Previous page')}
               onClick={() => dispatchQuery({ type: 'page', page: activePage - 1 })}
@@ -251,7 +248,6 @@ const Logs: FC = () => {
               {activePage}
             </Text>
             <ActionIcon
-              size="lg"
               disabled={!logs || logs.length < ADMIN_LOG_PAGE_SIZE}
               aria-label={t('common.pagination.next', 'Next page')}
               onClick={() => dispatchQuery({ type: 'page', page: activePage + 1 })}

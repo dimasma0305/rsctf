@@ -220,7 +220,7 @@ export const WorkspaceBar: FC = () => {
         {isMobile ? (
           <ActionIcon
             variant="default"
-            size={44}
+            size="xl"
             aria-label={t('common.workspace.search_label', 'Search pages')}
             aria-haspopup="dialog"
             aria-keyshortcuts="Control+k Meta+k"
@@ -264,12 +264,7 @@ export const WorkspaceBar: FC = () => {
             leftSection={<Icon path={mdiMagnify} size={0.9} aria-hidden="true" />}
             rightSection={
               query && (
-                <ActionIcon
-                  variant="subtle"
-                  size={32}
-                  onClick={clearSearch}
-                  aria-label={t('common.workspace.clear_search', 'Clear search')}
-                >
+                <ActionIcon onClick={clearSearch} aria-label={t('common.workspace.clear_search', 'Clear search')}>
                   <Icon path={mdiClose} size={0.8} aria-hidden="true" />
                 </ActionIcon>
               )

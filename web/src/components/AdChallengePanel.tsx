@@ -1,14 +1,16 @@
-import { Alert, Badge, Button, CopyButton, Group, Loader, Stack, Text, Tooltip } from '@mantine/core'
+import { Badge, Button, CopyButton, Group, Stack, Text, Tooltip } from '@mantine/core'
 import { showNotification } from '@mantine/notifications'
-import { mdiAlertCircleOutline, mdiConsole, mdiDownload, mdiRefresh, mdiRestart, mdiServerNetwork } from '@mdi/js'
+import { mdiConsole, mdiDownload, mdiRefresh, mdiRestart, mdiServerNetwork } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useSWR, { type KeyedMutator } from 'swr'
 import { SnapshotDownloadButton } from '@Components/SnapshotDownloadButton'
-import { FlagDeliveryNotice } from '@Components/competition/FlagDeliveryNotice'
 import { AdPatchPreviewPanel } from '@Components/competition/AdPatchPreviewPanel'
 import { ByocSourceHistory } from '@Components/competition/ByocSourceHistory'
+import { FlagDeliveryNotice } from '@Components/competition/FlagDeliveryNotice'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { downloadBlob } from '@Utils/ApiHelper'
 import { assertJsonResponse } from '@Utils/ChallengePolling'
 import { createOperationId, waitForControlJob } from '@Utils/ControlJobs'
@@ -112,7 +114,7 @@ const ByocEnrollment: FC<ByocEnrollmentProps> = ({ gameId, challengeId, state })
   }
   const content = {
     'byoc-absent': {
-      color: 'blue',
+      tone: 'info' as const,
       title: t('game.content.ad.byoc.setup_title', 'Set up your BYOC service'),
       description: t(
         'game.content.ad.byoc.waiting_description',
@@ -121,7 +123,7 @@ const ByocEnrollment: FC<ByocEnrollmentProps> = ({ gameId, challengeId, state })
       ),
     },
     'byoc-connecting': {
-      color: 'blue',
+      tone: 'info' as const,
       title: t('game.content.ad.byoc.connecting_title', 'BYOC agent is connecting'),
       description: t(
         'game.content.ad.byoc.connecting_description',
@@ -129,7 +131,7 @@ const ByocEnrollment: FC<ByocEnrollmentProps> = ({ gameId, challengeId, state })
       ),
     },
     'byoc-healthy': {
-      color: 'teal',
+      tone: 'success' as const,
       title: t('game.content.ad.byoc.healthy_title', 'BYOC service is online'),
       description: t(
         'game.content.ad.byoc.healthy_description',
@@ -137,7 +139,7 @@ const ByocEnrollment: FC<ByocEnrollmentProps> = ({ gameId, challengeId, state })
       ),
     },
     'byoc-stale': {
-      color: 'orange',
+      tone: 'warning' as const,
       title: t('game.content.ad.byoc.stale_title', 'BYOC service needs attention'),
       description: t(
         'game.content.ad.byoc.stale_description',
@@ -146,9 +148,9 @@ const ByocEnrollment: FC<ByocEnrollmentProps> = ({ gameId, challengeId, state })
     },
   }[state]
   return (
-    <Alert
-      icon={<Icon path={mdiServerNetwork} size={1} aria-hidden="true" />}
-      color={content.color}
+    <StatusAlert
+      iconPath={mdiServerNetwork}
+      tone={content.tone}
       variant="light"
       p="xs"
       title={content.title}
@@ -160,8 +162,8 @@ const ByocEnrollment: FC<ByocEnrollmentProps> = ({ gameId, challengeId, state })
           <Button
             onClick={() => download('Setup')}
             disabled={downloadBusy}
-            size="compact-xs"
-            variant="light"
+            size="xs"
+            variant="default"
             leftSection={<Icon path={mdiDownload} size={0.7} aria-hidden="true" />}
           >
             {t('game.button.ad.byoc.download', 'Download setup script')}
@@ -172,20 +174,14 @@ const ByocEnrollment: FC<ByocEnrollmentProps> = ({ gameId, challengeId, state })
               'Save compose.yaml in a folder for this challenge. Run docker compose up -d in that folder to start your service and agent.'
             )}
           >
-            <Button
-              onClick={() => download('Compose')}
-              disabled={downloadBusy}
-              size="compact-xs"
-              variant="subtle"
-              color="gray"
-            >
+            <Button onClick={() => download('Compose')} disabled={downloadBusy} size="xs" variant="subtle" color="gray">
               {t('game.button.ad.byoc.byo', 'Bring your own service')}
             </Button>
           </Tooltip>
           <ByocSourceHistory gameId={gameId} challengeId={challengeId} />
         </Group>
       </Stack>
-    </Alert>
+    </StatusAlert>
   )
 }
 
@@ -271,12 +267,7 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
     ) : null
 
   const stateFailure = stateError ? (
-    <Alert
-      icon={<Icon path={mdiAlertCircleOutline} size={0.9} aria-hidden="true" />}
-      color={adState ? 'orange' : 'red'}
-      variant="light"
-      role="alert"
-    >
+    <StatusAlert tone={adState ? 'warning' : 'error'} variant="light">
       <Stack gap="xs">
         <Text size="sm">
           {adState
@@ -298,8 +289,8 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
         </Text>
         <Group>
           <Button
-            size="compact-xs"
-            variant="light"
+            size="xs"
+            variant="default"
             leftSection={<Icon path={mdiRefresh} size={0.7} aria-hidden="true" />}
             aria-label={t('game.button.ad.retry_state', 'Retry A&D state')}
             onClick={() => void mutateState()}
@@ -308,7 +299,7 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
           </Button>
         </Group>
       </Stack>
-    </Alert>
+    </StatusAlert>
   ) : null
 
   // Post-end practice: the challenge is shown as a standard container, but the
@@ -415,12 +406,17 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
         showNotification({
           color: 'teal',
           icon: <Icon path={mdiRestart} size={1} />,
-          title: target === 'previous'
-            ? t('game.notification.ad.rollback_finished', 'Rollback finished')
-            : t('game.notification.ad.reset_finished.title', 'Reset finished'),
-          message: completed.result?.reset === false
-            ? t('game.notification.ad.reset_finished.already_replaced', 'Another operation already replaced your service.')
-            : t('game.notification.ad.reset_finished.message', 'Your service has been rebuilt.'),
+          title:
+            target === 'previous'
+              ? t('game.notification.ad.rollback_finished', 'Rollback finished')
+              : t('game.notification.ad.reset_finished.title', 'Reset finished'),
+          message:
+            completed.result?.reset === false
+              ? t(
+                  'game.notification.ad.reset_finished.already_replaced',
+                  'Another operation already replaced your service.'
+                )
+              : t('game.notification.ad.reset_finished.message', 'Your service has been rebuilt.'),
         })
         await mutateState()
       } catch (e) {
@@ -447,27 +443,19 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
         </Stack>
       )
     }
-    return (
-      <Group justify="center" py="md">
-        <Loader size="sm" />
-      </Group>
-    )
+    return <LoadingState />
   }
 
   if (!service) {
     const missingService = isSelfHosted ? (
       <ByocEnrollment gameId={gameId} challengeId={challengeId} state="byoc-absent" />
     ) : (
-      <Alert
-        icon={<Icon path={mdiAlertCircleOutline} size={1} aria-hidden="true" />}
-        color="orange"
-        title={t('game.content.ad.no_service.title', 'No service for your team yet')}
-      >
+      <StatusAlert tone="warning" title={t('game.content.ad.no_service.title', 'No service for your team yet')}>
         {t(
           'game.content.ad.no_service.description',
           'If you expected a container here, it hasn\'t been provisioned yet. Ask the operator to run "Ensure containers" from the A&D Ops console.'
         )}
-      </Alert>
+      </StatusAlert>
     )
     if (!stateFailure) return missingService
     return (
@@ -523,7 +511,7 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
         </Group>
         {!isSelfHosted && service.previousImageAvailable && (
           <Button
-            size="compact-xs"
+            size="xs"
             variant="default"
             loading={resetting === 'previous'}
             disabled={!service.canReset || resetting !== null}
@@ -547,7 +535,7 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
             }
           >
             <Button
-              size="compact-xs"
+              size="xs"
               variant="default"
               leftSection={<Icon path={mdiRestart} size={0.7} />}
               loading={resetting === 'starter'}
@@ -606,21 +594,21 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
       )}
 
       {!adState.flagsReady && adState.currentRound > 0 && (
-        <Group gap={6} align="center" wrap="nowrap" role="status" aria-live="polite">
-          <Loader size="xs" color="yellow" />
-          <Text size="xs" c="yellow.7">
-            {t(
-              'game.content.ad.flags_syncing.description',
-              'This round’s flags are still syncing. Wait before attacking or updating your defended flag.'
-            )}
-          </Text>
-        </Group>
+        <LoadingState
+          variant="inline"
+          showLabel
+          color="yellow"
+          label={t(
+            'game.content.ad.flags_syncing.description',
+            'This round’s flags are still syncing. Wait before attacking or updating your defended flag.'
+          )}
+        />
       )}
 
       {adState.flagsReady && adState.flagDeliveryFailures > 0 && (
-        <Alert color="orange" role="status">
+        <StatusAlert tone="warning" role="status">
           <FlagDeliveryNotice count={adState.flagDeliveryFailures} round={adState.currentRound} />
-        </Alert>
+        </StatusAlert>
       )}
 
       {adState.flagsReady && service.currentFlag && (
@@ -660,13 +648,28 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
 
       {/* SSH-jump reaches the RSCTF-hosted container; for self-hosted (BYOC) there
           is none (the team's service is on their own machine), so hide the hint. */}
-      {!isSelfHosted && (service.zipPatchEnabled ? (
-        <Text size="xs" c="dimmed">{t('game.ad.patch.ssh_disabled', 'SSH is disabled for this challenge. Use ZIP patches to edit your service.')}</Text>
-      ) : renderSshHint())}
-      {active && !isSelfHosted && !stateFailure && <ByocSourceHistory hostedSsh gameId={gameId} challengeId={challengeId} />}
+      {!isSelfHosted &&
+        (service.zipPatchEnabled ? (
+          <Text size="xs" c="dimmed">
+            {t(
+              'game.ad.patch.ssh_disabled',
+              'SSH is disabled for this challenge. Use ZIP patches to edit your service.'
+            )}
+          </Text>
+        ) : (
+          renderSshHint()
+        ))}
+      {active && !isSelfHosted && !stateFailure && (
+        <ByocSourceHistory hostedSsh gameId={gameId} challengeId={challengeId} />
+      )}
 
       {active && !isSelfHosted && !stateFailure && (
-        <AdPatchPreviewPanel key={`${gameId}:${service.adTeamServiceId}`} gameId={gameId} challengeId={challengeId} serviceId={service.adTeamServiceId} />
+        <AdPatchPreviewPanel
+          key={`${gameId}:${service.adTeamServiceId}`}
+          gameId={gameId}
+          challengeId={challengeId}
+          serviceId={service.adTeamServiceId}
+        />
       )}
 
       {snapshotDownload}

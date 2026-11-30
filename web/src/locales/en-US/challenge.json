@@ -128,7 +128,8 @@
       "All is quiet, only the error prompt of the flag is here.",
       "The correct flag is still not obtained.",
       "The winds are bitter and cold, and the flag is still not on your hand."
-    ]
+    ],
+    "flag_input_placeholder": "Paste the flag exactly as you found it"
   },
   "file_type": {
     "local": "Self Hosted",

@@ -1,5 +1,5 @@
-import { Accordion, Alert, Button, Group, Progress, Stack, Switch, Text, TextInput, Title } from '@mantine/core'
-import { mdiArrowLeft, mdiArrowRight, mdiInformationOutline, mdiMagnify } from '@mdi/js'
+import { Accordion, Button, Group, Progress, Stack, Switch, Text, Title } from '@mantine/core'
+import { mdiArrowLeft, mdiArrowRight } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -7,6 +7,8 @@ import { Link, useLocation } from 'react-router'
 import { PageHeader } from '@Components/PageHeader'
 import { WithNavBar } from '@Components/WithNavbar'
 import { usePlayerGuide } from '@Components/guide/PlayerGuide'
+import { SearchInput } from '@Components/ui/SearchInput'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { GUIDE_TOUR_STEPS, GUIDE_VERSION } from '@Utils/GuideState'
 import { useConfig } from '@Hooks/useConfig'
 import { usePageTitle } from '@Hooks/usePageTitle'
@@ -86,12 +88,12 @@ const Guide = () => {
         </section>
         <div className={classes.workspace}>
           <aside className={classes.sidebar}>
-            <TextInput
+            <SearchInput
+              visibleLabel
               label={t('guide.hub.search', 'Find help')}
               placeholder={t('guide.hub.placeholder', 'Try VPN, team, flag…')}
-              leftSection={<Icon path={mdiMagnify} size={0.8} aria-hidden="true" />}
               value={search}
-              onChange={(event) => setSearch(event.currentTarget.value)}
+              onChange={setSearch}
               maxLength={160}
               data-guide-search
             />
@@ -119,7 +121,7 @@ const Guide = () => {
               </Text>
             )}
             {search && (
-              <Button variant="subtle" size="compact-sm" onClick={() => setSearch('')}>
+              <Button variant="subtle" size="xs" onClick={() => setSearch('')}>
                 {t('guide.hub.clear', 'Clear search')}
               </Button>
             )}
@@ -158,9 +160,7 @@ const Guide = () => {
               <Text c="dimmed">{topic.summary}</Text>
             </header>
             <div key={topic.id} className={classes.topicBody} data-motion="surface">
-              {topic.note && (
-                <Alert icon={<Icon path={mdiInformationOutline} size={0.9} aria-hidden="true" />}>{topic.note}</Alert>
-              )}
+              {topic.note && <StatusAlert tone="info">{topic.note}</StatusAlert>}
               <section aria-labelledby="guide-steps-title">
                 <Title order={3} size="sm" id="guide-steps-title" mb="md">
                   {t('guide.hub.steps', 'What to do')}

@@ -1,7 +1,8 @@
-import { Card, Center, List, ScrollArea, SegmentedControl, Stack, Text, useMantineTheme } from '@mantine/core'
+import { Card, Center, Group, List, ScrollArea, SegmentedControl, Stack, Text, useMantineTheme } from '@mantine/core'
 import { showNotification } from '@mantine/notifications'
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
+import relativeTime from 'dayjs/plugin/relativeTime'
 import { TFunction } from 'i18next'
 import { FC, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -12,6 +13,7 @@ import { reconcileLiveRows } from '@Utils/FeedReconciliation'
 import { useLanguage } from '@Utils/I18n'
 import { currentListSnapshotRows, LatestListRequest, type ListSnapshot } from '@Utils/LatestRequest'
 import { invalidateGameNotice, MAX_GAME_NOTICE_ROWS, mergeGameNotices, receiveGameNotice } from '@Utils/NoticeFeed'
+import { useServerNow } from '@Utils/ServerClock'
 import { NoticTypeIconMap } from '@Utils/Shared'
 import { NOTICE_FALLBACK_POLL_MS } from '@Utils/SignalRRecovery'
 import { useViewerIdentity } from '@Utils/ViewerIdentity'
@@ -45,6 +47,20 @@ const ApplyFilter = (notices: readonly GameNotice[], filter: NoticeFilter) => {
     default:
       return [...notices]
   }
+}
+
+dayjs.extend(relativeTime)
+
+/** "2 minutes ago", with the full, unambiguous timestamp kept for hover and assistive tech. */
+const NoticeTime: FC<{ time: number; locale: string }> = ({ time, locale }) => {
+  const now = useServerNow()
+  const at = dayjs(time).locale(locale)
+  const full = at.format('LL LTS')
+  return (
+    <Text component="time" dateTime={at.toISOString()} title={full} fz="xs" fw="bold" c="dimmed">
+      {at.from(now)}
+    </Text>
+  )
 }
 
 const formatNotice = (t: TFunction, notice: GameNotice) => {
@@ -183,26 +199,28 @@ export const GameNoticePanel: FC<{ compact?: boolean }> = ({ compact = false }) 
   return (
     <Card shadow={compact ? undefined : 'sm'} w="100%" withBorder={compact} data-game-activity>
       <Stack gap="xs">
-        {compact && (
-          <Text component="h2" size="sm" fw={650} m={0}>
-            {t('game.arena.recent_activity', 'Recent activity')}
-          </Text>
-        )}
-        <SegmentedControl
-          value={filter}
-          aria-label={t('game.label.notice_type.filter', 'Filter notices by type')}
-          color={theme.primaryColor}
-          fullWidth
-          bg="transparent"
-          fw={500}
-          onChange={(value) => setFilter(value as NoticeFilter)}
-          data={[
-            { value: NoticeFilter.All, label: t('game.label.notice_type.all') },
-            { value: NoticeFilter.Game, label: t('game.label.notice_type.game') },
-            { value: NoticeFilter.Events, label: t('game.label.notice_type.events') },
-            { value: NoticeFilter.Challenge, label: t('game.label.notice_type.challenge') },
-          ]}
-        />
+        <Group justify={compact ? 'space-between' : 'flex-end'} gap="xs" wrap="wrap">
+          {compact && (
+            <Text component="h2" size="sm" fw={650} m={0}>
+              {t('game.arena.recent_activity', 'Recent activity')}
+            </Text>
+          )}
+          <SegmentedControl
+            value={filter}
+            aria-label={t('game.label.notice_type.filter', 'Filter notices by type')}
+            color={theme.primaryColor}
+            size="xs"
+            bg="transparent"
+            fw={500}
+            onChange={(value) => setFilter(value as NoticeFilter)}
+            data={[
+              { value: NoticeFilter.All, label: t('game.label.notice_type.all') },
+              { value: NoticeFilter.Game, label: t('game.label.notice_type.game') },
+              { value: NoticeFilter.Events, label: t('game.label.notice_type.events') },
+              { value: NoticeFilter.Challenge, label: t('game.label.notice_type.challenge') },
+            ]}
+          />
+        </Group>
         {visibleNotices.length ? (
           <ScrollArea.Autosize
             offsetScrollbars
@@ -219,9 +237,7 @@ export const GameNoticePanel: FC<{ compact?: boolean }> = ({ compact = false }) 
               {visibleNotices.map((notice) => (
                 <List.Item key={notice.id} icon={<Icon {...iconMap.get(notice.type)!} />}>
                   <Stack gap={1}>
-                    <Text fz="xs" fw="bold" c="dimmed">
-                      {dayjs(notice.time).locale(locale).format('SLL LTS')}
-                    </Text>
+                    <NoticeTime time={notice.time} locale={locale} />
                     {notice.type === NoticeType.Normal ? (
                       <InlineMarkdown fz="sm" fw={500} c="dimmed" source={formatNotice(t, notice)} />
                     ) : (

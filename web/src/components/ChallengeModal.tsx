@@ -1,7 +1,5 @@
-import { AdPatchArchive } from './competition/AdPatchArchive'
 import {
   ActionIcon,
-  Alert,
   Avatar,
   Badge,
   Button,
@@ -65,6 +63,7 @@ import { InstanceEntry } from '@Components/InstanceEntry'
 import { KothChallengePanel } from '@Components/KothChallengePanel'
 import { ContentPlaceholder, InlineMarkdown, Markdown } from '@Components/MarkdownRenderer'
 import { ScrollingText } from '@Components/ScrollingText'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { abbreviatedSha256, attachmentDownloadInfo, attachmentDownloadMode } from '@Utils/AttachmentDownload'
 import { attachmentGrantErrorMessage, downloadGrantedAttachment } from '@Utils/AttachmentGrant'
 import { challengeCloseBlock } from '@Utils/ChallengeCloseGate'
@@ -75,6 +74,7 @@ import { ChallengeCategoryItemProps, HunamizeSize } from '@Utils/Shared'
 import { ChallengeDetailModel, ChallengeType, ReviewRating, SolveReceiptMode, SubmissionType } from '@Api'
 import classes from '@Styles/ChallengeModal.module.css'
 import misc from '@Styles/Misc.module.css'
+import { AdPatchArchive } from './competition/AdPatchArchive'
 
 dayjs.extend(relativeTime)
 
@@ -220,14 +220,8 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
   const reviewOutlineShade = colorScheme === 'dark' ? 4 : 9
   const { locale } = useLanguage()
 
-  const placeholders = t('challenge.content.flag_placeholders', {
-    returnObjects: true,
-  }) as string[]
-
-  const [placeholder, setPlaceholder] = useState('')
-  useEffect(() => {
-    setPlaceholder(placeholders[Math.floor(Math.random() * placeholders.length)])
-  }, [challenge])
+  // A plain instruction, not a joke: players should know what belongs in the field.
+  const placeholder = t('challenge.content.flag_input_placeholder', 'Paste the flag exactly as you found it')
 
   const [rating, setRating] = useState<ReviewRating>(ReviewRating.None)
   const [comment, setComment] = useState('')
@@ -392,9 +386,9 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
       data-guide="challenge-material"
     >
       {loadError ? (
-        <Alert
-          color={eventVpnDisconnected ? 'cyan' : 'red'}
-          icon={<Icon path={eventVpnDisconnected ? mdiVpn : mdiAlertCircleOutline} size={0.9} aria-hidden="true" />}
+        <StatusAlert
+          tone={eventVpnDisconnected ? 'info' : 'error'}
+          iconPath={eventVpnDisconnected ? mdiVpn : undefined}
           title={
             eventVpnDisconnected
               ? t('challenge.vpn.required.title', 'Connect to the event VPN first')
@@ -415,7 +409,6 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
             <Group gap="sm" wrap="wrap">
               {eventVpnDisconnected && onDownloadEventVpn && (
                 <Button
-                  variant="filled"
                   onClick={() => void onDownloadEventVpn()}
                   loading={eventVpnDownloading}
                   leftSection={<Icon path={mdiVpn} size={0.8} aria-hidden="true" />}
@@ -425,7 +418,7 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
                 </Button>
               )}
               {onRetryLoad && (
-                <Button variant="outline" onClick={onRetryLoad}>
+                <Button variant="default" onClick={onRetryLoad}>
                   {eventVpnDisconnected
                     ? t('challenge.vpn.retry', 'I’m connected — retry')
                     : t('common.button.retry', 'Retry')}
@@ -433,36 +426,30 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
               )}
             </Group>
           </Stack>
-        </Alert>
+        </StatusAlert>
       ) : loading || challenge?.content === undefined ? (
         <ContentPlaceholder />
       ) : (
         <>
           {readOnlyArchive && (
-            <Alert mb="md" color="blue" variant="light" icon={<Icon path={mdiAlertCircleOutline} size={0.9} />}>
+            <StatusAlert mb="md" tone="info" variant="light">
               {t(
                 'challenge.content.read_only_archive',
                 'This event has ended. Challenge material is read-only; submissions and workloads are closed.'
               )}
-            </Alert>
+            </StatusAlert>
           )}
           {refreshError && (
-            <Alert
-              mb="md"
-              color="orange"
-              variant="light"
-              icon={<Icon path={mdiAlertCircleOutline} size={0.8} aria-hidden="true" />}
-              role="status"
-            >
+            <StatusAlert mb="md" tone="warning" variant="light" role="status">
               <Stack gap="xs">
                 <Text size="sm">{refreshError}</Text>
                 {onRetryLoad && (
-                  <Button size="compact-xs" variant="outline" onClick={onRetryLoad}>
+                  <Button size="xs" variant="default" onClick={onRetryLoad}>
                     {t('common.button.retry', 'Retry')}
                   </Button>
                 )}
               </Stack>
-            </Alert>
+            </StatusAlert>
           )}
           <Markdown key={challenge.id ?? 'challenge-material'} source={challenge.content ?? ''} />
           {challenge.hints && challenge.hints.length > 0 && (
@@ -537,16 +524,16 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
             </Stack>
           )}
           {solverError && (
-            <Alert mt="md" color="yellow" variant="light" icon={<Icon path={mdiAlertCircleOutline} size={0.8} />}>
+            <StatusAlert mt="md" tone="warning" variant="light">
               <Stack gap="xs">
                 <Text size="sm">{solverError}</Text>
                 {onRetryLoad && (
-                  <Button size="compact-xs" variant="subtle" onClick={onRetryLoad}>
+                  <Button size="xs" variant="subtle" onClick={onRetryLoad}>
                     {t('common.button.retry', 'Retry')}
                   </Button>
                 )}
               </Stack>
-            </Alert>
+            </StatusAlert>
           )}
         </>
       )}
@@ -620,8 +607,8 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
           href={link ?? '#'}
           data-guide="challenge-attachment-download"
           data-download-mode={downloadMode}
-          variant="light"
-          size="compact-sm"
+          variant="default"
+          size="xs"
           target={downloadMode === 'external' ? '_blank' : undefined}
           rel={downloadMode === 'external' ? 'noreferrer' : undefined}
           download={local ? (downloadInfo.filename ?? true) : undefined}
@@ -636,16 +623,16 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
       </Group>
 
       {attachmentError && (
-        <Alert
+        <StatusAlert
           id={attachmentErrorId}
-          color="cyan"
+          tone="info"
           variant="light"
-          icon={<Icon path={mdiVpn} size={0.8} aria-hidden="true" />}
+          iconPath={mdiVpn}
           role="alert"
           data-guide="challenge-attachment-error"
         >
           <Text size="sm">{attachmentError}</Text>
-        </Alert>
+        </StatusAlert>
       )}
 
       {local && (
@@ -670,8 +657,7 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
                 {({ copied, copy }) => (
                   <Tooltip label={copied ? t('common.content.copied', 'Copied') : t('common.button.copy')}>
                     <ActionIcon
-                      variant="subtle"
-                      size="sm"
+                      size="md"
                       color={copied ? 'green' : 'gray'}
                       onClick={copy}
                       aria-label={copied ? t('common.content.copied', 'Copied') : t('common.button.copy')}
@@ -718,8 +704,10 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
       } else {
         content = t('challenge.content.attempts.exhausted')
       }
-    } else {
+    } else if (challenge.attempts > 0) {
       content = t('challenge.content.attempts.count', { count: challenge.attempts })
+    } else {
+      return null
     }
 
     return <Input.Label>{content}</Input.Label>
@@ -746,11 +734,11 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
     <Stack gap="sm">
       <Divider label={t('challenge.review.label', 'Rate this challenge')} labelPosition="center" />
       {justSolved && (
-        <Alert icon={<Icon path={mdiAlertCircleOutline} size={0.9} />} color="orange" p="xs">
+        <StatusAlert tone="warning" p="xs">
           <Text size="xs">
             {t('challenge.review.required_notice', 'Please rate this challenge — you can close after submitting.')}
           </Text>
-        </Alert>
+        </StatusAlert>
       )}
       <Group grow>
         <Button
@@ -759,7 +747,6 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
           variant={rating === ReviewRating.Like ? 'filled' : 'default'}
           color="teal"
           radius="md"
-          size="md"
           leftSection={<Icon path={mdiThumbUp} size="1.2rem" />}
           onClick={() => setRating(ReviewRating.Like)}
           styles={(theme) => ({
@@ -776,7 +763,6 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
           variant={rating === ReviewRating.Dislike ? 'filled' : 'default'}
           color="red"
           radius="md"
-          size="md"
           leftSection={<Icon path={mdiThumbDown} size="1.2rem" />}
           onClick={() => setRating(ReviewRating.Dislike)}
           styles={(theme) => ({
@@ -868,8 +854,8 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
         <Button
           component="a"
           href={eventHref}
-          variant="light"
-          size="compact-sm"
+          variant="default"
+          size="xs"
           rightSection={<Icon path={mdiArrowRight} size={0.75} />}
         >
           {t('challenge.button.go_to_event', 'Go to event')}
@@ -904,9 +890,14 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
       </Stack>
     ) : (
       <Stack gap="xs" className={classes.footer}>
-        {readOnlyArchive && gameId && challenge?.type === ChallengeType.AttackDefense && !!challenge.id && !challenge.adSelfHosted && modalProps.opened && (
-          <AdPatchArchive key={`${gameId}:${challenge.id}`} gameId={gameId} challengeId={challenge.id} />
-        )}
+        {readOnlyArchive &&
+          gameId &&
+          challenge?.type === ChallengeType.AttackDefense &&
+          !!challenge.id &&
+          !challenge.adSelfHosted &&
+          modalProps.opened && (
+            <AdPatchArchive key={`${gameId}:${challenge.id}`} gameId={gameId} challengeId={challenge.id} />
+          )}
         {(withAttachment || withInstance || withDeadline) && (
           <>
             <Divider mb={attemptsInfo ? '0.2rem' : undefined} />
@@ -1034,9 +1025,7 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
               </Text>
             </Group>
             <ActionIcon
-              variant="subtle"
               color="gray"
-              size="lg"
               onClick={handleClose}
               ref={closeButtonRef}
               aria-label={t('common.button.close', 'Close')}

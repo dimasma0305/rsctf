@@ -1,6 +1,5 @@
 import {
   Badge,
-  Box,
   Button,
   Center,
   Group,
@@ -11,7 +10,6 @@ import {
   Stack,
   Table,
   Text,
-  ThemeIcon,
   Tooltip,
   UnstyledButton,
   VisuallyHidden,
@@ -36,6 +34,7 @@ import { FC, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { EchartsContainer } from '@Components/charts/EchartsContainer'
+import { Metric } from '@Components/ui/Metric'
 import { useLanguage } from '@Utils/I18n'
 import { OnceSWRConfig } from '@Hooks/useConfig'
 import api from '@Api'
@@ -139,7 +138,7 @@ export const StatsPanel: FC = () => {
         <Stack align="center" gap="md" role="alert">
           <Icon path={mdiAlertCircleOutline} size={3} color={theme.colors.red[5]} aria-hidden="true" />
           <Text c="dimmed">{t('account.stats.error', 'Failed to load your stats. Please try again.')}</Text>
-          <Button variant="light" leftSection={<Icon path={mdiRefresh} size={0.9} />} onClick={() => mutate()}>
+          <Button variant="default" leftSection={<Icon path={mdiRefresh} size={0.9} />} onClick={() => mutate()}>
             {t('common.button.retry', 'Retry')}
           </Button>
         </Stack>
@@ -184,38 +183,16 @@ export const StatsPanel: FC = () => {
       {/* Summary cards */}
       <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="md">
         {summaryCards.map((card) => (
-          <Paper
+          <Metric
             key={card.key}
-            withBorder
-            radius="md"
-            p={0}
+            variant="card"
+            label={card.label}
+            value={card.value}
+            helper={card.sub}
+            color={card.color}
+            icon={card.icon}
             className={classes.statCard}
-            style={{ overflow: 'hidden' }}
-          >
-            <Box h={3} bg={`${card.color}.5`} />
-            <Stack gap={6} p="md" align="center">
-              <ThemeIcon size="xl" color={card.color} variant="light" radius="md">
-                <Icon path={card.icon} size={1.2} />
-              </ThemeIcon>
-              <Text
-                size={typeof card.value === 'number' ? '1.9rem' : '1.25rem'}
-                fw={800}
-                c={card.color}
-                lineClamp={1}
-                ta="center"
-              >
-                {card.value}
-              </Text>
-              <Text size="xs" c="dimmed" ta="center">
-                {card.label}
-              </Text>
-              {card.sub && (
-                <Text size="xs" c="dimmed" ta="center">
-                  {card.sub}
-                </Text>
-              )}
-            </Stack>
-          </Paper>
+          />
         ))}
       </SimpleGrid>
 
@@ -316,7 +293,7 @@ export const StatsPanel: FC = () => {
           <Stack align="center" gap="sm">
             <Icon path={mdiPuzzle} size={3} color={theme.colors.gray[5]} />
             <Text c="dimmed">{t('account.stats.empty', 'No solves yet — go play some CTFs!')}</Text>
-            <Button component={Link} to="/games" variant="light" leftSection={<Icon path={mdiTrophy} size={0.9} />}>
+            <Button component={Link} to="/games" variant="default" leftSection={<Icon path={mdiTrophy} size={0.9} />}>
               {t('account.stats.browse_games', 'Browse Games')}
             </Button>
           </Stack>

@@ -947,7 +947,7 @@ export const PlayerGuideProvider: FC<PropsWithChildren> = ({ children }) => {
           </Stack>
           {needsNavigation ? (
             <Button
-              variant="light"
+              variant="default"
               leftSection={<Icon path={mdiOpenInNew} size={0.72} aria-hidden="true" />}
               onClick={() => navigate(step.path!)}
               className={classes.guideAction}
@@ -998,7 +998,7 @@ export const PlayerGuideProvider: FC<PropsWithChildren> = ({ children }) => {
                   {t('common.pagination.next', 'Next')}
                 </Button>
               ) : (
-                <Button variant="light" onClick={moveToNextStep}>
+                <Button variant="default" onClick={moveToNextStep}>
                   {t('guide.tour.skip', 'Skip step')}
                 </Button>
               )}
@@ -1046,7 +1046,7 @@ export const PlayerGuideProvider: FC<PropsWithChildren> = ({ children }) => {
               />
               <Button
                 variant="subtle"
-                size="compact-sm"
+                size="xs"
                 onClick={() => {
                   dismissFeature()
                   navigate('/guide#play-challenge')
@@ -1090,7 +1090,7 @@ export const PlayerGuideProvider: FC<PropsWithChildren> = ({ children }) => {
                     {t('common.pagination.next', 'Next')}
                   </Button>
                 ) : (
-                  <Button variant="light" onClick={() => moveFeatureStep(boundedFeatureStepIndex + 1)}>
+                  <Button variant="default" onClick={() => moveFeatureStep(boundedFeatureStepIndex + 1)}>
                     {t('guide.tour.skip', 'Skip step')}
                   </Button>
                 )}

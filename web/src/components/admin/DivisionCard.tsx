@@ -59,7 +59,6 @@ export const DivisionCard: FC<DivisionCardProps> = ({
           </Group>
           <Group gap="sm" wrap="nowrap">
             <ActionIcon
-              variant="transparent"
               color="blue"
               aria-label={t('common.button.edit', 'Edit {{name}}', { name: division.name })}
               onClick={() => onEdit(division)}
@@ -83,8 +82,7 @@ export const DivisionCard: FC<DivisionCardProps> = ({
             </Text>
             <Tooltip label={t('common.button.copy')} withArrow>
               <ActionIcon
-                size="sm"
-                variant="transparent"
+                size="md"
                 aria-label={t('common.button.copy')}
                 onClick={() => onCopyInviteCode(division.inviteCode ?? '')}
               >

@@ -1,26 +1,15 @@
-import {
-  ActionIcon,
-  Center,
-  Group,
-  Loader,
-  Paper,
-  ScrollArea,
-  Stack,
-  Table,
-  Text,
-  TextInput,
-  ThemeIcon,
-  Tooltip,
-} from '@mantine/core'
+import { ActionIcon, Group, Paper, ScrollArea, Stack, Table, Text, ThemeIcon, Tooltip } from '@mantine/core'
 import { useDebouncedValue, useReducedMotion } from '@mantine/hooks'
 import { showNotification } from '@mantine/notifications'
-import { mdiArrowLeftBold, mdiArrowRightBold, mdiClose, mdiFlagVariantOutline, mdiMagnify, mdiReplay } from '@mdi/js'
+import { mdiArrowLeftBold, mdiArrowRightBold, mdiClose, mdiFlagVariantOutline, mdiReplay } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
 import { FC, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { SearchInput } from '@Components/ui/SearchInput'
 import { handleAxiosError } from '@Utils/ApiHelper'
 import {
   currentFlagEgressBuffer,
@@ -251,15 +240,14 @@ const FlagEgressView: FC<FlagEgressViewProps> = ({ gameId, feedScope }) => {
       isLoading={!page}
       head={
         <Group justify="space-between" w="100%" wrap="wrap">
-          <TextInput
+          <SearchInput
             w={{ base: '100%', sm: '36%' }}
             size="sm"
-            aria-label={t('admin.placeholder.flag_egress.search', 'Filter by team, challenge, or IP')}
-            leftSection={<Icon path={mdiMagnify} size={0.9} aria-hidden />}
+            label={t('admin.placeholder.flag_egress.search', 'Filter by team, challenge, or IP')}
             placeholder={t('admin.placeholder.flag_egress.search', 'Filter by team, challenge, or IP…')}
             value={search}
-            onChange={(event) => {
-              setSearch(event.currentTarget.value)
+            onChange={(value) => {
+              setSearch(value)
               setPage(1)
             }}
           />
@@ -274,7 +262,6 @@ const FlagEgressView: FC<FlagEgressViewProps> = ({ gameId, feedScope }) => {
             </Stack>
             <Group gap="xs" wrap="nowrap">
               <ActionIcon
-                size="lg"
                 disabled={activePage <= 1}
                 aria-label={t('common.pagination.first', 'First page')}
                 onClick={() => setPage(1)}
@@ -282,7 +269,6 @@ const FlagEgressView: FC<FlagEgressViewProps> = ({ gameId, feedScope }) => {
                 <Icon path={mdiReplay} size={1} />
               </ActionIcon>
               <ActionIcon
-                size="lg"
                 disabled={activePage <= 1}
                 aria-label={t('common.pagination.previous', 'Previous page')}
                 onClick={() => setPage((pageNumber) => Math.max(1, pageNumber - 1))}
@@ -293,7 +279,6 @@ const FlagEgressView: FC<FlagEgressViewProps> = ({ gameId, feedScope }) => {
                 {activePage} / {totalPages}
               </Text>
               <ActionIcon
-                size="lg"
                 disabled={activePage >= totalPages}
                 aria-label={t('common.pagination.next', 'Next page')}
                 onClick={() => setPage((pageNumber) => Math.min(totalPages, pageNumber + 1))}
@@ -306,9 +291,7 @@ const FlagEgressView: FC<FlagEgressViewProps> = ({ gameId, feedScope }) => {
       }
     >
       {!page ? (
-        <Center h="60vh">
-          <Loader />
-        </Center>
+        <LoadingState variant="page" />
       ) : (
         <Paper shadow="md" p="xs" w="100%">
           <ScrollArea

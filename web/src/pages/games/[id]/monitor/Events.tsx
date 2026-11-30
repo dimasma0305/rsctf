@@ -6,7 +6,6 @@ import {
   Stack,
   Switch,
   Text,
-  TextInput,
   useMantineColorScheme,
   useMantineTheme,
 } from '@mantine/core'
@@ -24,7 +23,6 @@ import {
   mdiExclamationThick,
   mdiFlag,
   mdiLightningBolt,
-  mdiMagnify,
   mdiReplay,
   mdiToggleSwitchOffOutline,
   mdiToggleSwitchOutline,
@@ -40,6 +38,7 @@ import { Empty } from '@Components/Empty'
 import { ScrollingText } from '@Components/ScrollingText'
 import { WithGameMonitor } from '@Components/WithGameMonitor'
 import { SwitchLabel } from '@Components/admin/SwitchLabel'
+import { SearchInput } from '@Components/ui/SearchInput'
 import { handleAxiosError } from '@Utils/ApiHelper'
 import { useLanguage } from '@Utils/I18n'
 import { LatestRequest } from '@Utils/LatestRequest'
@@ -338,20 +337,19 @@ const Events: FC = () => {
           checked={hideContainerEvents}
           onChange={(e) => setHideContainerEvents(e.currentTarget.checked)}
         />
-        <TextInput
+        <SearchInput
+          visibleLabel
           label={t('game.label.events.search', 'Search events')}
           placeholder={t('game.label.events.search_placeholder', 'Search events...')}
-          leftSection={<Icon path={mdiMagnify} size={0.8} />}
           value={search}
-          onChange={(e) => {
-            setSearch(e.currentTarget.value)
+          onChange={(value) => {
+            setSearch(value)
             setPage(1)
           }}
           style={{ width: 250 }}
         />
         <Group justify="right">
           <ActionIcon
-            size="lg"
             aria-label={t('common.pagination.first', 'First page')}
             disabled={activePage <= 1}
             onClick={() => setPage(1)}
@@ -359,7 +357,6 @@ const Events: FC = () => {
             <Icon path={mdiReplay} size={1} />
           </ActionIcon>
           <ActionIcon
-            size="lg"
             aria-label={t('common.pagination.previous', 'Previous page')}
             disabled={activePage <= 1}
             onClick={() => setPage(activePage - 1)}
@@ -367,7 +364,6 @@ const Events: FC = () => {
             <Icon path={mdiArrowLeftBold} size={1} />
           </ActionIcon>
           <ActionIcon
-            size="lg"
             aria-label={t('common.pagination.next', 'Next page')}
             disabled={events && events.length < ITEM_COUNT_PER_PAGE}
             onClick={() => setPage(activePage + 1)}

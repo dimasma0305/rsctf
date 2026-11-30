@@ -1,14 +1,11 @@
 import {
   ActionIcon,
-  Alert,
   Avatar,
   Badge,
   Box,
   Button,
-  Center,
   Grid,
   Group,
-  Loader,
   Modal,
   Paper,
   Progress,
@@ -17,18 +14,15 @@ import {
   Stack,
   Table,
   Text,
-  TextInput,
   Tooltip,
   useMantineColorScheme,
   useMantineTheme,
 } from '@mantine/core'
 import {
-  mdiAlertCircleOutline,
   mdiCrosshairsGps,
   mdiCrown,
   mdiFlagOutline,
   mdiInformationOutline,
-  mdiMagnify,
   mdiScaleBalance,
   mdiSwordCross,
   mdiTrophyOutline,
@@ -39,6 +33,9 @@ import { useTranslation } from 'react-i18next'
 import { adLikeRowHighlight, fmtPts, useAdLikeScoreboardState } from '@Components/AdLikeScoreboard'
 import { ScoreboardPagination } from '@Components/ScoreboardPagination'
 import { ScrollingText } from '@Components/ScrollingText'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { SearchInput } from '@Components/ui/SearchInput'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { useIsMobile } from '@Utils/ThemeOverride'
 import { CombinedScoreComponent, CombinedScoreboardItem, CombinedScoreboardModel, useGame } from '@Hooks/useGame'
 import classes from '@Styles/CombinedScoreboard.module.css'
@@ -110,12 +107,12 @@ const CombinedInfoModal: FC<{
       title={<Text fw={800}>{t('game.content.scoreboard.combined.info_title', 'How Overall scoring works')}</Text>}
     >
       <Stack gap="sm">
-        <Alert color="blue" icon={<Icon path={mdiScaleBalance} size={0.85} />}>
+        <StatusAlert tone="info" iconPath={mdiScaleBalance}>
           {t(
             'game.content.scoreboard.combined.info_summary',
             'Every enabled challenge supplies one fixed Overall budget unit. Each format is normalized to 0-100, then weighted by its locked challenge count. Dynamic Jeopardy values never change this outer budget.'
           )}
-        </Alert>
+        </StatusAlert>
         <SimpleGrid cols={{ base: 1, xs: modes.length }} spacing="xs">
           {modes.map((mode) => (
             <Paper key={mode.key} withBorder p="sm" radius="md">
@@ -299,17 +296,13 @@ export const CombinedScoreboardTable: FC<{
 
   if (error) {
     return (
-      <Alert color="red" icon={<Icon path={mdiAlertCircleOutline} size={0.9} />}>
+      <StatusAlert tone="error">
         {t('game.content.scoreboard.combined.load_error', 'The Overall scoreboard could not be loaded.')}
-      </Alert>
+      </StatusAlert>
     )
   }
   if (!scoreboard) {
-    return (
-      <Center py="xl">
-        <Loader color="yellow" />
-      </Center>
-    )
+    return <LoadingState color="yellow" />
   }
 
   return (
@@ -324,8 +317,7 @@ export const CombinedScoreboardTable: FC<{
                 <Tooltip label={t('game.content.scoreboard.combined.info_button', 'How Overall scoring works')}>
                   <ActionIcon
                     type="button"
-                    size={44}
-                    variant="subtle"
+                    size="xl"
                     color="yellow"
                     radius="xl"
                     aria-haspopup="dialog"
@@ -371,10 +363,10 @@ export const CombinedScoreboardTable: FC<{
 
         <Grid gap="xs" align="end">
           <Grid.Col span={{ base: 12, sm: 5 }}>
-            <TextInput
+            <SearchInput
+              visibleLabel
               value={keyword}
-              onChange={(event) => setKeyword(event.currentTarget.value)}
-              leftSection={<Icon path={mdiMagnify} size={0.7} />}
+              onChange={setKeyword}
               label={t('game.content.scoreboard.search_team', 'Search team')}
               placeholder={t('game.content.scoreboard.search_team_placeholder', 'Team name')}
             />
@@ -394,7 +386,7 @@ export const CombinedScoreboardTable: FC<{
           <Grid.Col span={{ base: 12, xs: 5, sm: 3 }}>
             <Button
               fullWidth
-              variant="light"
+              variant="default"
               leftSection={<Icon path={mdiCrosshairsGps} size={0.7} />}
               disabled={!game?.teamName}
               onClick={findMyTeam}

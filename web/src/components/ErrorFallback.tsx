@@ -70,7 +70,7 @@ export const ErrorFallback: FC<FallbackProps> = ({ error, resetErrorBoundary }: 
                 maxRows={8}
                 styles={{ input: { fontFamily: theme.fontFamilyMonospace, fontSize: theme.fontSizes.sm } }}
               />
-              <Button variant="outline" onClick={clearLocalCache}>
+              <Button variant="default" onClick={clearLocalCache}>
                 {t('common.tab.account.clean_cache')}
               </Button>
             </Stack>

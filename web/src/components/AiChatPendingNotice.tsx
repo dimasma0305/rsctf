@@ -1,8 +1,7 @@
-import { Alert, Button, Group, Stack, Text } from '@mantine/core'
-import { mdiAlertOutline } from '@mdi/js'
-import { Icon } from '@mdi/react'
+import { Button, Group, Stack, Text } from '@mantine/core'
 import { FC, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { aiChatPendingChallenges } from '@Utils/AiChatLinks'
 import api, { type ChallengeInfo } from '@Api'
 
@@ -34,13 +33,7 @@ export const AiChatPendingNotice: FC<AiChatPendingNoticeProps> = ({ challenges, 
   if (challenges.length === 0) return null
 
   return (
-    <Alert
-      role="status"
-      color="orange"
-      p="sm"
-      icon={<Icon path={mdiAlertOutline} size={0.9} aria-hidden="true" />}
-      data-ai-chat-pending-banner
-    >
+    <StatusAlert tone="warning" role="status" p="sm" data-ai-chat-pending-banner>
       <Stack gap="xs">
         <Stack gap={2}>
           <Text size="sm" fw={700}>
@@ -59,7 +52,7 @@ export const AiChatPendingNotice: FC<AiChatPendingNoticeProps> = ({ challenges, 
           {challenges.map((challenge) => (
             <Button
               key={challenge.id}
-              size="compact-sm"
+              size="xs"
               variant="default"
               aria-label={t('game.ai_chat.pending_banner.open', 'Add disclosure: {{title}}', {
                 title: challenge.title,
@@ -72,6 +65,6 @@ export const AiChatPendingNotice: FC<AiChatPendingNoticeProps> = ({ challenges, 
           ))}
         </Group>
       </Stack>
-    </Alert>
+    </StatusAlert>
   )
 }

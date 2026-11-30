@@ -77,7 +77,8 @@
     "retry": "Retry",
     "select_file": "Select File",
     "try_again": "Try Again",
-    "uploading": "Uploading"
+    "uploading": "Uploading",
+    "clear_search": "Clear search"
   },
   "content": {
     "page_error_help": "This page could not be displayed. Try again, or return to the event list.",

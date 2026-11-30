@@ -193,7 +193,6 @@ export const ChallengeGlobe = memo(
           </Group>
           <Group gap={4}>
             <ActionIcon
-              size="lg"
               variant="default"
               aria-label={t('game.arena.rotate_up', 'Rotate globe up')}
               onClick={() => rotate(0, Math.PI / 12)}
@@ -201,23 +200,16 @@ export const ChallengeGlobe = memo(
               <Icon path={mdiArrowUp} size={0.8} />
             </ActionIcon>
             <ActionIcon
-              size="lg"
               variant="default"
               aria-label={t('game.arena.rotate_left', 'Rotate globe left')}
               onClick={() => rotate(-Math.PI / 12)}
             >
               <Icon path={mdiArrowLeft} size={0.8} />
             </ActionIcon>
-            <ActionIcon
-              size="lg"
-              variant="default"
-              aria-label={t('game.arena.reset_view', 'Reset globe view')}
-              onClick={reset}
-            >
+            <ActionIcon variant="default" aria-label={t('game.arena.reset_view', 'Reset globe view')} onClick={reset}>
               <Icon path={mdiRestore} size={0.8} />
             </ActionIcon>
             <ActionIcon
-              size="lg"
               variant="default"
               aria-label={t('game.arena.rotate_right', 'Rotate globe right')}
               onClick={() => rotate(Math.PI / 12)}
@@ -225,7 +217,6 @@ export const ChallengeGlobe = memo(
               <Icon path={mdiArrowRight} size={0.8} />
             </ActionIcon>
             <ActionIcon
-              size="lg"
               variant="default"
               aria-label={t('game.arena.rotate_down', 'Rotate globe down')}
               onClick={() => rotate(0, -Math.PI / 12)}
@@ -254,7 +245,7 @@ export const ChallengeGlobe = memo(
           )}
           <Button
             variant="subtle"
-            size="compact-xs"
+            size="xs"
             leftSection={<Icon path={mdiFormatListBulleted} size={0.7} />}
             onClick={onList}
           >

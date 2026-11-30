@@ -219,7 +219,7 @@ export const ChallengeCreateModal: FC<ChallengeCreateModalProps> = (props) => {
           </>
         )}
         <Button type="submit" fullWidth disabled={disabled || !title || !category || !type}>
-          {t('admin.button.challenges.new')}
+          {t('admin.button.challenges.create', 'Create challenge')}
         </Button>
       </Stack>
     </AccessibleModal>

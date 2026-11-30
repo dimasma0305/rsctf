@@ -1,23 +1,36 @@
 import { Button, FileInput, Group, NativeSelect, PasswordInput, Stack, Text } from '@mantine/core'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import api, { type AdPatchPreview } from '@Api'
-import { useChallengePolling } from '@Hooks/useChallengePolling'
 import { downloadBlob } from '@Utils/ApiHelper'
 import { assertJsonResponse } from '@Utils/ChallengePolling'
 import { httpErrorStatus } from '@Utils/ProfileRetry'
 import { showErrorMsg } from '@Utils/Shared'
-import { AdPatchHistory } from './AdPatchHistory'
+import { useChallengePolling } from '@Hooks/useChallengePolling'
+import api, { type AdPatchPreview } from '@Api'
 import { AdPatchActivity } from './AdPatchActivity'
 import { AdPatchChangeList } from './AdPatchChangeList'
+import { AdPatchHistory } from './AdPatchHistory'
 
-export function AdPatchPreviewPanel({ gameId, challengeId, serviceId }: { gameId: number; challengeId: number; serviceId: number }) {
+export function AdPatchPreviewPanel({
+  gameId,
+  challengeId,
+  serviceId,
+}: {
+  gameId: number
+  challengeId: number
+  serviceId: number
+}) {
   const { t } = useTranslation()
-  const request = useCallback(async (signal: AbortSignal) =>
-    assertJsonResponse(await api.game.getAdPatchPreviewInfo(gameId, challengeId, { signal })), [gameId, challengeId])
+  const request = useCallback(
+    async (signal: AbortSignal) =>
+      assertJsonResponse(await api.game.getAdPatchPreviewInfo(gameId, challengeId, { signal })),
+    [gameId, challengeId]
+  )
   const { data, error, mutate } = useChallengePolling({
     key: `/api/game/${gameId}/ad/challenges/${challengeId}/patch-preview`,
-    active: true, refreshInterval: access => access?.zipPatchEnabled && !access.patchUnlocked ? 15_000 : 0, request,
+    active: true,
+    refreshInterval: (access) => (access?.zipPatchEnabled && !access.patchUnlocked ? 15_000 : 0),
+    request,
   })
   const [file, setFile] = useState<File | null>(null)
   const [base, setBase] = useState<'latest' | 'starter'>('latest')
@@ -33,38 +46,67 @@ export function AdPatchPreviewPanel({ gameId, challengeId, serviceId }: { gameId
   if (error) {
     const status = httpErrorStatus(error)
     if (status === 401 || status === 403 || status === 404) return null
-    return <Button size="xs" variant="subtle" onClick={() => void mutate()}>{t('game.ad.patch.retry', 'Retry patch preview')}</Button>
+    return (
+      <Button size="xs" variant="subtle" onClick={() => void mutate()}>
+        {t('game.ad.patch.retry', 'Retry patch preview')}
+      </Button>
+    )
   }
   if (!data) return null
   const downloadStarter = data.allowStarterDownload && (
-    <Button size="xs" variant="light" loading={downloading} onClick={() => void downloadBlob(
-      `patch-starter:${gameId}:${challengeId}`, () => api.game.downloadAdPatchStarter(gameId, challengeId), setDownloading, t, 'starter.zip'
-    )}>{t('game.ad.patch.download', 'Download starter ZIP')}</Button>
+    <Button
+      size="xs"
+      variant="default"
+      loading={downloading}
+      onClick={() =>
+        void downloadBlob(
+          `patch-starter:${gameId}:${challengeId}`,
+          () => api.game.downloadAdPatchStarter(gameId, challengeId),
+          setDownloading,
+          t,
+          'starter.zip'
+        )
+      }
+    >
+      {t('game.ad.patch.download', 'Download starter ZIP')}
+    </Button>
   )
   if (!data.zipPatchEnabled) return downloadStarter || null
   if (!data.patchUnlocked) {
     return (
       <Stack gap="xs" data-ad-patch-preview>
-        <Text size="sm">{t('game.ad.patch.locked', 'Recover a recent flag from your own service and submit it to unlock ZIP patching for your team.')}</Text>
-        <form onSubmit={async event => {
-          event.preventDefault()
-          const proof = flag.trim()
-          if (!proof || unlocking) return
-          setUnlocking(true)
-          try {
-            await api.game.unlockAdPatch(gameId, challengeId, proof)
-            setFlag('')
-            await mutate()
-          } catch (cause) {
-            showErrorMsg(cause, t)
-          } finally {
-            setUnlocking(false)
-          }
-        }}>
+        <Text size="sm">
+          {t(
+            'game.ad.patch.locked',
+            'Recover a recent flag from your own service and submit it to unlock ZIP patching for your team.'
+          )}
+        </Text>
+        <form
+          onSubmit={async (event) => {
+            event.preventDefault()
+            const proof = flag.trim()
+            if (!proof || unlocking) return
+            setUnlocking(true)
+            try {
+              await api.game.unlockAdPatch(gameId, challengeId, proof)
+              setFlag('')
+              await mutate()
+            } catch (cause) {
+              showErrorMsg(cause, t)
+            } finally {
+              setUnlocking(false)
+            }
+          }}
+        >
           <Stack gap="xs" align="flex-start">
-            <PasswordInput w="100%" autoComplete="off" maxLength={128} value={flag}
+            <PasswordInput
+              w="100%"
+              autoComplete="off"
+              maxLength={128}
+              value={flag}
               label={t('game.ad.patch.own_flag', 'Your service flag')}
-              onChange={event => setFlag(event.currentTarget.value)} />
+              onChange={(event) => setFlag(event.currentTarget.value)}
+            />
             <Button type="submit" size="xs" disabled={!flag.trim()} loading={unlocking}>
               {t('game.ad.patch.unlock', 'Unlock ZIP patching')}
             </Button>
@@ -97,36 +139,65 @@ export function AdPatchPreviewPanel({ gameId, challengeId, serviceId }: { gameId
     <Stack gap="xs" data-ad-patch-preview>
       <FileInput
         label={t('game.ad.patch.label', 'Preview a patch ZIP')}
-        accept=".zip,application/zip" clearable disabled={busy || saving} value={file}
+        accept=".zip,application/zip"
+        clearable
+        disabled={busy || saving}
+        value={file}
         clearButtonProps={{ 'aria-label': t('game.ad.patch.clear', 'Clear selected patch ZIP') }}
         error={tooLarge && t('game.ad.patch.size', 'Choose a ZIP of 72 MiB or smaller.')}
-        onChange={next => { setFile(next); setReport(null) }}
-      />
-      {file && <NativeSelect size="xs" label={t('game.ad.patch.compare_with', 'Compare with')} value={base}
-        disabled={busy || saving} data={[
-          { value: 'latest', label: t('game.ad.patch.latest_team_source', 'Latest team revision') },
-          { value: 'starter', label: t('game.ad.patch.original', 'Starter ZIP') },
-        ]} onChange={event => {
-          setBase(event.currentTarget.value === 'starter' ? 'starter' : 'latest')
+        onChange={(next) => {
+          setFile(next)
           setReport(null)
-        }} />}
+        }}
+      />
+      {file && (
+        <NativeSelect
+          size="xs"
+          label={t('game.ad.patch.compare_with', 'Compare with')}
+          value={base}
+          disabled={busy || saving}
+          data={[
+            { value: 'latest', label: t('game.ad.patch.latest_team_source', 'Latest team revision') },
+            { value: 'starter', label: t('game.ad.patch.original', 'Starter ZIP') },
+          ]}
+          onChange={(event) => {
+            setBase(event.currentTarget.value === 'starter' ? 'starter' : 'latest')
+            setReport(null)
+          }}
+        />
+      )}
       <Group gap="xs">
         {downloadStarter}
-        {file && <Button size="xs" loading={busy} disabled={tooLarge || saving} onClick={() => void preview()}>{t('game.ad.patch.compare', 'Compare files')}</Button>}
+        {file && (
+          <Button size="xs" loading={busy} disabled={tooLarge || saving} onClick={() => void preview()}>
+            {t('game.ad.patch.compare', 'Compare files')}
+          </Button>
+        )}
       </Group>
       {report && (
         <>
-          <Text size="sm" role="status">{report.comparisonRevision
-            ? t('game.ad.patch.compared_revision', 'Compared with revision {{number}}.', { number: report.comparisonRevision })
-            : t('game.ad.patch.compared_starter', 'Compared with the starter ZIP.')} {' '}
+          <Text size="sm" role="status">
+            {report.comparisonRevision
+              ? t('game.ad.patch.compared_revision', 'Compared with revision {{number}}.', {
+                  number: report.comparisonRevision,
+                })
+              : t('game.ad.patch.compared_starter', 'Compared with the starter ZIP.')}{' '}
             {report.changes.length
               ? t('game.ad.patch.count', 'Files changed: {{count}}', { count: report.changes.length })
-              : t('game.ad.patch.no_changes', 'No files changed.')}</Text>
+              : t('game.ad.patch.no_changes', 'No files changed.')}
+          </Text>
           <AdPatchChangeList changes={report.changes} />
         </>
       )}
-      <AdPatchHistory gameId={gameId} challengeId={challengeId} serviceId={serviceId} file={file}
-        report={report} saving={saving} setSaving={setSaving} />
+      <AdPatchHistory
+        gameId={gameId}
+        challengeId={challengeId}
+        serviceId={serviceId}
+        file={file}
+        report={report}
+        saving={saving}
+        setSaving={setSaving}
+      />
       <AdPatchActivity gameId={gameId} challengeId={challengeId} />
     </Stack>
   )

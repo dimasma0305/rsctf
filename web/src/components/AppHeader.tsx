@@ -76,7 +76,7 @@ export const AppHeader: FC<AppControlProps> = ({ openColorModal }) => {
           <Group justify="flex-end" wrap="nowrap" gap="xs">
             <Menu position="bottom-end" offset={14} width={190}>
               <Menu.Target>
-                <ActionIcon size={44} className={classes.button} aria-label={t('common.tab.language', 'Language')}>
+                <ActionIcon size="xl" className={classes.button} aria-label={t('common.tab.language', 'Language')}>
                   <Icon path={mdiTranslate} size={0.9} />
                 </ActionIcon>
               </Menu.Target>

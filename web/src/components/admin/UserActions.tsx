@@ -67,7 +67,6 @@ export function UserActions(props: {
       >
         <Button
           variant="default"
-          size="sm"
           mih={44}
           disabled={props.disabled}
           leftSection={<Icon path={mdiPencilOutline} size={0.8} aria-hidden="true" />}
@@ -87,7 +86,6 @@ export function UserActions(props: {
             <Button
               ref={trigger}
               variant="subtle"
-              size="sm"
               mih={44}
               disabled={props.disabled || running}
               rightSection={<Icon path={mdiDotsHorizontal} size={0.85} aria-hidden="true" />}

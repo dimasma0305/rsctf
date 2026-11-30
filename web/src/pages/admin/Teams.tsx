@@ -185,7 +185,6 @@ const Teams: FC = () => {
               </Trans>
             </Text>
             <ActionIcon
-              size="lg"
               disabled={page <= 1}
               aria-label={t('common.pagination.previous', 'Previous page')}
               onClick={() => setPage(page - 1)}
@@ -196,7 +195,6 @@ const Teams: FC = () => {
               {page}
             </Text>
             <ActionIcon
-              size="lg"
               disabled={page * ITEM_COUNT_PER_PAGE >= total}
               aria-label={t('common.pagination.next', 'Next page')}
               onClick={() => setPage(page + 1)}
@@ -410,8 +408,7 @@ const Teams: FC = () => {
                   >
                     <Box className={mobileClasses.actionCell}>
                       <ActionIcon
-                        size={44}
-                        variant="light"
+                        size="xl"
                         color="blue"
                         aria-label={t('admin.button.teams.edit', 'Edit {{name}}', { name: displayName })}
                         onClick={() => {

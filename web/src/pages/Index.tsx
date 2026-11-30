@@ -1,11 +1,5 @@
-import { Alert, Anchor, Box, Button, Group, Skeleton, Stack, Text, Title } from '@mantine/core'
-import {
-  mdiFlagCheckered,
-  mdiAccountGroupOutline,
-  mdiBookOpenPageVariantOutline,
-  mdiAlertCircleOutline,
-  mdiPinOutline,
-} from '@mdi/js'
+import { Anchor, Box, Button, Group, Skeleton, Stack, Text, Title } from '@mantine/core'
+import { mdiFlagCheckered, mdiAccountGroupOutline, mdiBookOpenPageVariantOutline, mdiPinOutline } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -18,6 +12,7 @@ import { PostCard } from '@Components/PostCard'
 import { RecentGame } from '@Components/RecentGame'
 import { WithNavBar } from '@Components/WithNavbar'
 import { WorkspaceLinks } from '@Components/WorkspaceLinks'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { invalidatePostPageCaches, postFeedSWRConfig } from '@Utils/PostFeed'
 import { useServerNow } from '@Utils/ServerClock'
 import { showErrorMsg } from '@Utils/Shared'
@@ -123,16 +118,16 @@ const Home: FC = () => {
               </Text>
             </Group>
             {gamesError && (
-              <Alert
+              <StatusAlert
                 mt="sm"
-                color="red"
-                role="alert"
+                tone="error"
                 title={t('game.content.load_failed', 'Events could not be loaded')}
-              >
-                <Button variant="outline" onClick={() => void retryGames().catch(() => undefined)}>
-                  {t('common.button.retry', 'Retry')}
-                </Button>
-              </Alert>
+                action={
+                  <Button variant="default" onClick={() => void retryGames().catch(() => undefined)}>
+                    {t('common.button.retry', 'Retry')}
+                  </Button>
+                }
+              />
             )}
             <Stack gap="sm" mt="sm" className={classes.recentList}>
               {showGames === undefined ? (
@@ -161,23 +156,18 @@ const Home: FC = () => {
               </Anchor>
             </Group>
             {postsError && (
-              <Alert
+              <StatusAlert
                 mt="sm"
-                color="red"
-                icon={<Icon path={mdiAlertCircleOutline} size={0.9} aria-hidden="true" />}
+                tone="error"
                 title={t('common.content.home.news_unavailable', 'Announcements could not be refreshed')}
-                role="alert"
+                action={
+                  <Button variant="default" loading={isValidating} onClick={() => void mutate().catch(() => undefined)}>
+                    {t('common.button.retry', 'Retry')}
+                  </Button>
+                }
               >
                 <Text size="sm">{t('common.content.home.retry_hint', 'Check your connection and try again.')}</Text>
-                <Button
-                  mt="sm"
-                  variant="outline"
-                  loading={isValidating}
-                  onClick={() => void mutate().catch(() => undefined)}
-                >
-                  {t('common.button.retry', 'Retry')}
-                </Button>
-              </Alert>
+              </StatusAlert>
             )}
             <Stack gap={0}>
               {!Array.isArray(posts) ? (

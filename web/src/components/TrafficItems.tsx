@@ -139,7 +139,6 @@ export const FileItem: FC<PropsWithItem<FileItemProps, FileRecord>> = (itemProps
         {onInspect && (
           <Tooltip label={t('game.label.flow.inspect_action')}>
             <ActionIcon
-              variant="subtle"
               color="blue"
               aria-label={t('game.label.flow.inspect_action')}
               disabled={disabled}

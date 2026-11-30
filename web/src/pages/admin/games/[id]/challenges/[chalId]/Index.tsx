@@ -1,6 +1,5 @@
 import {
   Affix,
-  Alert,
   Badge,
   Button,
   Code,
@@ -27,7 +26,6 @@ import { DateTimePicker } from '@mantine/dates'
 import { useModals } from '@mantine/modals'
 import { showNotification } from '@mantine/notifications'
 import {
-  mdiAlertCircleOutline,
   mdiCheck,
   mdiContentSaveOutline,
   mdiDatabaseEditOutline,
@@ -43,14 +41,15 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
 import { HintList } from '@Components/HintList'
 import { InstanceEntry } from '@Components/InstanceEntry'
-import { ChallengePreviewModal } from '@Components/admin/ChallengePreviewModal'
 import { AdminTeamPatching } from '@Components/admin/AdminTeamPatching'
+import { ChallengePreviewModal } from '@Components/admin/ChallengePreviewModal'
 import { CompetitionMaintenancePanel } from '@Components/admin/CompetitionMaintenancePanel'
 import { ContainerExecModal } from '@Components/admin/ContainerExecModal'
 import { RuntimeProfileSelect } from '@Components/admin/RuntimeProfileSelect'
 import { SwitchLabel } from '@Components/admin/SwitchLabel'
 import { WithChallengeEdit } from '@Components/admin/WithChallengeEdit'
 import { ScoreFunc } from '@Components/charts/ScoreFunc'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { challengeRevision, ChallengeMutationOperation, prepareChallengeMutation } from '@Utils/ChallengeMutation'
 import { controlJobResultCount, createOperationId, startControlJob, waitForControlJob } from '@Utils/ControlJobs'
 import { RetryableMutationOwner } from '@Utils/RetryableMutationOwner'
@@ -795,26 +794,26 @@ const GameChallengeEdit: FC = () => {
           gap="xs"
           style={{ scrollMarginTop: '6rem' }}
         >
-          <Button component="a" href="#challenge-details" variant="light" size="xs">
+          <Button component="a" href="#challenge-details" variant="default" size="xs">
             {t('admin.challenge_editor.details', 'Details')}
           </Button>
           {isContainerType && (
-            <Button component="a" href="#challenge-runtime" variant="light" size="xs">
+            <Button component="a" href="#challenge-runtime" variant="default" size="xs">
               {t('admin.challenge_editor.runtime', 'Container & resources')}
             </Button>
           )}
           {isAdEngine && (
-            <Button component="a" href="#team-patching" variant="light" size="xs">
+            <Button component="a" href="#team-patching" variant="default" size="xs">
               {t('admin.ad.team_patching.title', 'Team patching')}
             </Button>
           )}
           {isAdEngine && (
-            <Button component="a" href="#challenge-checker" variant="light" size="xs">
+            <Button component="a" href="#challenge-checker" variant="default" size="xs">
               {t('admin.challenge_editor.checker', 'Checker & access')}
             </Button>
           )}
           {isBuildable && challenge?.buildStatus && challenge.buildStatus !== 'None' && (
-            <Button component="a" href="#challenge-build-log" variant="light" size="xs">
+            <Button component="a" href="#challenge-build-log" variant="default" size="xs">
               {t('admin.content.audit.build_log')}
             </Button>
           )}
@@ -829,10 +828,15 @@ const GameChallengeEdit: FC = () => {
         )}
         {isAdEngine && challenge && (
           <AdminTeamPatching
-            gameId={numId} challengeId={numCId} isKoth={isKoth}
-            savedByoc={!!challenge.adSelfHosted} byoc={!!challengeInfo.adSelfHosted}
-            requiresFlag={!!challengeInfo.adSshRequiresFlag} started={eventSecurityFrozen}
-            settingsDisabled={disabled || operationalLocked} uploadDisabled={disabled || dirty}
+            gameId={numId}
+            challengeId={numCId}
+            isKoth={isKoth}
+            savedByoc={!!challenge.adSelfHosted}
+            byoc={!!challengeInfo.adSelfHosted}
+            requiresFlag={!!challengeInfo.adSshRequiresFlag}
+            started={eventSecurityFrozen}
+            settingsDisabled={disabled || operationalLocked}
+            uploadDisabled={disabled || dirty}
             onByocChange={(adSelfHosted) => setChallengeInfo({ ...challengeInfo, adSelfHosted })}
             onFlagChange={(adSshRequiresFlag) => setChallengeInfo({ ...challengeInfo, adSshRequiresFlag })}
           />
@@ -1392,14 +1396,13 @@ const GameChallengeEdit: FC = () => {
                       </Grid.Col>
                       {isContainerType && challenge?.storageQuotaEnforced === false && (
                         <Grid.Col span={12}>
-                          <Alert
-                            color="orange"
+                          <StatusAlert
+                            tone="warning"
                             variant="light"
                             title={t('admin.content.games.challenges.storage_limit.unbounded_title')}
-                            icon={<Icon path={mdiAlertCircleOutline} size={1} aria-hidden />}
                           >
                             {t('admin.content.games.challenges.storage_limit.unbounded_warning')}
-                          </Alert>
+                          </StatusAlert>
                         </Grid.Col>
                       )}
                       <Grid.Col span={{ base: 12, lg: 4 }} display="flex" className={misc.alignCenter}>
@@ -1531,7 +1534,7 @@ const GameChallengeEdit: FC = () => {
                     <Button
                       type="button"
                       color="red"
-                      variant="outline"
+                      variant="subtle"
                       disabled={disabled}
                       onClick={clearWorkloadEditor}
                     >

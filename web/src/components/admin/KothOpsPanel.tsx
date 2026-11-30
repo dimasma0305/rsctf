@@ -1,6 +1,5 @@
 import {
   ActionIcon,
-  Alert,
   Badge,
   Button,
   Code,
@@ -34,6 +33,7 @@ import { Icon } from '@mdi/react'
 import { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AccessibleModal } from '@Components/AccessibleModal'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import {
   type KothObserverOperationKind,
   type KothObserverOperationOwner,
@@ -135,7 +135,7 @@ const KothClaimInputCell: FC<{ hill: AdminKothHill; onOpen: (hill: AdminKothHill
             })}
           </Text>
         )}
-        <Button size="compact-xs" variant="subtle" onClick={() => onOpen(hill)}>
+        <Button size="xs" variant="subtle" onClick={() => onOpen(hill)}>
           {hill.claimSource === 'Marker' && hill.cycleNumber > 0 && !maintenance
             ? t('admin.button.ad_ops.koth.observer_view', 'View input')
             : hill.apiObserverConfigured
@@ -797,8 +797,7 @@ export const KothOpsPanel: FC<KothOpsPanelProps> = ({
                         {hill.containerGuid && (
                           <Tooltip label={t('admin.tooltip.ad_ops.shell', 'Open a shell in this container')} withArrow>
                             <ActionIcon
-                              size="sm"
-                              variant="subtle"
+                              size="md"
                               color="blue"
                               aria-label={t('admin.tooltip.ad_ops.shell', 'Open a shell in this container')}
                               onClick={() => onShell(hill.containerGuid!, hill.title)}
@@ -841,7 +840,7 @@ export const KothOpsPanel: FC<KothOpsPanelProps> = ({
                   </Table.Td>
                   <Table.Td>
                     <Stack gap={4} align="flex-start">
-                      <Button size="compact-xs" variant="subtle" onClick={() => openReceipts(hill)}>
+                      <Button size="xs" variant="subtle" onClick={() => openReceipts(hill)}>
                         {t('admin.button.ad_ops.koth.receipts', 'Receipts')}
                       </Button>
                       <Tooltip
@@ -856,7 +855,7 @@ export const KothOpsPanel: FC<KothOpsPanelProps> = ({
                         withArrow
                       >
                         <Button
-                          size="compact-xs"
+                          size="xs"
                           color="orange"
                           variant="default"
                           leftSection={<Icon path={mdiRestart} size={0.7} />}
@@ -877,14 +876,14 @@ export const KothOpsPanel: FC<KothOpsPanelProps> = ({
       </ScrollArea>
 
       {hasResetInProgress && (
-        <Alert color="orange" variant="light">
+        <StatusAlert tone="warning" variant="light">
           <Text size="sm">
             {t(
               'admin.content.ad_ops.koth.reset_scoring_note',
               'Checker attribution and scoring remain paused until the replacement container passes readiness. Reset time is void evidence.'
             )}
           </Text>
-        </Alert>
+        </StatusAlert>
       )}
 
       <Stack gap="xs">
@@ -1029,10 +1028,10 @@ export const KothOpsPanel: FC<KothOpsPanelProps> = ({
           </Text>
         ) : (
           <Stack gap="md">
-            <Alert
-              color={observer.claimSource === 'Api' && !observer.configured ? 'red' : 'blue'}
+            <StatusAlert
+              tone={observer.claimSource === 'Api' && !observer.configured ? 'error' : 'info'}
               variant="light"
-              icon={<Icon path={mdiApi} size={0.9} />}
+              iconPath={mdiApi}
             >
               <Text size="sm">
                 {observer.claimSource === 'Api'
@@ -1082,11 +1081,11 @@ export const KothOpsPanel: FC<KothOpsPanelProps> = ({
                   })}
                 </Text>
               )}
-            </Alert>
+            </StatusAlert>
 
             {observer.secret && (
-              <Alert
-                color="orange"
+              <StatusAlert
+                tone="warning"
                 variant="light"
                 title={t(
                   'admin.content.ad_ops.koth.secret_recoverable',
@@ -1117,18 +1116,18 @@ export const KothOpsPanel: FC<KothOpsPanelProps> = ({
                     </CopyButton>
                   </Group>
                 </Stack>
-              </Alert>
+              </StatusAlert>
             )}
 
             {pendingObserverOperation?.challengeId === observer.challengeId && (
-              <Alert color="yellow" variant="light" title={t('common.status.pending', 'Pending operation')}>
+              <StatusAlert tone="warning" variant="light" title={t('common.status.pending', 'Pending operation')}>
                 <Text size="sm">
                   {t(
                     'admin.content.ad_ops.koth.observer_recovery_pending',
                     'This credential change has an ambiguous response. Recover the same operation before starting another change.'
                   )}
                 </Text>
-              </Alert>
+              </StatusAlert>
             )}
 
             {!observer.managedTargetReporting && (

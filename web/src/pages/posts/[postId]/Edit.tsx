@@ -210,7 +210,7 @@ const PostEdit: FC = () => {
                     disabled={disabled}
                     color="red"
                     leftSection={<Icon path={mdiDeleteOutline} size={1} />}
-                    variant="outline"
+                    variant="subtle"
                     onClick={() =>
                       modals.openConfirmModal({
                         title: t('post.button.delete'),

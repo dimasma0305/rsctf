@@ -35,7 +35,10 @@ export function AdPatchActivity({ gameId, challengeId }: { gameId: number; chall
           {t('game.ad.patch.activity_help', 'Successful ZIP deployments appear after one additional round finishes.')}
         </Text>
         <Text size="sm">
-          {t('game.ad.patch.archive_notice', 'For deployed ZIPs, teams in your division can see changes to files selected by the organizer after the event and practice close. The starter can also mark files for sharing changed line ranges. File contents stay private.')}
+          {t(
+            'game.ad.patch.archive_notice',
+            'For deployed ZIPs, teams in your division can see changes to files selected by the organizer after the event and practice close. The starter can also mark files for sharing changed line ranges. File contents stay private.'
+          )}
         </Text>
         {data.length ? (
           <ul>
@@ -48,7 +51,7 @@ export function AdPatchActivity({ gameId, challengeId }: { gameId: number; chall
         ) : (
           <Text size="sm">{t('game.ad.patch.activity_empty', 'No rounds are available yet.')}</Text>
         )}
-        <Button size="compact-xs" variant="subtle" loading={isValidating} onClick={() => void mutate()}>
+        <Button size="xs" variant="subtle" loading={isValidating} onClick={() => void mutate()}>
           {t('game.ad.patch.activity_refresh', 'Refresh activity')}
         </Button>
       </Stack>
