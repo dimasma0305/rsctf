@@ -359,6 +359,8 @@ test('organizer registers a starter and sees the original after the event starts
 })
 
 test('player opens a hosted challenge from the Toolkit and compares a private patch', async ({ page }) => {
+  const reducedMotion = page.viewportSize()?.width === 320
+  if (reducedMotion) await page.emulateMedia({ reducedMotion: 'reduce' })
   const game = createCompetitionFixture()
   const challenge = '/api/game/901/challenges/9001'
   game.challenges[0].type = 'AttackDefense'
@@ -384,7 +386,10 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
     const path = url.pathname.toLowerCase()
     if (!path.startsWith('/api/') && !path.startsWith('/hub')) return route.continue()
     if (path === root + '/patch-unlock') {
-      expect(req.postDataJSON()).toEqual({ flag: 'flag{example}' })
+      const { flag } = req.postDataJSON()
+      if (flag === 'flag{unavailable}') return route.fulfill({ status: 503, json: { title: 'Service unavailable' } })
+      if (flag === 'flag{wrong}') return route.fulfill({ status: 400, json: { title: 'Invalid flag' } })
+      expect(flag).toBe('flag{example}')
       patchUnlocked = true
       return route.fulfill({ status: 204 })
     }
@@ -487,9 +492,36 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
   await expect(flagInput).toHaveAttribute('type', 'text')
   await expect(flagInput).toHaveAttribute('placeholder', /flag/i)
   await expect(panel.getByRole('button', { name: 'Unlock ZIP patching' })).toBeDisabled()
+  await flagInput.fill('flag{unavailable}')
+  const unavailable = page.waitForResponse(response => response.url().endsWith('/patch-unlock') && response.status() === 503)
+  await flagInput.press('Enter')
+  await unavailable
+  await expect(flagInput).toBeEnabled()
+  await expect(page.locator('[data-flag-verdict]')).toHaveCount(0)
+
+  await flagInput.fill('flag{wrong}')
+  await flagInput.press('Enter')
+  const denied = page.getByRole('dialog', { name: 'Flag Denied' })
+  await expect(denied.getByText('Enter a valid recent flag recovered from your own service.')).toBeVisible()
+  const retry = denied.getByRole('button', { name: 'Try again' })
+  await expect(retry).toBeFocused()
+  await retry.press('Escape')
+  await expect(denied).toHaveCount(0)
+  await expect(flagInput).toBeFocused()
+  await expect(flagInput).toHaveValue('flag{wrong}')
+
   await flagInput.fill('flag{example}')
   await flagInput.press('Enter')
-  await expect(panel.getByLabel('Preview a patch ZIP')).toBeVisible()
+  const accepted = page.getByRole('dialog', { name: 'Flag Accepted' })
+  await expect(accepted.getByText('ZIP patching is unlocked for your team.')).toBeVisible()
+  await expect(accepted.getByText('Challenge value')).toHaveCount(0)
+  const sparks = accepted.locator('[data-flag-verdict] i')
+  await expect(sparks).toHaveCount(12)
+  expect(await sparks.first().evaluate(el => getComputedStyle(el).animationName !== 'none')).toBe(!reducedMotion)
+  await accepted.getByRole('button', { name: 'Continue to ZIP patching' }).click()
+  const upload = panel.getByLabel('Preview a patch ZIP')
+  await expect(upload).toBeVisible()
+  await expect(upload).toBeFocused()
   const activity = panel.getByText('Patch activity across teams', { exact: true })
   await activity.click()
   await expect(panel.getByText('No rounds are available yet.')).toBeVisible()

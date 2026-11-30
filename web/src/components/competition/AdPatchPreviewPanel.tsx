@@ -1,18 +1,32 @@
 import { Button, FileInput, Group, NativeSelect, Stack, Text } from '@mantine/core'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import api, { type AdPatchPreview } from '@Api'
 import { FlagInput } from '@Components/FlagInput'
 import { useChallengePolling } from '@Hooks/useChallengePolling'
 import { downloadBlob } from '@Utils/ApiHelper'
 import { assertJsonResponse } from '@Utils/ChallengePolling'
+import { type FlagVerdictKind } from '@Utils/FlagVerdict'
 import { httpErrorStatus } from '@Utils/ProfileRetry'
 import { showErrorMsg } from '@Utils/Shared'
 import { AdPatchHistory } from './AdPatchHistory'
 import { AdPatchActivity } from './AdPatchActivity'
 import { AdPatchChangeList } from './AdPatchChangeList'
 
-export function AdPatchPreviewPanel({ gameId, challengeId, serviceId }: { gameId: number; challengeId: number; serviceId: number }) {
+export interface PatchUnlockResult {
+  kind: FlagVerdictKind
+  focusTarget: () => HTMLInputElement | HTMLButtonElement | null
+}
+
+interface AdPatchPreviewPanelProps {
+  gameId: number
+  challengeId: number
+  serviceId: number
+  onUnlockResult?: (result: PatchUnlockResult) => void
+  focusAfterUnlock?: FlagVerdictKind
+}
+
+export function AdPatchPreviewPanel({ gameId, challengeId, serviceId, onUnlockResult, focusAfterUnlock }: AdPatchPreviewPanelProps) {
   const { t } = useTranslation()
   const request = useCallback(async (signal: AbortSignal) =>
     assertJsonResponse(await api.game.getAdPatchPreviewInfo(gameId, challengeId, { signal })), [gameId, challengeId])
@@ -28,8 +42,41 @@ export function AdPatchPreviewPanel({ gameId, challengeId, serviceId }: { gameId
   const [downloading, setDownloading] = useState(false)
   const [flag, setFlag] = useState('')
   const [unlocking, setUnlocking] = useState(false)
+  const flagInputRef = useRef<HTMLInputElement>(null)
+  const uploadInputRef = useRef<HTMLButtonElement>(null)
   const pending = useRef<AbortController | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
+
+  const submitUnlock = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const proof = flag.trim()
+    if (!proof || pending.current) return
+    const controller = new AbortController()
+    pending.current = controller
+    setUnlocking(true)
+    try {
+      await api.game.unlockAdPatch(gameId, challengeId, proof, { signal: controller.signal })
+    } catch (cause) {
+      if (controller.signal.aborted) return
+      if (httpErrorStatus(cause) === 400 && onUnlockResult) {
+        onUnlockResult({ kind: 'wrong', focusTarget: () => flagInputRef.current })
+      } else {
+        showErrorMsg(cause, t)
+      }
+      return
+    } finally {
+      pending.current = null
+      if (!controller.signal.aborted) setUnlocking(false)
+    }
+    if (controller.signal.aborted) return
+    setFlag('')
+    onUnlockResult?.({ kind: 'success', focusTarget: () => uploadInputRef.current })
+    // The unlock response already committed the change. Refresh the rest of
+    // the access record while the result is shown.
+    void mutate(access => access && { ...access, patchUnlocked: true }).catch(cause => {
+      if (!controller.signal.aborted) showErrorMsg(cause, t)
+    })
+  }
 
   if (error) {
     const status = httpErrorStatus(error)
@@ -47,23 +94,10 @@ export function AdPatchPreviewPanel({ gameId, challengeId, serviceId }: { gameId
     return (
       <Stack gap="xs" data-ad-patch-preview>
         <Text size="sm">{t('game.ad.patch.locked', 'Recover a recent flag from your own service and submit it to unlock ZIP patching for your team.')}</Text>
-        <form onSubmit={async event => {
-          event.preventDefault()
-          const proof = flag.trim()
-          if (!proof || unlocking) return
-          setUnlocking(true)
-          try {
-            await api.game.unlockAdPatch(gameId, challengeId, proof)
-            setFlag('')
-            await mutate()
-          } catch (cause) {
-            showErrorMsg(cause, t)
-          } finally {
-            setUnlocking(false)
-          }
-        }}>
+        <form onSubmit={submitUnlock}>
           <Stack gap="xs" align="flex-start">
-            <FlagInput w="100%" challengeId={challengeId} maxLength={128} value={flag} disabled={unlocking}
+            <FlagInput ref={flagInputRef} w="100%" challengeId={challengeId} maxLength={128} value={flag} disabled={unlocking}
+              data-autofocus={(focusAfterUnlock === 'wrong' && !unlocking) || undefined}
               onChange={event => setFlag(event.currentTarget.value)} />
             <Button type="submit" disabled={!flag.trim()} loading={unlocking}>
               {t('game.ad.patch.unlock', 'Unlock ZIP patching')}
@@ -96,6 +130,8 @@ export function AdPatchPreviewPanel({ gameId, challengeId, serviceId }: { gameId
   return (
     <Stack gap="xs" data-ad-patch-preview>
       <FileInput
+        ref={uploadInputRef}
+        data-autofocus={focusAfterUnlock === 'success' || undefined}
         label={t('game.ad.patch.label', 'Preview a patch ZIP')}
         accept=".zip,application/zip" clearable disabled={busy || saving} value={file}
         clearButtonProps={{ 'aria-label': t('game.ad.patch.clear', 'Clear selected patch ZIP') }}

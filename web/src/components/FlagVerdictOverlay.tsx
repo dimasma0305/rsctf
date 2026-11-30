@@ -52,6 +52,7 @@ export const FlagVerdictOverlay: FC<FlagVerdictOverlayProps> = ({ verdict, chall
   const { t, i18n } = useTranslation()
   const actionRef = useRef<HTMLButtonElement>(null)
   const success = verdict.kind === 'success'
+  const patchUnlock = verdict.context === 'patch-unlock'
   const titleStart = t(
     success ? 'challenge.verdict.success.title_start' : 'challenge.verdict.wrong.title_start',
     'Flag'
@@ -60,11 +61,17 @@ export const FlagVerdictOverlay: FC<FlagVerdictOverlayProps> = ({ verdict, chall
     success ? 'challenge.verdict.success.title_accent' : 'challenge.verdict.wrong.title_accent',
     success ? 'Accepted' : 'Denied'
   )
-  const description = success
-    ? t('challenge.verdict.success.description', 'Flag verified. Nicely done.', { challenge: challengeTitle })
-    : t('challenge.verdict.wrong.description', 'That flag did not match. Check your answer and try again.')
+  const description = patchUnlock
+    ? success
+      ? t('game.ad.patch.flag_accepted', 'ZIP patching is unlocked for your team.')
+      : t('game.ad.patch.flag_denied', 'Enter a valid recent flag recovered from your own service.')
+    : success
+      ? t('challenge.verdict.success.description', 'Flag verified. Nicely done.', { challenge: challengeTitle })
+      : t('challenge.verdict.wrong.description', 'That flag did not match. Check your answer and try again.')
   const actionLabel = success
-    ? t('challenge.verdict.success.continue', 'Back to challenge')
+    ? patchUnlock
+      ? t('game.ad.patch.continue_to_zip', 'Continue to ZIP patching')
+      : t('challenge.verdict.success.continue', 'Back to challenge')
     : t('challenge.verdict.wrong.retry', 'Try again')
   const formattedScore =
     score !== undefined && Number.isFinite(score) ? new Intl.NumberFormat(i18n.language).format(score) : null
@@ -125,7 +132,7 @@ export const FlagVerdictOverlay: FC<FlagVerdictOverlayProps> = ({ verdict, chall
         <p className={classes.challenge}>{challengeTitle}</p>
         <p className={classes.description}>{description}</p>
 
-        {success && formattedScore !== null && (
+        {success && !patchUnlock && formattedScore !== null && (
           <div className={classes.reward}>
             <span>{t('challenge.verdict.success.value', 'Challenge value')}</span>
             <strong>
