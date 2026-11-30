@@ -4387,7 +4387,7 @@ dependencies = [
 
 [[package]]
 name = "rsctf"
-version = "0.1.190"
+version = "0.1.191"
 dependencies = [
  "aes-gcm",
  "aho-corasick",
