@@ -346,9 +346,12 @@ try {
           route.path === "/games/901/scoreboard" &&
           viewportCatalog[view].width >= 1024
         ) {
-          // The bonus legend is a representative Mantine tooltip; hover only.
+          // Bonus labels are visible at rest. Hover a solve to inspect its details.
+          const legend = await evaluate("document.querySelector('#main-content').innerText.toLowerCase()");
+          for (const label of ["first blood", "second blood", "third blood"]) assert.ok(legend.includes(label), label);
+          assert.ok(!legend.includes("+0%"), "zero bonuses stay hidden");
           const point = await evaluate(
-            `(() => {const e=[...document.querySelectorAll('#main-content p')].find(e=>e.textContent.trim()==='+0%');if(!e)throw new Error('Missing bonus tooltip fixture');e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`,
+            `(() => {const e=document.querySelector('#main-content tbody td .mantine-Center-root');if(!e)throw new Error('Missing solved challenge fixture');e.scrollIntoView({block:'center',inline:'center'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`,
           );
           await pause(100);
           const opening = evaluate("__surfaceProbe(()=>{})");
@@ -356,7 +359,7 @@ try {
             type: "mouseMoved",
             ...point,
           });
-          await record("bonus-tooltip-open", await opening, {
+          await record("solve-tooltip-open", await opening, {
             popup: true,
             entranceFromFirstPaint: true,
           });
@@ -366,7 +369,7 @@ try {
             x: 0,
             y: 0,
           });
-          await record("bonus-tooltip-close", await closing, { closing: true });
+          await record("solve-tooltip-close", await closing, { closing: true });
         }
       } catch (e) {
         active.failures.push(String(e));
