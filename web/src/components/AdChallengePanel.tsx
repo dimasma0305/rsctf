@@ -660,7 +660,9 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
 
       {/* SSH-jump reaches the RSCTF-hosted container; for self-hosted (BYOC) there
           is none (the team's service is on their own machine), so hide the hint. */}
-      {!isSelfHosted && renderSshHint()}
+      {!isSelfHosted && (service.zipPatchEnabled ? (
+        <Text size="xs" c="dimmed">{t('game.ad.patch.ssh_disabled', 'SSH is disabled for this challenge. Use ZIP patches to edit your service.')}</Text>
+      ) : renderSshHint())}
       {active && !isSelfHosted && !stateFailure && <ByocSourceHistory hostedSsh gameId={gameId} challengeId={challengeId} />}
 
       {active && !isSelfHosted && !stateFailure && (

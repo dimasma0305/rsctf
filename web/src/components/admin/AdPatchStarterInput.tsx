@@ -101,6 +101,7 @@ export function AdPatchStarterInput({ gameId, challengeId, started, disabled }: 
       {data && (
         <Stack gap="xs">
           <Switch label={t('admin.ad.patch_starter.zip_patch', 'Allow ZIP patches')}
+            description={t('admin.ad.patch_starter.zip_patch_ssh', 'Disables player SSH access for this challenge.')}
             checked={data.zipPatchEnabled} disabled={disabled || saving || changingAccess || !!error}
             onChange={event => void changeAccess('zipPatchEnabled', event.currentTarget.checked)} />
           <Switch label={t('admin.ad.patch_starter.allow_download', 'Allow Starter ZIP downloads')}

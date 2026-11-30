@@ -35,9 +35,11 @@ ad:
   allowStarterDownload: false
 ```
 
-These switches are independent. `zipPatch` allows teams to preview, save, build,
-and deploy ZIP revisions. `allowStarterDownload` lets eligible teams download
-the original source or a recovery ZIP with their SSH edits during the game.
+With `zipPatch` enabled, teams can preview, save, build, and deploy ZIP
+revisions. The SSH bastion denies player connections for that challenge and
+closes open shells on its next authorization check.
+`allowStarterDownload` independently lets eligible teams download the original
+source or a recovery ZIP with their SSH edits during the game.
 Both switches default to off for a new repository challenge. Set either to
 `true` to have RSCTF archive the committed `src/` tree, with `src/Dockerfile` at
 the ZIP root. The source must fit in 64 MiB before compression. Keep
@@ -61,7 +63,8 @@ applied and whether Toolkit SSH requires additional setup.
 
 ![BYOC challenge editor showing team-hosted patching and SSH access](/screenshots/admin-team-patching-byoc.png)
 
-To register files that teams edit over SSH, include `.rsctf-ssh.json` at the
+For an SSH challenge, keep **Allow ZIP patches** off. To register files that
+teams edit over SSH, include `.rsctf-ssh.json` at the
 root of the organizer's starter ZIP before kickoff. List each source file
 beside its location in the running container. For example, a Dockerfile that
 copies `src/exercise.py` to `/app/exercise.py` uses this entry:

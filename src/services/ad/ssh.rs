@@ -1,11 +1,5 @@
-//! In-process A&D SSH bastion (russh). A player runs the copy-paste command the
-//! A&D panel shows — `ssh <challengeId>@<host> -p <port>` — and the bastion:
-//!   1. authenticates them by the SSH key they registered in the Toolkit
-//!      (`AdSshKeys`, matched on SHA256 fingerprint), and
-//!   2. `docker exec`s an interactive shell straight into THAT team's container
-//!      for the challenge in the username.
-//!
-//! The bastion selects the team's local, worker, or BYOC terminal.
+//! A&D SSH bastion. A Toolkit key and a challenge ID authenticate access to
+//! the team's local, worker, or BYOC terminal.
 
 use std::pin::Pin;
 use std::sync::Arc;
@@ -343,7 +337,8 @@ async fn load_host_key(st: &SharedState) -> PrivateKey {
 /// Re-resolve every mutable grant behind a team-shared SSH key. This is used at
 /// authentication, before opening a shell, and periodically while it is open so
 /// deleting a key, rejecting a participation, banning a member, ending a game, or
-/// disabling a challenge revokes access without waiting for the TCP session to end.
+/// disabling a challenge or enabling ZIP patches revokes access without waiting
+/// for the TCP session to end.
 #[derive(sqlx::FromRow)]
 struct SshAccess {
     game_id: i32,
@@ -372,6 +367,10 @@ const SSH_ACCESS_SQL: &str = concat!(
           AND challenge.is_enabled = TRUE
           AND challenge.deletion_pending = FALSE
           AND challenge.review_status = $8
+          AND (challenge.ad_self_hosted OR NOT EXISTS (
+              SELECT 1 FROM "AdPatchStarters" starter
+               WHERE starter.challenge_id = challenge.id AND starter.zip_patch_enabled
+          ))
         LIMIT 1"#
 );
 
@@ -952,6 +951,7 @@ mod tests {
             "account.id IS NULL OR account.role = $6",
             "challenge.deletion_pending = FALSE",
             "challenge.review_status = $8",
+            "starter.challenge_id = challenge.id AND starter.zip_patch_enabled",
         ] {
             assert!(SSH_ACCESS_SQL.contains(gate), "SSH lease lost gate: {gate}");
         }

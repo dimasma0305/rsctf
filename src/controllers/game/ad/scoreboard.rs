@@ -91,6 +91,7 @@ pub struct AdTeamServiceStateModel {
     pub last_reset_at: Option<DateTime<Utc>>,
     pub can_reset: bool,
     pub previous_image_available: bool,
+    pub zip_patch_enabled: bool,
     pub reset_cooldown_seconds_remaining: Option<i64>,
     pub snapshot_available: bool,
     pub self_hosted: Option<bool>,
@@ -637,6 +638,7 @@ pub async fn state(
                 // the reset button (RSCTF State reduction 1388: `&& !AdSelfHosted`).
                 can_reset: !archived && allow_self_reset && cooldown_remaining == 0 && !self_hosted,
                 previous_image_available: !archived && !self_hosted && s.previous_image_available,
+                zip_patch_enabled: s.zip_patch_enabled,
                 reset_cooldown_seconds_remaining: (!archived && cooldown_remaining > 0)
                     .then_some(cooldown_remaining),
                 snapshot_available,

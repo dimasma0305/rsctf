@@ -447,12 +447,12 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
     if (path === '/api/game/901/ad/state') return route.fulfill({ json: {
       currentRound: 1, epochTicks: 12, flagsReady: true, flagDeliveryFailures: 0, scoringPaused: false,
       services: [
-        { adTeamServiceId: 91, challengeId: 9001, deliveryState: 'Managed', canReset: false, snapshotAvailable: false },
+        { adTeamServiceId: 91, challengeId: 9001, deliveryState: 'Managed', canReset: false, snapshotAvailable: false, zipPatchEnabled: true },
         { adTeamServiceId: 93, challengeId: game.challenges[1].id, selfHosted: true, deliveryState: 'ByocHealthy' },
         { adTeamServiceId: 92, challengeId: 98765, challengeTitle: 'Hidden service', deliveryState: 'Managed' },
       ],
     } })
-    if (path === '/api/game/901/ad/ssh/key') return route.fulfill({ json: { exists: false } })
+    if (path === '/api/game/901/ad/ssh/key') return route.fulfill({ json: { exists: true, jumpHost: '127.0.0.1:22022' } })
     const result = game.fixture(url.pathname + url.search, req.method())
     return route.fulfill({ status: result.status ?? 200, json: result.body ?? null })
   })
@@ -466,6 +466,8 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
   await expect(page).toHaveURL(/#9001-/)
   const panel = page.locator('[data-ad-patch-preview]')
   await expect(panel).toBeVisible()
+  await expect(page.getByText('SSH is disabled for this challenge. Use ZIP patches to edit your service.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Copy ssh command' })).toHaveCount(0)
   await expect(panel.getByRole('button', { name: 'Download starter ZIP' })).toHaveCount(0)
   allowStarterDownload = true
   await page.reload()

@@ -106,6 +106,7 @@ fn ad_state_wire_distinguishes_managed_and_connected_byoc_services() {
             last_reset_at: Some(reset_at),
             can_reset: !self_hosted,
             previous_image_available: false,
+            zip_patch_enabled: id == 1,
             reset_cooldown_seconds_remaining: None,
             snapshot_available: !self_hosted,
             self_hosted: Some(self_hosted),
@@ -136,6 +137,7 @@ fn ad_state_wire_distinguishes_managed_and_connected_byoc_services() {
     assert_eq!(managed["deliveryState"], "Managed");
     assert_eq!(managed["canReset"], true);
     assert_eq!(managed["snapshotAvailable"], true);
+    assert_eq!(managed["zipPatchEnabled"], true);
     let byoc = &value["services"][1];
     assert_eq!(byoc["selfHosted"], true);
     assert_eq!(byoc["deliveryState"], "ByocHealthy");
@@ -145,6 +147,7 @@ fn ad_state_wire_distinguishes_managed_and_connected_byoc_services() {
     assert_eq!(byoc["lastResetAt"], 1_777_000_000_123_i64);
     assert_eq!(byoc["canReset"], false);
     assert_eq!(byoc["snapshotAvailable"], false);
+    assert_eq!(byoc["zipPatchEnabled"], false);
     let connecting = &value["services"][2];
     assert_eq!(connecting["selfHosted"], true);
     assert_eq!(connecting["deliveryState"], "ByocConnecting");
