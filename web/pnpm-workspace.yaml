@@ -19,6 +19,8 @@ allowBuilds:
   esbuild: true
 
 overrides:
+  "@microsoft/signalr>ws": "7.5.14"
+  "happy-dom>ws": "8.23.0"
   canvas: "npm:dry-uninstall"
   # Pages 0.33.3 only calls micromatch.isMatch, which delegates to picomatch.
   # Use that API directly to remove unpatched braces (GHSA-vfj7-8cjw-p6xm).
@@ -50,7 +52,9 @@ overrides:
 minimumReleaseAgeExclude:
   # Exact security hotfixes may bypass the seven-day cooldown; every unrelated
   # newly published version must still age normally.
-  - react-router@8.3.0
+  - react-router@8.5.1
+  - ws@7.5.14
+  - ws@8.23.0
   - axios@1.20.0
   - brace-expansion@5.0.12
   - postcss@8.5.23
