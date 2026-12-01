@@ -109,6 +109,7 @@ async fn set_access(
         challenge_id,
         access.zip_patch_enabled,
         access.allow_starter_download,
+        None,
     )
     .await?;
     let starter = current_starter(&mut tx, challenge_id)

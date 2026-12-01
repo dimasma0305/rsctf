@@ -161,6 +161,8 @@ pub struct AdSection {
     pub zip_patch: Option<bool>,
     #[serde(rename = "allowStarterDownload")]
     pub allow_starter_download: Option<bool>,
+    #[serde(rename = "starterDownloadAfterUnlock")]
+    pub starter_download_after_unlock: Option<bool>,
     #[serde(rename = "starterZip")]
     pub(super) legacy_starter_zip: Option<String>,
 }
@@ -174,7 +176,9 @@ impl AdSection {
     }
 
     pub(super) fn configures_zip_access(&self) -> bool {
-        self.zip_patch_requested().is_some() || self.allow_starter_download.is_some()
+        self.zip_patch_requested().is_some()
+            || self.allow_starter_download.is_some()
+            || self.starter_download_after_unlock.is_some()
     }
 }
 

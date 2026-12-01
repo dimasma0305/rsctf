@@ -33,6 +33,7 @@ ad:
   selfHosted: false
   zipPatch: true
   allowStarterDownload: false
+  starterDownloadAfterUnlock: true
 ```
 
 With `zipPatch` enabled, each team unlocks ZIP patching by submitting a recent
@@ -42,7 +43,11 @@ so teams can recover its flag through the challenge. The player panel displays
 the defense flag after the unlock. SSH is disabled for this challenge.
 `allowStarterDownload` independently lets eligible teams download the original
 source or a recovery ZIP with their SSH edits during the game.
-Both switches default to off for a new repository challenge. Set either to
+`starterDownloadAfterUnlock` requires ZIP patching and a successful unlock
+for the requesting team's own hosted service before serving the original ZIP.
+It takes precedence over `allowStarterDownload`. By itself it grants no SSH
+recovery downloads. All three options default to off for new repository
+challenges. Set any option to
 `true` to have RSCTF archive the committed `src/` tree, with `src/Dockerfile` at
 the ZIP root. The source must fit in 64 MiB before compression. Keep
 organizer-only material outside `src/` when allowing downloads.

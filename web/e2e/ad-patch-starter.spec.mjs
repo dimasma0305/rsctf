@@ -377,7 +377,7 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
   let publishedRounds = []
   let staged = false
   let deployed = false
-  let allowStarterDownload = false
+  let legacyDownload = false
   let patchUnlocked = false
   await page.route('**/*', async route => {
     const req = route.request()
@@ -394,13 +394,14 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
       return route.fulfill({ status: 204 })
     }
     if (path === root + '/patch-activity') return route.fulfill({ json: publishedRounds })
+    if (path === root + '/patch-starter' && !(legacyDownload || patchUnlocked)) return route.fulfill({ status: 404 })
     if (path === root + '/patch-starter') return route.fulfill({
       headers: { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="starter.zip"' },
       body: starter,
     })
     if (path === root + '/patch-preview') {
       if (req.method() === 'GET') return route.fulfill({
-        json: { treeId: 'a'.repeat(64), archiveBytes: starter.length, zipPatchEnabled: true, allowStarterDownload, patchUnlocked },
+        json: { treeId: 'a'.repeat(64), archiveBytes: starter.length, zipPatchEnabled: true, allowStarterDownload: legacyDownload || patchUnlocked, patchUnlocked },
       })
       writes.push(req.postDataBuffer())
       const base = url.searchParams.get('base')
@@ -480,10 +481,15 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
   await expect(page.getByText('SSH is disabled for this challenge. Use ZIP patches to edit your service.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Copy ssh command' })).toHaveCount(0)
   await expect(panel.getByRole('button', { name: 'Download starter ZIP' })).toHaveCount(0)
-  allowStarterDownload = true
+  legacyDownload = true
   await page.reload()
   await expect(panel.getByRole('button', { name: 'Download starter ZIP' })).toBeVisible()
+  legacyDownload = false
+  await page.reload()
+  await expect(panel.getByRole('button', { name: 'Unlock ZIP patching' })).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Download starter ZIP' })).toHaveCount(0)
   await expect(panel.getByLabel('Preview a patch ZIP')).toHaveCount(0)
+  await panel.screenshot({ path: test.info().outputPath('patch-locked.png') })
   await page.addScriptTag({ path: resolve(repositoryRoot, 'web/node_modules/axe-core/axe.min.js') })
   expect(await panel.evaluate(async el => (await window.axe.run(el, {
     runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] },
@@ -522,6 +528,9 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
   const upload = panel.getByLabel('Preview a patch ZIP')
   await expect(upload).toBeVisible()
   await expect(upload).toBeFocused()
+  await expect(upload).toHaveText('Choose patch ZIP')
+  await expect(panel.getByRole('button', { name: 'Download starter ZIP' })).toBeVisible()
+  await panel.screenshot({ path: test.info().outputPath('patch-unlocked.png') })
   const activity = panel.getByText('Patch activity across teams', { exact: true })
   await activity.click()
   await expect(panel.getByText('No rounds are available yet.')).toBeVisible()
@@ -544,6 +553,8 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
   expect(revisions).toHaveLength(0)
   await panel.getByRole('button', { name: 'Save private revision' }).click()
   await expect(panel.getByText('Revision 1 saved. Your service keeps running.')).toBeVisible()
+  expect(deployed).toBe(false)
+  expect(buildAttempt).toBeNull()
   await panel.getByText('Team revision history').click()
   await expect(panel.getByText('111111111111')).toBeVisible()
   await panel.getByRole('button', { name: 'Changes in revision 1' }).click()

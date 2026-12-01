@@ -108,6 +108,7 @@ async fn fixture() -> Fixture {
         crate::migrations::m0380_ad_shared_patch_changes::UP_SQL,
         crate::migrations::m0385_ad_zip_access::ACCESS_SQL,
         crate::migrations::m0386_ad_patch_unlocks::ACCESS_SQL,
+        crate::migrations::m0387_starter_download_after_unlock::UP_SQL,
     ] {
         sqlx::raw_sql(migration).execute(&db.pool).await.unwrap();
     }

@@ -136,6 +136,11 @@ struct AdOut {
         skip_serializing_if = "Option::is_none"
     )]
     allow_starter_download: Option<bool>,
+    #[serde(
+        rename = "starterDownloadAfterUnlock",
+        skip_serializing_if = "Option::is_none"
+    )]
+    starter_download_after_unlock: Option<bool>,
 }
 
 /// Minimal durable challenge snapshot needed to regenerate repository YAML.
@@ -350,6 +355,8 @@ fn serialize_challenge_inner(
             self_hosted: ch.ad_self_hosted.then_some(true),
             zip_patch: zip_access.and_then(super::AdSection::zip_patch_requested),
             allow_starter_download: zip_access.and_then(|ad| ad.allow_starter_download),
+            starter_download_after_unlock: zip_access
+                .and_then(|ad| ad.starter_download_after_unlock),
         };
         // Skip the block entirely when nothing differs from the defaults.
         if ad.checker_image.is_some()
@@ -359,6 +366,7 @@ fn serialize_challenge_inner(
             || ad.self_hosted.is_some()
             || ad.zip_patch.is_some()
             || ad.allow_starter_download.is_some()
+            || ad.starter_download_after_unlock.is_some()
         {
             out.ad = Some(ad);
         }
@@ -654,7 +662,7 @@ mod tests {
     #[test]
     fn source_round_trip_preserves_zip_access_for_hosted_ad_only() {
         let mut challenge = challenge(ChallengeType::AttackDefense);
-        let source = "name: original\nad:\n  zipPatch: true\n  allowStarterDownload: false\n";
+        let source = "name: original\nad:\n  zipPatch: true\n  allowStarterDownload: false\n  starterDownloadAfterUnlock: true\n";
         let yaml = serialize_challenge_snapshot_preserving_source(
             &ChallengePushSnapshot::from(&challenge),
             &[],
@@ -664,6 +672,7 @@ mod tests {
         let ad = parse(&yaml).ad.unwrap();
         assert_eq!(ad.zip_patch, Some(true));
         assert_eq!(ad.allow_starter_download, Some(false));
+        assert_eq!(ad.starter_download_after_unlock, Some(true));
         challenge.ad_self_hosted = true;
         let yaml = serialize_challenge_snapshot_preserving_source(
             &ChallengePushSnapshot::from(&challenge),
@@ -673,6 +682,7 @@ mod tests {
         .unwrap();
         let ad = parse(&yaml).ad.unwrap();
         assert!(ad.zip_patch.is_none() && ad.allow_starter_download.is_none());
+        assert!(ad.starter_download_after_unlock.is_none());
     }
 
     #[test]

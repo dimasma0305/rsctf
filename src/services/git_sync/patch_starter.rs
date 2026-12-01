@@ -26,10 +26,13 @@ pub(super) async fn prepare(
     };
     if challenge_type != ChallengeType::AttackDefense || section.self_hosted == Some(true) {
         return Err(AppError::bad_request(
-            "ad.zipPatch and ad.allowStarterDownload apply only to platform-hosted AttackDefense",
+            "Starter ZIP access settings apply only to platform-hosted AttackDefense",
         ));
     }
-    if section.zip_patch_requested() == Some(true) || section.allow_starter_download == Some(true) {
+    if section.zip_patch_requested() == Some(true)
+        || section.allow_starter_download == Some(true)
+        || section.starter_download_after_unlock == Some(true)
+    {
         return pack_source(package).await.map(Some);
     }
     Ok(None)

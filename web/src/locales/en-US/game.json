@@ -1,6 +1,7 @@
 {
   "ad": {
     "patch": {
+      "choose_zip": "Choose patch ZIP",
       "archive": "Deployed patches",
       "archive_help": "Changes from the starter for files selected by the organizer.",
       "archive_revision": "{{team}} · Revision {{revision}}",

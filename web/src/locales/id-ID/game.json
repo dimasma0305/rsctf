@@ -1,6 +1,7 @@
 {
   "ad": {
     "patch": {
+      "choose_zip": "Pilih ZIP patch",
       "archive": "Patch yang diterapkan",
       "archive_help": "Perubahan dari starter untuk file yang dipilih penyelenggara.",
       "archive_revision": "{{team}} · Revisi {{revision}}",

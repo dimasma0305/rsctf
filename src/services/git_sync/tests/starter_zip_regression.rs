@@ -78,6 +78,21 @@ async fn repository_registers_starter_from_src_and_pins_initial_image() {
     assert_eq!(access().await.unwrap(), (true, false));
     tokio::fs::write(
         &manifest,
+        "name: Hosted starter fixture\ntype: AttackDefense\ncontainer:\n  exposePort: 8080\nad:\n  zipPatch: true\n  starterDownloadAfterUnlock: true\n",
+    )
+    .await.unwrap();
+    assert_eq!(import().await.unwrap().challenge_id, first.challenge_id);
+    let gated = sqlx::query_scalar::<_, bool>(
+        r#"SELECT starter_download_after_unlock FROM "AdPatchStarters" WHERE challenge_id=$1"#,
+    )
+    .bind(first.challenge_id)
+    .fetch_one(state.pg())
+    .await
+    .unwrap();
+    assert!(gated);
+    assert_eq!(read_starter().await.unwrap().0, initial);
+    tokio::fs::write(
+        &manifest,
         "name: Hosted starter fixture\ntype: AttackDefense\ncontainer:\n  exposePort: 8080\nad:\n  zipPatch: false\n  allowStarterDownload: true\n",
     )
     .await

@@ -155,6 +155,7 @@ export function AdPatchPreviewPanel({ gameId, challengeId, serviceId, onUnlockRe
         ref={uploadInputRef}
         data-autofocus={focusAfterUnlock === 'success' || undefined}
         label={t('game.ad.patch.label', 'Preview a patch ZIP')}
+        placeholder={t('game.ad.patch.choose_zip', 'Choose patch ZIP')}
         accept=".zip,application/zip"
         clearable
         disabled={busy || saving}

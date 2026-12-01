@@ -17,11 +17,15 @@ async fn submit(router: &Router, user: &CurrentUser, flag: &str) -> StatusCode {
 #[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
 async fn zip_patch_unlock_requires_a_recent_unexposed_flag_for_own_service() {
     let Fixture {
-        db, state, user, ..
+        db,
+        state,
+        user,
+        source,
     } = fixture().await;
     let router = super::super::super::web_router().with_state(state);
     sqlx::raw_sql(r#"
         DELETE FROM "AdPatchUnlocks";
+        UPDATE "AdPatchStarters" SET starter_download_after_unlock=true WHERE challenge_id=10;
         ALTER TABLE "Games" ADD COLUMN ad_flag_lifetime_ticks INTEGER DEFAULT 3;
         CREATE TABLE "AdRounds" (id INTEGER PRIMARY KEY, game_id INTEGER, number INTEGER, start_time_utc TIMESTAMPTZ, finalized BOOLEAN);
         CREATE TABLE "AdFlags" (round_id INTEGER, team_service_id INTEGER, flag TEXT);
@@ -78,6 +82,20 @@ async fn zip_patch_unlock_requires_a_recent_unexposed_flag_for_own_service() {
     let info: serde_json::Value =
         serde_json::from_slice(&to_bytes(info.into_body(), 4096).await.unwrap()).unwrap();
     assert_eq!(info["patchUnlocked"], false);
+    assert_eq!(info["allowStarterDownload"], false);
+    assert_eq!(
+        request(
+            &router,
+            "GET",
+            10,
+            "patch-starter",
+            Some(&user),
+            Body::empty()
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
     for (route, body) in [
         ("patch-preview", Body::from(zip(true))),
         ("patch-revisions", Body::from(zip(true))),
@@ -139,6 +157,96 @@ async fn zip_patch_unlock_requires_a_recent_unexposed_flag_for_own_service() {
     let info: serde_json::Value =
         serde_json::from_slice(&to_bytes(info.into_body(), 4096).await.unwrap()).unwrap();
     assert_eq!(info["patchUnlocked"], true);
+    assert_eq!(info["allowStarterDownload"], true);
+    let download = request(
+        &router,
+        "GET",
+        10,
+        "patch-starter",
+        Some(&user),
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(download.status(), StatusCode::OK);
+    assert_eq!(
+        to_bytes(download.into_body(), 8192).await.unwrap().as_ref(),
+        source.as_slice()
+    );
+
+    let other = CurrentUser {
+        id: Uuid::new_v4(),
+        name: "other".into(),
+        role: user.role,
+        security_stamp: "other-stamp".into(),
+    };
+    for sql in [
+        r#"INSERT INTO "Teams" (id,captain_id) VALUES (5,$1)"#,
+        r#"INSERT INTO "AspNetUsers" VALUES ($1,1,true,'other-stamp')"#,
+        r#"INSERT INTO "UserParticipations" VALUES ($1,1,5,6)"#,
+        r#"INSERT INTO "IdentityObservations" VALUES ($1,1,5,6,now())"#,
+    ] {
+        sqlx::query(sql)
+            .bind(other.id)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+    }
+    let other_info = request(
+        &router,
+        "GET",
+        10,
+        "patch-preview",
+        Some(&other),
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(other_info.status(), StatusCode::OK);
+    let other_info: serde_json::Value =
+        serde_json::from_slice(&to_bytes(other_info.into_body(), 4096).await.unwrap()).unwrap();
+    assert_eq!(other_info["zipPatchEnabled"], true);
+    assert_eq!(other_info["patchUnlocked"], false);
+    assert_eq!(other_info["allowStarterDownload"], false);
+    for resource in ["patch-starter", "patch-starter?service=20"] {
+        assert_eq!(
+            request(&router, "GET", 10, resource, Some(&other), Body::empty())
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+    assert_eq!(
+        request(
+            &router,
+            "POST",
+            10,
+            "patch-preview",
+            Some(&other),
+            Body::from(zip(true))
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    // A legacy opt-in must not defeat the conditional policy.
+    sqlx::query(
+        r#"UPDATE "AdPatchStarters" SET allow_starter_download=true WHERE challenge_id=10"#,
+    )
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        request(
+            &router,
+            "GET",
+            10,
+            "patch-starter",
+            Some(&other),
+            Body::empty()
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
     let unlocked: Vec<i32> = sqlx::query_scalar(r#"SELECT service_id FROM "AdPatchUnlocks""#)
         .fetch_all(&db.pool)
         .await

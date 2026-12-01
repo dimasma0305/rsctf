@@ -39,7 +39,7 @@ pub(super) async fn ssh_history(
         roster.transaction_mut(),
         service,
         page,
-        access.is_some_and(|access| access.allow_starter_download),
+        access.is_some_and(|access| access.allow_recovery_download),
     )
     .await?;
     roster.release().await?;
@@ -67,6 +67,8 @@ struct StarterAccess {
     zip_patch_enabled: bool,
     allow_starter_download: bool,
     patch_unlocked: bool,
+    #[serde(skip)]
+    allow_recovery_download: bool,
 }
 
 async fn caller<'a>(
@@ -91,7 +93,11 @@ async fn authorized_download(
     who: LiveParticipationIdentity<'_>,
     challenge: i32,
 ) -> AppResult<Starter> {
-    let (roster, _, starter) = lock_download(pool, who, challenge).await?;
+    let (roster, _, access) = lock_starter(pool, who, challenge).await?;
+    let starter = access
+        .filter(|a| a.allow_starter_download)
+        .ok_or_else(missing)?
+        .source;
     roster.release().await?;
     Ok(starter)
 }
@@ -116,14 +122,14 @@ async fn lock_source(
     Ok((roster, service, source))
 }
 
-async fn lock_download(
+async fn lock_recovery_download(
     pool: &PgPool,
     who: LiveParticipationIdentity<'_>,
     challenge: i32,
 ) -> AppResult<SourceLock<Starter>> {
     let (roster, service, access) = lock_starter(pool, who, challenge).await?;
     let source = access
-        .filter(|access| access.allow_starter_download)
+        .filter(|access| access.allow_recovery_download)
         .ok_or_else(missing)?
         .source;
     Ok((roster, service, source))
@@ -136,10 +142,11 @@ async fn lock_starter(
 ) -> AppResult<SourceLock<Option<StarterAccess>>> {
     let (mut roster, service) = lock_team_service(pool, who, challenge).await?;
     let db = &mut **roster.transaction_mut();
-    let (tree, size, zip_patch_enabled, allow_starter_download, patch_unlocked) =
-        sqlx::query_as::<_, (Option<String>, Option<i32>, bool, bool, bool)>(
+    let (tree, size, zip_patch_enabled, legacy_download, after_unlock, patch_unlocked) =
+        sqlx::query_as::<_, (Option<String>, Option<i32>, bool, bool, bool, bool)>(
         r#"SELECT starter.tree_id, starter.archive_bytes,
                   COALESCE(starter.zip_patch_enabled,FALSE), COALESCE(starter.allow_starter_download,FALSE),
+                  COALESCE(starter.starter_download_after_unlock,FALSE),
                   EXISTS(SELECT 1 FROM "AdPatchUnlocks" WHERE service_id=$3)
              FROM "Games" g LEFT JOIN "AdPatchStarters" starter ON starter.challenge_id=$2
             WHERE g.id=$1 AND g.start_time_utc <= clock_timestamp() AND clock_timestamp() < g.end_time_utc"#,
@@ -159,7 +166,13 @@ async fn lock_starter(
                 archive_bytes,
             },
             zip_patch_enabled,
-            allow_starter_download,
+            allow_starter_download: if after_unlock {
+                zip_patch_enabled && patch_unlocked
+            } else {
+                legacy_download
+            },
+            allow_recovery_download: legacy_download
+                && (!after_unlock || (zip_patch_enabled && patch_unlocked)),
             patch_unlocked,
         });
     Ok((roster, service, access))

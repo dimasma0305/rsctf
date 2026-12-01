@@ -80,6 +80,7 @@ impl ImportMutationFence {
             challenge.id,
             access.zip_patch_requested(),
             access.allow_starter_download,
+            access.starter_download_after_unlock,
         )
         .await?;
         Ok(())
