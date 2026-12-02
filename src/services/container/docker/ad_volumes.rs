@@ -6,7 +6,12 @@ use super::super::{AdVolumeChange, ContainerSpec, DockerContainerManager, TEAM_E
 use crate::services::docker_admission::docker_admission;
 use crate::utils::error::{AppError, AppResult};
 
-use super::super::application_data_path as application_data;
+// Existing Docker image volumes at these destinations can be inherited by a
+// replacement with the same declarations. This is separate from allocating
+// a new persistent claim or mounting storage supplied by a caller.
+fn inheritable_image_volume(path: &str) -> bool {
+    super::super::application_data_path(path) || matches!(path, "/tmp" | "/var/log/ctf")
+}
 
 // An unfamiliar mount still carries team data and must reach validation.
 fn has_persistent_mount(mounts: &[MountPoint]) -> bool {
@@ -58,6 +63,7 @@ impl DockerContainerManager {
             .ok_or_else(mismatch)?;
         let config = old.config.as_ref().ok_or_else(mismatch)?;
         let old_volumes = config.volumes.as_ref().ok_or_else(mismatch)?;
+        let donor_image = old.image.as_deref().ok_or_else(mismatch)?;
         let running = match old.state.as_ref().and_then(|s| s.status) {
             Some(ContainerStateStatusEnum::EXITED) => false,
             Some(ContainerStateStatusEnum::RUNNING) if change == AdVolumeChange::Reset => true,
@@ -93,7 +99,6 @@ impl DockerContainerManager {
             )
             || spec.game_kind != rsctf_worker_protocol::GameKind::AttackDefense
             || id != previous
-            || old.image.is_none()
             || image.id.is_none()
             || (change == AdVolumeChange::RepairStopped && old.image != image.id)
             || host.auto_remove == Some(true)
@@ -114,10 +119,26 @@ impl DockerContainerManager {
         {
             return Err(mismatch());
         }
+        // A container's Config.Volumes can include directories supplied at create
+        // time. On image changes, confirm that the donor image itself declared them.
+        if image.id.as_deref() != Some(donor_image) {
+            let donor = self
+                .inspect_image(donor_image)
+                .await?
+                .map_err(|_| mismatch())?;
+            if donor
+                .config
+                .as_ref()
+                .and_then(|config| config.volumes.as_ref())
+                != Some(declared)
+            {
+                return Err(mismatch());
+            }
+        }
         for mount in mounts {
             let path = mount.destination.as_deref().ok_or_else(mismatch)?;
             let name = mount.name.as_deref().ok_or_else(mismatch)?;
-            if !application_data(path)
+            if !inheritable_image_volume(path)
                 || !declared.contains_key(path)
                 || mount.typ != Some(MountPointTypeEnum::VOLUME)
                 || mount.rw != Some(true)

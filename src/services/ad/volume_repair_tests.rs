@@ -460,3 +460,107 @@ async fn reset_running_service_to_starter(
         .status
         .success());
 }
+
+#[tokio::test]
+#[ignore = "requires Docker and the CI static-flag-service image"]
+async fn docker_reset_preserves_image_declared_temp_and_log_volumes() {
+    use crate::services::container::{
+        AdVolumeChange, ContainerManager, ContainerResourceLimits, ContainerSpec,
+        DockerContainerManager,
+    };
+    let base = std::env::var("RSCTF_TEST_CONTAINER_IMAGE").unwrap();
+    let template = LiveService(docker(&["create", &base]));
+    let make_image = |version: &str| {
+        TestImage(docker(&[
+            "commit",
+            "--change",
+            "VOLUME /tmp /var/log/ctf",
+            "--change",
+            &format!("ENV FIXTURE_VERSION={version}"),
+            &template.0,
+        ]))
+    };
+    let original = make_image("old");
+    let patched = make_image("patched");
+    let manager = DockerContainerManager::connect().unwrap();
+    let mut spec = ContainerSpec::ad_service(
+        original.0.clone(),
+        ContainerResourceLimits {
+            memory_limit: 128,
+            cpu_count: 1,
+            storage_limit: 256,
+        },
+        8080,
+        1,
+        false,
+        "fixture".into(),
+    );
+    let donor = LiveService(manager.create(spec.clone()).await.unwrap().id);
+    docker(&[
+        "exec",
+        "-u",
+        "0",
+        &donor.0,
+        "sh",
+        "-ec",
+        "echo temporary >/tmp/marker && echo logged >/var/log/ctf/marker",
+    ]);
+    let volumes = |id: &str| {
+        let mounts = docker(&[
+            "inspect",
+            "--format",
+            "{{range .Mounts}}{{println .Destination .Name}}{{end}}",
+            id,
+        ]);
+        let mut mounts = mounts.lines().map(str::to_owned).collect::<Vec<_>>();
+        mounts.sort();
+        assert_eq!(mounts.len(), 2);
+        mounts
+    };
+    let before = volumes(&donor.0);
+    spec.image = base;
+    assert!(matches!(
+        manager
+            .repair_ad_volumes(&donor.0, &spec, AdVolumeChange::Reset)
+            .await,
+        Err(crate::utils::error::AppError::Conflict(_))
+    ));
+    assert_eq!(
+        docker(&["inspect", "--format", "{{.State.Running}}", &donor.0]),
+        "true"
+    );
+    spec.image = patched.0.clone();
+    manager
+        .check_ad_volume_reset(&donor.0, &spec)
+        .await
+        .unwrap();
+    let replacement = LiveService(
+        manager
+            .repair_ad_volumes(&donor.0, &spec, AdVolumeChange::Reset)
+            .await
+            .unwrap()
+            .unwrap()
+            .id,
+    );
+    assert_eq!(
+        docker(&["inspect", "--format", "{{.State.Running}}", &donor.0]),
+        "false"
+    );
+    assert_eq!(volumes(&replacement.0), before);
+    assert_eq!(
+        docker(&["exec", &replacement.0, "printenv", "FIXTURE_VERSION"]),
+        "patched"
+    );
+    assert_eq!(
+        docker(&[
+            "exec",
+            &replacement.0,
+            "cat",
+            "/tmp/marker",
+            "/var/log/ctf/marker"
+        ]),
+        "temporary\nlogged"
+    );
+    manager.destroy(&donor.0).await.unwrap();
+    assert_eq!(volumes(&replacement.0), before);
+}

@@ -257,7 +257,9 @@ their next publication. Keep portable digests available in your own registry.
 
 For local Docker services, put team data in image-declared anonymous volumes
 at `/data` or `/var/lib/<name>`. An automatic repair reuses those volumes with
-the same image. A player reset to the starter or an organizer restart can switch
+the same image. Docker can also preserve existing anonymous volumes declared at
+`/tmp` and `/var/log/ctf`. Files at those destinations survive replacement
+when they are volumes. A player reset to the starter or an organizer restart can switch
 images when both declare the same set of data volumes on the same Docker runtime.
 If the running service has no persistent volume, its ZIP patch must also
 declare none. Adding a volume would leave the starter unable to reuse it on rollback.
