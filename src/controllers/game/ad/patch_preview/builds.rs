@@ -76,6 +76,14 @@ pub async fn build(
     let retry = matches!(build.status.as_deref(), Some("Failed" | "Replaced"))
         && query.previous_attempt == build.attempt;
     if mutate && (build.status.is_none() || retry) {
+        let permitted: bool = sqlx::query_scalar(
+            r#"SELECT EXISTS(SELECT 1 FROM "AdPatchPermittedRevisions" WHERE service_id=$1 AND revision=$2)"#,
+        ).bind(service).bind(revision).fetch_one(&mut *db).await.map_err(super::revisions::db_error)?;
+        if !permitted {
+            return Err(AppError::bad_request(
+                "The saved revision changes a protected starter file",
+            ));
+        }
         let profile = build
             .profile
             .as_ref()

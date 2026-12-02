@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) mod checkout;
+pub mod edit_policy;
 pub(crate) mod public_diff;
 pub(crate) mod restore;
 pub(crate) mod revisions;
@@ -28,6 +29,7 @@ pub async fn claimed_source(
         JOIN "AdPatchOnlineBuilders" w ON w.challenge_id=s.challenge_id AND w.backend_pid=b.claimed_by AND w.profile=b.profile
         JOIN "AdPatchStarters" st ON st.challenge_id=s.challenge_id
         WHERE b.attempt=$1 AND b.claim=$2 AND b.status='Building' AND st.zip_patch_enabled
+        AND rsctf_patch_allowed(st.edit_policy,st.tree_id,t.manifest)
         AND octet_length(t.manifest)<=4194304"#)
        .bind(attempt).bind(claim).fetch_optional(pool).await?.context("patch build claim is no longer available")?;
     let manifest = PatchManifest::from_record(&record)?;

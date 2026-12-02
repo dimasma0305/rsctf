@@ -205,6 +205,25 @@ The digest identifies the manifest **inside** the OCI archive. The guest
 reads this base from a separate read-only disk. Package downloads and remote
 image pulls require preparing the dependencies before the event.
 
+An organizer can supply a separate offline Dockerfile with `--recipe FILE` on
+both the builder and worker commands, together with the approved base options.
+Keep this file outside the player ZIP. The worker includes its contents in the
+builder profile and the guest returns the recipe digest with the image receipt.
+The build context still comes from the team's verified revision.
+
+To restrict a hosted challenge to edits in one directory, install a policy
+using the organizer CLI and the platform database connection. For example:
+
+```sh
+rsctf challenge patch-policy "$challenge_id" contracts contracts/Setup.sol
+```
+
+Paths are case-sensitive and relative to the ZIP root. Additional arguments
+protect individual files in the editable directory. All files outside it are
+protected. RSCTF checks content and executable mode against the pinned
+starter at save, build and activation. Reapply the policy after replacing the
+starter. Challenges without a policy retain unrestricted patch paths.
+
 To accept build requests from the Toolkit, run one worker for the hosted
 challenge. Register its starter ZIP first. Set `RSCTF_DATABASE_URL` to the
 platform database connection string on the worker host before starting it.

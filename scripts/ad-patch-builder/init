@@ -47,9 +47,20 @@ mkdir -p "$HOME" "$TMPDIR" "$XDG_RUNTIME_DIR" /work/src /work/state
 ip link set lo up
 stage=context
 tar -xpf "$context_disk" -C /work/src
+receipt_version=2
+dockerfile_dir=/work/src
 set --
 for parameter in $(cat /proc/cmdline); do
     case "$parameter" in
+        rsctf_recipe_size=*)
+            stage=context
+            dockerfile_dir=/work/organizer
+            mkdir "$dockerfile_dir"
+            head -c "${parameter#rsctf_recipe_size=}" "$(disk rsctf-recipe)" > "$dockerfile_dir/Dockerfile"
+            checksum=$(sha256sum "$dockerfile_dir/Dockerfile")
+            receipt_version="3 ${checksum%% *}"
+            test "$(wc -c < "$dockerfile_dir/Dockerfile")" -eq "${parameter#rsctf_recipe_size=}"
+            ;;
         rsctf_base=*)
             stage=base
             mkdir /work/base
@@ -70,7 +81,7 @@ until ctl debug workers >/dev/null 2>&1; do
     sleep 1
 done
 stage=build
-ctl build --frontend dockerfile.v0 --local context=/work/src --local dockerfile=/work/src \
+ctl build --frontend dockerfile.v0 --local context=/work/src --local dockerfile="$dockerfile_dir" \
     --opt force-network-mode=none "$@" --metadata-file /work/metadata.json \
     --output type=docker,oci-mediatypes=true,dest=/work/result.oci >/dev/null 2>&1
 stage=export
@@ -86,5 +97,5 @@ test "$size" -le "$(( $(blockdev --getsize64 "$result_disk") - 65536 ))"
 digest=$(sha256sum /work/result.oci)
 dd if=/work/result.oci of="$result_disk" bs=65536 seek=1 conv=notrunc
 sync
-printf 'RSCTF-PATCH-OCI 2 %s %s %s %s\n' "$size" "${digest%% *}" "$manifest" "$config" | dd of="$result_disk" conv=notrunc
+printf 'RSCTF-PATCH-OCI %s %s %s %s %s\n' "$receipt_version" "$size" "${digest%% *}" "$manifest" "$config" | dd of="$result_disk" conv=notrunc
 stage=done

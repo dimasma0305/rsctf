@@ -80,6 +80,10 @@ pub(super) async fn check(
             .execute(pool)
             .await
             .unwrap();
+        sqlx::raw_sql(crate::migrations::m0388_ad_patch_edit_policy::ACTIVATION_SQL)
+            .execute(pool)
+            .await
+            .unwrap();
     }
     // A pending team deletion and a missing unlock both fence worker operations.
     let mut tx = pool.begin().await.unwrap();

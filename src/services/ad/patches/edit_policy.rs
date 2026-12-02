@@ -1,0 +1,82 @@
+//! Configure a hosted challenge using only the organizer's pinned starter.
+use super::PatchManifest;
+use anyhow::{ensure, Context};
+use serde_json::{json, Value};
+use sqlx::PgPool;
+use std::collections::{BTreeMap, BTreeSet};
+
+fn valid_path(path: &str) -> bool {
+    !path.is_empty()
+        && path.len() <= 256
+        && !path.contains(['\\', '\0'])
+        && path.split('/').all(|part| {
+            !part.is_empty() && part != "." && part != ".." && !part.eq_ignore_ascii_case(".git")
+        })
+}
+
+fn projection(
+    starter: PatchManifest,
+    directory: &str,
+    exceptions: &[String],
+) -> anyhow::Result<Value> {
+    ensure!(valid_path(directory), "invalid editable directory");
+    let prefix = format!("{directory}/");
+    ensure!(
+        starter.0.keys().any(|p| p.starts_with(&prefix)),
+        "editable directory absent from starter"
+    );
+    let exceptions: BTreeSet<_> = exceptions.iter().map(String::as_str).collect();
+    for path in &exceptions {
+        ensure!(
+            path.starts_with(&prefix) && starter.0.contains_key(*path),
+            "protected file absent from editable directory"
+        );
+    }
+    let tree = starter.tree_id();
+    let protected: BTreeMap<_, _> = starter
+        .0
+        .into_iter()
+        .filter(|(path, _)| !path.starts_with(&prefix) || exceptions.contains(path.as_str()))
+        .map(|(path, file)| (path, (hex::encode(file.digest), file.mode)))
+        .collect();
+    Ok(json!({"tree":tree,"directory":directory,"protected":protected}))
+}
+
+pub async fn configure(
+    pool: &PgPool,
+    challenge: i32,
+    directory: String,
+    exceptions: Vec<String>,
+) -> anyhow::Result<()> {
+    let (tree, zip): (String, Vec<u8>) =
+        sqlx::query_as(r#"SELECT tree_id,archive FROM "AdPatchStarters" WHERE challenge_id=$1"#)
+            .bind(challenge)
+            .fetch_optional(pool)
+            .await?
+            .context("challenge has no registered starter")?;
+    let policy = tokio::task::spawn_blocking(move || {
+        projection(
+            PatchManifest::from_zip(&zip).map_err(anyhow::Error::msg)?,
+            &directory,
+            &exceptions,
+        )
+    })
+    .await??;
+    ensure!(
+        policy["tree"].as_str() == Some(tree.as_str()),
+        "starter identity mismatch"
+    );
+    let result = sqlx::query(
+        r#"UPDATE "AdPatchStarters" SET edit_policy=$3 WHERE challenge_id=$1 AND tree_id=$2"#,
+    )
+    .bind(challenge)
+    .bind(tree)
+    .bind(policy)
+    .execute(pool)
+    .await?;
+    ensure!(
+        result.rows_affected() == 1,
+        "starter changed while configuring the policy"
+    );
+    Ok(())
+}

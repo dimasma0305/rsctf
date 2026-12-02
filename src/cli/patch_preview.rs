@@ -20,6 +20,20 @@ pub(super) fn job_source(attempt: uuid::Uuid, claim: uuid::Uuid) -> anyhow::Resu
     Ok(())
 }
 
+pub(super) fn policy(id: i32, directory: String, protected: Vec<String>) -> anyhow::Result<()> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let pool = sqlx::postgres::PgPoolOptions::new()
+                .max_connections(1)
+                .connect(&std::env::var("RSCTF_DATABASE_URL")?)
+                .await?;
+            rsctf::services::ad::patches::edit_policy::configure(&pool, id, directory, protected)
+                .await
+        })
+}
+
 fn archive(path: &Path) -> anyhow::Result<Vec<u8>> {
     let file = File::open(path)?;
     let metadata = file.metadata()?;

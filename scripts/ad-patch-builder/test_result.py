@@ -20,6 +20,19 @@ class ResultTests(unittest.TestCase):
             self.assertEqual(copy_result(io.BytesIO(header.ljust(HEADER_BYTES, b"\0") + b"abc"), output), expected)
             self.assertEqual(output.getvalue(), b"abc")
 
+    def test_expected_organizer_recipe_must_match_receipt(self):
+        recipe = b"FROM rsctf-starter\n"
+        expected = hashlib.sha256(recipe).hexdigest()
+        digest = hashlib.sha256(b"abc").hexdigest()
+        for version in ("2", "3 " + "0" * 64, "3 " + expected):
+            header = f"RSCTF-PATCH-OCI {version} 3 {digest} sha256:{digest} sha256:{digest}\n"
+            disk = io.BytesIO(header.encode().ljust(HEADER_BYTES, b"\0") + b"abc")
+            if version.endswith(expected):
+                self.assertEqual(copy_result(disk, io.BytesIO(), recipe).archive_hash, digest)
+            else:
+                with self.assertRaisesRegex(ValueError, "did not finish"):
+                    copy_result(disk, io.BytesIO(), recipe)
+
     def test_incomplete_and_damaged_exports(self):
         digest = hashlib.sha256(b"abc").hexdigest()
         cases = [

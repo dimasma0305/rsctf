@@ -38,18 +38,19 @@ class ImageReceipt:
         return archive
 
 
-def copy_result(source, output):
+def copy_result(source, output, recipe=b""):
     source.seek(0)
     header = source.read(HEADER_BYTES)
     failure = re.fullmatch(rb"RSCTF-PATCH-FAILED (startup|context|base|daemon|build|export)\n\x00*", header)
     if failure:
         raise ValueError("patch VM failed during " + failure[1].decode())
-    receipt = re.fullmatch(rb"RSCTF-PATCH-OCI 2 ([1-9][0-9]{0,8}) ([a-f0-9]{64}) "
+    version = b"3 " + hashlib.sha256(recipe).hexdigest().encode() if recipe else b"2"
+    receipt = re.fullmatch(rb"RSCTF-PATCH-OCI " + version + rb" ([1-9][0-9]{0,8}) ([a-f0-9]{64}) "
                            rb"(sha256:[a-f0-9]{64}) (sha256:[a-f0-9]{64})\n\x00*", header)
     manifest = config = None
     if receipt:
         manifest, config = receipt[3].decode(), receipt[4].decode()
-    else:
+    elif not recipe:
         # Operators can upgrade the worker before replacing their existing guest.
         receipt = re.fullmatch(rb"RSCTF-PATCH-OCI 1 ([1-9][0-9]{0,8}) ([a-f0-9]{64})\n\x00*", header)
     if not receipt:
@@ -79,6 +80,16 @@ def constrain_emulator(parent):
     if hard != resource.RLIM_INFINITY:
         limit = min(limit, hard)
     resource.setrlimit(resource.RLIMIT_CPU, (limit, limit))
+
+
+def read_recipe(path):
+    if path is None:
+        return b""
+    with path.open("rb") as source:
+        recipe = source.read(65537)
+    if not 0 < len(recipe) <= 65536:
+        raise ValueError("organizer recipe must be between 1 and 65536 bytes")
+    return recipe
 
 
 def build_to(args, scratch, candidate, source=None):
@@ -116,6 +127,22 @@ def build_to(args, scratch, candidate, source=None):
                 "-device", "virtio-blk-pci,drive=starter,serial=rsctf-starter",
             ]
             boot_args += " rsctf_base=" + args.base_manifest
+        recipe = args.recipe_bytes
+        if recipe:
+            if not args.base_manifest:
+                raise ValueError("organizer recipe requires an approved base")
+            recipe_disk = stack.enter_context(tempfile.TemporaryFile(dir=scratch))
+            recipe_disk.write(recipe)
+            recipe_disk.truncate((len(recipe) + 511) // 512 * 512)
+            recipe_disk.flush()
+            reader = stack.enter_context(open(f"/proc/self/fd/{recipe_disk.fileno()}", "rb"))
+            inherited.append(reader.fileno())
+            base_drive.extend([
+                "-add-fd", f"fd={reader.fileno()},set=4",
+                "-drive", "file=/dev/fdset/4,format=raw,if=none,id=recipe,readonly=on",
+                "-device", "virtio-blk-pci,drive=recipe,serial=rsctf-recipe",
+            ])
+            boot_args += f" rsctf_recipe_size={len(recipe)}"
         accelerator = "kvm" if args.kvm else "tcg"
         parent = os.getpid()
         emulator_env = {key: os.environ[key] for key in ("PATH", "QEMU_MODULE_DIR") if key in os.environ}
@@ -135,7 +162,7 @@ def build_to(args, scratch, candidate, source=None):
             *base_drive,
         ], pass_fds=inherited, stdin=subprocess.DEVNULL, env=emulator_env, check=True, timeout=DEADLINE_SECONDS,
             preexec_fn=lambda: constrain_emulator(parent))
-        return copy_result(disk, candidate)
+        return copy_result(disk, candidate, recipe)
 
 
 @contextmanager
@@ -175,10 +202,12 @@ def main():
     parser.add_argument("--json", action="store_true", help="include the registry manifest and Docker config digests")
     parser.add_argument("--rsctf", default="rsctf", help="rsctf CLI executable")
     parser.add_argument("--kvm", action="store_true", help="use an available KVM device")
+    parser.add_argument("--recipe", type=Path, help="organizer-owned offline Dockerfile outside the revision")
     parser.add_argument("--base-oci", type=Path, help="organizer-approved OCI tar for FROM rsctf-starter")
     parser.add_argument("--base-manifest", help="approved sha256 manifest digest inside the starter archive")
     try:
         args = parser.parse_args()
+        args.recipe_bytes = read_recipe(args.recipe)
         receipt = build(args)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         sys.exit(str(error))

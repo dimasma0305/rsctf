@@ -215,6 +215,13 @@ def check_vm(binary, directory, guest, archive, tree, docker_load, registry_port
     _, _, files = vm_files(other)
     assert files["revision"][1].startswith(b"FROM rsctf-starter\n")
     assert "sha256:" + hashlib.sha256(output.read_bytes()).hexdigest() == digest
+    recipe = directory / "organizer.Dockerfile"
+    recipe.write_text('FROM rsctf-starter\nCOPY Dockerfile /saved-source\nRUN ["/service"]\n')
+    command[3] = repack('FROM unavailable.invalid/player-base\n')
+    other.unlink()
+    subprocess.run([*command, "--recipe", recipe], check=True)
+    _, _, files = vm_files(other)
+    assert files["saved-source"][1] == b"FROM unavailable.invalid/player-base\n"
 
 
 if __name__ == "__main__":

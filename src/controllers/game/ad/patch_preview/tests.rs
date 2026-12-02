@@ -109,6 +109,7 @@ async fn fixture() -> Fixture {
         crate::migrations::m0385_ad_zip_access::ACCESS_SQL,
         crate::migrations::m0386_ad_patch_unlocks::ACCESS_SQL,
         crate::migrations::m0387_starter_download_after_unlock::UP_SQL,
+        crate::migrations::m0388_ad_patch_edit_policy::POLICY_SQL,
     ] {
         sqlx::raw_sql(migration).execute(&db.pool).await.unwrap();
     }
@@ -408,4 +409,102 @@ async fn simultaneous_team_uploads(
     )
     .await
     .expect("small previews for five teams should be admitted together");
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn policy_fences_saved_and_historical_patch_trees() {
+    let Fixture {
+        db, state, user, ..
+    } = fixture().await;
+    let router = super::super::web_router().with_state(state);
+    fn archive(paths: &[(&str, u32, &str)]) -> Vec<u8> {
+        let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for &(path, mode, data) in paths {
+            z.start_file(
+                path,
+                zip::write::SimpleFileOptions::default().unix_permissions(mode),
+            )
+            .unwrap();
+            z.write_all(data.as_bytes()).unwrap();
+        }
+        z.finish().unwrap().into_inner()
+    }
+    let files = [
+        ("Dockerfile", 0o644, "FROM scratch"),
+        ("contracts/Setup.sol", 0o644, "setup"),
+        ("contracts/Editable.sol", 0o644, "original"),
+        ("deploy/run", 0o755, "run"),
+        ("test/check", 0o644, "check"),
+    ];
+    let starter = archive(&files);
+    sqlx::query(r#"UPDATE "AdPatchStarters" SET archive=$1,tree_id=$2 WHERE challenge_id=10"#)
+        .bind(&starter)
+        .bind(PatchManifest::from_zip(&starter).unwrap().tree_id())
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let mut invalid = files;
+    invalid[1].2 = "changed";
+    assert_eq!(
+        history::save(&router, &user, 0, &archive(&invalid))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    crate::services::ad::patches::edit_policy::configure(
+        &db.pool,
+        10,
+        "contracts".into(),
+        vec!["contracts/Setup.sol".into()],
+    )
+    .await
+    .unwrap();
+    let eligible = |revision| {
+        sqlx::query_scalar::<_,bool>(r#"SELECT EXISTS(SELECT 1 FROM "AdPatchPermittedRevisions" WHERE service_id=20 AND revision=$1)"#).bind(revision).fetch_one(&db.pool)
+    };
+    assert!(!eligible(1i32).await.unwrap());
+    for idx in [0, 1, 3, 4] {
+        let mut modified = files;
+        modified[idx].2 = "changed";
+        assert_eq!(
+            history::save(&router, &user, 1, &archive(&modified))
+                .await
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+    }
+    let mut changed = files.to_vec();
+    changed.remove(1);
+    assert_eq!(
+        history::save(&router, &user, 1, &archive(&changed))
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let mut changed = files;
+    changed[1].1 = 0o755;
+    assert_eq!(
+        history::save(&router, &user, 1, &archive(&changed))
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    changed = files;
+    changed[2].0 = "contracts2/new";
+    assert_eq!(
+        history::save(&router, &user, 1, &archive(&changed))
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    changed[2].0 = "contracts/Renamed.sol";
+    assert_eq!(
+        history::save(&router, &user, 1, &archive(&changed))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert!(eligible(2i32).await.unwrap());
+    db.close().await;
 }

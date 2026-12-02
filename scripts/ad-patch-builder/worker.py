@@ -15,7 +15,7 @@ import uuid
 import psycopg
 from psycopg.rows import dict_row
 
-from build import build_to, DEADLINE_SECONDS
+from build import build_to, read_recipe, DEADLINE_SECONDS, MAX_IMAGE_BYTES
 
 
 def register(db, args):
@@ -24,6 +24,8 @@ def register(db, args):
         with (args.guest / name).open("rb") as source:
             profile.update(hashlib.file_digest(source, "sha256").digest())
     profile.update((args.base_manifest or "").encode())
+    if args.recipe_bytes:
+        profile.update(b"\0recipe\0" + hashlib.sha256(args.recipe_bytes).digest())
     identity = profile.hexdigest()
     # A session lock both elects an owner and advertises its live connection.
     # Losing the connection abandons the claim. A successor assigns a new token.
@@ -122,6 +124,7 @@ def main():
     parser.add_argument("--guest", type=Path, required=True)
     parser.add_argument("--scratch", type=Path, default=None)
     parser.add_argument("--rsctf", default="rsctf")
+    parser.add_argument("--recipe", type=Path, help="organizer-owned offline Dockerfile outside the revision")
     parser.add_argument("--base-oci", type=Path)
     parser.add_argument("--base-manifest")
     parser.add_argument("--kvm", action="store_true")
@@ -131,8 +134,13 @@ def main():
         parser.error("run the builder as an unprivileged account")
     if bool(args.base_oci) != bool(args.base_manifest):
         parser.error("provide both starter image options together")
+    args.recipe_bytes = read_recipe(args.recipe)
+    if args.recipe_bytes and not args.base_manifest:
+        parser.error("--recipe requires an approved base")
     if args.base_oci and (not args.base_oci.is_file() or not re.fullmatch(r"sha256:[a-f0-9]{64}", args.base_manifest)):
         parser.error("expected a starter OCI file and its sha256 manifest digest")
+    if args.base_oci and not 0 < args.base_oci.stat().st_size <= MAX_IMAGE_BYTES:
+        parser.error("approved base exceeds the offline VM archive limit")
     for tool in (args.rsctf, "qemu-system-x86_64"):
         if not shutil.which(tool):
             parser.error(f"worker executable unavailable: {tool}")

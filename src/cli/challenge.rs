@@ -24,6 +24,7 @@ enum ChallengeCommand {
     Matrix(PathBuf),
     PatchPreview(PathBuf, PathBuf),
     PatchContext(PathBuf, String),
+    PatchPolicy(i32, String, Vec<String>),
     PatchJobSource(uuid::Uuid, uuid::Uuid),
 }
 
@@ -32,6 +33,7 @@ fn usage() -> &'static str {
        rsctf challenge check [--github] [--deny-warnings] [REPOSITORY]\n\
        rsctf challenge matrix [REPOSITORY]\n\
        rsctf challenge patch-preview CURRENT.zip CANDIDATE.zip\n\
+       rsctf challenge patch-policy CHALLENGE EDITABLE_DIRECTORY [PROTECTED_FILE ...]\n\
        rsctf challenge patch-context REVISION.zip EXPECTED_TREE > context.tar\n\
      \n\
      Validates .gzevent and challenge.yaml files without importing or executing them.\n\
@@ -99,6 +101,19 @@ where
     match arguments.next().as_deref() {
         Some("check") => parse_check_options(arguments),
         Some("matrix") => parse_matrix_options(arguments),
+        Some("patch-policy") => {
+            let id = arguments
+                .next()
+                .and_then(|id| id.parse::<i32>().ok())
+                .filter(|id| *id > 0)
+                .ok_or("expected challenge ID")?;
+            let directory = arguments.next().ok_or("expected editable directory")?;
+            Ok(ChallengeCommand::PatchPolicy(
+                id,
+                directory,
+                arguments.collect(),
+            ))
+        }
         Some("patch-job-source") => match (arguments.next(), arguments.next(), arguments.next()) {
             (Some(a), Some(c), None) => Ok(ChallengeCommand::PatchJobSource(
                 a.parse().map_err(|_| "invalid attempt UUID")?,
@@ -253,6 +268,9 @@ where
         }
         Ok(ChallengeCommand::Check(options)) => run_check(options),
         Ok(ChallengeCommand::Matrix(root)) => run_matrix(root),
+        Ok(ChallengeCommand::PatchPolicy(id, directory, protected)) => {
+            patch_status(super::patch_preview::policy(id, directory, protected))
+        }
         Ok(ChallengeCommand::PatchJobSource(attempt, claim)) => {
             patch_status(super::patch_preview::job_source(attempt, claim))
         }
