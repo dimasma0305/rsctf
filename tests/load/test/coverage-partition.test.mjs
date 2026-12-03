@@ -112,6 +112,7 @@ test('coverage keeps the established environment-only exclusions and complete in
     'live_remote_agent_publishes_two_team_round_receipts',
     'downloaded_byoc_bundle_observes_in_container_patches',
     'cold_docker_pull_uses_only_the_configured_registry_credential',
+    'rootless_builder_security_boundaries',
     'same_origin_ssh_kernel_regression',
     'byoc_listener_recovers_after_services_route_appears',
     's3_round_trip',
@@ -130,7 +131,8 @@ test('coverage keeps the established environment-only exclusions and complete in
   ])
   assert.match(workflow, /cargo test --lib --all-features --locked real_docker_profiles -- --ignored/)
   assert.match(workflow, /test-byoc-source-compose\.py[\s\S]*downloaded_byoc_bundle_observes_in_container_patches -- --ignored/)
-  assert.match(workflow, /export RSCTF_PATCH_PULL_TEST="\$pull_test"[\s\S]*--docker-load[\s\S]*--stage-python/)
+  assert.match(workflow, /export RSCTF_NATIVE_PATCH_TEST_BASE=[\s\S]*cargo test --all-features --locked --lib rootless_builder_security_boundaries -- --ignored --nocapture/)
+  assert.match(workflow, /export RSCTF_PATCH_PULL_TEST="\$pull_test"[\s\S]*test_stage_registry\.py[\s\S]*"\$RSCTF_NATIVE_PATCH_TEST_OUTPUT" "\$manifest" "\$config" --docker-pull/)
   const registryTest = readFileSync(new URL('../../../scripts/ad-patch-builder/test_stage_registry.py', import.meta.url), 'utf8')
   assert.match(registryTest, /"cold_docker_pull_uses_only_the_configured_registry_credential",\s*"--ignored"/)
   assert.match(workflow, /run: bash scripts\/test-runtime-profiles\.sh/)

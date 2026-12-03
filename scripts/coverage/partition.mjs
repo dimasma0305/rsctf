@@ -32,6 +32,7 @@ export const databaseExclusions = Object.freeze([
   'live_remote_agent_publishes_two_team_round_receipts', // Linux worker CI runs this against a dedicated Docker daemon and matching agent.
   'downloaded_byoc_bundle_observes_in_container_patches', // Runs with Docker Compose and the matching agent in Rust CI.
   'cold_docker_pull_uses_only_the_configured_registry_credential', // Runs against the authenticated TLS registry in Rust CI.
+  'rootless_builder_security_boundaries', // Rust CI supplies the cgroup-enforced daemon, AppArmor profile, and approved fixture image.
   'same_origin_ssh_kernel_regression', // Privileged network namespace gate runs in runtime CI.
   'byoc_listener_recovers_after_services_route_appears', // Requires a fresh network namespace.
   's3_round_trip',
