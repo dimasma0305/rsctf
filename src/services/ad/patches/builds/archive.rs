@@ -174,6 +174,24 @@ fn descriptor(data: &[u8], media: &str) -> serde_json::Value {
     serde_json::json!({"mediaType":media,"digest":digest(data),"size":data.len()})
 }
 
+fn oci_archive() -> Result<tar::Builder<Vec<u8>>, Failure> {
+    let mut out = tar::Builder::new(Vec::new());
+    // Skopeo's unprivileged extractor skips chown for explicit directories,
+    // but attempts it for implicit parents. Emit both parents before blobs.
+    for name in ["blobs/", "blobs/sha256/"] {
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(tar::EntryType::Directory);
+        header.set_size(0);
+        header.set_uid(0);
+        header.set_gid(0);
+        header.set_mode(0o755);
+        header.set_cksum();
+        out.append_data(&mut header, name, std::io::empty())
+            .map_err(|_| Failure::Image)?;
+    }
+    Ok(out)
+}
+
 /// Convert Docker's saved, approved local image into an offline OCI layout.
 /// The config hash must equal the immutable starter image receipt.
 pub(super) fn base_layout(bytes: &[u8], expected: &str) -> Result<(Vec<u8>, String), Failure> {
@@ -263,7 +281,7 @@ fn blob<'a>(
 /// by cleanup; tagging in a later API call would leave an orphan window.
 pub(super) fn for_import(image: &Image, tag: &str) -> Result<Vec<u8>, Failure> {
     let verified = files(&image.bytes)?;
-    let mut out = tar::Builder::new(Vec::new());
+    let mut out = oci_archive()?;
     for (name, data) in verified {
         if name == "index.json" {
             let mut index = json(data)?;
@@ -351,7 +369,7 @@ pub(super) fn verify(bytes: Vec<u8>) -> Result<Image, Failure> {
     }
     // Repack only the verified graph. An archive must never smuggle Docker's
     // manifest.json, tags, or OCI reference annotations into the host importer.
-    let mut out = tar::Builder::new(Vec::new());
+    let mut out = oci_archive()?;
     let clean_index = serde_json::to_vec(&serde_json::json!({"schemaVersion":2,
         "manifests":[descriptor(manifest_bytes,"application/vnd.oci.image.manifest.v1+json")]}))
     .map_err(|_| Failure::Image)?;

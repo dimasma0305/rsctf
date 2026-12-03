@@ -86,6 +86,39 @@ fn saved_image() -> (Vec<u8>, String) {
 }
 
 #[test]
+fn oci_repacking_keeps_explicit_parent_directories_for_unprivileged_clients() {
+    let (saved, expected) = saved_image();
+    let (base, _) = archive::base_layout(&saved, &expected).unwrap();
+    let image = archive::verify(base.clone()).unwrap();
+    let imported = archive::for_import(&image, "rsctf-patch/test:attempt").unwrap();
+    for bytes in [base, image.bytes, imported] {
+        let mut source = tar::Archive::new(std::io::Cursor::new(bytes));
+        let mut directories = std::collections::BTreeSet::new();
+        for entry in source.entries().unwrap() {
+            let entry = entry.unwrap();
+            let path = entry.path().unwrap().into_owned();
+            if entry.header().entry_type().is_dir() {
+                assert_eq!(entry.header().mode().unwrap(), 0o755);
+                directories.insert(path);
+            } else if path.starts_with("blobs") {
+                for parent in path
+                    .parent()
+                    .unwrap()
+                    .ancestors()
+                    .filter(|p| !p.as_os_str().is_empty())
+                {
+                    assert!(
+                        directories.contains(parent),
+                        "implicit OCI parent {parent:?}"
+                    );
+                }
+            }
+        }
+        assert!(directories.contains(std::path::Path::new("blobs/sha256")));
+    }
+}
+
+#[test]
 fn approved_base_is_hash_bound_and_output_is_repacked_without_untrusted_tags() {
     let (saved, expected) = saved_image();
     let (oci, manifest) = archive::base_layout(&saved, &expected).unwrap();
@@ -102,6 +135,9 @@ fn approved_base_is_hash_bound_and_output_is_repacked_without_untrusted_tags() {
     let mut malicious = tar::Builder::new(Vec::new());
     for entry in source.entries().unwrap() {
         let mut entry = entry.unwrap();
+        if entry.header().entry_type().is_dir() {
+            continue;
+        }
         let name = entry.path().unwrap().to_str().unwrap().to_owned();
         if name == "manifest.json" {
             continue;
