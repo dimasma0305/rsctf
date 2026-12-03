@@ -314,10 +314,18 @@ where
     Ok(result)
 }
 
+fn unavailable(_error: impl std::fmt::Debug) -> Failure {
+    // Only the fixed-fixture test binary exposes bootstrap diagnostics. Player
+    // requests and production logs retain the public failure classification.
+    #[cfg(test)]
+    eprintln!("rootless builder bootstrap: {_error:?}");
+    Failure::Unavailable
+}
+
 pub(super) async fn build(attempt: Uuid, context: Context) -> Result<Candidate, Failure> {
     let started = Instant::now();
-    let docker = Docker::connect_with_local_defaults().map_err(|_| Failure::Unavailable)?;
-    let info = docker.info().await.map_err(|_| Failure::Unavailable)?;
+    let docker = Docker::connect_with_local_defaults().map_err(unavailable)?;
+    let info = docker.info().await.map_err(unavailable)?;
     if info.memory_limit != Some(true)
         || info.swap_limit != Some(true)
         || info.cpu_cfs_quota != Some(true)
@@ -327,7 +335,9 @@ pub(super) async fn build(attempt: Uuid, context: Context) -> Result<Candidate, 
             .as_ref()
             .is_some_and(|items| items.iter().any(|s| s.contains("without cgroups")))
     {
-        return Err(Failure::Unavailable);
+        return Err(unavailable(
+            "Docker cannot enforce the required cgroup limits",
+        ));
     }
     let daemon = info.id.ok_or(Failure::Unavailable)?;
     let apparmor = info
@@ -351,7 +361,7 @@ pub(super) async fn build(attempt: Uuid, context: Context) -> Result<Candidate, 
             None,
         );
         while let Some(result) = pull.next().await {
-            result.map_err(|_| Failure::Unavailable)?;
+            result.map_err(unavailable)?;
         }
     }
     let saved = bounded(docker.export_image(&context.base), MAX_IMAGE)
@@ -389,7 +399,7 @@ pub(super) async fn build(attempt: Uuid, context: Context) -> Result<Candidate, 
             configuration(apparmor, attempt),
         )
         .await
-        .map_err(|_| Failure::Unavailable)?;
+        .map_err(unavailable)?;
     let capsule = Capsule {
         docker: docker.clone(),
         id: created.id,
@@ -397,7 +407,7 @@ pub(super) async fn build(attempt: Uuid, context: Context) -> Result<Candidate, 
     docker
         .start_container(&capsule.id, None::<StartContainerOptions<String>>)
         .await
-        .map_err(|_| Failure::Unavailable)?;
+        .map_err(unavailable)?;
     send_inputs(&docker, &capsule.id, bundle.0).await?;
     let mut logs = docker.logs(
         &capsule.id,
@@ -425,6 +435,11 @@ pub(super) async fn build(attempt: Uuid, context: Context) -> Result<Candidate, 
         }
     }
     if !ready {
+        #[cfg(test)]
+        eprintln!(
+            "rootless fixture bootstrap output: {}",
+            String::from_utf8_lossy(&seen)
+        );
         return Err(
             if seen
                 .windows(b"RSCTF_PATCH_BUILDING\n".len())
