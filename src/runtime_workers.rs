@@ -17,6 +17,7 @@ pub enum DurableWorker {
     RepositoryScan,
     MailDelivery,
     ControlJobs,
+    PatchBuilds,
 }
 
 const CONTROL_WORKERS: &[DurableWorker] = &[
@@ -27,6 +28,7 @@ const CONTROL_WORKERS: &[DurableWorker] = &[
     DurableWorker::RepositoryScan,
     DurableWorker::MailDelivery,
     DurableWorker::ControlJobs,
+    DurableWorker::PatchBuilds,
 ];
 
 pub const fn for_role(role: RuntimeRole) -> &'static [DurableWorker] {
@@ -49,6 +51,7 @@ impl DurableWorker {
             Self::RepositoryScan => "repository binding scheduler",
             Self::MailDelivery => "mail outbox reconciler",
             Self::ControlJobs => "control-job supervisor",
+            Self::PatchBuilds => "native patch builder",
         }
     }
 
@@ -67,6 +70,7 @@ impl DurableWorker {
             Self::RepositoryScan => services::repo_binding_scheduler::start(state, shutdown),
             Self::MailDelivery => services::mail_outbox::start_reconciler(state, shutdown),
             Self::ControlJobs => services::control_jobs::start(state, shutdown),
+            Self::PatchBuilds => services::ad::patches::builds::start(state, shutdown),
         }
     }
 }

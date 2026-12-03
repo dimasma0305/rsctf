@@ -33,9 +33,10 @@ pub(crate) async fn activate(
     // The immutable request survives a worker publishing the image or a teammate
     // building another candidate before the browser retries its lost response.
     let fingerprint = crate::controllers::edit::control_jobs::fingerprint(&input)?;
-    let target = sqlx::query_as::<_, (String, String, Option<String>)>(
-        r#"SELECT container_id,registry_image_ref,runtime_profile FROM "AdPatchActivationTargets"
-           WHERE service_id=$1 AND revision=$2 AND attempt=$3"#,
+    let target = sqlx::query_as::<_, (String, String, Option<String>, Option<String>)>(
+        r#"SELECT t.container_id,t.registry_image_ref,t.runtime_profile,c.local_daemon_id FROM "AdPatchActivationTargets" t
+           JOIN "AdPatchCandidates" c USING(service_id,revision)
+           WHERE t.service_id=$1 AND t.revision=$2 AND t.attempt=$3"#,
     )
     .bind(service)
     .bind(revision)
@@ -44,7 +45,7 @@ pub(crate) async fn activate(
     .await
     .map_err(revisions::db_error)?;
     roster.release().await?;
-    let Some((backend, image, profile)) = target else {
+    let Some((backend, image, profile, daemon)) = target else {
         if let Some(job) = control_jobs::get_ad_reset_for_participation(
             st.pg(),
             game,
@@ -65,6 +66,23 @@ pub(crate) async fn activate(
             "This service cannot activate the selected build",
         ));
     };
+    if crate::services::challenge_images::is_local_image_id(&image) {
+        let expected = daemon
+            .as_deref()
+            .ok_or_else(|| AppError::conflict("The patch has no verified runtime receipt"))?;
+        crate::services::ad::patches::builds::verify_local_image(
+            &st,
+            expected,
+            profile.as_deref(),
+            Some(&backend),
+            &image,
+        )
+        .await
+        .map_err(|_| {
+            AppError::conflict("The verified patch image is unavailable on this runtime")
+        })?;
+        input["candidateDaemonId"] = expected.into();
+    }
     if !crate::services::container::TeamStorage::supports_patch_activation(
         &st,
         service,

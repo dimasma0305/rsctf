@@ -44,6 +44,7 @@ struct ResetJobInput {
     candidate_revision: Option<i32>,
     candidate_attempt: Option<uuid::Uuid>,
     candidate_runtime_profile: Option<String>,
+    candidate_daemon_id: Option<String>,
 }
 
 fn backend_matches(actual: Option<&str>, expected: Option<&str>) -> bool {
@@ -101,10 +102,10 @@ pub async fn execute_job(
         && (!input.player_policy
             || input.candidate_revision.is_none()
             || input.candidate_attempt.is_none()
-            || !input
-                .candidate_image_ref
-                .as_deref()
-                .is_some_and(crate::services::challenge_images::is_repository_digest))
+            || !input.candidate_image_ref.as_deref().is_some_and(|image| {
+                crate::services::challenge_images::is_repository_digest(image)
+                    || crate::services::challenge_images::is_local_image_id(image)
+            }))
     {
         return Err(AppError::conflict(
             "The activation has no verified player build",
@@ -114,6 +115,29 @@ pub async fn execute_job(
         return Err(AppError::conflict(
             "The rollback has no player image receipt",
         ));
+    }
+    if activation {
+        if let Some(image) = input
+            .candidate_image_ref
+            .as_deref()
+            .filter(|image| crate::services::challenge_images::is_local_image_id(image))
+        {
+            let daemon = input
+                .candidate_daemon_id
+                .as_deref()
+                .ok_or_else(|| AppError::conflict("The patch has no verified runtime receipt"))?;
+            crate::services::ad::patches::builds::verify_local_image(
+                st,
+                daemon,
+                input.candidate_runtime_profile.as_deref(),
+                input.expected_backend_id.as_deref(),
+                image,
+            )
+            .await
+            .map_err(|_| {
+                AppError::conflict("The verified patch image is unavailable on this runtime")
+            })?;
+        }
     }
     let initial = ad_team_service::Entity::find_by_id(input.service_id)
         .one(&st.db)

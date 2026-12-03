@@ -1,4 +1,4 @@
-"""Transfer the fixed VM-built CI image through PostgreSQL to a loopback TLS registry."""
+"""Transfer the fixed native CI image through PostgreSQL to a loopback TLS registry."""
 
 import base64
 import hashlib
@@ -149,7 +149,7 @@ def check(archive, manifest, config, docker_pull=False):
                         assert info["Id"] == config and ref in info["RepoDigests"]
                         subprocess.run([*docker, "run", "--rm", "--pull=never", "--network=none",
                                         "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit=24",
-                                        "--memory=64m", ref, "/service"], check=True, timeout=30)
+                                        "--memory=64m", ref, "/probe", "normal"], check=True, timeout=30)
                     finally:
                         subprocess.run([*docker, "image", "rm", ref], capture_output=True, timeout=30)
             finally:

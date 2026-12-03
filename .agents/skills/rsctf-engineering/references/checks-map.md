@@ -41,10 +41,11 @@ The Compose harness verifies the read-only agent mount and discovery from a
 standalone Compose download. After recreating the example container, it checks
 that the patch is still present and the HTTP health endpoint answers.
 
-The [patch VM test](../../../../scripts/test-ad-patch-context.py) compares the
-guest's archive, OCI manifest, and Docker config digests to the exported bytes.
-CI runs the fixture using its Docker image ID and reads the same manifest
-back by digest from a disposable loopback registry.
+The [native patch tests](../../../../src/services/ad/patches/builds/runtime_tests.rs)
+exercise offline rootless BuildKit with a fixed [probe](../../../../scripts/test-native-patch-builder.c).
+CI installs the scoped AppArmor profile and enforces real Docker cgroups.
+The native output also feeds the existing PostgreSQL and TLS registry transfer
+tests, including private receipts, retention, and digest pulls.
 
 Same-origin SSH address selection is tested in
 [endpoint.rs](../../../../src/services/ad/ssh/endpoint.rs). The ignored

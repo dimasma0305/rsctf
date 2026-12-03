@@ -1,0 +1,69 @@
+import { HeadlessMantineProvider } from '@mantine/core'
+import i18next from 'i18next'
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { I18nextProvider } from 'react-i18next'
+import { SWRConfig } from 'swr'
+import type { AdPatchBuild } from '@Api'
+import { AdPatchBuildAction } from './AdPatchBuildAction'
+
+const render = async (values: Partial<AdPatchBuild>) => {
+  const i18n = i18next.createInstance()
+  await i18n.init({ lng: 'en', resources: { en: { translation: {} } } })
+  const data: AdPatchBuild = {
+    available: true,
+    status: 'Queued',
+    attempt: 'attempt',
+    staged: false,
+    canActivate: false,
+    active: false,
+    ...values,
+  }
+  const key = '/api/game/1/ad/challenges/10/patch-revisions/1/build?service=20&commit=commit'
+  return renderToStaticMarkup(
+    createElement(
+      HeadlessMantineProvider,
+      null,
+      createElement(
+        I18nextProvider,
+        { i18n },
+        createElement(
+          SWRConfig,
+          { value: { provider: () => new Map(), fallback: { [key]: data } } },
+          createElement(AdPatchBuildAction, {
+            gameId: 1,
+            challengeId: 10,
+            serviceId: 20,
+            revision: 1,
+            commitId: 'commit',
+          })
+        )
+      )
+    )
+  )
+}
+
+test('queued and building revisions show progress without a deployment action', async () => {
+  for (const [snapshot, text] of [
+    [{ status: 'Queued' }, 'Build queued'],
+    [{ status: 'Building', phase: 'Preparing' }, 'Preparing verified build inputs'],
+    [{ status: 'Building', phase: 'Building' }, 'Building in an isolated container'],
+    [{ status: 'Building', phase: 'Verifying' }, 'Verifying the built image'],
+  ] as const) {
+    const html = await render(snapshot)
+    assert.ok(html.includes(text))
+    assert.doesNotMatch(html, /Deploy revision|Build revision/)
+  }
+  assert.match(await render({ status: 'Ready', staged: true, canActivate: true }), /Deploy revision 1/)
+})
+
+test('failure messages are fixed public explanations, never arbitrary server output', async () => {
+  assert.match(await render({ status: 'Failed', failureCode: 'BuildTimeout' }), /five-minute limit/)
+  for (const failureCode of ['private source at /root/secret', '__proto__', 'toString']) {
+    const html = await render({ status: 'Failed', failureCode })
+    assert.match(html, /Build failed/)
+    assert.ok(!html.includes(failureCode))
+  }
+})

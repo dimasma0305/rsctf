@@ -201,84 +201,72 @@ Use the tar only if the command succeeds. It contains the reviewed files and
 their executable bits. A damaged ZIP or a different revision fails before any
 source is written. The command only prepares the input for a build.
 
-### Build a revision on an offline worker
+### Build a ZIP revision
 
-On a Linux x86-64 worker, build the guest kernel and initramfs once. The
-packaging step needs Docker Buildx and network access to fetch the guest tools.
+Saving a valid private revision automatically queues a build in RSCTF. Players
+see preparation, compilation, verification, and a safe failure reason in their
+revision history. They can retry a failed attempt or deploy a verified candidate.
+Building never changes the running service. Deployment and rollback use the
+service's existing controls and cooldown.
 
-```sh
-docker buildx build --platform linux/amd64 --output type=local,dest=patch-guest scripts/ad-patch-builder
+The normal Docker installation runs one build at a time across cooperating
+RSCTF replicas. Each build uses a disposable rootless BuildKit container: two
+CPUs, 2 GiB memory with no additional swap, 512 processes, a five-minute deadline,
+and a 1.5 GiB private build tmpfs. The OCI output and its expanded layers are
+limited to 256 MiB. Source context limits still apply. Container state is removed
+after completion or failure; a container watchdog terminates an abandoned build,
+and the coordinator removes abandoned containers and unused attempt image tags.
+
+The Docker host must enforce memory, CPU and PID cgroups and support nested
+unprivileged user namespaces. The pinned builder image supplies its own narrow
+UID/GID mapping and mapping helpers. On AppArmor hosts, the installer loads
+`deploy/apparmor/rsctf-patch-builder` using AppArmor 4. It does not disable global
+policy. Missing prerequisites produce `BuilderUnavailable`; RSCTF does not
+switch to a rootful build. Rootless containers share the host kernel, so keep
+the kernel, Docker, and the pinned BuildKit image reviewed and patched.
+
+The build container receives no database credentials, production Docker socket,
+host directory mounts, or network access. The trusted Rust coordinator has
+database and Docker access, imports the verified image, and binds it to the
+Docker daemon identity. Native activation requires that same local Docker
+runtime. Other runtimes need a separately verified registry receipt.
+
+Register the starter and approved local image before kickoff. The image must
+already contain the compiler and dependencies needed for an offline rebuild.
+RSCTF selects the Dockerfile from the organizer's immutable starter, never from
+the team's ZIP. To provide a distinct offline recipe, set `ad.zip.buildDockerfile`:
+
+```yaml
+ad:
+  zip:
+    starterZipDownloadAccess: afterPatchUnlock
+    buildDockerfile: |
+      FROM rsctf-starter
+      WORKDIR /app
+      COPY contracts/ ./contracts/
+      RUN forge build --offline
+    patchPolicy:
+      editableDirectory: contracts
+      protectedFiles:
+        - contracts/Setup.sol
 ```
 
-For each revision, run the following command as an unprivileged worker
-account with Python 3, QEMU (`qemu-system-x86_64` with seccomp support), and
-the RSCTF CLI on its path. Use the saved revision's full `treeId`.
+This example assumes the approved image contains Foundry, its cached dependencies,
+and the rest of the application under `/app`. Adapt the recipe to your image.
+Allowed `FROM` inputs are `rsctf-starter` (the pinned approved image),
+`scratch`, and previous recipe stages. External Dockerfile frontends and
+variable-selected base images are rejected. Remote package downloads and image
+pulls are unavailable during compilation.
 
-```sh
-python3 scripts/ad-patch-builder/build.py revision.zip "$tree_id" \
-  --guest patch-guest --output candidate.oci.tar
-```
+The edit policy checks content and executable modes at save, build, publication,
+and activation. Paths are relative to the ZIP root; files outside the editable
+directory and the explicitly protected files must stay unchanged. A newer saved
+revision supersedes older queued work. A completed build cannot overwrite a
+newer candidate or publish after the service loses its unlock or eligibility.
 
-Each job gets a fresh VM with two virtual CPUs, 1.5 GiB RAM, and only a
-loopback network interface. The worker allows five minutes for emulation and a 256 MiB OCI
-archive. Add `--kvm` on workers with KVM access. A successful command prints
-the archive's SHA-256 and creates an owner-readable file at the requested path.
-The archive contains an OCI index and a Docker load manifest. Both reference
-the same layer files, so compatibility adds only manifest metadata.
-Use a new path for each candidate. The running team service keeps its current
-image throughout the build. Use a local output filesystem that supports Linux
-unnamed temporary files (`O_TMPFILE`), such as ext4 or XFS. Interrupted jobs
-release their scratch files when the worker exits.
-
-A self-contained Dockerfile can use `FROM scratch`. For an application
-with dependencies, prepare an approved Linux amd64 OCI image containing them,
-use `FROM rsctf-starter` in the challenge Dockerfile, and pass
-`--base-oci starter.oci.tar --base-manifest "sha256:$manifest_digest"`.
-The digest identifies the manifest **inside** the OCI archive. The guest
-reads this base from a separate read-only disk. Package downloads and remote
-image pulls require preparing the dependencies before the event.
-
-An organizer can supply a separate offline Dockerfile with `--recipe FILE` on
-both the builder and worker commands, together with the approved base options.
-Keep this file outside the player ZIP. The worker includes its contents in the
-builder profile and the guest returns the recipe digest with the image receipt.
-The build context still comes from the team's verified revision.
-
-To restrict a hosted challenge to edits in one directory, install a policy
-using the organizer CLI and the platform database connection. For example:
-
-```sh
-rsctf challenge patch-policy "$challenge_id" contracts contracts/Setup.sol
-```
-
-Paths are case-sensitive and relative to the ZIP root. Additional arguments
-protect individual files in the editable directory. All files outside it are
-protected. RSCTF checks content and executable mode against the pinned
-starter at save, build and activation. Reapply the policy after replacing the
-starter. Challenges without a policy retain unrestricted patch paths.
-
-To accept build requests from the Toolkit, run one worker for the hosted
-challenge. Register its starter ZIP first. Set `RSCTF_DATABASE_URL` to the
-platform database connection string on the worker host before starting it.
-
-```sh
-python3 -m venv patch-worker
-patch-worker/bin/pip install -r scripts/ad-patch-builder/requirements.txt
-patch-worker/bin/python scripts/ad-patch-builder/worker.py --challenge "$challenge_id" --guest patch-guest
-```
-
-The worker uses Python 3.11+ and a direct PostgreSQL session. A worker that uses
-a base image takes the same `--base-oci` and `--base-manifest` options as a
-local build. Keep its guest files and approved base immutable while it runs.
-
-Players open **Team revision history**, select a revision, and choose **Build
-revision**. The button appears when the challenge's worker is connected. Each
-team service can queue one build at a time. If a worker stops partway through,
-its successor can reclaim the request. The private candidate lives in PostgreSQL
-in chunks of up to 1 MiB. Each service retains one successful candidate of up
-to 256 MiB, plus its source history. For five teams with five services each,
-that caps retained candidate archives at 6.25 GiB. PostgreSQL also needs room
-for transactions, WAL, and vacuum. A failed build retains the previous candidate.
+One successful private candidate per service is stored in PostgreSQL in chunks
+of up to 1 MiB. Allow up to 256 MiB per candidate plus source history, WAL, and
+transaction overhead. A failed build preserves the previous candidate.
 When a hosted service publishes an endpoint, RSCTF records the immutable image
 used to launch it. Local Docker cleanup retains that image and the team's last
 distinct published image until the game ends. Restarting on the same image
@@ -351,7 +339,20 @@ retiring it. The starter and previous image actions share one cooldown and
 one active replacement per service. Deploying a staged ZIP revision uses
 the same cooldown and replacement queue.
 
-On the trusted worker host, an organizer can export a ready build to a new
+### Optional registry export
+
+Native local Docker builds are already staged for player deployment. The
+following tools are for installations that additionally distribute verified
+images through a private registry. They are not required by the native builder.
+
+On a trusted administration host, install the transfer tools:
+
+```sh
+python3 -m venv patch-worker
+patch-worker/bin/pip install -r scripts/ad-patch-builder/requirements.txt
+```
+
+An organizer can export a ready build to a new
 private file. Use the team's service ID, revision number, and attempt UUID
 from its build status. The export checks the archive size and SHA-256 digest
 and stops if a newer build replaces the selected one during transfer.
@@ -364,15 +365,12 @@ patch-worker/bin/python scripts/ad-patch-builder/export.py \
 The command prints the archive digest. Add `--json` to print the archive
 digest, the OCI manifest digest for a registry, and the Docker image config
 digest together. These identify the exact build attempt that was exported.
-For candidates built with an older guest, the last two values are `null`.
-When updating an existing builder, migrate the server database first, then
-update the worker and rebuild its guest for new jobs.
 Exporting leaves the team's running service on its current revision.
 
-To prepare ZIP builds for **Deploy revision** automatically, install `skopeo`
+To distribute candidates through a registry automatically, install `skopeo`
 on a trusted host, give its account push access to a private event namespace,
 and grant the runtime pull access. Set `RSCTF_DATABASE_URL` on that host.
-Run one registry watcher per hosted challenge alongside the build worker:
+Run one registry watcher per hosted challenge:
 
 ```sh
 patch-worker/bin/python scripts/ad-patch-builder/stage.py \

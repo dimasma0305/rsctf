@@ -16,7 +16,7 @@ import uuid
 import psycopg
 from psycopg import sql
 
-from build import ImageReceipt, private_archive
+from artifact import ImageReceipt, private_archive
 from export import export_candidate
 from stage import service_repository, stage_candidate, stage_pending
 

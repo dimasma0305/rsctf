@@ -196,6 +196,9 @@ pub(super) enum StarterZipDownloadAccess {
 #[derive(Debug, Clone, serde::Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct ZipSettings {
+    /// Organizer-owned offline recipe. Never read from a team's revision.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub build_dockerfile: Option<String>,
     #[serde(default)]
     pub starter_zip_download_access: StarterZipDownloadAccess,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -213,6 +216,14 @@ pub(super) struct PatchPolicy {
 impl<'de> Deserialize<'de> for AdSection {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let mut ad = Self::deserialize(deserializer)?;
+        if let Some(recipe) = ad
+            .zip
+            .as_ref()
+            .and_then(|zip| zip.build_dockerfile.as_deref())
+        {
+            crate::services::ad::patches::builds::validate_recipe(recipe.as_bytes())
+                .map_err(|_|serde::de::Error::custom("ad.zip.buildDockerfile must use only rsctf-starter, scratch, or prior build stages"))?;
+        }
         if ad.ssh.is_some() || ad.zip.is_some() {
             if ad.ssh.is_some() && ad.zip.is_some() {
                 return Err(serde::de::Error::custom(

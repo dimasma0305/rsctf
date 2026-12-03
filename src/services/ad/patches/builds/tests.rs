@@ -1,0 +1,340 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+use super::*;
+
+#[test]
+fn recipe_accepts_only_organizer_approved_base_and_prior_stages() {
+    for recipe in [
+        "FROM rsctf-starter\nRUN make",
+        "FROM rsctf-starter AS build\nFROM scratch\nCOPY --from=build /out /out",
+    ] {
+        assert!(archive::validate_recipe(recipe.as_bytes()).is_ok());
+    }
+    for recipe in [
+        "FROM ubuntu",
+        "ARG BASE=ubuntu\nFROM $BASE",
+        "# syntax=docker/dockerfile:1\nFROM rsctf-starter",
+        "# escape=`\nFROM rsctf-starter",
+        "FROM rsctf-starter AS good\nFROM private/image",
+        "RUN true",
+        "FROM --platform=linux/amd64 ubuntu",
+    ] {
+        assert_eq!(
+            archive::validate_recipe(recipe.as_bytes()),
+            Err(Failure::Recipe)
+        );
+    }
+}
+
+#[test]
+fn managed_runner_is_offline_bounded_and_has_no_host_mounts_or_credentials() {
+    let config = runner::configuration(true, uuid::Uuid::nil());
+    assert_eq!(config.user.as_deref(), Some("1000:1000"));
+    let host = config.host_config.unwrap();
+    assert_eq!(host.network_mode.as_deref(), Some("none"));
+    assert_eq!(host.privileged, Some(false));
+    assert_eq!(host.readonly_rootfs, Some(true));
+    assert!(host.binds.is_none() && host.mounts.is_none());
+    assert_eq!(host.memory, host.memory_swap);
+    assert_eq!(host.nano_cpus, Some(2_000_000_000));
+    assert_eq!(host.pids_limit, Some(512));
+    assert!(config
+        .env
+        .unwrap()
+        .iter()
+        .all(|v| !v.contains("DATABASE") && !v.contains("DOCKER")));
+    assert!(host
+        .security_opt
+        .unwrap()
+        .contains(&"apparmor=rsctf-patch-builder".into()));
+    let script = include_str!("build.sh");
+    assert!(!script.contains("--oci-worker-no-process-sandbox"));
+    assert!(script.contains("--local dockerfile=/work/recipe"));
+    assert!(script.contains("force-network-mode=none"));
+}
+
+fn saved_image() -> (Vec<u8>, String) {
+    let mut layer = tar::Builder::new(Vec::new());
+    archive::append(&mut layer, "version", b"starter", 0o644).unwrap();
+    layer.finish().unwrap();
+    let layer = layer.into_inner().unwrap();
+    let config = serde_json::to_vec(&serde_json::json!({"os":"linux","architecture":"amd64",
+        "rootfs":{"type":"layers","diff_ids":[archive::digest(&layer)]},"config":{}}))
+    .unwrap();
+    let id = archive::digest(&config);
+    let mut saved = tar::Builder::new(Vec::new());
+    archive::append(&mut saved, "config.json", &config, 0o600).unwrap();
+    archive::append(&mut saved, "layer.tar", &layer, 0o600).unwrap();
+    archive::append(
+        &mut saved,
+        "manifest.json",
+        br#"[{"Config":"config.json","Layers":["layer.tar"],"RepoTags":["organizer:approved"]}]"#,
+        0o600,
+    )
+    .unwrap();
+    saved.finish().unwrap();
+    (saved.into_inner().unwrap(), id)
+}
+
+#[test]
+fn approved_base_is_hash_bound_and_output_is_repacked_without_untrusted_tags() {
+    let (saved, expected) = saved_image();
+    let (oci, manifest) = archive::base_layout(&saved, &expected).unwrap();
+    let image = archive::verify(oci.clone()).unwrap();
+    assert_eq!(image.config, expected);
+    assert_eq!(image.manifest, manifest);
+    let tagged = archive::for_import(&image, "rsctf-patch/test:attempt").unwrap();
+    assert!(String::from_utf8_lossy(&tagged).contains("rsctf-patch/test:attempt"));
+    let imported = archive::verify(tagged).unwrap();
+    assert_eq!(imported.manifest, image.manifest);
+    assert_eq!(imported.config, image.config);
+    assert!(archive::base_layout(&saved, &format!("sha256:{}", "b".repeat(64))).is_err());
+    let mut source = tar::Archive::new(std::io::Cursor::new(oci));
+    let mut malicious = tar::Builder::new(Vec::new());
+    for entry in source.entries().unwrap() {
+        let mut entry = entry.unwrap();
+        let name = entry.path().unwrap().to_str().unwrap().to_owned();
+        if name == "manifest.json" {
+            continue;
+        }
+        let mut data = Vec::new();
+        std::io::Read::read_to_end(&mut entry, &mut data).unwrap();
+        if name == "index.json" {
+            let mut index: serde_json::Value = serde_json::from_slice(&data).unwrap();
+            index["manifests"][0]["annotations"] =
+                serde_json::json!({"org.opencontainers.image.ref.name":"production:latest"});
+            data = serde_json::to_vec(&index).unwrap();
+        }
+        archive::append(&mut malicious, &name, &data, 0o600).unwrap();
+    }
+    archive::append(
+        &mut malicious,
+        "manifest.json",
+        br#"[{"RepoTags":["production:latest"]}]"#,
+        0o600,
+    )
+    .unwrap();
+    malicious.finish().unwrap();
+    let verified = archive::verify(malicious.into_inner().unwrap()).unwrap();
+    assert!(!String::from_utf8_lossy(&verified.bytes).contains("production:latest"));
+    assert_eq!(verified.config, expected);
+}
+
+#[test]
+fn image_tampering_and_archive_links_are_rejected() {
+    let (saved, expected) = saved_image();
+    let (mut oci, _) = archive::base_layout(&saved, &expected).unwrap();
+    let index = oci.windows(7).position(|s| s == b"starter").unwrap();
+    oci[index] = b'X';
+    assert!(archive::verify(oci).is_err());
+    let mut tar = tar::Builder::new(Vec::new());
+    let mut header = tar::Header::new_gnu();
+    header.set_entry_type(tar::EntryType::Symlink);
+    header.set_size(0);
+    header.set_mode(0o777);
+    header.set_link_name("/etc/passwd").unwrap();
+    header.set_cksum();
+    tar.append_data(&mut header, "index.json", std::io::empty())
+        .unwrap();
+    tar.finish().unwrap();
+    assert!(archive::verify(tar.into_inner().unwrap()).is_err());
+}
+
+#[test]
+fn team_dockerfile_is_never_the_build_recipe() {
+    use std::io::{Cursor, Seek, Write};
+    let make_zip = |recipe: &[u8]| {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file("Dockerfile", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(recipe).unwrap();
+        zip.finish().unwrap().into_inner()
+    };
+    let original = make_zip(b"FROM rsctf-starter\n");
+    let patch = make_zip(b"FROM private/forbidden\nRUN false\n");
+    let tree = super::super::PatchManifest::from_zip(&patch)
+        .unwrap()
+        .tree_id();
+    let mut source = super::super::checkout::private_export_file().unwrap();
+    source.write_all(&patch).unwrap();
+    source.rewind().unwrap();
+    let prepared = archive::context(
+        source,
+        queue::Inputs {
+            archive: original,
+            tree_id: tree,
+            base: Some(format!("sha256:{}", "a".repeat(64))),
+            recipe: None,
+            runtime_profile: None,
+            container_id: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(prepared.recipe, b"FROM rsctf-starter\n");
+}
+
+/// Uses the HTTP fixture's policy-checked revision and a real PostgreSQL lease.
+pub(crate) async fn exercise_queue(pool: &sqlx::PgPool) {
+    use sqlx::Connection;
+    let (saved, image_id) = saved_image();
+    let (oci, _) = archive::base_layout(&saved, &image_id).unwrap();
+    let base = format!("sha256:{}", "a".repeat(64));
+    sqlx::query(r#"UPDATE "AdPatchStarters" SET runtime_image_ref=$1 WHERE challenge_id=10"#)
+        .bind(&base)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query(r#"UPDATE "GameChallenges" SET ad_allow_self_reset=true WHERE id=10"#)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        r#"UPDATE "AdTeamServices" SET container_id='original',published_image_backend='original',
+        published_image_ref=$1,host='127.0.0.1',port=1234 WHERE id=20"#,
+    )
+    .bind(&base)
+    .execute(pool)
+    .await
+    .unwrap();
+    let candidate = || runner::Candidate {
+        image: archive::verify(oci.clone()).unwrap(),
+        daemon: "test-daemon".into(),
+        base: base.clone(),
+        recipe: None,
+        elapsed_ms: 123,
+    };
+    let mut first = pool.acquire().await.unwrap().detach();
+    assert_eq!(queue::next_challenge(&mut first).await.unwrap(), Some(10));
+    assert!(queue::register(&mut first, 10).await.unwrap());
+    let stale = queue::claim(&mut first, 10).await.unwrap().unwrap();
+    assert_eq!(stale.service_id, 20);
+    assert!(
+        super::super::claimed_source(pool, stale.attempt, stale.claim)
+            .await
+            .is_ok()
+    );
+    first.close().await.unwrap();
+    let mut next = pool.acquire().await.unwrap().detach();
+    assert!(queue::register(&mut next, 10).await.unwrap());
+    let recovered = queue::claim(&mut next, 10).await.unwrap().unwrap();
+    assert_eq!(stale.attempt, recovered.attempt);
+    assert_ne!(stale.claim, recovered.claim);
+    assert!(
+        super::super::claimed_source(pool, stale.attempt, stale.claim)
+            .await
+            .is_err()
+    );
+    assert!(queue::publish(&mut next, &stale, candidate())
+        .await
+        .is_err());
+    let input = queue::inputs(&mut next, &recovered).await.unwrap();
+    assert_eq!(input.base.as_deref(), Some(base.as_str()));
+    let mut wrong = candidate();
+    wrong.base = format!("sha256:{}", "b".repeat(64));
+    assert!(queue::publish(&mut next, &recovered, wrong).await.is_err());
+    queue::phase(&mut next, &recovered, "Verifying")
+        .await
+        .unwrap();
+    queue::publish(&mut next, &recovered, candidate())
+        .await
+        .unwrap();
+    let state: (String,String,i64)=sqlx::query_as(r#"SELECT b.status,c.local_daemon_id,b.elapsed_ms
+        FROM "AdPatchBuilds" b JOIN "AdPatchCandidates" c USING(service_id,revision) WHERE b.service_id=20"#)
+        .fetch_one(pool).await.unwrap();
+    assert_eq!(state, ("Ready".into(), "test-daemon".into(), 123));
+    let retained: bool = sqlx::query_scalar(
+        r#"SELECT EXISTS(SELECT 1 FROM "AdProtectedLocalImages" WHERE image_id=$1)"#,
+    )
+    .bind(&candidate().image.config)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert!(retained);
+    // Saving/building has not published an endpoint or replaced a running image.
+    let running: Option<String> =
+        sqlx::query_scalar(r#"SELECT published_image_ref FROM "AdTeamServices" WHERE id=20"#)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(running.as_deref(), Some(base.as_str()));
+    let activatable = || {
+        sqlx::query_scalar::<_, bool>(
+            r#"SELECT EXISTS(SELECT 1 FROM "AdPatchActivationTargets" WHERE service_id=20)"#,
+        )
+        .fetch_one(pool)
+    };
+    assert!(activatable().await.unwrap());
+    sqlx::query(r#"UPDATE "AdPatchStarters" SET edit_policy=jsonb_build_object('tree',tree_id,'directory','allowed','protected','{}'::jsonb) WHERE challenge_id=10"#)
+        .execute(pool).await.unwrap();
+    assert!(!activatable().await.unwrap());
+    sqlx::query(r#"UPDATE "AdPatchStarters" SET edit_policy=NULL WHERE challenge_id=10"#)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query(r#"INSERT INTO "AdPatchRevisions"(service_id,revision,tree_id,parent_id,commit_id,actor_id,created_at)
+        SELECT service_id,2,tree_id,commit_id,repeat('e',64),actor_id,clock_timestamp()
+        FROM "AdPatchRevisions" WHERE service_id=20 AND revision=1"#).execute(pool).await.unwrap();
+    let mut tx = next.begin().await.unwrap();
+    queue::enqueue(&mut tx, 20, 2).await.unwrap();
+    tx.commit().await.unwrap();
+    let newer = queue::claim(&mut next, 10).await.unwrap().unwrap();
+    assert_eq!(newer.revision, 2);
+    sqlx::raw_sql(
+        r#"CREATE FUNCTION reject_candidate_chunk() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'fixture write failure'; END $$;
+        CREATE TRIGGER reject_chunk BEFORE INSERT ON "AdPatchCandidateChunks"
+        FOR EACH ROW EXECUTE FUNCTION reject_candidate_chunk();"#,
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    assert!(queue::publish(&mut next, &newer, candidate())
+        .await
+        .is_err());
+    let retained: i32 =
+        sqlx::query_scalar(r#"SELECT revision FROM "AdPatchCandidates" WHERE service_id=20"#)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(retained, 1);
+    sqlx::query(r#"DROP TRIGGER reject_chunk ON "AdPatchCandidateChunks""#)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query(r#"DELETE FROM "AdPatchUnlocks" WHERE service_id=20"#)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert!(
+        super::super::claimed_source(pool, newer.attempt, newer.claim)
+            .await
+            .is_err()
+    );
+    assert!(queue::publish(&mut next, &newer, candidate())
+        .await
+        .is_err());
+    queue::fail(
+        &mut next,
+        &newer,
+        Failure::Source,
+        Duration::from_millis(10),
+    )
+    .await
+    .unwrap();
+    let status: (String, Option<String>) = sqlx::query_as(
+        r#"SELECT status,failure_code FROM "AdPatchBuilds" WHERE service_id=20 AND revision=2"#,
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(status, ("Failed".into(), Some("SourceRejected".into())));
+    next.close().await.unwrap();
+}
+
+#[test]
+fn malformed_oci_and_external_descriptors_are_rejected() {
+    assert!(archive::verify(b"not an image".to_vec()).is_err());
+    let mut tar = tar::Builder::new(Vec::new());
+    archive::append(&mut tar,"index.json",br#"{"manifests":[{"digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":0,"urls":["https://example.invalid"]}]}"#,0o600).unwrap();
+    tar.finish().unwrap();
+    assert!(archive::verify(tar.into_inner().unwrap()).is_err());
+}

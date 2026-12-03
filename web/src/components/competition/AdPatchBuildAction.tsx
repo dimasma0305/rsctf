@@ -133,19 +133,49 @@ export function AdPatchBuildAction({
   if (!data || (!data.available && !data.status)) return null
   const message = {
     Queued: t('game.ad.patch.queued', 'Build queued'),
-    Building: t('game.ad.patch.building', 'Building in an isolated VM…'),
+    Building:
+      data.phase === 'Preparing'
+        ? t('game.ad.patch.preparing', 'Preparing verified build inputs…')
+        : data.phase === 'Verifying'
+          ? t('game.ad.patch.verifying', 'Verifying the built image…')
+          : t('game.ad.patch.building', 'Building in an isolated container…'),
     Ready: data.active
       ? t('game.ad.patch.active', 'Your service is running this image.')
       : data.staged
         ? t(
             'game.ad.patch.staged',
-            'Image verified in the registry. Your service is still running its current version.'
+            'Image verified and ready to deploy. Your service is still running its current version.'
           )
         : t('game.ad.patch.ready', 'Candidate ready. Your service is still running its current version.'),
     Failed: t('game.ad.patch.failed', 'Build failed. Your service keeps running.'),
     Replaced: t('game.ad.patch.replaced', 'Another revision is the current candidate.'),
   }
   const canBuild = !data.status || data.status === 'Failed' || data.status === 'Replaced'
+  const failureMessages: Record<string, string> = {
+    BuilderUnavailable: t(
+      'game.ad.patch.failure.unavailable',
+      'The isolated builder is unavailable. Ask an organizer to check the server prerequisites.'
+    ),
+    SourceRejected: t(
+      'game.ad.patch.failure.source',
+      'The saved source no longer passes the challenge policy. Refresh and upload an allowed patch.'
+    ),
+    BaseUnavailable: t(
+      'game.ad.patch.failure.base',
+      'The approved starter image is unavailable. An organizer must restore it before retrying.'
+    ),
+    RecipeRejected: t(
+      'game.ad.patch.failure.recipe',
+      'The organizer build recipe is missing or requires an unapproved base image.'
+    ),
+    CompilationFailed: t(
+      'game.ad.patch.failure.compile',
+      'The offline build failed. Check your patch against the starter build instructions.'
+    ),
+    ImageRejected: t('game.ad.patch.failure.image', 'The output image failed verification or exceeded the size limit.'),
+    BuildTimeout: t('game.ad.patch.failure.timeout', 'The build exceeded the five-minute limit.'),
+    BuildStorageFailed: t('game.ad.patch.failure.storage', 'The build result could not be saved. Retry the build.'),
+  }
   const waiting = !data.available && (data.status === 'Queued' || data.status === 'Building')
   return (
     <Group gap="xs">
@@ -155,6 +185,9 @@ export function AdPatchBuildAction({
             ? t('game.ad.patch.waiting_worker', 'Waiting for the challenge builder to reconnect.')
             : message[data.status]}
         </Text>
+      )}
+      {data.status === 'Failed' && data.failureCode && Object.hasOwn(failureMessages, data.failureCode) && (
+        <Text size="sm">{failureMessages[data.failureCode]}</Text>
       )}
       {data.status === 'Ready' && !data.active && !data.canActivate && (
         <Button size="xs" variant="subtle" loading={isValidating} onClick={() => void mutate().catch(() => {})}>

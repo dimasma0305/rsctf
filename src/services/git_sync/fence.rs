@@ -72,6 +72,14 @@ impl ImportMutationFence {
             .await
             .map_err(|err| AppError::internal(err.to_string()))?;
         if let Some(starter) = starter {
+            let recipe = access
+                .zip
+                .as_ref()
+                .and_then(|zip| zip.build_dockerfile.as_deref());
+            if let Some(recipe) = recipe {
+                crate::services::ad::patches::builds::validate_recipe(recipe.as_bytes())
+                    .map_err(|_| AppError::bad_request("ad.zip.buildDockerfile must be an offline recipe using FROM rsctf-starter"))?;
+            }
             crate::services::ad::patches::starter::seed_from_repository(
                 &mut db,
                 challenge.game_id,
@@ -82,6 +90,16 @@ impl ImportMutationFence {
                 access.allow_starter_download.unwrap_or(false),
             )
             .await?;
+            sqlx::query(
+                r#"UPDATE "AdPatchStarters" SET build_dockerfile=$2
+                WHERE challenge_id=$1 AND tree_id=$3"#,
+            )
+            .bind(challenge.id)
+            .bind(recipe)
+            .bind(&starter.registration.tree_id)
+            .execute(&mut *db)
+            .await
+            .map_err(|err| AppError::internal(err.to_string()))?;
             if let Some(policy) = starter.edit_policy {
                 let applied = crate::services::ad::patches::edit_policy::store(
                     &mut *db,

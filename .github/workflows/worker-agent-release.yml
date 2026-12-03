@@ -303,6 +303,8 @@ jobs:
             scripts/docker-proxy-firewall.sh \
             "$bundle_root/scripts/"
           install -m 0644 LICENSE.txt NOTICE "$bundle_root/"
+          install -d "$bundle_root/deploy/apparmor"
+          install -m 0644 deploy/apparmor/rsctf-patch-builder "$bundle_root/deploy/apparmor/"
           install -m 0755 rsctf "$bundle_root/rsctf"
           printf 'RSCTF_RELEASE_VERSION=%s\nRSCTF_RELEASE_IMAGE=%s\n' \
             "$GITHUB_REF_NAME" "$PINNED_IMAGE" \

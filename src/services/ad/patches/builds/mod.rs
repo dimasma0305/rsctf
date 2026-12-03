@@ -1,0 +1,174 @@
+//! Native queue coordinator. Compilation runs in disposable rootless BuildKit containers.
+#![deny(clippy::unwrap_used, clippy::expect_used)]
+
+mod archive;
+mod queue;
+mod runner;
+#[cfg(test)]
+mod runtime_tests;
+#[cfg(test)]
+pub(crate) mod tests;
+
+use crate::app_state::SharedState;
+use sqlx::{Connection, PgConnection};
+use std::time::{Duration, Instant};
+use tokio::{sync::watch, task::JoinHandle};
+
+pub(crate) const PROFILE: &str = "rsctf-native-rootless-v1";
+pub(crate) const DEADLINE: Duration = Duration::from_secs(300);
+pub(crate) const MAX_IMAGE: usize = 256 * 1024 * 1024;
+pub(crate) use archive::validate_recipe;
+pub(crate) use queue::enqueue;
+pub(crate) use queue::profile;
+
+pub(crate) async fn verify_local_image(
+    st: &SharedState,
+    expected: &str,
+    profile: Option<&str>,
+    handle: Option<&str>,
+    image: &str,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(local_runtime(st, profile, handle), "patch runtime changed");
+    let docker = bollard::Docker::connect_with_local_defaults()?;
+    anyhow::ensure!(
+        docker.info().await?.id.as_deref() == Some(expected),
+        "patch runtime changed"
+    );
+    anyhow::ensure!(
+        docker.inspect_image(image).await?.id.as_deref() == Some(image),
+        "patch image changed"
+    );
+    Ok(())
+}
+
+fn local_runtime(st: &SharedState, profile: Option<&str>, handle: Option<&str>) -> bool {
+    use crate::services::container::ContainerBackendKind;
+    matches!(
+        st.containers.profile_backend_kind(profile),
+        Ok(ContainerBackendKind::Docker)
+    ) && handle.is_some_and(|h| {
+        matches!(
+            st.containers.runtime_backend_kind(h),
+            Ok(ContainerBackendKind::Docker)
+        )
+    })
+}
+
+/// Fixed public error codes. Tool output can contain private source and credentials.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Failure {
+    Unavailable,
+    Source,
+    Base,
+    Recipe,
+    Build,
+    Image,
+    Timeout,
+    Storage,
+}
+impl Failure {
+    pub(crate) fn code(self) -> &'static str {
+        match self {
+            Self::Unavailable => "BuilderUnavailable",
+            Self::Source => "SourceRejected",
+            Self::Base => "BaseUnavailable",
+            Self::Recipe => "RecipeRejected",
+            Self::Build => "CompilationFailed",
+            Self::Image => "ImageRejected",
+            Self::Timeout => "BuildTimeout",
+            Self::Storage => "BuildStorageFailed",
+        }
+    }
+}
+
+pub(crate) fn start(st: SharedState, mut shutdown: watch::Receiver<bool>) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        loop {
+            if *shutdown.borrow() {
+                break;
+            }
+            tokio::select! {
+                _ = shutdown.changed() => break,
+                result = run_pass(&st) => {
+                    if result.is_err() {
+                        tracing::warn!("Native patch coordinator could not complete its database pass");
+                    }
+                }
+            }
+            tokio::select! {
+                _ = shutdown.changed() => break,
+                _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+            }
+        }
+    })
+}
+
+async fn run_pass(st: &SharedState) -> anyhow::Result<()> {
+    // Detach so cancellation closes the session instead of returning advisory
+    // locks to the pool. One build at a time across cooperating replicas.
+    let mut db: PgConnection = st.pg().acquire().await?.detach();
+    let owned: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock(1734271014,0)")
+        .fetch_one(&mut db)
+        .await?;
+    if !owned {
+        return Ok(());
+    }
+    // Cleanup failure fails the next admitted job without selecting a weaker backend.
+    let maintenance = tokio::time::timeout(Duration::from_secs(15), runner::reap(&mut db))
+        .await
+        .unwrap_or(Err(Failure::Unavailable));
+    if matches!(maintenance, Ok(false)) {
+        return Ok(());
+    }
+    let Some(challenge) = queue::next_challenge(&mut db).await? else {
+        return Ok(());
+    };
+    if !queue::register(&mut db, challenge).await? {
+        return Ok(());
+    }
+    let Some(job) = queue::claim(&mut db, challenge).await? else {
+        return Ok(());
+    };
+    let started = Instant::now();
+    let result = match maintenance {
+        Err(reason) => Err(reason),
+        Ok(_) => tokio::time::timeout(DEADLINE, process(st, &mut db, &job))
+            .await
+            .unwrap_or(Err(Failure::Timeout)),
+    };
+    if let Err(failure) = result {
+        queue::fail(&mut db, &job, failure, started.elapsed()).await?;
+    }
+    db.close().await?;
+    Ok(())
+}
+
+async fn process(st: &SharedState, db: &mut PgConnection, job: &queue::Job) -> Result<(), Failure> {
+    queue::phase(db, job, "Preparing")
+        .await
+        .map_err(|_| Failure::Storage)?;
+    let source = super::claimed_source(st.pg(), job.attempt, job.claim)
+        .await
+        .map_err(|_| Failure::Source)?;
+    let inputs = queue::inputs(db, job).await.map_err(|_| Failure::Source)?;
+    if !local_runtime(
+        st,
+        inputs.runtime_profile.as_deref(),
+        inputs.container_id.as_deref(),
+    ) {
+        return Err(Failure::Unavailable);
+    }
+    let context = tokio::task::spawn_blocking(move || archive::context(source, inputs))
+        .await
+        .map_err(|_| Failure::Source)??;
+    queue::phase(db, job, "Building")
+        .await
+        .map_err(|_| Failure::Storage)?;
+    let candidate = runner::build(job.attempt, context).await?;
+    queue::phase(db, job, "Verifying")
+        .await
+        .map_err(|_| Failure::Storage)?;
+    queue::publish(db, job, candidate)
+        .await
+        .map_err(|_| Failure::Storage)
+}

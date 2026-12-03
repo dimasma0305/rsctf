@@ -21,6 +21,9 @@ struct BuildStatus {
 #[serde(rename_all = "camelCase")]
 struct CurrentBuild {
     status: Option<String>,
+    phase: Option<String>,
+    failure_code: Option<String>,
+    elapsed_ms: Option<i64>,
     attempt: Option<Uuid>,
     #[serde(skip)]
     profile: Option<String>,
@@ -58,12 +61,13 @@ pub async fn build(
             .map_err(super::revisions::db_error)?;
     }
     let mut build = sqlx::query_as::<_, CurrentBuild>(r#"
-        SELECT b.status,b.attempt,(SELECT profile FROM "AdPatchOnlineBuilders" WHERE challenge_id=$4) AS profile,
+        SELECT b.status,b.phase,b.failure_code,b.elapsed_ms,b.attempt,
+               COALESCE((SELECT profile FROM "AdPatchOnlineBuilders" WHERE challenge_id=$4),$5) AS profile,
                ch.runtime_profile,s.container_id,
-               (c.registry_image_ref IS NOT NULL AND b.status='Ready') AS staged,
+               (COALESCE(c.registry_image_ref,c.local_image_ref) IS NOT NULL AND b.status='Ready') AS staged,
                EXISTS(SELECT 1 FROM "AdPatchActivationTargets" t
                       WHERE t.service_id=r.service_id AND t.revision=r.revision AND t.attempt=b.attempt) AS can_activate,
-               COALESCE(c.registry_image_ref=s.published_image_ref AND s.published_image_backend=s.container_id
+               COALESCE(COALESCE(c.registry_image_ref,c.local_image_ref)=s.published_image_ref AND s.published_image_backend=s.container_id
                         AND s.host<>'' AND s.port BETWEEN 1 AND 65535,false) AS active
         FROM "AdPatchRevisions" r LEFT JOIN "AdPatchBuilds" b USING(service_id,revision)
         JOIN "AdTeamServices" s ON s.id=r.service_id
@@ -71,6 +75,7 @@ pub async fn build(
         LEFT JOIN "AdPatchCandidates" c ON c.service_id=r.service_id AND c.revision=r.revision
         WHERE r.service_id=$1 AND r.revision=$2 AND r.commit_id=$3"#)
         .bind(service).bind(revision).bind(query.commit).bind(challenge)
+        .bind(crate::services::ad::patches::builds::profile())
         .fetch_optional(&mut *db).await.map_err(super::revisions::db_error)?
         .ok_or_else(|| AppError::not_found("Private revision not found"))?;
     let retry = matches!(build.status.as_deref(), Some("Failed" | "Replaced"))
@@ -91,13 +96,17 @@ pub async fn build(
         let new = Uuid::new_v4();
         sqlx::query(r#"INSERT INTO "AdPatchBuilds"(service_id,revision,attempt,status,profile)
           VALUES($1,$2,$3,'Queued',$4) ON CONFLICT(service_id,revision) DO UPDATE
-          SET attempt=excluded.attempt,status='Queued',profile=excluded.profile,claim=NULL,claimed_by=NULL,queued_at=clock_timestamp()
+          SET attempt=excluded.attempt,status='Queued',profile=excluded.profile,claim=NULL,claimed_by=NULL,
+              phase='Queued',failure_code=NULL,elapsed_ms=NULL,queued_at=clock_timestamp()
           WHERE "AdPatchBuilds".status IN ('Failed','Replaced') AND "AdPatchBuilds".attempt=$5"#)
           .bind(service).bind(revision).bind(new).bind(profile).bind(build.attempt)
           .execute(&mut *db).await.map_err(|e| if crate::utils::error::is_unique_violation(&e) {
               AppError::conflict("Another revision is building for this service")
           } else { super::revisions::db_error(e) })?;
         build.status = Some("Queued".into());
+        build.phase = Some("Queued".into());
+        build.failure_code = None;
+        build.elapsed_ms = None;
         build.attempt = Some(new);
         build.active = false;
     }

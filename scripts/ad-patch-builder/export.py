@@ -9,7 +9,7 @@ import uuid
 
 import psycopg
 
-from build import ImageReceipt, MAX_IMAGE_BYTES, private_archive
+from artifact import ImageReceipt, MAX_IMAGE_BYTES, private_archive
 
 
 # A service ID by itself would silently select a teammate's newer build.

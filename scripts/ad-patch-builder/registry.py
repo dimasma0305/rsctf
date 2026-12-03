@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 from contextlib import contextmanager
 
-from build import DEADLINE_SECONDS
+from artifact import DEADLINE_SECONDS
 
 
 @contextmanager

@@ -66,6 +66,30 @@ async fn repository_registers_starter_from_src_and_pins_initial_image() {
     };
     let (initial, image, awaiting) = read_starter().await.unwrap();
     assert!(image.is_none() && awaiting);
+    let recipe_manifest = tokio::fs::read_to_string(&manifest).await.unwrap().replace(
+        "  zip:\n",
+        "  zip:\n    buildDockerfile: |\n      FROM rsctf-starter\n      COPY editable/ /app/\n",
+    );
+    tokio::fs::write(&manifest, &recipe_manifest).await.unwrap();
+    assert_eq!(import().await.unwrap().challenge_id, first.challenge_id);
+    let recipe: Option<String> = sqlx::query_scalar(
+        r#"SELECT build_dockerfile FROM "AdPatchStarters" WHERE challenge_id=$1"#,
+    )
+    .bind(first.challenge_id)
+    .fetch_one(state.pg())
+    .await
+    .unwrap();
+    assert_eq!(
+        recipe.as_deref(),
+        Some("FROM rsctf-starter\nCOPY editable/ /app/\n")
+    );
+    tokio::fs::write(
+        &manifest,
+        recipe_manifest.replace("FROM rsctf-starter", "FROM unapproved/image"),
+    )
+    .await
+    .unwrap();
+    assert!(import().await.is_err());
     let mut zip = zip::ZipArchive::new(Cursor::new(&initial)).unwrap();
     let mut contents = Vec::new();
     zip.by_name("banner.txt")

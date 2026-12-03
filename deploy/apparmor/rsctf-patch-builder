@@ -1,0 +1,22 @@
+# Scoped to RSCTF's disposable rootless BuildKit containers. Host namespaces,
+# sockets and files are not mounted. Capabilities remain bounded by Docker.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile rsctf-patch-builder flags=(attach_disconnected,mediate_deleted) {
+  userns,
+  file,
+  capability,
+  mount,
+  umount,
+  pivot_root,
+  signal,
+  ptrace (read,readby) peer=rsctf-patch-builder,
+  network unix,
+  network netlink,
+  deny network inet,
+  deny network inet6,
+  deny /sys/** wklx,
+  deny /proc/sys/** wklx,
+  deny /proc/{kcore,keys,timer_list,sysrq-trigger} rwklx,
+}

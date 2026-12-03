@@ -113,6 +113,27 @@ async fn fixture() -> Fixture {
     ] {
         sqlx::raw_sql(migration).execute(&db.pool).await.unwrap();
     }
+    sqlx::raw_sql(r#"ALTER TABLE "Games" ADD COLUMN ad_reset_cooldown_minutes integer;
+        ALTER TABLE "GameChallenges" ADD COLUMN ad_allow_self_reset boolean DEFAULT false,
+          ADD COLUMN runtime_profile text, ADD COLUMN build_status integer DEFAULT 0, ADD COLUMN build_image_digest text;
+        ALTER TABLE "AdTeamServices" ADD COLUMN host text, ADD COLUMN port integer, ADD COLUMN container_id text,
+          ADD COLUMN published_image_backend text, ADD COLUMN published_image_ref text,
+          ADD COLUMN previous_image_ref text, ADD COLUMN last_reset_at timestamptz;
+        ALTER TABLE "AdPatchStarters" ADD COLUMN runtime_image_ref text"#)
+        .execute(&db.pool).await.unwrap();
+    for migration in [
+        crate::migrations::CONTROL_JOBS_SQL,
+        crate::migrations::m0370_ad_patch_build_queue::UP_SQL,
+        crate::migrations::m0373_ad_patch_candidate_image_digests::UP_SQL,
+        crate::migrations::m0375_ad_patch_registry_receipt::UP_SQL,
+        crate::migrations::m0376_ad_patch_activation::UP_SQL,
+        crate::migrations::m0386_ad_patch_unlocks::WORKER_SQL,
+        crate::migrations::m0388_ad_patch_edit_policy::ACTIVATION_SQL,
+        crate::migrations::m0389_native_patch_builds::UP_SQL,
+        crate::migrations::m0389_native_patch_builds::UP_SQL,
+    ] {
+        sqlx::raw_sql(migration).execute(&db.pool).await.unwrap();
+    }
     let user = CurrentUser {
         id: Uuid::new_v4(),
         name: "player".into(),
@@ -155,6 +176,21 @@ async fn fixture() -> Fixture {
         user,
         source,
     }
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn native_revision_queue_recovers_and_publishes_atomically() {
+    let Fixture {
+        db, state, user, ..
+    } = fixture().await;
+    let router = super::super::web_router().with_state(state);
+    assert_eq!(
+        history::save(&router, &user, 0, &zip(true)).await.status(),
+        StatusCode::OK
+    );
+    crate::services::ad::patches::builds::tests::exercise_queue(&db.pool).await;
+    db.close().await;
 }
 
 #[tokio::test]

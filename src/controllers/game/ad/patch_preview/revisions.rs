@@ -113,6 +113,9 @@ pub async fn save(
         ));
     }
     let revision = save_on(tx, who, service, &starter.tree_id, expected, tree).await?;
+    crate::services::ad::patches::builds::enqueue(tx, service, revision.revision)
+        .await
+        .map_err(db_error)?;
     roster.release().await?;
     Ok((
         [(header::CACHE_CONTROL, "private, no-store")],

@@ -5,6 +5,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(crate) mod builds;
 pub(crate) mod checkout;
 pub mod edit_policy;
 pub(crate) mod public_diff;

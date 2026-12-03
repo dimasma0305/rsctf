@@ -9,7 +9,8 @@ async fn body(response: Response) -> Value {
 pub(super) async fn check(pool: &PgPool, player: &Router, editor: &Router, user: &CurrentUser) {
     sqlx::raw_sql(r#"CREATE TABLE "GameManagers"(id serial PRIMARY KEY,game_id int,user_id uuid);
         CREATE TABLE "AdRounds"(game_id int,number int,start_time_utc timestamptz,end_time_utc timestamptz,finalized boolean);
-        CREATE TABLE "ControlPlaneJobs"(game_id int,challenge_id int,kind text,status smallint,created_at_utc timestamptz,finished_at_utc timestamptz,result jsonb);
+        INSERT INTO "Games"(id,deletion_pending,practice_mode,start_time_utc,end_time_utc)
+          VALUES(2,false,true,now()-interval '1 hour',now()+interval '1 hour');
     "#).execute(pool).await.unwrap();
     for _ in 0..2 {
         sqlx::raw_sql(crate::migrations::m0377_ad_patch_activity::UP_SQL)
@@ -68,10 +69,13 @@ pub(super) async fn check(pool: &PgPool, player: &Router, editor: &Router, user:
         INSERT INTO "AdRounds" VALUES
           (1,1,now()-interval '20 minutes',now()-interval '19 minutes',true),
           (1,2,now()-interval '19 minutes',now()-interval '18 minutes',false);
-        INSERT INTO "ControlPlaneJobs" SELECT g,c,k,s,now()-make_interval(mins=>age),now()-interval '19 minutes 30 seconds','{"reset":true}'::jsonb
+        INSERT INTO "ControlPlaneJobs"(id,scope_key,operation_id,fingerprint,game_id,challenge_id,kind,status,created_at_utc,finished_at_utc,result)
+        SELECT gen_random_uuid(),gen_random_uuid()::text,gen_random_uuid(),repeat('a',64),g,c,k,s,
+          now()-make_interval(mins=>age),CASE WHEN s IN (2,3) THEN now()-interval '19 minutes 30 seconds' END,'{"reset":true}'::jsonb
         FROM (VALUES (1,10,'AdActivate',2,20),(2,10,'AdActivate',2,20),(1,12,'AdActivate',2,20),
           (1,10,'AdActivate',3,20),(1,10,'AdActivate',1,20),(1,10,'AdReset',2,20),(1,10,'AdActivate',2,35)) v(g,c,k,s,age);
-        INSERT INTO "ControlPlaneJobs" SELECT 1,10,'AdActivate',2,now()-interval '20 minutes',now()-interval '19 minutes 30 seconds',receipt
+        INSERT INTO "ControlPlaneJobs"(id,scope_key,operation_id,fingerprint,game_id,challenge_id,kind,status,created_at_utc,finished_at_utc,result)
+        SELECT gen_random_uuid(),gen_random_uuid()::text,gen_random_uuid(),repeat('a',64),1,10,'AdActivate',2,now()-interval '20 minutes',now()-interval '19 minutes 30 seconds',receipt
         FROM (VALUES ('{"reset":false,"alreadyReplaced":true}'::jsonb),
                      ('{"reset":true,"alreadyReplaced":true}'::jsonb), (NULL::jsonb)) AS retries(receipt);
     "#).execute(pool).await.unwrap();

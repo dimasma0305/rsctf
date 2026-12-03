@@ -292,7 +292,7 @@ export function AdPatchPreviewPanel({
       <Text size="xs" c="dimmed" className={classes.deployNote}>
         {t(
           'game.ad.patch.deploy_step',
-          'Preview and save a private revision, then build it. Your running service changes only when you deploy the verified build.'
+          'Preview and save a private revision to build it automatically. Your running service changes only when you deploy the verified build.'
         )}
       </Text>
       {report && (

@@ -4643,6 +4643,9 @@ export interface AdSshComparison {
 
 export interface AdPatchBuild {
   available: boolean
+  phase?: 'Queued' | 'Preparing' | 'Building' | 'Verifying' | 'Ready' | null
+  failureCode?: string | null
+  elapsedMs?: number | null
   staged?: boolean
   canActivate?: boolean
   active?: boolean

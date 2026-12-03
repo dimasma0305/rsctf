@@ -1,0 +1,495 @@
+use super::{
+    archive::{self, Context, Image},
+    Failure, MAX_IMAGE,
+};
+use bollard::{
+    container::{
+        Config, CreateContainerOptions, DownloadFromContainerOptions, ListContainersOptions,
+        LogsOptions, RemoveContainerOptions, StartContainerOptions,
+    },
+    exec::{CreateExecOptions, StartExecResults},
+    image::{CreateImageOptions, ImportImageOptions, ListImagesOptions, RemoveImageOptions},
+    models::{HostConfig, HostConfigLogConfig},
+    Docker,
+};
+use futures::StreamExt;
+use std::{collections::HashMap, time::Instant};
+use tokio::io::AsyncWriteExt;
+use uuid::Uuid;
+
+const BUILDER: &str =
+    "moby/buildkit@sha256:504731e577c20559c00f968f33219f30115e70be29ab96728d1d06e963fc494b";
+const LABEL: &str = "org.rsctf.patch-build";
+fn repository() -> String {
+    format!(
+        "rsctf-patch/{}",
+        crate::services::container::docker_installation_scope()
+    )
+}
+// PID 1 imposes a wall-clock deadline even if RSCTF crashes or loses its lease.
+const BOOTSTRAP: &str = "mkdir -p /work/home /work/tmp /work/run /work/input; while [ ! -f /work/ready ]; do sleep 1; done; exec rootlesskit --net=none --copy-up=/etc --disable-host-loopback sh /work/input/rsctf-build.sh";
+
+pub(super) struct Candidate {
+    pub image: Image,
+    pub daemon: String,
+    pub base: String,
+    pub recipe: Option<String>,
+    pub elapsed_ms: i64,
+}
+
+struct Capsule {
+    docker: Docker,
+    id: String,
+}
+impl Capsule {
+    async fn remove(&self) -> Result<(), Failure> {
+        self.docker
+            .remove_container(
+                &self.id,
+                Some(RemoveContainerOptions {
+                    force: true,
+                    v: true,
+                    ..Default::default()
+                }),
+            )
+            .await
+            .map_err(|_| Failure::Storage)
+    }
+}
+impl Drop for Capsule {
+    fn drop(&mut self) {
+        let docker = self.docker.clone();
+        let id = self.id.clone();
+        tokio::spawn(async move {
+            let _ = docker
+                .remove_container(
+                    &id,
+                    Some(RemoveContainerOptions {
+                        force: true,
+                        v: true,
+                        ..Default::default()
+                    }),
+                )
+                .await;
+        });
+    }
+}
+
+pub(super) fn configuration(apparmor: bool, attempt: Uuid) -> Config<String> {
+    let mut security = vec![format!("seccomp={}", include_str!("seccomp.json"))];
+    if apparmor {
+        security.push("apparmor=rsctf-patch-builder".into());
+    }
+    Config {
+        image: Some(BUILDER.into()),
+        user: Some("1000:1000".into()),
+        entrypoint: Some(vec![
+            "timeout".into(),
+            "-s".into(),
+            "KILL".into(),
+            "300".into(),
+            "sh".into(),
+            "-eu".into(),
+            "-c".into(),
+            BOOTSTRAP.into(),
+        ]),
+        env: Some(vec![
+            "HOME=/work/home".into(),
+            "TMPDIR=/work/tmp".into(),
+            "XDG_RUNTIME_DIR=/work/run".into(),
+        ]),
+        labels: Some(HashMap::from([
+            (LABEL.into(), attempt.to_string()),
+            (
+                "org.rsctf.installation".into(),
+                crate::services::container::docker_installation_scope(),
+            ),
+        ])),
+        host_config: Some(HostConfig {
+            network_mode: Some("none".into()),
+            readonly_rootfs: Some(true),
+            privileged: Some(false),
+            cap_drop: Some(vec!["ALL".into()]),
+            cap_add: Some(vec!["SETUID".into(), "SETGID".into()]),
+            memory: Some(2 * 1024 * 1024 * 1024),
+            memory_swap: Some(2 * 1024 * 1024 * 1024),
+            nano_cpus: Some(2_000_000_000),
+            pids_limit: Some(512),
+            security_opt: Some(security),
+            masked_paths: Some(vec![]),
+            readonly_paths: Some(vec![]),
+            tmpfs: Some(HashMap::from([
+                (
+                    "/work".into(),
+                    "rw,nosuid,nodev,size=1536m,uid=1000,gid=1000,mode=0700".into(),
+                ),
+                ("/tmp".into(), "rw,nosuid,nodev,size=32m,mode=1777".into()),
+                (
+                    "/run".into(),
+                    "rw,nosuid,nodev,size=16m,uid=1000,gid=1000".into(),
+                ),
+                (
+                    "/home/user/.local/share/buildkit".into(),
+                    "rw,nosuid,nodev,size=1m,uid=1000,gid=1000".into(),
+                ),
+            ])),
+            log_config: Some(HostConfigLogConfig {
+                typ: Some("local".into()),
+                config: Some(HashMap::from([
+                    ("max-size".into(), "64k".into()),
+                    ("max-file".into(), "1".into()),
+                ])),
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+/// Called while holding the installation's coordinator lease. Never touch an
+/// unlabeled container, another installation, or a live container younger than
+/// the independent watchdog. This also reaps inputs after a process crash.
+pub(super) async fn reap(db: &mut sqlx::PgConnection) -> Result<bool, Failure> {
+    let docker = Docker::connect_with_local_defaults().map_err(|_| Failure::Unavailable)?;
+    let filters = HashMap::from([(
+        "label".to_string(),
+        vec![
+            LABEL.to_string(),
+            format!(
+                "org.rsctf.installation={}",
+                crate::services::container::docker_installation_scope()
+            ),
+        ],
+    )]);
+    let containers = docker
+        .list_containers(Some(ListContainersOptions {
+            all: true,
+            filters,
+            ..Default::default()
+        }))
+        .await
+        .map_err(|_| Failure::Unavailable)?;
+    for container in containers {
+        if container.state.as_deref() != Some("running")
+            || container
+                .created
+                .is_some_and(|time| chrono::Utc::now().timestamp() - time > 330)
+        {
+            if let Some(id) = container.id {
+                docker
+                    .remove_container(
+                        &id,
+                        Some(RemoveContainerOptions {
+                            force: true,
+                            v: true,
+                            ..Default::default()
+                        }),
+                    )
+                    .await
+                    .map_err(|_| Failure::Storage)?;
+            }
+        } else {
+            // A predecessor may have lost its DB session while its build still
+            // runs. Do not overlap its resource budget with another build.
+            return Ok(false);
+        }
+    }
+    let repo = repository();
+    let filters = HashMap::from([("reference".to_string(), vec![format!("{repo}:*")])]);
+    let images = docker
+        .list_images(Some(ListImagesOptions {
+            filters,
+            ..Default::default()
+        }))
+        .await
+        .map_err(|_| Failure::Unavailable)?;
+    let ids: Vec<String> = images.iter().map(|image| image.id.clone()).collect();
+    let retained: Vec<String> = sqlx::query_scalar(
+        r#"SELECT image_id FROM "AdProtectedLocalImages" WHERE image_id=ANY($1)"#,
+    )
+    .bind(&ids)
+    .fetch_all(&mut *db)
+    .await
+    .map_err(|_| Failure::Storage)?;
+    let retained: std::collections::HashSet<_> = retained.into_iter().collect();
+    // Retained images do not consume the cleanup batch, otherwise a busy
+    // installation could starve all older garbage indefinitely.
+    for image in images
+        .into_iter()
+        .filter(|image| !retained.contains(&image.id))
+        .take(100)
+    {
+        for tag in image
+            .repo_tags
+            .iter()
+            .filter(|tag| tag.starts_with(&format!("{repo}:")))
+        {
+            // Remove only our attempt tag; never force removal of another tag
+            // or an image still used by a container.
+            match docker
+                .remove_image(
+                    tag,
+                    Some(RemoveImageOptions {
+                        force: false,
+                        noprune: true,
+                    }),
+                    None,
+                )
+                .await
+            {
+                Ok(_)
+                | Err(bollard::errors::Error::DockerResponseServerError {
+                    status_code: 404 | 409,
+                    ..
+                }) => {}
+                Err(_) => return Err(Failure::Storage),
+            }
+        }
+    }
+    Ok(true)
+}
+
+async fn send_inputs(docker: &Docker, id: &str, bytes: Vec<u8>) -> Result<(), Failure> {
+    let exec = docker
+        .create_exec(
+            id,
+            CreateExecOptions {
+                attach_stdin: Some(true),
+                attach_stdout: Some(true),
+                attach_stderr: Some(true),
+                user: Some("1000:1000"),
+                cmd: Some(vec![
+                    "sh",
+                    "-eu",
+                    "-c",
+                    "mkdir -p /work/input; tar -xf - -C /work/input; touch /work/ready",
+                ]),
+                ..Default::default()
+            },
+        )
+        .await
+        .map_err(|_| Failure::Storage)?;
+    let StartExecResults::Attached {
+        mut input,
+        mut output,
+    } = docker
+        .start_exec(&exec.id, None)
+        .await
+        .map_err(|_| Failure::Storage)?
+    else {
+        return Err(Failure::Storage);
+    };
+    input
+        .write_all(&bytes)
+        .await
+        .map_err(|_| Failure::Storage)?;
+    input.shutdown().await.map_err(|_| Failure::Storage)?;
+    while let Some(result) = output.next().await {
+        result.map_err(|_| Failure::Storage)?;
+    }
+    if docker
+        .inspect_exec(&exec.id)
+        .await
+        .map_err(|_| Failure::Storage)?
+        .exit_code
+        != Some(0)
+    {
+        return Err(Failure::Storage);
+    }
+    Ok(())
+}
+
+async fn bounded<S, E>(mut stream: S, limit: usize) -> Result<Vec<u8>, Failure>
+where
+    S: futures::Stream<Item = Result<bytes::Bytes, E>> + Unpin,
+{
+    let mut result = Vec::new();
+    while let Some(block) = stream.next().await {
+        let block = block.map_err(|_| Failure::Image)?;
+        if block.len() > limit.saturating_sub(result.len()) {
+            return Err(Failure::Image);
+        }
+        result.extend_from_slice(&block);
+    }
+    Ok(result)
+}
+
+pub(super) async fn build(attempt: Uuid, context: Context) -> Result<Candidate, Failure> {
+    let started = Instant::now();
+    let docker = Docker::connect_with_local_defaults().map_err(|_| Failure::Unavailable)?;
+    let info = docker.info().await.map_err(|_| Failure::Unavailable)?;
+    if info.memory_limit != Some(true)
+        || info.swap_limit != Some(true)
+        || info.cpu_cfs_quota != Some(true)
+        || info.pids_limit != Some(true)
+        || info
+            .warnings
+            .as_ref()
+            .is_some_and(|items| items.iter().any(|s| s.contains("without cgroups")))
+    {
+        return Err(Failure::Unavailable);
+    }
+    let daemon = info.id.ok_or(Failure::Unavailable)?;
+    let apparmor = info
+        .security_options
+        .as_ref()
+        .is_some_and(|options| options.iter().any(|s| s == "name=apparmor"));
+    let base_info = docker
+        .inspect_image(&context.base)
+        .await
+        .map_err(|_| Failure::Base)?;
+    if base_info.id.as_deref() != Some(context.base.as_str()) {
+        return Err(Failure::Base);
+    }
+    if docker.inspect_image(BUILDER).await.is_err() {
+        let mut pull = docker.create_image(
+            Some(CreateImageOptions {
+                from_image: BUILDER,
+                ..Default::default()
+            }),
+            None,
+            None,
+        );
+        while let Some(result) = pull.next().await {
+            result.map_err(|_| Failure::Unavailable)?;
+        }
+    }
+    let saved = bounded(docker.export_image(&context.base), MAX_IMAGE)
+        .await
+        .map_err(|_| Failure::Base)?;
+    let approved = context.base.clone();
+    let bundle = tokio::task::spawn_blocking(move || {
+        let (base, manifest) = archive::base_layout(&saved, &approved)?;
+        let mut bundle = tar::Builder::new(Vec::new());
+        archive::append(&mut bundle, "source.tar", &context.source, 0o600)?;
+        archive::append(&mut bundle, "base.tar", &base, 0o600)?;
+        archive::append(&mut bundle, "Dockerfile", &context.recipe, 0o600)?;
+        archive::append(&mut bundle, "base-digest", manifest.as_bytes(), 0o600)?;
+        archive::append(
+            &mut bundle,
+            "rsctf-build.sh",
+            include_bytes!("build.sh"),
+            0o700,
+        )?;
+        bundle.finish().map_err(|_| Failure::Source)?;
+        Ok::<_, Failure>((
+            bundle.into_inner().map_err(|_| Failure::Source)?,
+            context.base,
+            context.configured_recipe,
+        ))
+    })
+    .await
+    .map_err(|_| Failure::Source)??;
+    let created = docker
+        .create_container(
+            Some(CreateContainerOptions {
+                name: format!("rsctf-patch-{attempt}"),
+                platform: None,
+            }),
+            configuration(apparmor, attempt),
+        )
+        .await
+        .map_err(|_| Failure::Unavailable)?;
+    let capsule = Capsule {
+        docker: docker.clone(),
+        id: created.id,
+    };
+    docker
+        .start_container(&capsule.id, None::<StartContainerOptions<String>>)
+        .await
+        .map_err(|_| Failure::Unavailable)?;
+    send_inputs(&docker, &capsule.id, bundle.0).await?;
+    let mut logs = docker.logs(
+        &capsule.id,
+        Some(LogsOptions::<String> {
+            follow: true,
+            stdout: true,
+            stderr: true,
+            ..Default::default()
+        }),
+    );
+    let mut ready = false;
+    let mut seen = Vec::new();
+    while let Some(line) = logs.next().await {
+        let line = line.map_err(|_| Failure::Build)?.into_bytes();
+        if seen.len() + line.len() > 65536 {
+            return Err(Failure::Build);
+        }
+        seen.extend_from_slice(&line);
+        if seen
+            .windows(b"RSCTF_PATCH_READY\n".len())
+            .any(|part| part == b"RSCTF_PATCH_READY\n")
+        {
+            ready = true;
+            break;
+        }
+    }
+    if !ready {
+        return Err(
+            if seen
+                .windows(b"RSCTF_PATCH_BUILDING\n".len())
+                .any(|part| part == b"RSCTF_PATCH_BUILDING\n")
+            {
+                Failure::Build
+            } else {
+                Failure::Unavailable
+            },
+        );
+    }
+    let output = bounded(
+        docker.download_from_container(
+            &capsule.id,
+            Some(DownloadFromContainerOptions {
+                path: "/work/result.oci",
+            }),
+        ),
+        MAX_IMAGE + 65536,
+    )
+    .await?;
+    capsule.remove().await?;
+    let image = tokio::task::spawn_blocking(move || {
+        let mut outer = tar::Archive::new(std::io::Cursor::new(output));
+        let mut entries = outer.entries().map_err(|_| Failure::Image)?;
+        let mut file = entries
+            .next()
+            .ok_or(Failure::Image)?
+            .map_err(|_| Failure::Image)?;
+        if !file.header().entry_type().is_file() || file.size() > MAX_IMAGE as u64 {
+            return Err(Failure::Image);
+        }
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut file, &mut bytes).map_err(|_| Failure::Image)?;
+        archive::verify(bytes)
+    })
+    .await
+    .map_err(|_| Failure::Image)??;
+    // Loading is separate from compilation and never changes a running service.
+    // Only an independently verified archive reaches the production daemon.
+    let tag = format!("{}:{attempt}", repository());
+    let (image, import) = tokio::task::spawn_blocking(move || {
+        archive::for_import(&image, &tag).map(|bytes| (image, bytes))
+    })
+    .await
+    .map_err(|_| Failure::Image)??;
+    let mut load = docker.import_image(ImportImageOptions { quiet: true }, import.into(), None);
+    while let Some(result) = load.next().await {
+        let progress = result.map_err(|_| Failure::Image)?;
+        if progress.error.is_some() {
+            return Err(Failure::Image);
+        }
+    }
+    let loaded = docker
+        .inspect_image(&image.config)
+        .await
+        .map_err(|_| Failure::Image)?;
+    if loaded.id.as_deref() != Some(image.config.as_str()) {
+        return Err(Failure::Image);
+    }
+    Ok(Candidate {
+        image,
+        daemon,
+        base: bundle.1,
+        recipe: bundle.2,
+        elapsed_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
+    })
+}

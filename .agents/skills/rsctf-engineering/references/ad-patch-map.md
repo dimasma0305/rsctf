@@ -11,23 +11,31 @@ compares one saved ZIP with the registered paths in the team's latest SSH observ
 The same CLI module exports a saved tree through `patch-context`. Its
 [CLI regression](../../../../tests/rsctf_cli.rs) checks the generated tar and
 empty output for stale or damaged input.
-The [BuildKit regression](../../../../scripts/test-ad-patch-context.py) builds a
-fixture from a Git-generated tree ID and verifies the executable and its output.
-Its `--guest` mode exercises the [offline VM worker](../../../../scripts/ad-patch-builder/build.py)
-and [guest init](../../../../scripts/ad-patch-builder/init), including a failed
-build, a pinned starter image, and preservation of the previous candidate.
+The [context regression](../../../../scripts/test-ad-patch-context.py) builds a
+fixture from a Git-generated tree ID and verifies executable modes and output.
+The [native coordinator](../../../../src/services/ad/patches/builds/mod.rs) claims
+automatically queued revisions, reconstructs policy-checked source, and publishes
+a verified candidate. Its [runner](../../../../src/services/ad/patches/builds/runner.rs)
+uses a bounded, offline rootless BuildKit container with no host mounts or credentials.
+The [archive verifier](../../../../src/services/ad/patches/builds/archive.rs) binds
+the approved base and rejects inconsistent OCI blobs, layer hashes and external descriptors.
+The [native runtime regression](../../../../src/services/ad/patches/builds/runtime_tests.rs)
+checks a normal build and host-file, network, privileged-operation and wrong-base failures.
 The [Toolkit build control](../../../../web/src/components/competition/AdPatchBuildAction.tsx)
-submits a saved commit through the [team-scoped build endpoint](../../../../src/controllers/game/ad/patch_preview/builds.rs).
-The [challenge worker](../../../../scripts/ad-patch-builder/worker.py) claims the request and replaces
-the private candidate after verification. The [PostgreSQL and VM regression](../../../../src/controllers/game/ad/patch_preview/tests/history/builds.rs)
-checks ownership, replay, failure and candidate retention.
+polls the [team-scoped build endpoint](../../../../src/controllers/game/ad/patch_preview/builds.rs).
+The [HTTP regression](../../../../src/controllers/game/ad/patch_preview/tests/history/builds.rs)
+covers automatic admission, ownership, replay, unlock revocation and explicit retries.
+The [queue regressions](../../../../src/services/ad/patches/builds/tests.rs) cover
+lease recovery, stale claims, transactional candidate retention and local image pins.
+The [installer profile](../../../../deploy/apparmor/rsctf-patch-builder) scopes
+AppArmor namespace permissions to the isolated runner.
 The [private image export](../../../../scripts/ad-patch-builder/export.py) selects one service,
 revision and build attempt. Its [PostgreSQL regressions](../../../../scripts/ad-patch-builder/test_export.py)
 cover corruption, replacement during transfer and competing output files.
 The [registry staging command](../../../../scripts/ad-patch-builder/stage.py)
 transfers the same build to its private service repository and records the verified digest.
 Its challenge watcher resumes pending transfers using the same eligibility and receipt checks.
-The [TLS registry test](../../../../scripts/ad-patch-builder/test_stage_registry.py) uses a real VM output and PostgreSQL.
+The [TLS registry test](../../../../scripts/ad-patch-builder/test_stage_registry.py) uses a real native build output and PostgreSQL.
 The [retention command](../../../../scripts/ad-patch-builder/retain.py) pins database-referenced
 manifests before offline collection. The [collection regression](../../../../scripts/ad-patch-builder/test_retention.py)
 pulls the retained images from the restarted registry and checks that an obsolete image was reclaimed.

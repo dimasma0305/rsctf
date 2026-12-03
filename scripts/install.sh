@@ -173,6 +173,27 @@ preflight_tools() {
   fi
 }
 
+configure_patch_builder() {
+  # The profile is installed on the Docker host by the normal installer; the
+  # application never receives permission to alter host AppArmor policy.
+  local options profile
+  options=$(docker info --format '{{json .SecurityOptions}}') || return 1
+  [[ "$options" == *name=apparmor* ]] || return 0
+  profile="$DEPLOY_DIR/apparmor/rsctf-patch-builder"
+  [[ -f "$profile" ]] || die "The deployment bundle is missing the patch builder AppArmor profile."
+  command -v apparmor_parser >/dev/null || die "Install the AppArmor 4 userspace tools before starting this Docker installation."
+  if [[ $EUID -eq 0 ]]; then
+    install -m 0644 "$profile" /etc/apparmor.d/rsctf-patch-builder
+    apparmor_parser -r /etc/apparmor.d/rsctf-patch-builder \
+      || die "Could not load the scoped patch builder profile; no AppArmor settings were disabled."
+  else
+    command -v sudo >/dev/null || die "The scoped patch builder AppArmor profile needs administrator access."
+    sudo install -m 0644 "$profile" /etc/apparmor.d/rsctf-patch-builder
+    sudo apparmor_parser -r /etc/apparmor.d/rsctf-patch-builder \
+      || die "Could not load the scoped patch builder profile; no AppArmor settings were disabled."
+  fi
+}
+
 guide_docker_install() {
   local answer script
   [[ "$(uname -s)" == Linux ]] || die "Install Docker Desktop from https://www.docker.com/products/docker-desktop/ and run this command again."
@@ -1086,6 +1107,7 @@ main() {
   fi
 
   pull_images
+  configure_patch_builder
   info "Starting rsctf"
   compose up -d --remove-orphans --pull never
   wait_for_health
