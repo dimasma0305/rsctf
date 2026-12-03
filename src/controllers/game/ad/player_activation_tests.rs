@@ -35,20 +35,21 @@ pub(super) async fn ready_candidate(
         .bind(captain).execute(&mut *tx).await.unwrap();
     sqlx::query(r#"INSERT INTO "AdSharedPatchChanges"(service_id,revision,changes) VALUES(900041,1,'[{"path":"app.py","kind":"Modified"}]')"#)
         .execute(&mut *tx).await.unwrap();
+    crate::services::ad::patches::builds::enqueue(&mut tx, 900041, 1)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     staged_image(pool, config, image).await
 }
 
 pub(super) async fn staged_image(pool: &sqlx::PgPool, config: &str, image: &str) -> Uuid {
     let (_, manifest) = image.split_once('@').unwrap();
-    let attempt = Uuid::new_v4();
     let mut tx = pool.begin().await.unwrap();
-    sqlx::query(
-        r#"INSERT INTO "AdPatchBuilds"(service_id,revision,attempt,profile,status)
-        VALUES(900041,1,$1,repeat('a',64),'Ready')"#,
+    let attempt = sqlx::query_scalar::<_, Uuid>(
+        r#"UPDATE "AdPatchBuilds" SET status='Ready',phase='Ready'
+        WHERE service_id=900041 AND revision=1 AND status='Queued' RETURNING attempt"#,
     )
-    .bind(attempt)
-    .execute(&mut *tx)
+    .fetch_one(&mut *tx)
     .await
     .unwrap();
     sqlx::query(r#"INSERT INTO "AdPatchCandidates"(service_id,revision,digest,archive_bytes,config_digest,manifest_digest,registry_image_ref)

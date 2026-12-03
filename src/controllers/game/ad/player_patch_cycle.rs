@@ -124,7 +124,23 @@ pub(crate) async fn exercise(
     )
     .unwrap();
     let commit = revision["commitId"].as_str().unwrap();
+    let queued: Uuid = sqlx::query_scalar(
+        r#"SELECT attempt FROM "AdPatchBuilds"
+        WHERE service_id=900041 AND revision=1 AND status='Queued'"#,
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let running = || {
+        sqlx::query_as::<_, (String, String)>(
+            r#"SELECT container_id,published_image_ref FROM "AdTeamServices" WHERE id=900041"#,
+        )
+        .fetch_one(pool)
+    };
+    let before = running().await.unwrap();
     let attempt = super::activation::staged_image(pool, config, candidate).await;
+    assert_eq!(attempt, queued);
+    assert_eq!(running().await.unwrap(), before);
     let base = "/api/game/900001/ad/challenges/900031/patch-revisions/1";
     let get = Request::get(format!("{base}/build?service=900041&commit={commit}"))
         .header("authorization", format!("Bearer {token}"))
