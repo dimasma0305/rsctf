@@ -242,7 +242,8 @@
     },
     {
       "names": [
-        "clone3"
+        "clone3",
+        "keyctl"
       ],
       "action": "SCMP_ACT_ERRNO",
       "errnoRet": 38

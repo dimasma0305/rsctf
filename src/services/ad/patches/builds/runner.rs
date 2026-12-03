@@ -76,6 +76,8 @@ impl Drop for Capsule {
 }
 
 pub(super) fn configuration(apparmor: bool, attempt: Uuid) -> Config<String> {
+    // keyctl stays blocked with ENOSYS so runc can use its keyring-less path;
+    // add_key/request_key remain denied. No keyring API is granted to uploads.
     let mut security = vec![format!("seccomp={}", include_str!("seccomp.json"))];
     if apparmor {
         security.push("apparmor=rsctf-patch-builder".into());
