@@ -1,5 +1,7 @@
 //! Attack-Defense service domain.
 
+pub(crate) const AD_FLAG_LIFETIME_TICKS_DEFAULT: i32 = 5;
+
 pub mod api_token;
 pub mod engine;
 pub(crate) mod forensics;

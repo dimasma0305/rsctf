@@ -402,7 +402,7 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({ gameId, tokenOwner, patc
                     <Text size="sm">
                       {t(
                         'game.content.ad.guide.ssh.intro',
-                        "Use your registered SSH key and the challenge ID to open your team's shell on challenges that allow SSH. Hosted ZIP-only challenges use the patch controls instead."
+                        "Use your registered SSH key and the challenge ID to open your team's shell. If the challenge requires flag proof, submit a valid flag for that challenge in the flag submission form. SSH access lasts while the accepted flag is current. Hosted ZIP challenges use the patch controls."
                       )}
                     </Text>
 

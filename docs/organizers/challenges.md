@@ -30,25 +30,58 @@ build context in the challenge manifest:
 ```yaml
 type: AttackDefense
 ad:
-  selfHosted: false
-  zipPatch: true
-  allowStarterDownload: false
-  starterDownloadAfterUnlock: true
+  allowEgress: false
+  allowSelfReset: true
+  zip:
+    starterZipDownloadAccess: afterPatchUnlock
+    patchPolicy:
+      editableDirectory: contracts
+      protectedFiles:
+        - contracts/Setup.sol
 ```
 
-With `zipPatch` enabled, each team unlocks ZIP patching by submitting a recent
+Choose one mode block per A&D challenge. Keep `allowEgress` and `allowSelfReset`
+directly under `ad`. The checker also belongs to the challenge as a whole.
+Provide its entry point in `checker/run.py`; the importer rejects concrete
+container registry references in `ad.checkerImage`. For SSH, replace the ZIP block with:
+
+```yaml
+ad:
+  ssh:
+    serviceHostedBy: team
+    requireRecentFlagForSshAccess: true
+```
+
+`serviceHostedBy` accepts `platform` (default) or `team`. Toolkit SSH
+authenticates the team's registered key. With `requireRecentFlagForSshAccess: true`,
+the team must also have an accepted submission for this challenge through the
+ordinary flag submission form. The flag must still be within the game's flag
+lifetime. Open SSH sessions recheck access periodically. This applies to both
+platform-hosted and team-hosted services accessed through Toolkit SSH.
+The nested mode settings
+are applied through a trusted Repository Binding.
+
+With `zip` selected, each team unlocks ZIP patching by submitting a recent
 flag recovered from its own service in **Patch your service**. The unlock applies
 to one challenge for the team and awards zero points. Design the running service
 so teams can recover its flag through the challenge. The player panel displays
 the defense flag after the unlock. SSH is disabled for this challenge.
+`starterZipDownloadAccess` accepts `disabled` (default), `afterPatchUnlock`
+(only after the requesting team unlocks its service), or `always` (eligible
+teams can download the starter before unlock). The optional policy permits
+edits under `editableDirectory` while protecting the listed starter-relative
+files and all files outside that directory. Its source tree must match the
+registered starter. Omitting the policy preserves any existing restrictions.
+
+Existing manifests may keep their flat patch settings. Mixing flat patch
+settings with a nested mode is rejected. In the flat format,
 `allowStarterDownload` independently lets eligible teams download the original
 source or a recovery ZIP with their SSH edits during the game.
 `starterDownloadAfterUnlock` requires ZIP patching and a successful unlock
 for the requesting team's own hosted service before serving the original ZIP.
 It takes precedence over `allowStarterDownload`. By itself it grants no SSH
-recovery downloads. All three options default to off for new repository
-challenges. Set any option to
-`true` to have RSCTF archive the committed `src/` tree, with `src/Dockerfile` at
+recovery downloads. All three flat options default to off for new repository
+challenges. Selecting ZIP mode archives the committed `src/` tree, with `src/Dockerfile` at
 the ZIP root. The source must fit in 64 MiB before compression. Keep
 organizer-only material outside `src/` when allowing downloads.
 
@@ -57,8 +90,8 @@ and uses the existing image-pinning path. The normal binding build still builds
 or pulls the original service image. If you pull a reviewed image, use the
 same source and base image when preparing the starter.
 
-A saved starter keeps its original image and team history when either switch
-changes. Set an option to `false` to turn it off on a repository sync.
+A saved starter keeps its original image and team history when download access
+changes. Set `starterZipDownloadAccess: disabled` to turn off downloads.
 The **Team patching** editor can also set both permissions on a saved starter
 and replace the archive before kickoff. The next repository sync applies any
 permissions explicitly set in YAML.

@@ -25,6 +25,55 @@ pub(crate) struct LocalBastion {
     config: Arc<russh::server::Config>,
     known_hosts: std::path::PathBuf,
 }
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn ssh_proof_requires_a_current_accepted_capture_for_team_and_challenge() {
+    let fixture = ad_scoring_fixture().await;
+    let db = &fixture.pool;
+    let st = crate::services::ad::reset_fixture::runtime_state(
+        db,
+        Arc::new(crate::services::container::NoopContainerManager),
+    );
+    sqlx::raw_sql(r#"
+        UPDATE "Games" SET end_time_utc=now()+interval '1 hour', ad_flag_lifetime_ticks=2;
+        UPDATE "GameChallenges" SET ad_ssh_requires_flag=true;
+        INSERT INTO "GameChallenges"
+        SELECT (jsonb_populate_record(NULL::"GameChallenges",to_jsonb(c) || '{"id":900032,"title":"Other"}')).*
+          FROM "GameChallenges" c WHERE id=900031;
+        INSERT INTO "AdSshKeys"(id,participation_id,algorithm,public_key,fingerprint,platform_generated,created_at_utc)
+        VALUES (1,900021,'ssh-ed25519','one','one',false,now()),(2,900022,'ssh-ed25519','two','two',false,now());
+    "#).execute(db).await.unwrap();
+    sqlx::query(r#"UPDATE "AspNetUsers" SET role=$1"#)
+        .bind(Role::User as i16)
+        .execute(db)
+        .await
+        .unwrap();
+    let first = || validate_ssh_access(&st, 1, 900021, 900031, "one");
+    // The fixture already has an accepted capture from round one. Round eight is current.
+    assert!(first().await.is_err());
+    sqlx::query(r#"INSERT INTO "AdAttacks"(round_id,attacker_participation_id,victim_team_service_id,flag_id,submitted_at)
+        VALUES(900108,900021,900042,901072,now())"#).execute(db).await.unwrap();
+    assert!(first().await.is_ok());
+    assert!(validate_ssh_access(&st, 2, 900022, 900031, "two")
+        .await
+        .is_err());
+    assert!(validate_ssh_access(&st, 1, 900021, 900032, "one")
+        .await
+        .is_err());
+    sqlx::query(r#"UPDATE "Games" SET ad_flag_lifetime_ticks=1"#)
+        .execute(db)
+        .await
+        .unwrap();
+    assert!(first().await.is_err());
+    sqlx::query(r#"UPDATE "GameChallenges" SET ad_ssh_requires_flag=false WHERE id=900031"#)
+        .execute(db)
+        .await
+        .unwrap();
+    assert!(first().await.is_ok());
+    drop(st);
+    fixture.cleanup().await;
+}
 impl LocalBastion {
     pub(crate) async fn new(st: &SharedState, dir: &Path) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

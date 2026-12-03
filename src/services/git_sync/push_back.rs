@@ -119,6 +119,10 @@ struct ContainerOut {
 /// `ad:` block).
 #[derive(Debug, Default, Serialize)]
 struct AdOut {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ssh: Option<super::manifest::SshSettings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    zip: Option<super::manifest::ZipSettings>,
     #[serde(rename = "checkerImage", skip_serializing_if = "Option::is_none")]
     checker_image: Option<String>,
     #[serde(rename = "allowEgress", skip_serializing_if = "Option::is_none")]
@@ -342,7 +346,23 @@ fn serialize_challenge_inner(
             ch.challenge_type == crate::utils::enums::ChallengeType::AttackDefense
                 && !ch.ad_self_hosted
         });
+        let nested = source_ad.is_some_and(|ad| ad.ssh.is_some() || ad.zip.is_some());
+        let zip = zip_access.and_then(|ad| ad.zip.clone());
+        let ssh = (nested
+            && zip.is_none()
+            && ch.challenge_type == crate::utils::enums::ChallengeType::AttackDefense)
+            .then_some(super::manifest::SshSettings {
+                service_hosted_by: Some(if ch.ad_self_hosted {
+                    super::manifest::ServiceHost::Team
+                } else {
+                    super::manifest::ServiceHost::Platform
+                }),
+                require_recent_flag_for_ssh_access: Some(ch.ad_ssh_requires_flag),
+            });
+        let zip_access = zip_access.filter(|_| !nested);
         let ad = AdOut {
+            ssh,
+            zip,
             checker_image: ch.ad_checker_image.clone().filter(|s| {
                 !s.is_empty()
                     && !is_auto_built_tag(s, ch.game_id)
@@ -351,15 +371,17 @@ fn serialize_challenge_inner(
             // Egress is deny-by-default; emit only the explicit opt-in.
             allow_egress: ch.ad_allow_egress.then_some(true),
             allow_self_reset: (!ch.ad_allow_self_reset).then_some(false),
-            ssh_requires_flag: ch.ad_ssh_requires_flag.then_some(true),
-            self_hosted: ch.ad_self_hosted.then_some(true),
+            ssh_requires_flag: (ch.ad_ssh_requires_flag && !nested).then_some(true),
+            self_hosted: (ch.ad_self_hosted && !nested).then_some(true),
             zip_patch: zip_access.and_then(super::AdSection::zip_patch_requested),
             allow_starter_download: zip_access.and_then(|ad| ad.allow_starter_download),
             starter_download_after_unlock: zip_access
                 .and_then(|ad| ad.starter_download_after_unlock),
         };
         // Skip the block entirely when nothing differs from the defaults.
-        if ad.checker_image.is_some()
+        if ad.ssh.is_some()
+            || ad.zip.is_some()
+            || ad.checker_image.is_some()
             || ad.allow_egress.is_some()
             || ad.allow_self_reset.is_some()
             || ad.ssh_requires_flag.is_some()
@@ -657,6 +679,23 @@ mod tests {
             Some(true),
             "allowEgress=true must survive a push and subsequent parse"
         );
+    }
+
+    #[test]
+    fn nested_modes_round_trip_with_shared_settings() {
+        let mut challenge = challenge(ChallengeType::AttackDefense);
+        challenge.ad_allow_egress = true;
+        for (source, mode) in [
+            ("zip: {starterZipDownloadAccess: afterPatchUnlock, patchPolicy: {editableDirectory: contracts, protectedFiles: [contracts/Setup.sol]}}", "zip"),
+            ("ssh: {serviceHostedBy: platform, requireRecentFlagForSshAccess: false}", "ssh"),
+        ] {
+            let source = format!("name: example\nad:\n  {source}\n");
+            let yaml = serialize_challenge_snapshot_preserving_source(&ChallengePushSnapshot::from(&challenge), &[], &source).unwrap();
+            let expected: serde_norway::Value = serde_norway::from_str(&source).unwrap();
+            let output: serde_norway::Value = serde_norway::from_str(&yaml).unwrap();
+            assert_eq!(output["ad"][mode], expected["ad"][mode]);
+            assert_eq!(parse(&yaml).ad.unwrap().allow_egress, Some(true));
+        }
     }
 
     #[test]

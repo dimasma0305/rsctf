@@ -14,7 +14,7 @@ fn valid_path(path: &str) -> bool {
         })
 }
 
-fn projection(
+pub(crate) fn projection(
     starter: PatchManifest,
     directory: &str,
     exceptions: &[String],
@@ -66,17 +66,26 @@ pub async fn configure(
         policy["tree"].as_str() == Some(tree.as_str()),
         "starter identity mismatch"
     );
+    ensure!(
+        store(pool, challenge, &tree, &policy).await?,
+        "starter changed while configuring the policy"
+    );
+    Ok(())
+}
+
+pub(crate) async fn store<'a>(
+    db: impl sqlx::PgExecutor<'a>,
+    challenge: i32,
+    tree: &str,
+    policy: &Value,
+) -> Result<bool, sqlx::Error> {
     let result = sqlx::query(
         r#"UPDATE "AdPatchStarters" SET edit_policy=$3 WHERE challenge_id=$1 AND tree_id=$2"#,
     )
     .bind(challenge)
     .bind(tree)
     .bind(policy)
-    .execute(pool)
+    .execute(db)
     .await?;
-    ensure!(
-        result.rows_affected() == 1,
-        "starter changed while configuring the policy"
-    );
-    Ok(())
+    Ok(result.rows_affected() == 1)
 }

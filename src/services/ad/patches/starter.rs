@@ -16,6 +16,10 @@ pub(crate) struct Registration {
 impl Registration {
     pub(crate) fn from_zip(archive: &[u8]) -> Result<Self, String> {
         let manifest = PatchManifest::from_zip(archive)?;
+        Self::from_manifest(archive, &manifest)
+    }
+
+    pub(crate) fn from_manifest(archive: &[u8], manifest: &PatchManifest) -> Result<Self, String> {
         Ok(Self {
             tree_id: manifest.tree_id(),
             ssh_sources: manifest.ssh_sources(archive)?,
@@ -100,7 +104,8 @@ pub(crate) async fn update_access(
     sqlx::query(
         r#"WITH hosted AS MATERIALIZED (
                SELECT id FROM "GameChallenges" WHERE id=$1 AND "Type"=$4
-                 AND NOT ad_self_hosted AND NOT deletion_pending FOR UPDATE
+                 AND (NOT ad_self_hosted OR ($2 IS FALSE AND $3 IS FALSE AND $5 IS FALSE))
+                 AND NOT deletion_pending FOR UPDATE
            )
            UPDATE "AdPatchStarters" SET
                zip_patch_enabled=COALESCE($2,zip_patch_enabled),

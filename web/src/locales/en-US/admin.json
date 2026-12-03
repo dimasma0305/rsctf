@@ -706,8 +706,8 @@
             "description": "Commit + save the team's container as a tarball at end-of-game; teams download for post-mortem study (Docker provider only)."
           },
           "ssh_requires_flag": {
-            "label": "SSH requires a captured flag",
-            "description": "Teams can only SSH into their service container after submitting at least one accepted captured flag for this challenge."
+            "label": "Require a recent accepted flag for Toolkit SSH",
+            "description": "The team's accepted flag for this challenge must still be within the game's flag lifetime."
           }
         },
         "engine": {

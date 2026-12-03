@@ -62,10 +62,18 @@ impl ImportMutationFence {
         let Some(access) = access else {
             return Ok(());
         };
-        let db = self.game.transaction_mut();
+        // The outer fence may still commit other import work after a starter
+        // error. Keep the registration, policy and access flags atomic.
+        use sqlx::Acquire;
+        let mut db = self
+            .game
+            .transaction_mut()
+            .begin()
+            .await
+            .map_err(|err| AppError::internal(err.to_string()))?;
         if let Some(starter) = starter {
             crate::services::ad::patches::starter::seed_from_repository(
-                db,
+                &mut db,
                 challenge.game_id,
                 challenge.id,
                 &starter.archive,
@@ -74,16 +82,33 @@ impl ImportMutationFence {
                 access.allow_starter_download.unwrap_or(false),
             )
             .await?;
+            if let Some(policy) = starter.edit_policy {
+                let applied = crate::services::ad::patches::edit_policy::store(
+                    &mut *db,
+                    challenge.id,
+                    &starter.registration.tree_id,
+                    &policy,
+                )
+                .await
+                .map_err(|err| AppError::internal(err.to_string()))?;
+                if !applied {
+                    return Err(AppError::conflict(
+                        "ad.zip.patchPolicy requires src/ to match the registered starter",
+                    ));
+                }
+            }
         }
         crate::services::ad::patches::starter::update_access(
-            db,
+            &mut db,
             challenge.id,
             access.zip_patch_requested(),
             access.allow_starter_download,
             access.starter_download_after_unlock,
         )
         .await?;
-        Ok(())
+        db.commit()
+            .await
+            .map_err(|err| AppError::internal(err.to_string()))
     }
 }
 

@@ -11,6 +11,7 @@ use super::package::{find_dockerfile_context, zip_context_dir_bounded};
 use super::{AdSection, MAX_REPO_FILE_BYTES};
 
 pub(super) struct PreparedStarter {
+    pub(super) edit_policy: Option<serde_json::Value>,
     pub(super) archive: Vec<u8>,
     pub(super) registration: Registration,
     _permit: tokio::sync::SemaphorePermit<'static>,
@@ -24,7 +25,9 @@ pub(super) async fn prepare(
     let Some(section) = ad.filter(|section| section.configures_zip_access()) else {
         return Ok(None);
     };
-    if challenge_type != ChallengeType::AttackDefense || section.self_hosted == Some(true) {
+    if challenge_type != ChallengeType::AttackDefense
+        || (section.self_hosted == Some(true) && section.ssh.is_none())
+    {
         return Err(AppError::bad_request(
             "Starter ZIP access settings apply only to platform-hosted AttackDefense",
         ));
@@ -33,12 +36,23 @@ pub(super) async fn prepare(
         || section.allow_starter_download == Some(true)
         || section.starter_download_after_unlock == Some(true)
     {
-        return pack_source(package).await.map(Some);
+        return pack_source(
+            package,
+            section
+                .zip
+                .as_ref()
+                .and_then(|zip| zip.patch_policy.clone()),
+        )
+        .await
+        .map(Some);
     }
     Ok(None)
 }
 
-async fn pack_source(package: &Path) -> AppResult<PreparedStarter> {
+async fn pack_source(
+    package: &Path,
+    policy: Option<super::manifest::PatchPolicy>,
+) -> AppResult<PreparedStarter> {
     let src = package.join("src");
     if find_dockerfile_context(package).as_deref() != Some(src.as_path()) {
         return Err(AppError::bad_request(
@@ -47,7 +61,7 @@ async fn pack_source(package: &Path) -> AppResult<PreparedStarter> {
     }
     let permit = reserve_buffered(16 * 1024 * 1024 + 3 * MAX_REPO_FILE_BYTES as usize)?;
     let archive = zip_context_dir_bounded(&src, MAX_REPO_FILE_BYTES).await?;
-    tokio::task::spawn_blocking(move || validate(archive, permit))
+    tokio::task::spawn_blocking(move || validate(archive, permit, policy))
         .await
         .map_err(|error| AppError::internal(error.to_string()))?
 }
@@ -55,15 +69,29 @@ async fn pack_source(package: &Path) -> AppResult<PreparedStarter> {
 fn validate(
     archive: Vec<u8>,
     permit: tokio::sync::SemaphorePermit<'static>,
+    policy: Option<super::manifest::PatchPolicy>,
 ) -> AppResult<PreparedStarter> {
     if archive.len() > SOURCE_ARCHIVE_BLOB_BYTES {
         return Err(AppError::bad_request(
             "A&D starter exceeds the 72 MiB ZIP limit",
         ));
     }
-    let registration = Registration::from_zip(&archive)
+    let manifest = crate::services::ad::patches::PatchManifest::from_zip(&archive)
+        .map_err(AppError::bad_request)?;
+    let registration = Registration::from_manifest(&archive, &manifest)
         .map_err(|error| AppError::bad_request(format!("A&D starter ZIP: {error}")))?;
+    let edit_policy = policy
+        .map(|policy| {
+            crate::services::ad::patches::edit_policy::projection(
+                manifest,
+                &policy.editable_directory,
+                &policy.protected_files,
+            )
+        })
+        .transpose()
+        .map_err(|error| AppError::bad_request(format!("ad.zip.patchPolicy: {error}")))?;
     Ok(PreparedStarter {
+        edit_policy,
         archive,
         registration,
         _permit: permit,
@@ -99,6 +127,42 @@ mod tests {
         ad.allow_starter_download = Some(true);
         assert!(prepare_hosted(&ad, &package).await.is_err());
         std::fs::remove_dir_all(package).unwrap();
+    }
+
+    #[test]
+    fn nested_modes_validate_and_map_to_access_controls() {
+        for (access, always, gated) in [
+            ("disabled", false, false),
+            ("afterPatchUnlock", false, true),
+            ("always", true, false),
+        ] {
+            let ad: AdSection =
+                serde_norway::from_str(&format!("zip: {{starterZipDownloadAccess: {access}}}"))
+                    .unwrap();
+            assert_eq!(ad.zip_patch_requested(), Some(true));
+            assert_eq!(ad.allow_starter_download, Some(always));
+            assert_eq!(ad.starter_download_after_unlock, Some(gated));
+        }
+        let ssh: AdSection = serde_norway::from_str(
+            "ssh: {serviceHostedBy: team, requireRecentFlagForSshAccess: true}",
+        )
+        .unwrap();
+        assert_eq!(ssh.self_hosted, Some(true));
+        assert_eq!(ssh.ssh_requires_flag, Some(true));
+        assert_eq!(ssh.zip_patch_requested(), Some(false));
+        for invalid in [
+            "ssh: {}\nzip: {}",
+            "zipPatch: true\nzip: {}",
+            "selfHosted: false\nssh: {}",
+            "zip: {serviceHostedBy: team}",
+            "ssh: {serviceHostedBy: organizer}",
+            "zip: {starterZipDownloadAccess: public}",
+        ] {
+            assert!(
+                serde_norway::from_str::<AdSection>(invalid).is_err(),
+                "{invalid}"
+            );
+        }
     }
 
     #[test]

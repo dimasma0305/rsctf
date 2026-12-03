@@ -55,6 +55,10 @@ team flag until the ZIP unlock. The [worker eligibility view](../../../../src/mi
 applies the unlock to queued builds, registry staging, and activation.
 The [SSH bastion](../../../../src/services/ad/ssh.rs) denies new shells and revokes open
 player SSH sessions for hosted challenges with ZIP patching enabled.
+For SSH challenges, the [recent flag check](../../../../src/services/ad/ssh/recent_flag_gate.sql)
+uses accepted captures for the connecting participation and challenge. The
+[PostgreSQL regression](../../../../src/services/ad/ssh/source_session_tests.rs) covers expiry
+and separation between teams and challenges.
 The [SSH source registration](../../../../src/services/ad/patches/ssh_sources.rs) maps selected starter files to their running container paths before kickoff.
 The [hosted SSH observer](../../../../src/services/ad/patches/ssh_observer.rs) records scoped file identities while the team shell is active. Its [Docker regression](../../../../src/services/ad/patches/ssh_observer/tests.rs) checks repeated edits, service replacement, and separation between teams.
 The [SSH recovery download](../../../../src/controllers/game/ad/patch_preview/ssh_recovery.rs) reconstructs the owning team's starter ZIP with the registered files retained from a shell session.

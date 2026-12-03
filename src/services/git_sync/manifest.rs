@@ -146,7 +146,10 @@ pub struct ContainerSection {
 /// A&D-specific per-challenge knobs (`ad:` block). Only the A&D-specific fields
 /// live here; the service image + ports come from the shared `container:` block.
 #[derive(Debug, Default, Deserialize)]
+#[serde(remote = "Self")]
 pub struct AdSection {
+    pub(super) ssh: Option<SshSettings>,
+    pub(super) zip: Option<ZipSettings>,
     #[serde(rename = "checkerImage")]
     pub checker_image: Option<String>,
     #[serde(rename = "allowEgress")]
@@ -165,6 +168,82 @@ pub struct AdSection {
     pub starter_download_after_unlock: Option<bool>,
     #[serde(rename = "starterZip")]
     pub(super) legacy_starter_zip: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, serde::Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum ServiceHost {
+    Team,
+    Platform,
+}
+
+#[derive(Debug, serde::Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct SshSettings {
+    pub service_hosted_by: Option<ServiceHost>,
+    pub require_recent_flag_for_ssh_access: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, Default, serde::Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum StarterZipDownloadAccess {
+    #[default]
+    Disabled,
+    AfterPatchUnlock,
+    Always,
+}
+
+#[derive(Debug, Clone, serde::Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct ZipSettings {
+    #[serde(default)]
+    pub starter_zip_download_access: StarterZipDownloadAccess,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub patch_policy: Option<PatchPolicy>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct PatchPolicy {
+    pub editable_directory: String,
+    #[serde(default)]
+    pub protected_files: Vec<String>,
+}
+
+impl<'de> Deserialize<'de> for AdSection {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut ad = Self::deserialize(deserializer)?;
+        if ad.ssh.is_some() || ad.zip.is_some() {
+            if ad.ssh.is_some() && ad.zip.is_some() {
+                return Err(serde::de::Error::custom(
+                    "choose exactly one of ad.ssh and ad.zip",
+                ));
+            }
+            if ad.configures_zip_access()
+                || ad.legacy_starter_zip.is_some()
+                || ad.self_hosted.is_some()
+                || ad.ssh_requires_flag.is_some()
+            {
+                return Err(serde::de::Error::custom(
+                    "nested patch mode conflicts with flat A&D patch settings",
+                ));
+            }
+            ad.zip_patch = Some(ad.zip.is_some());
+            let access = ad
+                .zip
+                .as_ref()
+                .map(|zip| zip.starter_zip_download_access)
+                .unwrap_or_default();
+            ad.allow_starter_download = Some(matches!(access, StarterZipDownloadAccess::Always));
+            ad.starter_download_after_unlock =
+                Some(matches!(access, StarterZipDownloadAccess::AfterPatchUnlock));
+            if let Some(ssh) = &ad.ssh {
+                ad.self_hosted = Some(matches!(ssh.service_hosted_by, Some(ServiceHost::Team)));
+                ad.ssh_requires_flag = ssh.require_recent_flag_for_ssh_access;
+            }
+        }
+        Ok(ad)
+    }
 }
 
 impl AdSection {

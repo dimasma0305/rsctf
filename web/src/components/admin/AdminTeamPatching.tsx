@@ -70,7 +70,7 @@ export function AdminTeamPatching({
                   {byoc ? t('admin.ad.team_patching.byoc_ssh', 'Teams manage shell access on their host. Toolkit SSH requires the optional BYOC shell.')
                     : t('admin.ad.team_patching.hosted_ssh', 'With ZIP patching off, players can edit their team’s service over SSH using a key registered in the Toolkit.')}
                 </Text>
-                <Switch label={t('admin.content.games.challenges.ad.ssh_requires_flag.label', 'SSH requires a captured flag')}
+                <Switch label={t('admin.content.games.challenges.ad.ssh_requires_flag.label', 'Require a recent accepted flag for Toolkit SSH')}
                   checked={requiresFlag} disabled={settingsDisabled} onChange={event => onFlagChange(event.currentTarget.checked)} />
               </Stack>
             </SimpleGrid>

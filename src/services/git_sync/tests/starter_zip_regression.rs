@@ -24,7 +24,7 @@ async fn repository_registers_starter_from_src_and_pins_initial_image() {
     let source = format!("binding/{}/event/starter/challenge.yaml", binding.id);
     tokio::fs::write(
         &manifest,
-        "name: Hosted starter fixture\ntype: AttackDefense\ncontainer:\n  exposePort: 8080\nad:\n  zipPatch: true\n",
+        "name: Hosted starter fixture\ntype: AttackDefense\ncontainer:\n  exposePort: 8080\nad:\n  zip:\n    patchPolicy:\n      editableDirectory: editable\n      protectedFiles: [editable/locked.txt]\n",
     )
     .await
     .unwrap();
@@ -32,6 +32,13 @@ async fn repository_registers_starter_from_src_and_pins_initial_image() {
         .await
         .unwrap();
     let banner = src.join("banner.txt");
+    tokio::fs::create_dir(src.join("editable")).await.unwrap();
+    tokio::fs::write(src.join("editable/locked.txt"), "fixed")
+        .await
+        .unwrap();
+    tokio::fs::write(src.join("editable/team.txt"), "editable")
+        .await
+        .unwrap();
     tokio::fs::write(&banner, b"original").await.unwrap();
     let import = || {
         import_repository_snapshot_manifest(
@@ -67,6 +74,29 @@ async fn repository_registers_starter_from_src_and_pins_initial_image() {
         .unwrap();
     assert_eq!(contents, b"original");
     assert!(zip.by_name("Dockerfile").is_ok());
+    tokio::fs::write(src.join("editable/locked.txt"), "changed")
+        .await
+        .unwrap();
+    let nested = "name: Hosted starter fixture\ntype: AttackDefense\ncontainer:\n  exposePort: 8080\nad:\n  zip:\n    starterZipDownloadAccess: always\n    patchPolicy:\n      editableDirectory: editable\n      protectedFiles: [editable/locked.txt]\n";
+    tokio::fs::write(&manifest, nested).await.unwrap();
+    assert!(import().await.is_err(), "policy must match pinned starter");
+    let settings = sqlx::query_as::<_, (bool, Option<serde_json::Value>)>(
+        r#"SELECT allow_starter_download,edit_policy FROM "AdPatchStarters" WHERE challenge_id=$1"#,
+    )
+    .bind(first.challenge_id)
+    .fetch_one(state.pg())
+    .await
+    .unwrap();
+    assert!(!settings.0);
+    let policy = settings.1.expect("repository policy installed");
+    assert_eq!(policy["directory"], "editable");
+    assert!(policy["protected"].get("editable/locked.txt").is_some());
+    assert!(policy["protected"].get("Dockerfile").is_some());
+    assert!(policy["protected"].get("editable/team.txt").is_none());
+    tokio::fs::remove_dir_all(src.join("editable"))
+        .await
+        .unwrap();
+    tokio::fs::write(&manifest, "name: Hosted starter fixture\ntype: AttackDefense\ncontainer:\n  exposePort: 8080\nad:\n  zip: {}\n").await.unwrap();
     tokio::fs::write(&banner, b"new").await.unwrap();
     assert_eq!(import().await.unwrap().challenge_id, first.challenge_id);
     assert_eq!(read_starter().await.unwrap().0, initial);
@@ -78,7 +108,7 @@ async fn repository_registers_starter_from_src_and_pins_initial_image() {
     assert_eq!(access().await.unwrap(), (true, false));
     tokio::fs::write(
         &manifest,
-        "name: Hosted starter fixture\ntype: AttackDefense\ncontainer:\n  exposePort: 8080\nad:\n  zipPatch: true\n  starterDownloadAfterUnlock: true\n",
+        "name: Hosted starter fixture\ntype: AttackDefense\ncontainer:\n  exposePort: 8080\nad:\n  zip:\n    starterZipDownloadAccess: afterPatchUnlock\n",
     )
     .await.unwrap();
     assert_eq!(import().await.unwrap().challenge_id, first.challenge_id);
@@ -109,6 +139,17 @@ async fn repository_registers_starter_from_src_and_pins_initial_image() {
         .unwrap();
     let (_, image, awaiting) = read_starter().await.unwrap();
     assert!(image.is_some() && !awaiting);
+    tokio::fs::write(
+        &manifest,
+        "name: Hosted starter fixture\ntype: AttackDefense\ncontainer:\n  exposePort: 8080\nad:\n  allowEgress: true\n  allowSelfReset: false\n  ssh:\n    serviceHostedBy: team\n",
+    ).await.unwrap();
+    assert_eq!(import().await.unwrap().challenge_id, first.challenge_id);
+    let shared = sqlx::query_as::<_, (bool,bool,bool)>(
+        r#"SELECT ad_allow_egress,ad_allow_self_reset,ad_self_hosted FROM "GameChallenges" WHERE id=$1"#,
+    ).bind(first.challenge_id).fetch_one(state.pg()).await.unwrap();
+    assert_eq!(shared, (true, false, true));
+    assert_eq!(access().await.unwrap(), (false, false));
+    assert_eq!(read_starter().await.unwrap().0, initial);
     drop(state);
     test_db.close().await;
     tokio::fs::remove_dir_all(root).await.unwrap();

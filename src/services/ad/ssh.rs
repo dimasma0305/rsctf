@@ -370,7 +370,9 @@ const SSH_ACCESS_SQL: &str = concat!(
           AND (challenge.ad_self_hosted OR NOT EXISTS (
               SELECT 1 FROM "AdPatchStarters" starter
                WHERE starter.challenge_id = challenge.id AND starter.zip_patch_enabled
-          ))
+          ))"#,
+    include_str!("ssh/recent_flag_gate.sql"),
+    r#"
         LIMIT 1"#
 );
 
@@ -394,6 +396,7 @@ async fn validate_ssh_access(
             .bind(Role::Banned as i16)
             .bind(ChallengeType::AttackDefense as i16)
             .bind(ChallengeReviewStatus::Active as i16)
+            .bind(super::AD_FLAG_LIFETIME_TICKS_DEFAULT)
             .fetch_optional(st.pg()),
     )
     .await
