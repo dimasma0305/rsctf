@@ -123,7 +123,9 @@ pub(super) fn configuration(apparmor: bool, attempt: Uuid) -> Config<String> {
             tmpfs: Some(HashMap::from([
                 (
                     "/work".into(),
-                    "rw,nosuid,nodev,size=1536m,uid=1000,gid=1000,mode=0700".into(),
+                    // Docker otherwise adds noexec: native snapshots must run
+                    // the approved toolchain inside this private tmpfs.
+                    "rw,exec,nosuid,nodev,size=1536m,uid=1000,gid=1000,mode=0700".into(),
                 ),
                 ("/tmp".into(), "rw,nosuid,nodev,size=32m,mode=1777".into()),
                 (

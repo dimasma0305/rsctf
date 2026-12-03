@@ -37,6 +37,10 @@ fn managed_runner_is_offline_bounded_and_has_no_host_mounts_or_credentials() {
     assert_eq!(host.memory, host.memory_swap);
     assert_eq!(host.nano_cpus, Some(2_000_000_000));
     assert_eq!(host.pids_limit, Some(512));
+    let work = &host.tmpfs.as_ref().unwrap()["/work"];
+    for option in ["exec", "nosuid", "nodev", "size=1536m"] {
+        assert!(work.split(',').any(|value| value == option));
+    }
     let log = host.log_config.unwrap();
     assert_eq!(log.typ.as_deref(), Some("local"));
     let options = log.config.unwrap();

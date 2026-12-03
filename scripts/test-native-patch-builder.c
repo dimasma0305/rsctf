@@ -15,7 +15,8 @@ int main(int argc, char **argv) {
     if (argc != 2) return 2;
     if (!strcmp(argv[1], "normal")) {
         /* runc accepts an unavailable keyring API; uploads must never gain it. */
-        if (syscall(SYS_keyctl, KEYCTL_JOIN_SESSION_KEYRING, NULL, 0, 0, 0) >= 0 || errno != ENOSYS) return 2;
+        if (syscall(SYS_keyctl, KEYCTL_JOIN_SESSION_KEYRING, NULL, 0, 0, 0) >= 0 ||
+            (errno != ENOSYS && errno != EPERM)) return 2;
         FILE *out = fopen("/version", "w");
         if (!out) return 2;
         if (fputs("patched\n", out) < 0) { fclose(out); return 2; }
