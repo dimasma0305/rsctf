@@ -332,7 +332,7 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
         <Tooltip
           label={
             sshKey.exists
-              ? t('game.tooltip.ad.ssh_ready', 'SSH key is registered — connect any time')
+              ? t('game.tooltip.ad.ssh_key_registered', 'Your SSH key is registered')
               : t('game.tooltip.ad.ssh_not_ready', 'Register an SSH key in the Toolkit first')
           }
         >
@@ -663,6 +663,9 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
         ) : (
           renderSshHint()
         ))}
+      {active && !service.zipPatchEnabled && service.sshRequiresFlag && (
+        <Text size="sm">{t('game.ad.patch.ssh_proof', 'Toolkit SSH requires a registered team key and an accepted flag submission for this challenge. Access expires when the flag expires.')}</Text>
+      )}
       {active && !isSelfHosted && !stateFailure && (
         <ByocSourceHistory hostedSsh gameId={gameId} challengeId={challengeId} />
       )}

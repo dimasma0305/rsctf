@@ -1,6 +1,15 @@
 {
   "ad": {
     "patch": {
+      "edit_only": "Edit only files under",
+      "keep_files": "Keep unchanged:",
+      "more_protected": "More protected files ({{count}})",
+      "download_after": "Your starter ZIP becomes available after unlock.",
+      "no_starter": "Starter ZIP downloads are disabled for this challenge.",
+      "zip_format": "Upload the full build context with Dockerfile at the ZIP root (up to {{mib}} MiB).",
+      "zip_too_large": "Choose a ZIP of {{mib}} MiB or smaller.",
+      "deploy_step": "Preview and save a private revision, then build it. Your running service changes only when you deploy the verified build.",
+      "ssh_proof": "Toolkit SSH requires a registered team key and an accepted flag submission for this challenge. Access expires when the flag expires.",
       "choose_zip": "Choose patch ZIP",
       "archive": "Deployed patches",
       "archive_help": "Changes from the starter for files selected by the organizer.",

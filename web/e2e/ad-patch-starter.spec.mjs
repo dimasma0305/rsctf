@@ -366,9 +366,9 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
   game.challenges[0].type = 'AttackDefense'
   game.challenges[1].type = 'AttackDefense'
   Object.assign(game.responses[challenge], { type: 'AttackDefense', adSelfHosted: false })
-  const base = new JSZip().file('Dockerfile', 'FROM scratch\n')
+  const base = new JSZip().file('Dockerfile', 'FROM scratch\n').file('contracts/Setup.sol', 'fixture')
   const starter = await base.generateAsync({ type: 'nodebuffer' })
-  const candidate = await base.file('src/version.txt', 'candidate').generateAsync({ type: 'nodebuffer' })
+  const candidate = await base.file('contracts/version.txt', 'candidate').generateAsync({ type: 'nodebuffer' })
   const root = '/api/game/901/ad/challenges/9001'
   const writes = []
   const revisions = []
@@ -401,14 +401,15 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
     })
     if (path === root + '/patch-preview') {
       if (req.method() === 'GET') return route.fulfill({
-        json: { treeId: 'a'.repeat(64), archiveBytes: starter.length, zipPatchEnabled: true, allowStarterDownload: legacyDownload || patchUnlocked, patchUnlocked },
+        json: { treeId: 'a'.repeat(64), archiveBytes: starter.length, zipPatchEnabled: true, allowStarterDownload: legacyDownload || patchUnlocked,
+          starterDownloadAfterUnlock: !legacyDownload, patchPolicy: { editableDirectory: 'contracts', protectedFiles: ['contracts/Setup.sol'] }, patchUnlocked },
       })
       writes.push(req.postDataBuffer())
       const base = url.searchParams.get('base')
       expect(base).toBe(writes.length > 2 ? 'starter' : 'latest')
       const same = base === 'latest' && revisions.length > 0
       return route.fulfill({ json: { starterTree: 'a'.repeat(64), candidateTree: 'b'.repeat(64), baseRevision: revisions.length,
-        comparisonRevision: base === 'latest' ? revisions.length : undefined, changes: same ? [] : [{ path: 'src/version.txt', kind: 'Added' }] } })
+        comparisonRevision: base === 'latest' ? revisions.length : undefined, changes: same ? [] : [{ path: 'contracts/version.txt', kind: 'Added' }] } })
     }
     if (path === root + '/patch-revisions') {
       if (req.method() === 'GET') return route.fulfill({ json: revisions })
@@ -419,7 +420,7 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
       return route.fulfill({ json: revisions[0] })
     }
     if (path === root + '/patch-revisions/1/changes') return route.fulfill({
-      json: [{ path: 'src/version.txt', kind: 'Added' }],
+      json: [{ path: 'contracts/version.txt', kind: 'Added' }],
     })
     if (path === root + '/patch-revisions/1/ssh-comparison') {
       expect(url.searchParams.get('service')).toBe('91')
@@ -478,6 +479,8 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
   await expect(page).toHaveURL(/#9001-/)
   const panel = page.locator('[data-ad-patch-preview]')
   await expect(panel).toBeVisible()
+  await expect(panel.getByText('contracts/Setup.sol', { exact: true })).toBeVisible()
+  await expect(panel.getByText('Your starter ZIP becomes available after unlock.')).toBeVisible()
   await expect(page.getByText('SSH is disabled for this challenge. Use ZIP patches to edit your service.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Copy ssh command' })).toHaveCount(0)
   await expect(panel.getByRole('button', { name: 'Download starter ZIP' })).toHaveCount(0)
@@ -527,6 +530,7 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
   await accepted.getByRole('button', { name: 'Continue to ZIP patching' }).click()
   const upload = panel.getByLabel('Preview a patch ZIP')
   await expect(upload).toBeVisible()
+  await expect(panel.getByText('contracts/Setup.sol', { exact: true })).toBeVisible()
   await expect(upload).toBeFocused()
   await expect(upload).toHaveText('Choose patch ZIP')
   await expect(panel.getByRole('button', { name: 'Download starter ZIP' })).toBeVisible()
@@ -547,7 +551,7 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
   expect(writes).toHaveLength(0)
   await panel.getByRole('button', { name: 'Compare files' }).click()
   await expect(panel.getByRole('status')).toContainText('Files changed: 1')
-  await expect(panel.getByRole('listitem')).toHaveText('Added · src/version.txt')
+  await expect(panel.getByRole('listitem')).toHaveText('Added · contracts/version.txt')
   expect(writes).toHaveLength(1)
   expect(writes[0].equals(candidate)).toBe(true)
   expect(revisions).toHaveLength(0)
@@ -572,7 +576,7 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
   await expect(panel.getByText('Your service is running this image.')).toBeVisible()
   await expect(panel.getByRole('button', { name: 'Deploy revision 1' })).toHaveCount(0)
   await expect(panel.locator('details').getByRole('listitem')).toHaveText([
-    'Added · src/version.txt', 'Deleted · src/ssh-only.py',
+    'Added · contracts/version.txt', 'Deleted · src/ssh-only.py',
   ])
   const revisionDownload = page.waitForEvent('download')
   await panel.getByRole('button', { name: 'Download revision 1 ZIP' }).click()

@@ -1,4 +1,4 @@
-import { Button, FileInput, Group, NativeSelect, Stack, Text } from '@mantine/core'
+import { Button, Code, FileInput, Group, NativeSelect, Stack, Text } from '@mantine/core'
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FlagInput } from '@Components/FlagInput'
@@ -112,10 +112,33 @@ export function AdPatchPreviewPanel({ gameId, challengeId, serviceId, onUnlockRe
     </Button>
   )
   if (!data.zipPatchEnabled) return downloadStarter || null
+  const policy = data.patchPolicy
+  const rules = policy && (
+    <Stack gap={2} style={{ overflowWrap: 'anywhere' }}>
+      <Text size="sm">
+        {t('game.ad.patch.edit_only', 'Edit only files under')} <Code>{policy.editableDirectory}/</Code>
+      </Text>
+      {policy.protectedFiles.length > 0 && (
+        <Text size="sm" component="div">
+          {t('game.ad.patch.keep_files', 'Keep unchanged:')}{' '}
+          {policy.protectedFiles.slice(0, 3).map((path, i) =>
+            <span key={path}>{i > 0 && ', '}<Code>{path}</Code></span>)}
+          {policy.protectedFiles.length > 3 && (
+            <details>
+              <summary>{t('game.ad.patch.more_protected', 'More protected files ({{count}})', { count: policy.protectedFiles.length - 3 })}</summary>
+              {policy.protectedFiles.slice(3).map(path => <div key={path}><Code>{path}</Code></div>)}
+            </details>
+          )}
+        </Text>
+      )}
+    </Stack>
+  )
   if (!data.patchUnlocked) {
     return (
       <Stack gap="xs" data-ad-patch-preview>
+        {rules}
         <Text size="sm">{t('game.ad.patch.locked', 'Recover a recent flag from your own service and submit it to unlock ZIP patching for your team.')}</Text>
+        {data.starterDownloadAfterUnlock && <Text size="xs" c="dimmed">{t('game.ad.patch.download_after', 'Your starter ZIP becomes available after unlock.')}</Text>}
         <form onSubmit={submitUnlock}>
           <Stack gap="xs" align="flex-start">
             <FlagInput ref={flagInputRef} w="100%" challengeId={challengeId} maxLength={128} value={flag} disabled={unlocking}
@@ -130,7 +153,9 @@ export function AdPatchPreviewPanel({ gameId, challengeId, serviceId, onUnlockRe
       </Stack>
     )
   }
-  const tooLarge = !!file && file.size > 72 * 1024 * 1024
+  const maxBytes = data.maxZipBytes ?? 72 * 1024 * 1024
+  const mib = maxBytes / (1024 * 1024)
+  const tooLarge = !!file && file.size > maxBytes
   const preview = async () => {
     if (!file || tooLarge || pending.current) return
     const controller = new AbortController()
@@ -151,22 +176,27 @@ export function AdPatchPreviewPanel({ gameId, challengeId, serviceId, onUnlockRe
   }
   return (
     <Stack gap="xs" data-ad-patch-preview>
+      {rules}
       <FileInput
         ref={uploadInputRef}
         data-autofocus={focusAfterUnlock === 'success' || undefined}
         label={t('game.ad.patch.label', 'Preview a patch ZIP')}
         placeholder={t('game.ad.patch.choose_zip', 'Choose patch ZIP')}
+        description={t('game.ad.patch.zip_format', 'Upload the full build context with Dockerfile at the ZIP root (up to {{mib}} MiB).', { mib })}
         accept=".zip,application/zip"
         clearable
         disabled={busy || saving}
         value={file}
         clearButtonProps={{ 'aria-label': t('game.ad.patch.clear', 'Clear selected patch ZIP') }}
-        error={tooLarge && t('game.ad.patch.size', 'Choose a ZIP of 72 MiB or smaller.')}
+        error={tooLarge && t('game.ad.patch.zip_too_large', 'Choose a ZIP of {{mib}} MiB or smaller.', { mib })}
         onChange={(next) => {
           setFile(next)
           setReport(null)
         }}
       />
+      {data.starterDownloadAfterUnlock === false && !data.allowStarterDownload && (
+        <Text size="xs" c="dimmed">{t('game.ad.patch.no_starter', 'Starter ZIP downloads are disabled for this challenge.')}</Text>
+      )}
       {file && (
         <NativeSelect
           size="xs"
@@ -191,6 +221,7 @@ export function AdPatchPreviewPanel({ gameId, challengeId, serviceId, onUnlockRe
           </Button>
         )}
       </Group>
+      <Text size="xs" c="dimmed">{t('game.ad.patch.deploy_step', 'Preview and save a private revision, then build it. Your running service changes only when you deploy the verified build.')}</Text>
       {report && (
         <>
           <Text size="sm" role="status">

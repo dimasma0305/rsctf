@@ -2928,6 +2928,7 @@ export interface AdTeamServiceStateModel {
   canReset: boolean;
   previousImageAvailable?: boolean;
   zipPatchEnabled?: boolean;
+  sshRequiresFlag?: boolean;
   resetCooldownSecondsRemaining?: number | null;
   /** True once a post-game snapshot exists for this service — team can download their own box. */
   snapshotAvailable: boolean;
@@ -4598,6 +4599,9 @@ export interface AdPatchAccess extends AdPatchStarter {
 
 export interface PlayerAdPatchAccess extends AdPatchAccess {
   patchUnlocked: boolean;
+  starterDownloadAfterUnlock?: boolean;
+  patchPolicy?: { editableDirectory: string; protectedFiles: string[] } | null;
+  maxZipBytes?: number;
 }
 
 export interface AdPatchActivityPolicy {

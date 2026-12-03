@@ -5,6 +5,30 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(serde::Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PlayerPatchPolicy {
+    editable_directory: String,
+    protected_files: Vec<String>,
+}
+
+/// Only exceptions inside the editable directory are needed to explain the rule.
+pub(crate) async fn player_policy(
+    db: &mut sqlx::PgConnection,
+    challenge: i32,
+) -> Result<Option<PlayerPatchPolicy>, sqlx::Error> {
+    sqlx::query_as(
+        r#"SELECT edit_policy->>'directory' AS editable_directory,
+                  ARRAY(SELECT path FROM jsonb_object_keys(edit_policy->'protected') AS p(path)
+                         WHERE starts_with(path, (edit_policy->>'directory') || '/')
+                         ORDER BY path) AS protected_files
+             FROM "AdPatchStarters" WHERE challenge_id=$1 AND edit_policy IS NOT NULL"#,
+    )
+    .bind(challenge)
+    .fetch_optional(db)
+    .await
+}
+
 fn valid_path(path: &str) -> bool {
     !path.is_empty()
         && path.len() <= 256

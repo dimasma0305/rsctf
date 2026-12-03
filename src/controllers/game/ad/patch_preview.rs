@@ -67,6 +67,7 @@ struct StarterAccess {
     zip_patch_enabled: bool,
     allow_starter_download: bool,
     patch_unlocked: bool,
+    starter_download_after_unlock: bool,
     #[serde(skip)]
     allow_recovery_download: bool,
 }
@@ -174,6 +175,7 @@ async fn lock_starter(
             allow_recovery_download: legacy_download
                 && (!after_unlock || (zip_patch_enabled && patch_unlocked)),
             patch_unlocked,
+            starter_download_after_unlock: after_unlock,
         });
     Ok((roster, service, access))
 }
@@ -258,11 +260,37 @@ pub async fn info(
     Path((game, challenge)): Path<(i32, i32)>,
 ) -> AppResult<Response> {
     let who = caller(&st, &user, game).await?;
-    let (roster, _, access) = lock_starter(st.pg(), who, challenge).await?;
+    let (mut roster, _, access) = lock_starter(st.pg(), who, challenge).await?;
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Info {
+        #[serde(flatten)]
+        access: StarterAccess,
+        patch_policy: Option<crate::services::ad::patches::edit_policy::PlayerPatchPolicy>,
+        max_zip_bytes: usize,
+    }
+    let policy = if access.as_ref().is_some_and(|a| a.zip_patch_enabled) {
+        crate::services::ad::patches::edit_policy::player_policy(
+            roster.transaction_mut(),
+            challenge,
+        )
+        .await
+        .map_err(revisions::db_error)?
+    } else {
+        None
+    };
     roster.release().await?;
     Ok((
         [(header::CACHE_CONTROL, "private, no-store")],
-        Json(access.filter(|access| access.zip_patch_enabled || access.allow_starter_download)),
+        Json(
+            access
+                .filter(|a| a.zip_patch_enabled || a.allow_starter_download)
+                .map(|access| Info {
+                    access,
+                    patch_policy: policy,
+                    max_zip_bytes: crate::utils::upload::SOURCE_ARCHIVE_BLOB_BYTES,
+                }),
+        ),
     )
         .into_response())
 }

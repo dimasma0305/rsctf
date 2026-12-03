@@ -25,7 +25,9 @@ async fn zip_patch_unlock_requires_a_recent_unexposed_flag_for_own_service() {
     let router = super::super::super::web_router().with_state(state);
     sqlx::raw_sql(r#"
         DELETE FROM "AdPatchUnlocks";
-        UPDATE "AdPatchStarters" SET starter_download_after_unlock=true WHERE challenge_id=10;
+        UPDATE "AdPatchStarters" SET starter_download_after_unlock=true,
+          edit_policy='{"directory":"src","protected":{"src/locked.rs":["hash",33188],"private.out":["internal",33188]}}'
+          WHERE challenge_id=10;
         ALTER TABLE "Games" ADD COLUMN ad_flag_lifetime_ticks INTEGER DEFAULT 3;
         CREATE TABLE "AdRounds" (id INTEGER PRIMARY KEY, game_id INTEGER, number INTEGER, start_time_utc TIMESTAMPTZ, finalized BOOLEAN);
         CREATE TABLE "AdFlags" (round_id INTEGER, team_service_id INTEGER, flag TEXT);
@@ -83,6 +85,11 @@ async fn zip_patch_unlock_requires_a_recent_unexposed_flag_for_own_service() {
         serde_json::from_slice(&to_bytes(info.into_body(), 4096).await.unwrap()).unwrap();
     assert_eq!(info["patchUnlocked"], false);
     assert_eq!(info["allowStarterDownload"], false);
+    assert_eq!(info["starterDownloadAfterUnlock"], true);
+    assert_eq!(
+        info["patchPolicy"],
+        serde_json::json!({"editableDirectory":"src","protectedFiles":["src/locked.rs"]})
+    );
     assert_eq!(
         request(
             &router,

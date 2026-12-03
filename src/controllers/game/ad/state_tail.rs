@@ -20,6 +20,7 @@ pub(super) struct AdStateService {
     pub(super) snapshot_available: bool,
     pub(super) previous_image_available: bool,
     pub(super) zip_patch_enabled: bool,
+    pub(super) ssh_requires_flag: bool,
     pub(super) last_reset_at: Option<DateTime<Utc>>,
     pub(super) current_flag: Option<String>,
     pub(super) last_check_status: Option<i16>,
@@ -61,6 +62,7 @@ struct AdStateTailRow {
     snapshot_available: Option<bool>,
     previous_image_available: Option<bool>,
     zip_patch_enabled: Option<bool>,
+    ssh_requires_flag: Option<bool>,
     last_reset_at: Option<DateTime<Utc>>,
     current_flag: Option<String>,
     last_check_status: Option<i16>,
@@ -83,7 +85,7 @@ WITH current_round AS (
      WHERE id = $1
 ), team_services AS (
     SELECT service.id, service.challenge_id, service.host, service.port,
-           service.container_id, service.last_reset_at,
+           service.container_id, service.last_reset_at, challenge.ad_ssh_requires_flag AS ssh_requires_flag,
            NOT challenge.ad_self_hosted AND COALESCE(starter.zip_patch_enabled, FALSE) AS zip_patch_enabled,
            unlock.service_id IS NOT NULL AS patch_unlocked
       FROM "AdTeamServices" service
@@ -115,7 +117,7 @@ SELECT game.event_started, game.event_ended,
        EXISTS(SELECT 1 FROM "AdPreviousImageTargets" t WHERE t.service_id=service.id) AS previous_image_available,
        snapshot.id IS NOT NULL AND snapshot_file.reference_count > 0
            AS snapshot_available,
-       service.last_reset_at, service.zip_patch_enabled,
+       service.last_reset_at, service.zip_patch_enabled, service.ssh_requires_flag,
        flag.flag AS current_flag, latest.status AS last_check_status
   FROM (VALUES (1)) singleton(dummy)
   LEFT JOIN current_round round ON TRUE
@@ -193,6 +195,7 @@ fn reduce(rows: Vec<AdStateTailRow>) -> AppResult<AdStateTail> {
             snapshot_available: row.snapshot_available.unwrap_or(false),
             previous_image_available: row.previous_image_available.unwrap_or(false),
             zip_patch_enabled: row.zip_patch_enabled.unwrap_or(false),
+            ssh_requires_flag: row.ssh_requires_flag.unwrap_or(false),
             last_reset_at: row.last_reset_at,
             current_flag: row.current_flag,
             last_check_status: row.last_check_status,
@@ -226,6 +229,7 @@ mod tests {
             snapshot_available: Some(false),
             previous_image_available: Some(false),
             zip_patch_enabled: None,
+            ssh_requires_flag: None,
             last_reset_at: None,
             current_flag: None,
             last_check_status: None,
@@ -283,7 +287,7 @@ mod tests {
             CREATE TEMP TABLE "GameChallenges" (
               id INTEGER PRIMARY KEY, game_id INTEGER NOT NULL, is_enabled BOOLEAN NOT NULL,
               review_status SMALLINT NOT NULL, "Type" SMALLINT NOT NULL,
-              ad_self_hosted BOOLEAN NOT NULL DEFAULT FALSE
+              ad_self_hosted BOOLEAN NOT NULL DEFAULT FALSE, ad_ssh_requires_flag BOOLEAN NOT NULL DEFAULT FALSE
             );
             CREATE TEMP TABLE "AdPatchStarters" (
               challenge_id INTEGER PRIMARY KEY, zip_patch_enabled BOOLEAN NOT NULL
