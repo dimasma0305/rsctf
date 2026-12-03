@@ -294,6 +294,8 @@ pub(super) fn verify(bytes: Vec<u8>) -> Result<Image, Failure> {
         return Err(Failure::Image);
     }
     let index = json(files.get("index.json").ok_or(Failure::Image)?)?;
+    #[cfg(test)]
+    eprintln!("fixture OCI index: {index}");
     if index["schemaVersion"] != 2 {
         return Err(Failure::Image);
     }
@@ -303,6 +305,8 @@ pub(super) fn verify(bytes: Vec<u8>) -> Result<Image, Failure> {
         .ok_or(Failure::Image)?;
     let (manifest_bytes, id) = blob(&files, &manifests[0])?;
     let manifest = json(manifest_bytes)?;
+    #[cfg(test)]
+    eprintln!("fixture OCI manifest: {manifest}");
     if manifest["schemaVersion"].as_u64() != Some(2)
         || manifest["mediaType"] != "application/vnd.oci.image.manifest.v1+json"
         || manifest["config"]["mediaType"] != "application/vnd.oci.image.config.v1+json"
@@ -311,6 +315,11 @@ pub(super) fn verify(bytes: Vec<u8>) -> Result<Image, Failure> {
     }
     let (config, config_id) = blob(&files, &manifest["config"])?;
     let config = json(config)?;
+    #[cfg(test)]
+    eprintln!(
+        "fixture OCI config: os={}, architecture={}, rootfs={}",
+        config["os"], config["architecture"], config["rootfs"]
+    );
     if config["os"].as_str() != Some("linux")
         || config["rootfs"]["type"] != "layers"
         || !matches!(config["architecture"].as_str(), Some("amd64" | "arm64"))

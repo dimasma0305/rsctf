@@ -327,6 +327,12 @@ fn unavailable(_error: impl std::fmt::Debug) -> Failure {
     Failure::Unavailable
 }
 
+fn image_failure(_stage: &str, _error: impl std::fmt::Debug) -> Failure {
+    #[cfg(test)]
+    eprintln!("rootless fixture image {_stage}: {_error:?}");
+    Failure::Image
+}
+
 pub(super) async fn build(attempt: Uuid, context: Context) -> Result<Candidate, Failure> {
     let started = Instant::now();
     let docker = Docker::connect_with_local_defaults().map_err(unavailable)?;
@@ -465,21 +471,37 @@ pub(super) async fn build(attempt: Uuid, context: Context) -> Result<Candidate, 
         ),
         MAX_IMAGE + 65536,
     )
-    .await?;
+    .await
+    .map_err(|error| image_failure("download", error))?;
     capsule.remove().await?;
     let image = tokio::task::spawn_blocking(move || {
         let mut outer = tar::Archive::new(std::io::Cursor::new(output));
-        let mut entries = outer.entries().map_err(|_| Failure::Image)?;
+        let mut entries = outer
+            .entries()
+            .map_err(|error| image_failure("outer archive", error))?;
         let mut file = entries
             .next()
-            .ok_or(Failure::Image)?
-            .map_err(|_| Failure::Image)?;
+            .ok_or_else(|| image_failure("outer archive", "empty"))?
+            .map_err(|error| image_failure("outer entry", error))?;
         if !file.header().entry_type().is_file() || file.size() > MAX_IMAGE as u64 {
-            return Err(Failure::Image);
+            return Err(image_failure("outer file type/size", file.header()));
         }
         let mut bytes = Vec::new();
         std::io::Read::read_to_end(&mut file, &mut bytes).map_err(|_| Failure::Image)?;
-        archive::verify(bytes)
+        #[cfg(test)]
+        {
+            let mut fixture = tar::Archive::new(std::io::Cursor::new(&bytes));
+            if let Ok(entries) = fixture.entries() {
+                for entry in entries.flatten() {
+                    eprintln!(
+                        "rootless fixture OCI entry: {:?} ({} bytes)",
+                        entry.path(),
+                        entry.size()
+                    );
+                }
+            }
+        }
+        archive::verify(bytes).map_err(|error| image_failure("verify OCI", error))
     })
     .await
     .map_err(|_| Failure::Image)??;
@@ -487,21 +509,23 @@ pub(super) async fn build(attempt: Uuid, context: Context) -> Result<Candidate, 
     // Only an independently verified archive reaches the production daemon.
     let tag = format!("{}:{attempt}", repository());
     let (image, import) = tokio::task::spawn_blocking(move || {
-        archive::for_import(&image, &tag).map(|bytes| (image, bytes))
+        archive::for_import(&image, &tag)
+            .map(|bytes| (image, bytes))
+            .map_err(|error| image_failure("prepare import", error))
     })
     .await
     .map_err(|_| Failure::Image)??;
     let mut load = docker.import_image(ImportImageOptions { quiet: true }, import.into(), None);
     while let Some(result) = load.next().await {
-        let progress = result.map_err(|_| Failure::Image)?;
-        if progress.error.is_some() {
-            return Err(Failure::Image);
+        let progress = result.map_err(|error| image_failure("load stream", error))?;
+        if let Some(error) = progress.error {
+            return Err(image_failure("load response", error));
         }
     }
     let loaded = docker
         .inspect_image(&image.config)
         .await
-        .map_err(|_| Failure::Image)?;
+        .map_err(|error| image_failure("inspect imported image", error))?;
     if loaded.id.as_deref() != Some(image.config.as_str()) {
         return Err(Failure::Image);
     }
