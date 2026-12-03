@@ -956,7 +956,7 @@ dependencies = [
 
 [[package]]
 name = "rsctf-byoc-agent"
-version = "0.1.197"
+version = "0.1.198"
 dependencies = [
  "bollard",
  "futures",
