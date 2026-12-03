@@ -138,6 +138,7 @@ pub(super) fn configuration(apparmor: bool, attempt: Uuid) -> Config<String> {
                 config: Some(HashMap::from([
                     ("max-size".into(), "64k".into()),
                     ("max-file".into(), "1".into()),
+                    ("compress".into(), "false".into()),
                 ])),
             }),
             ..Default::default()

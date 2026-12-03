@@ -373,7 +373,7 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
   const writes = []
   const revisions = []
   let buildAttempt = null
-  let builderReconnected = false
+  let buildPhase = 'Queued'
   let publishedRounds = []
   let staged = false
   let deployed = false
@@ -417,6 +417,7 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
       expect(req.headers()['x-rsctf-expected-service']).toBe('91')
       expect(req.postDataBuffer().equals(candidate)).toBe(true)
       revisions.push({ revision: 1, commitId: '1'.repeat(64), parentId: '2'.repeat(64), treeId: 'b'.repeat(64), createdAt: 1700000000000 })
+      buildAttempt = 'bb071404-0670-4655-94dd-726e8ea59254'
       return route.fulfill({ json: revisions[0] })
     }
     if (path === root + '/patch-revisions/1/changes') return route.fulfill({
@@ -431,13 +432,11 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
     if (path === root + '/patch-revisions/1/build') {
       expect(url.searchParams.get('service')).toBe('91')
       expect(url.searchParams.get('commit')).toBe(revisions[0].commitId)
-      if (req.method() === 'POST') {
-        expect(buildAttempt).toBeNull()
-        buildAttempt = 'bb071404-0670-4655-94dd-726e8ea59254'
+      expect(req.method()).toBe('GET')
+      if (buildPhase === 'Queued') {
         return route.fulfill({ json: { available: true, status: 'Queued', attempt: buildAttempt } })
       }
-      if (buildAttempt && !builderReconnected) {
-        builderReconnected = true
+      if (buildPhase === 'Building') {
         return route.fulfill({ json: { available: false, status: 'Building', attempt: buildAttempt } })
       }
       return route.fulfill({ json: { available: true, status: buildAttempt ? 'Ready' : null, attempt: buildAttempt, staged,
@@ -558,20 +557,23 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
   await panel.getByRole('button', { name: 'Save private revision' }).click()
   await expect(panel.getByText('Revision 1 saved. Your service keeps running.')).toBeVisible()
   expect(deployed).toBe(false)
-  expect(buildAttempt).toBeNull()
+  expect(buildAttempt).not.toBeNull()
   await panel.getByText('Team revision history').click()
   await expect(panel.getByText('111111111111')).toBeVisible()
   await panel.getByRole('button', { name: 'Changes in revision 1' }).click()
+  await expect(panel.getByText('Build queued')).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Build revision 1' })).toHaveCount(0)
+  buildPhase = 'Building'
   await panel.getByRole('button', { name: 'Compare ZIP with last SSH report' }).click()
   await expect(panel.getByRole('status').filter({ hasText: 'SSH report 8' })).toContainText('Differences in this ZIP: 1')
   await expect(panel.getByText('src/ssh-only.py')).toBeVisible()
-  await panel.getByRole('button', { name: 'Build revision 1' }).click()
-  await expect(panel.getByText('Build queued')).toBeVisible()
   await expect(panel.getByText('Waiting for the challenge builder to reconnect.')).toBeVisible({ timeout: 25000 })
+  buildPhase = 'Ready'
   await expect(panel.getByText(/^Candidate ready\./)).toBeVisible({ timeout: 25000 })
   staged = true
   await panel.getByRole('button', { name: 'Reload build status' }).click()
-  await expect(panel.getByText(/^Image verified in the registry\./)).toBeVisible()
+  await expect(panel.getByText(/^Image verified and ready to deploy\./)).toBeVisible()
+  expect(deployed).toBe(false)
   await panel.getByRole('button', { name: 'Deploy revision 1' }).click()
   await expect(panel.getByText('Your service is running this image.')).toBeVisible()
   await expect(panel.getByRole('button', { name: 'Deploy revision 1' })).toHaveCount(0)

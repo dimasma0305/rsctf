@@ -37,6 +37,12 @@ fn managed_runner_is_offline_bounded_and_has_no_host_mounts_or_credentials() {
     assert_eq!(host.memory, host.memory_swap);
     assert_eq!(host.nano_cpus, Some(2_000_000_000));
     assert_eq!(host.pids_limit, Some(512));
+    let log = host.log_config.unwrap();
+    assert_eq!(log.typ.as_deref(), Some("local"));
+    let options = log.config.unwrap();
+    assert_eq!(options.get("max-file").map(String::as_str), Some("1"));
+    assert_eq!(options.get("max-size").map(String::as_str), Some("64k"));
+    assert_eq!(options.get("compress").map(String::as_str), Some("false"));
     assert!(config
         .env
         .unwrap()
