@@ -51,7 +51,13 @@ async fn rootless_builder_security_boundaries() {
             .as_deref(),
         Some(candidate.image.config.as_str())
     );
-    for action in ["host", "network", "privileged"] {
+    for action in [
+        "host",
+        "network",
+        "network-datagram",
+        "network6-datagram",
+        "privileged",
+    ] {
         let result = tokio::time::timeout(
             DEADLINE,
             runner::build(uuid::Uuid::new_v4(), context(action)),

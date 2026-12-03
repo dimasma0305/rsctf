@@ -14,8 +14,14 @@ profile rsctf-patch-builder flags=(attach_disconnected,mediate_deleted) {
   ptrace (read,readby) peer=rsctf-patch-builder,
   network unix,
   network netlink,
-  deny network inet,
-  deny network inet6,
+  # BusyBox ip uses datagram control sockets to configure loopback inside the
+  # empty network namespace. Docker and RootlessKit both retain network=none.
+  network inet dgram,
+  network inet6 dgram,
+  deny network inet stream,
+  deny network inet6 stream,
+  deny network inet raw,
+  deny network inet6 raw,
   deny /sys/** wklx,
   deny /proc/sys/** wklx,
   deny /proc/{kcore,keys,timer_list,sysrq-trigger} rwklx,

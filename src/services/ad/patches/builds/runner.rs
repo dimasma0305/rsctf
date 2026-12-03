@@ -376,12 +376,12 @@ pub(super) async fn build(attempt: Uuid, context: Context) -> Result<Candidate, 
         archive::append(&mut bundle, "base.tar", &base, 0o600)?;
         archive::append(&mut bundle, "Dockerfile", &context.recipe, 0o600)?;
         archive::append(&mut bundle, "base-digest", manifest.as_bytes(), 0o600)?;
-        archive::append(
-            &mut bundle,
-            "rsctf-build.sh",
-            include_bytes!("build.sh"),
-            0o700,
-        )?;
+        // The fixed-fixture test binary retains diagnostics; production never
+        // forwards compiler output into the marker stream or player responses.
+        let script = include_str!("build.sh");
+        #[cfg(test)]
+        let script = script.replace(">/dev/null 2>&1", "2>&1");
+        archive::append(&mut bundle, "rsctf-build.sh", script.as_bytes(), 0o700)?;
         bundle.finish().map_err(|_| Failure::Source)?;
         Ok::<_, Failure>((
             bundle.into_inner().map_err(|_| Failure::Source)?,

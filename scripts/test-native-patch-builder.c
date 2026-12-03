@@ -20,12 +20,19 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[1], "host")) {
         return access("/var/run/docker.sock", F_OK) == 0 || access("/work/run/buildkit.sock", F_OK) == 0 ? 0 : 2;
     }
-    if (!strcmp(argv[1], "network")) {
-        int fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
+    if (!strcmp(argv[1], "network") || !strcmp(argv[1], "network-datagram") || !strcmp(argv[1], "network6-datagram")) {
+        int family = !strcmp(argv[1], "network6-datagram") ? AF_INET6 : AF_INET;
+        int kind = !strcmp(argv[1], "network") ? SOCK_STREAM : SOCK_DGRAM;
+        int fd = socket(family, kind | SOCK_NONBLOCK, 0);
         if (fd < 0) return 2;
-        struct sockaddr_in address = { .sin_family = AF_INET, .sin_port = htons(9) };
-        if (inet_pton(AF_INET, "198.51.100.1", &address.sin_addr) != 1) { close(fd); return 2; }
-        int result = connect(fd, (struct sockaddr *)&address, sizeof(address));
+        struct sockaddr_in v4 = { .sin_family = AF_INET, .sin_port = htons(9) };
+        struct sockaddr_in6 v6 = { .sin6_family = AF_INET6, .sin6_port = htons(9) };
+        const char *ip = family == AF_INET ? "198.51.100.1" : "2001:db8::1";
+        void *address = family == AF_INET ? (void *)&v4.sin_addr : (void *)&v6.sin6_addr;
+        if (inet_pton(family, ip, address) != 1) { close(fd); return 2; }
+        int result = family == AF_INET
+            ? connect(fd, (struct sockaddr *)&v4, sizeof(v4))
+            : connect(fd, (struct sockaddr *)&v6, sizeof(v6));
         int denied = result < 0 && (errno == ENETUNREACH || errno == EHOSTUNREACH || errno == EACCES || errno == EPERM);
         close(fd);
         return denied ? 2 : 0;
