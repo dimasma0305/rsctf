@@ -21,7 +21,7 @@ done
 ulimit -f 524288
 printf 'RSCTF_PATCH_BUILDING\n'
 ctl build --frontend dockerfile.v0 --local context=/work/source --local dockerfile=/work/recipe \
-  --opt force-network-mode=none --opt no-cache --oci-layout patchbase=/work/base \
+  --opt force-network-mode=none --opt no-cache= --oci-layout patchbase=/work/base \
   --opt "context:rsctf-starter=oci-layout://patchbase@$base" \
   --output type=oci,dest=/work/result.oci,compression=uncompressed,force-compression=true >/dev/null 2>&1
 test "$(wc -c < /work/result.oci)" -le 268435456
