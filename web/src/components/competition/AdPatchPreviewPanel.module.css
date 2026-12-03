@@ -1,0 +1,43 @@
+.root {
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.rules {
+  background: var(--mantine-color-default-hover);
+}
+
+.ruleGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--mantine-spacing-md);
+}
+
+.path {
+  align-self: flex-start;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.upload {
+  min-height: calc(var(--mantine-spacing-xl) * 2);
+  border-style: dashed;
+  background: var(--mantine-color-default);
+}
+
+.upload:hover:not(:disabled) {
+  background: var(--mantine-color-default-hover);
+  border-color: var(--mantine-primary-color-filled);
+}
+
+.deployNote {
+  padding-inline-start: var(--mantine-spacing-sm);
+  border-inline-start: 2px solid var(--mantine-color-default-border);
+}
+
+@container (max-width: 24rem) {
+  .ruleGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
