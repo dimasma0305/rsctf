@@ -21,8 +21,8 @@ env:
 jobs:
   plan:
     name: Select affected checks
-    # Git/Node bookkeeping only; no compiler, services or privileged operations.
-    runs-on: ubuntu-slim
+    # Keep bookkeeping on the same supported hosted pool as the release gates.
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       server: ${{ steps.scope.outputs.server }}
@@ -1351,7 +1351,7 @@ jobs:
     name: Required CI checks
     if: always()
     needs: [plan, rust-lint, rust, coverage, byoc-agent, worker-plane-linux, worker-plane-windows, helm-chart, kubernetes-callback, web, layout-scan, interaction-scan, dependency-security, load-harness-contracts, cheat-acceptance, architecture-runtime, docs, repository-conventions]
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

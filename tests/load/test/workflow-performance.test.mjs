@@ -254,7 +254,7 @@ test('worker release restores main caches and does not export unusable per-tag c
   assert.match(job(releaseWorkflow, 'build-windows'), /shared-key: worker-plane-windows/)
 })
 
-test('only short unprivileged bookkeeping jobs use single-core container runners', () => {
+test('release bookkeeping stays bounded and fail-closed on the supported hosted pool', () => {
   const validation = readFileSync(new URL('../../../.github/workflows/release-validation.yml', import.meta.url), 'utf8')
   for (const [source, names] of [
     [ciWorkflow, ['plan', 'required']],
@@ -262,11 +262,9 @@ test('only short unprivileged bookkeeping jobs use single-core container runners
     [releaseWorkflow, ['validate-release-state']],
     [validation, ['validate-release']],
   ]) {
-    const slimJobs = [...source.matchAll(/^  ([a-z][a-z-]*):\n/gm)]
-      .map((match) => match[1]).filter((name) => /^    runs-on: ubuntu-slim$/m.test(job(source, name)))
-    assert.deepEqual(slimJobs, names)
     for (const name of names) {
       const selected = job(source, name)
+      assert.match(selected, /^    runs-on: ubuntu-24\.04$/m)
       assert.match(selected, /^    timeout-minutes: 5$/m)
       assert.doesNotMatch(selected, /\bsudo\b|docker (?:build|run)|cargo (?:build|test)|services:/)
     }
