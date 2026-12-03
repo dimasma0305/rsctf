@@ -4,8 +4,8 @@ use super::{
 };
 use bollard::{
     container::{
-        Config, CreateContainerOptions, DownloadFromContainerOptions, ListContainersOptions,
-        LogsOptions, RemoveContainerOptions, StartContainerOptions,
+        Config, CreateContainerOptions, ListContainersOptions, LogOutput, LogsOptions,
+        RemoveContainerOptions, StartContainerOptions,
     },
     exec::{CreateExecOptions, StartExecResults},
     image::{CreateImageOptions, ImportImageOptions, ListImagesOptions, RemoveImageOptions},
@@ -333,6 +333,50 @@ fn image_failure(_stage: &str, _error: impl std::fmt::Debug) -> Failure {
     Failure::Image
 }
 
+/// Docker's archive endpoint cannot see container tmpfs contents. Read through
+/// the container's mount namespace as its unprivileged user, with a fixed path.
+pub(super) async fn read_output(docker: &Docker, id: &str) -> Result<Vec<u8>, Failure> {
+    let exec = docker
+        .create_exec(
+            id,
+            CreateExecOptions {
+                attach_stdout: Some(true),
+                attach_stderr: Some(true),
+                user: Some("1000:1000"),
+                cmd: Some(vec!["/bin/cat", "/work/result.oci"]),
+                ..Default::default()
+            },
+        )
+        .await
+        .map_err(|error| image_failure("create output reader", error))?;
+    let StartExecResults::Attached { output, .. } = docker
+        .start_exec(&exec.id, None)
+        .await
+        .map_err(|error| image_failure("start output reader", error))?
+    else {
+        return Err(Failure::Image);
+    };
+    let bytes = bounded(
+        output.map(|result| match result {
+            Ok(LogOutput::StdOut { message }) => Ok(message),
+            Ok(_) => Err(Failure::Image),
+            Err(error) => Err(image_failure("output stream", error)),
+        }),
+        MAX_IMAGE,
+    )
+    .await?;
+    if docker
+        .inspect_exec(&exec.id)
+        .await
+        .map_err(|error| image_failure("output reader status", error))?
+        .exit_code
+        != Some(0)
+    {
+        return Err(Failure::Image);
+    }
+    Ok(bytes)
+}
+
 pub(super) async fn build(attempt: Uuid, context: Context) -> Result<Candidate, Failure> {
     let started = Instant::now();
     let docker = Docker::connect_with_local_defaults().map_err(unavailable)?;
@@ -462,46 +506,10 @@ pub(super) async fn build(attempt: Uuid, context: Context) -> Result<Candidate, 
             },
         );
     }
-    let output = bounded(
-        docker.download_from_container(
-            &capsule.id,
-            Some(DownloadFromContainerOptions {
-                path: "/work/result.oci",
-            }),
-        ),
-        MAX_IMAGE + 65536,
-    )
-    .await
-    .map_err(|error| image_failure("download", error))?;
+    let output = read_output(&docker, &capsule.id).await?;
     capsule.remove().await?;
     let image = tokio::task::spawn_blocking(move || {
-        let mut outer = tar::Archive::new(std::io::Cursor::new(output));
-        let mut entries = outer
-            .entries()
-            .map_err(|error| image_failure("outer archive", error))?;
-        let mut file = entries
-            .next()
-            .ok_or_else(|| image_failure("outer archive", "empty"))?
-            .map_err(|error| image_failure("outer entry", error))?;
-        if !file.header().entry_type().is_file() || file.size() > MAX_IMAGE as u64 {
-            return Err(image_failure("outer file type/size", file.header()));
-        }
-        let mut bytes = Vec::new();
-        std::io::Read::read_to_end(&mut file, &mut bytes).map_err(|_| Failure::Image)?;
-        #[cfg(test)]
-        {
-            let mut fixture = tar::Archive::new(std::io::Cursor::new(&bytes));
-            if let Ok(entries) = fixture.entries() {
-                for entry in entries.flatten() {
-                    eprintln!(
-                        "rootless fixture OCI entry: {:?} ({} bytes)",
-                        entry.path(),
-                        entry.size()
-                    );
-                }
-            }
-        }
-        archive::verify(bytes).map_err(|error| image_failure("verify OCI", error))
+        archive::verify(output).map_err(|error| image_failure("verify OCI", error))
     })
     .await
     .map_err(|_| Failure::Image)??;

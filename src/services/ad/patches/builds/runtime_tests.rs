@@ -3,6 +3,76 @@
 use super::*;
 
 #[tokio::test]
+#[ignore = "requires Docker and the pinned native builder image"]
+async fn native_builder_reads_private_tmpfs_output() {
+    use bollard::container::{Config, LogsOptions, RemoveContainerOptions};
+    use bollard::models::HostConfig;
+    use futures::StreamExt;
+    // A fixed text fixture exercises retrieval only; it never builds uploaded
+    // code or bypasses the production builder's cgroup preflight.
+    let docker = bollard::Docker::connect_with_local_defaults().unwrap();
+    let image = runner::configuration(false, uuid::Uuid::new_v4()).image;
+    let created = docker
+        .create_container(
+            None::<bollard::container::CreateContainerOptions<String>>,
+            Config {
+                image,
+                user: Some("1000:1000".to_string()),
+                entrypoint: Some(vec![
+                    "sh".into(),
+                    "-ceu".into(),
+                    "printf fixture > /work/result.oci; echo READY; sleep 60".into(),
+                ]),
+                host_config: Some(HostConfig {
+                    network_mode: Some("none".into()),
+                    readonly_rootfs: Some(true),
+                    cap_drop: Some(vec!["ALL".into()]),
+                    tmpfs: Some(std::collections::HashMap::from([(
+                        "/work".into(),
+                        "rw,nosuid,nodev,size=1m,uid=1000,gid=1000,mode=0700".into(),
+                    )])),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let result = tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        docker
+            .start_container::<String>(&created.id, None)
+            .await
+            .map_err(|_| Failure::Unavailable)?;
+        let mut logs = docker.logs(
+            &created.id,
+            Some(LogsOptions::<String> {
+                follow: true,
+                stdout: true,
+                ..Default::default()
+            }),
+        );
+        logs.next()
+            .await
+            .ok_or(Failure::Unavailable)?
+            .map_err(|_| Failure::Unavailable)?;
+        runner::read_output(&docker, &created.id).await
+    })
+    .await;
+    docker
+        .remove_container(
+            &created.id,
+            Some(RemoveContainerOptions {
+                force: true,
+                v: true,
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.unwrap().unwrap(), b"fixture");
+}
+
+#[tokio::test]
 #[ignore = "requires cgroup-enforced Docker, scoped AppArmor, and RSCTF_NATIVE_PATCH_TEST_BASE"]
 async fn rootless_builder_security_boundaries() {
     let base = std::env::var("RSCTF_NATIVE_PATCH_TEST_BASE").unwrap();

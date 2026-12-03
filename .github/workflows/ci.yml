@@ -156,6 +156,7 @@ jobs:
           export RSCTF_NATIVE_PATCH_TEST_BASE="$(docker image inspect rsctf-native-patch-fixture --format '{{.Id}}')"
           export RSCTF_NATIVE_PATCH_TEST_OUTPUT="$RUNNER_TEMP/native-patch.oci"
           cargo test --all-features --locked --lib rootless_builder_security_boundaries -- --ignored --nocapture
+          cargo test --all-features --locked --lib native_builder_reads_private_tmpfs_output -- --ignored --nocapture
           python3 -m venv "$RUNNER_TEMP/patch-worker"
           "$RUNNER_TEMP/patch-worker/bin/pip" install -r scripts/ad-patch-builder/requirements.txt
           pull_test="$(cargo test --all-features --locked --lib --no-run --message-format=json |
