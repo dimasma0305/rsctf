@@ -132,7 +132,7 @@ pub(super) fn configuration(
             tmpfs: Some(HashMap::from([
                 (
                     "/work".into(),
-                    // Docker otherwise adds noexec: native snapshots must run
+                    // Docker otherwise adds noexec: build snapshots must run
                     // the approved toolchain inside this private tmpfs.
                     format!(
                         "rw,exec,nosuid,nodev,size={},uid=1000,gid=1000,mode=0700",

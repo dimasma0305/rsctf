@@ -8,7 +8,7 @@ cp /work/input/Dockerfile /work/recipe/Dockerfile
 base=$(cat /work/input/base-digest)
 rm -rf /work/input
 buildkitd --root /work/state --addr unix:///work/run/buildkit.sock \
-  --oci-worker=true --containerd-worker=false --oci-worker-snapshotter=native \
+  --oci-worker=true --containerd-worker=false --oci-worker-snapshotter=overlayfs \
   --oci-worker-net=host >/dev/null 2>&1 &
 daemon=$!
 trap 'kill "$daemon" 2>/dev/null || true' EXIT

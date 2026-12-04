@@ -154,7 +154,14 @@ jobs:
           # Exercise the entire build/import/registry path beyond the old 256 MiB ceiling.
           truncate -s 300M "$RUNNER_TEMP/native-patch-base/padding"
           printf 'FROM scratch\nCOPY probe /probe\nCOPY padding /padding\n' > "$RUNNER_TEMP/native-patch-base/Dockerfile"
+          # Many layers must share their lower filesystem; native snapshot copies
+          # would exhaust the build tmpfs even though the archive fits its limit.
+          for layer in $(seq 1 12); do
+            printf 'COPY probe /probe-%s\n' "$layer" >> "$RUNNER_TEMP/native-patch-base/Dockerfile"
+          done
           docker build -t rsctf-native-patch-fixture "$RUNNER_TEMP/native-patch-base"
+          test "$(docker image inspect rsctf-native-patch-fixture --format '{{.Size}}')" -gt 268435456
+          test "$(docker image inspect rsctf-native-patch-fixture --format '{{len .RootFS.Layers}}')" -ge 14
           export RSCTF_NATIVE_PATCH_TEST_BASE="$(docker image inspect rsctf-native-patch-fixture --format '{{.Id}}')"
           export RSCTF_NATIVE_PATCH_TEST_OUTPUT="$RUNNER_TEMP/native-patch.oci"
           cargo test --all-features --locked --lib rootless_builder_security_boundaries -- --ignored --nocapture

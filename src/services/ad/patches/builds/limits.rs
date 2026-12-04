@@ -69,7 +69,7 @@ impl Limits {
         source: u64,
     ) -> Result<Resources, Failure> {
         self.validate()?;
-        // The native snapshotter retains OCI blobs and unpacked/copy-on-write
+        // The overlay snapshotter retains OCI blobs and unpacked/copy-on-write
         // snapshots alongside the result. tmpfs is charged to the cgroup, so
         // leave separate headroom for BuildKit and the approved compiler.
         let work = base_archive

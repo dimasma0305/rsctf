@@ -222,7 +222,10 @@ after completion or failure; a container watchdog terminates an abandoned build,
 and the coordinator removes abandoned containers and unused attempt image tags.
 
 The Docker host must enforce memory, CPU and PID cgroups and support nested
-unprivileged user namespaces. The pinned builder image supplies its own narrow
+unprivileged user namespaces and rootless OverlayFS (Linux 5.11+ or a supporting
+Ubuntu kernel). OverlayFS shares unchanged image layers within the private tmpfs;
+RSCTF does not fall back to copying entire parent filesystems per layer.
+The pinned builder image supplies its own narrow
 UID/GID mapping and mapping helpers. On AppArmor hosts, the installer loads
 `deploy/apparmor/rsctf-patch-builder` using AppArmor 4. It does not disable global
 policy. Missing prerequisites produce `BuilderUnavailable`; RSCTF does not
