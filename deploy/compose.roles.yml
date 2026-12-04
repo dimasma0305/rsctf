@@ -77,6 +77,7 @@ services:
         condition: service_healthy
     environment:
       RSCTF_ROLE: control
+      RSCTF_AD_PATCH_BUILD_LIMITS: '${RSCTF_AD_PATCH_BUILD_LIMITS:-{}}'
       # Every replica sharing the daemon must use the same allocation budget.
       RSCTF_LOCAL_CONTAINER_CPU_MILLIS: ${RSCTF_LOCAL_CONTAINER_CPU_MILLIS:-}
       RSCTF_LOCAL_CONTAINER_MEMORY_BYTES: ${RSCTF_LOCAL_CONTAINER_MEMORY_BYTES:-}

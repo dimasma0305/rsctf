@@ -110,6 +110,7 @@ services:
       # `all` preserves the original one-process deployment. Advanced split-role
       # deployments override this to `web` and add compose.roles.yml.
       RSCTF_ROLE: ${RSCTF_ROLE:-all}
+      RSCTF_AD_PATCH_BUILD_LIMITS: '${RSCTF_AD_PATCH_BUILD_LIMITS:-{}}'
       RSCTF_LOCAL_CONTAINER_CPU_MILLIS: ${RSCTF_LOCAL_CONTAINER_CPU_MILLIS:-}
       RSCTF_LOCAL_CONTAINER_MEMORY_BYTES: ${RSCTF_LOCAL_CONTAINER_MEMORY_BYTES:-}
       RSCTF_LOCAL_CONTAINER_SLOTS: ${RSCTF_LOCAL_CONTAINER_SLOTS:-}

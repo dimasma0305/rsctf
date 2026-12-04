@@ -17,8 +17,12 @@ The [native coordinator](../../../../src/services/ad/patches/builds/mod.rs) clai
 automatically queued revisions, reconstructs policy-checked source, and publishes
 a verified candidate. Its [runner](../../../../src/services/ad/patches/builds/runner.rs)
 uses a bounded, offline rootless BuildKit container with no host mounts or credentials.
-The [archive verifier](../../../../src/services/ad/patches/builds/archive.rs) binds
+The [OCI verifier](../../../../src/services/ad/patches/builds/oci.rs) binds
 the approved base and rejects inconsistent OCI blobs, layer hashes and external descriptors.
+Its [private spools](../../../../src/services/ad/patches/builds/spool.rs) stream image
+transfers under the validated [resource budgets](../../../../src/services/ad/patches/builds/limits.rs).
+The [large-image regressions](../../../../src/services/ad/patches/builds/size_tests.rs)
+cover 1.3 GiB archives, expanded-layer limits, private-file cleanup, and persistence bounds.
 The [native runtime regression](../../../../src/services/ad/patches/builds/runtime_tests.rs)
 checks a normal build and host-file, network, privileged-operation and wrong-base failures.
 The [Toolkit build control](../../../../web/src/components/competition/AdPatchBuildAction.tsx)

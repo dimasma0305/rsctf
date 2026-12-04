@@ -151,7 +151,9 @@ jobs:
           sudo apparmor_parser -r /etc/apparmor.d/rsctf-patch-builder
           mkdir "$RUNNER_TEMP/native-patch-base"
           cc -static -Wall -Wextra -Werror -O2 scripts/test-native-patch-builder.c -o "$RUNNER_TEMP/native-patch-base/probe"
-          printf 'FROM scratch\nCOPY probe /probe\n' > "$RUNNER_TEMP/native-patch-base/Dockerfile"
+          # Exercise the entire build/import/registry path beyond the old 256 MiB ceiling.
+          truncate -s 300M "$RUNNER_TEMP/native-patch-base/padding"
+          printf 'FROM scratch\nCOPY probe /probe\nCOPY padding /padding\n' > "$RUNNER_TEMP/native-patch-base/Dockerfile"
           docker build -t rsctf-native-patch-fixture "$RUNNER_TEMP/native-patch-base"
           export RSCTF_NATIVE_PATCH_TEST_BASE="$(docker image inspect rsctf-native-patch-fixture --format '{{.Id}}')"
           export RSCTF_NATIVE_PATCH_TEST_OUTPUT="$RUNNER_TEMP/native-patch.oci"
@@ -175,6 +177,7 @@ jobs:
             "$RSCTF_NATIVE_PATCH_TEST_OUTPUT" "$manifest" "$config" --docker-pull
           "$RUNNER_TEMP/patch-worker/bin/python" scripts/ad-patch-builder/test_export.py
           cargo test --all-features --locked --lib native_revision_queue_recovers_and_publishes_atomically -- --ignored --nocapture
+          cargo test --all-features --locked --lib large_approved_image_streams_through_verification_and_import -- --ignored --nocapture
           cargo test --all-features --locked --lib player_download_preview_and_revocation_during_upload -- --ignored --nocapture
 
       - name: Build test targets

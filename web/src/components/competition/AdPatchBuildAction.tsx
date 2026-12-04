@@ -164,6 +164,30 @@ export function AdPatchBuildAction({
       'game.ad.patch.failure.base',
       'The approved starter image is unavailable. An organizer must restore it before retrying.'
     ),
+    BaseImageTooLarge: t(
+      'game.ad.patch.failure.base_size',
+      'The approved build image exceeds the server limit. Ask an organizer to reduce the image or adjust the build budget.'
+    ),
+    OutputImageTooLarge: t(
+      'game.ad.patch.failure.output_size',
+      'The built image exceeds the server limit. Reduce generated files or ask an organizer to review the build budget.'
+    ),
+    BuildStorageExceeded: t(
+      'game.ad.patch.failure.storage_limit',
+      'The build exceeded its storage budget or the server has insufficient free space. Ask an organizer to review build capacity.'
+    ),
+    BuildMemoryExceeded: t(
+      'game.ad.patch.failure.memory_limit',
+      'The build exceeded its memory budget. Ask an organizer to review build capacity.'
+    ),
+    BuildCapacityUnavailable: t(
+      'game.ad.patch.failure.capacity',
+      'The server cannot safely fit this build within its resource budget. Ask an organizer to review build capacity.'
+    ),
+    BuildConfigurationInvalid: t(
+      'game.ad.patch.failure.configuration',
+      'The server build limits are inconsistent. An organizer must correct them before retrying.'
+    ),
     RecipeRejected: t(
       'game.ad.patch.failure.recipe',
       'The organizer build recipe is missing or requires an unapproved base image.'
@@ -172,7 +196,7 @@ export function AdPatchBuildAction({
       'game.ad.patch.failure.compile',
       'The offline build failed. Check your patch against the starter build instructions.'
     ),
-    ImageRejected: t('game.ad.patch.failure.image', 'The output image failed verification or exceeded the size limit.'),
+    ImageRejected: t('game.ad.patch.failure.image', 'The output image failed verification.'),
     BuildTimeout: t('game.ad.patch.failure.timeout', 'The build exceeded the five-minute limit.'),
     BuildStorageFailed: t('game.ad.patch.failure.storage', 'The build result could not be saved. Retry the build.'),
   }

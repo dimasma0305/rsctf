@@ -67,3 +67,18 @@ test('failure messages are fixed public explanations, never arbitrary server out
     assert.ok(!html.includes(failureCode))
   }
 })
+
+test('image size and resource failures give distinct recovery guidance', async () => {
+  for (const [failureCode, message] of [
+    ['BaseImageTooLarge', 'approved build image exceeds'],
+    ['OutputImageTooLarge', 'built image exceeds'],
+    ['BuildStorageExceeded', 'storage budget'],
+    ['BuildMemoryExceeded', 'memory budget'],
+    ['BuildCapacityUnavailable', 'cannot safely fit'],
+    ['BuildConfigurationInvalid', 'limits are inconsistent'],
+  ]) {
+    const html = await render({ status: 'Failed', failureCode })
+    assert.ok(html.includes(message))
+    assert.doesNotMatch(html, /Deploy revision/)
+  }
+})

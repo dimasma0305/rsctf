@@ -47,6 +47,42 @@ builds to a registry. A successful build/pull stores its immutable runtime
 reference in PostgreSQL; changing `containerImage` clears that pin and queues a
 new resolution.
 
+## ZIP patch build budgets
+
+`RSCTF_AD_PATCH_BUILD_LIMITS` is a JSON object read by the `all` or `control`
+role. Unspecified fields use these defaults:
+
+```json
+{"baseArchiveMiB":2048,"outputArchiveMiB":2048,"expandedLayersMiB":4096,"workStorageMiB":8192,"memoryMiB":10240}
+```
+
+Field names are case-sensitive. Invalid values or unknown fields fail the build
+with `BuildConfigurationInvalid`. Archive budgets must be 1–2048 MiB, expanded
+layers 1–8192 MiB, work storage 512–32768 MiB, and memory 1024–65536 MiB.
+The memory ceiling must exceed the storage ceiling by at least 512 MiB.
+Keep these values identical across cooperating replicas. Compose accepts the
+JSON through its environment file; Helm installations can use the role's extra
+environment variables.
+
+Each build receives a work tmpfs sized to the larger of 1536 MiB and
+`base archive + twice expanded base layers + output budget + source + 256 MiB`.
+Its memory limit adds 1024 MiB to that size; swap is disabled. Both must fit the
+configured ceilings, and the Docker host must have at least another 512 MiB
+of total RAM. Provision additional RAM for live services and the database;
+this total-RAM check does not reserve capacity for other host workloads.
+
+Image transfers and verification use private, unlinked files under
+`RSCTF_STORAGE_ROOT/patch-builds`, never the application's small `/tmp` tmpfs.
+Provision at least 8 GiB of free disk there at the default archive budgets,
+plus database, WAL, Docker image, and service storage. Each spool checks free
+space before allocation and has a hard byte ceiling. Closing or cancelling a
+build releases its spools. The build container cannot access that host directory.
+
+Players receive distinct fixed errors for oversized bases, oversized output,
+storage exhaustion, memory exhaustion, and insufficient configured capacity.
+Compiler output and host paths remain private. Edit policy, approved image
+identity, offline compilation, image hashes, and explicit activation still apply.
+
 ## S3 blob storage
 
 | Variable | Default | Purpose |

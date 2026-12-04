@@ -16,7 +16,7 @@ import uuid
 import psycopg
 from psycopg import sql
 
-from artifact import ImageReceipt, private_archive
+from artifact import ImageReceipt, MAX_IMAGE_BYTES, private_archive
 from export import export_candidate
 from stage import service_repository, stage_candidate, stage_pending
 
@@ -42,6 +42,8 @@ class CandidateFixture(unittest.TestCase):
         ''')
         migration = Path(__file__).resolve().parents[2] / "src/migrations/m0375_ad_patch_registry_receipt.rs"
         self.db.execute(migration.read_text().split('r#"', 1)[1].split('"#;', 1)[0])
+        migration = Path(__file__).resolve().parents[2] / "src/migrations/m0390_large_patch_images.rs"
+        self.db.execute(migration.read_text().split('r#"', 1)[1].split('"#;', 1)[0])
         self.attempt = uuid.uuid4()
         self.first = b"a" * 1048576
         self.data = self.first + b"tail"
@@ -58,6 +60,22 @@ class CandidateFixture(unittest.TestCase):
 class ExportTests(CandidateFixture):
     def export(self):
         return export_candidate(self.db, 1, 4, self.attempt, self.path)
+
+    def test_large_candidate_streams_past_the_old_limit(self):
+        count = 257
+        digest = hashlib.sha256()
+        for _ in range(count):
+            digest.update(self.first)
+        self.db.execute('DELETE FROM "AdPatchCandidateChunks"')
+        self.db.execute('''INSERT INTO "AdPatchCandidateChunks"
+            SELECT 1,part,%s FROM generate_series(0,%s) part''', (self.first, count - 1))
+        self.db.execute('UPDATE "AdPatchCandidates" SET archive_bytes=%s,digest=%s',
+                        (count * len(self.first), digest.hexdigest()))
+        self.assertEqual(MAX_IMAGE_BYTES, 2147483648)
+        self.assertEqual(self.export(), ImageReceipt(digest.hexdigest(), None, None))
+        self.assertEqual(self.path.stat().st_size, count * len(self.first))
+        with self.path.open('rb') as file:
+            self.assertEqual(hashlib.file_digest(file, 'sha256').hexdigest(), digest.hexdigest())
 
     def test_verified_private_file_does_not_replace_an_existing_file(self):
         self.assertEqual(self.export(), ImageReceipt(self.digest, None, None))

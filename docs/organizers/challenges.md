@@ -211,9 +211,13 @@ service's existing controls and cooldown.
 
 The normal Docker installation runs one build at a time across cooperating
 RSCTF replicas. Each build uses a disposable rootless BuildKit container: two
-CPUs, 2 GiB memory with no additional swap, 512 processes, a five-minute deadline,
-and a 1.5 GiB private build tmpfs. The OCI output and its expanded layers are
-limited to 256 MiB. Source context limits still apply. Container state is removed
+CPUs, 512 processes, and a five-minute deadline. Base and output archives are
+limited to 2 GiB each; expanded layers are limited to 4 GiB. RSCTF calculates
+the private build tmpfs and memory budgets from the verified base size, with
+ceilings of 8 GiB storage and 10 GiB memory and no additional swap. A build
+that cannot fit is rejected before starting its container. Installation-specific
+budgets use `RSCTF_AD_PATCH_BUILD_LIMITS`; see the [configuration reference](../reference/configuration).
+Source context limits still apply. Container state is removed
 after completion or failure; a container watchdog terminates an abandoned build,
 and the coordinator removes abandoned containers and unused attempt image tags.
 
@@ -265,7 +269,7 @@ revision supersedes older queued work. A completed build cannot overwrite a
 newer candidate or publish after the service loses its unlock or eligibility.
 
 One successful private candidate per service is stored in PostgreSQL in chunks
-of up to 1 MiB. Allow up to 256 MiB per candidate plus source history, WAL, and
+of up to 1 MiB. Allow up to 2 GiB per candidate plus source history, WAL, and
 transaction overhead. A failed build preserves the previous candidate.
 When a hosted service publishes an endpoint, RSCTF records the immutable image
 used to launch it. Local Docker cleanup retains that image and the team's last

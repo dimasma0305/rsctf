@@ -6,7 +6,7 @@ import errno
 import json
 import os
 
-MAX_IMAGE_BYTES = 256 * 1024 * 1024
+MAX_IMAGE_BYTES = 2 * 1024 * 1024 * 1024
 DEADLINE_SECONDS = 300
 
 

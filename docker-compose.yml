@@ -122,6 +122,7 @@ services:
         condition: service_healthy
     environment:
       RSCTF_ROLE: "${RSCTF_ROLE:-all}"
+      RSCTF_AD_PATCH_BUILD_LIMITS: '${RSCTF_AD_PATCH_BUILD_LIMITS:-{}}'
       RSCTF_BIND: 0.0.0.0:8080
       RSCTF_DATABASE_URL: postgres://postgres:postgres@db:5432/rsctf
       RSCTF_REDIS_URL: redis://redis:6379

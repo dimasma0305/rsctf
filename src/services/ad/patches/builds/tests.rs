@@ -1,6 +1,24 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::*;
 
+fn budget() -> oci::Budget {
+    oci::Budget {
+        archive: limits::MAX_ARCHIVE_BYTES,
+        expanded: 4096 * limits::MIB,
+        oversized: Failure::OutputTooLarge,
+    }
+}
+fn base_layout(bytes: &[u8], expected: &str) -> Result<(Vec<u8>, String), Failure> {
+    let image = archive::base_layout(spool::Spool::from_bytes(bytes), expected, budget())?;
+    Ok((image.archive.bytes(), image.manifest))
+}
+fn verify(bytes: Vec<u8>) -> Result<archive::Image, Failure> {
+    archive::verify(spool::Spool::from_bytes(&bytes), budget())
+}
+fn for_import(image: &archive::Image, tag: &str) -> Result<Vec<u8>, Failure> {
+    Ok(archive::for_import(image, tag, budget())?.bytes())
+}
+
 #[test]
 fn recipe_accepts_only_organizer_approved_base_and_prior_stages() {
     for recipe in [
@@ -27,7 +45,12 @@ fn recipe_accepts_only_organizer_approved_base_and_prior_stages() {
 
 #[test]
 fn managed_runner_is_offline_bounded_and_has_no_host_mounts_or_credentials() {
-    let config = runner::configuration(true, uuid::Uuid::nil());
+    let config = runner::configuration(
+        true,
+        uuid::Uuid::nil(),
+        limits::Limits::default(),
+        limits::Limits::default().resources(0, 0, 0).unwrap(),
+    );
     assert_eq!(config.user.as_deref(), Some("1000:1000"));
     let host = config.host_config.unwrap();
     assert_eq!(host.network_mode.as_deref(), Some("none"));
@@ -38,7 +61,7 @@ fn managed_runner_is_offline_bounded_and_has_no_host_mounts_or_credentials() {
     assert_eq!(host.nano_cpus, Some(2_000_000_000));
     assert_eq!(host.pids_limit, Some(512));
     let work = &host.tmpfs.as_ref().unwrap()["/work"];
-    for option in ["exec", "nosuid", "nodev", "size=1536m"] {
+    for option in ["exec", "nosuid", "nodev", "size=2415919104"] {
         assert!(work.split(',').any(|value| value == option));
     }
     let log = host.log_config.unwrap();
@@ -88,10 +111,10 @@ fn saved_image() -> (Vec<u8>, String) {
 #[test]
 fn oci_repacking_keeps_explicit_parent_directories_for_unprivileged_clients() {
     let (saved, expected) = saved_image();
-    let (base, _) = archive::base_layout(&saved, &expected).unwrap();
-    let image = archive::verify(base.clone()).unwrap();
-    let imported = archive::for_import(&image, "rsctf-patch/test:attempt").unwrap();
-    for bytes in [base, image.bytes, imported] {
+    let (base, _) = base_layout(&saved, &expected).unwrap();
+    let image = verify(base.clone()).unwrap();
+    let imported = for_import(&image, "rsctf-patch/test:attempt").unwrap();
+    for bytes in [base, image.archive.bytes(), imported] {
         let mut source = tar::Archive::new(std::io::Cursor::new(bytes));
         let mut directories = std::collections::BTreeSet::new();
         for entry in source.entries().unwrap() {
@@ -121,16 +144,16 @@ fn oci_repacking_keeps_explicit_parent_directories_for_unprivileged_clients() {
 #[test]
 fn approved_base_is_hash_bound_and_output_is_repacked_without_untrusted_tags() {
     let (saved, expected) = saved_image();
-    let (oci, manifest) = archive::base_layout(&saved, &expected).unwrap();
-    let image = archive::verify(oci.clone()).unwrap();
+    let (oci, manifest) = base_layout(&saved, &expected).unwrap();
+    let image = verify(oci.clone()).unwrap();
     assert_eq!(image.config, expected);
     assert_eq!(image.manifest, manifest);
-    let tagged = archive::for_import(&image, "rsctf-patch/test:attempt").unwrap();
+    let tagged = for_import(&image, "rsctf-patch/test:attempt").unwrap();
     assert!(String::from_utf8_lossy(&tagged).contains("rsctf-patch/test:attempt"));
-    let imported = archive::verify(tagged).unwrap();
+    let imported = verify(tagged).unwrap();
     assert_eq!(imported.manifest, image.manifest);
     assert_eq!(imported.config, image.config);
-    assert!(archive::base_layout(&saved, &format!("sha256:{}", "b".repeat(64))).is_err());
+    assert!(base_layout(&saved, &format!("sha256:{}", "b".repeat(64))).is_err());
     let mut source = tar::Archive::new(std::io::Cursor::new(oci));
     let mut malicious = tar::Builder::new(Vec::new());
     for entry in source.entries().unwrap() {
@@ -160,18 +183,18 @@ fn approved_base_is_hash_bound_and_output_is_repacked_without_untrusted_tags() {
     )
     .unwrap();
     malicious.finish().unwrap();
-    let verified = archive::verify(malicious.into_inner().unwrap()).unwrap();
-    assert!(!String::from_utf8_lossy(&verified.bytes).contains("production:latest"));
+    let verified = verify(malicious.into_inner().unwrap()).unwrap();
+    assert!(!String::from_utf8_lossy(&verified.archive.bytes()).contains("production:latest"));
     assert_eq!(verified.config, expected);
 }
 
 #[test]
 fn image_tampering_and_archive_links_are_rejected() {
     let (saved, expected) = saved_image();
-    let (mut oci, _) = archive::base_layout(&saved, &expected).unwrap();
+    let (mut oci, _) = base_layout(&saved, &expected).unwrap();
     let index = oci.windows(7).position(|s| s == b"starter").unwrap();
     oci[index] = b'X';
-    assert!(archive::verify(oci).is_err());
+    assert!(verify(oci).is_err());
     let mut tar = tar::Builder::new(Vec::new());
     let mut header = tar::Header::new_gnu();
     header.set_entry_type(tar::EntryType::Symlink);
@@ -182,7 +205,7 @@ fn image_tampering_and_archive_links_are_rejected() {
     tar.append_data(&mut header, "index.json", std::io::empty())
         .unwrap();
     tar.finish().unwrap();
-    assert!(archive::verify(tar.into_inner().unwrap()).is_err());
+    assert!(verify(tar.into_inner().unwrap()).is_err());
 }
 
 #[test]
@@ -222,7 +245,7 @@ fn team_dockerfile_is_never_the_build_recipe() {
 pub(crate) async fn exercise_queue(pool: &sqlx::PgPool) {
     use sqlx::Connection;
     let (saved, image_id) = saved_image();
-    let (oci, _) = archive::base_layout(&saved, &image_id).unwrap();
+    let (oci, _) = base_layout(&saved, &image_id).unwrap();
     let base = format!("sha256:{}", "a".repeat(64));
     sqlx::query(r#"UPDATE "AdPatchStarters" SET runtime_image_ref=$1 WHERE challenge_id=10"#)
         .bind(&base)
@@ -242,7 +265,7 @@ pub(crate) async fn exercise_queue(pool: &sqlx::PgPool) {
     .await
     .unwrap();
     let candidate = || runner::Candidate {
-        image: archive::verify(oci.clone()).unwrap(),
+        image: verify(oci.clone()).unwrap(),
         daemon: "test-daemon".into(),
         base: base.clone(),
         recipe: None,
@@ -287,6 +310,7 @@ pub(crate) async fn exercise_queue(pool: &sqlx::PgPool) {
         FROM "AdPatchBuilds" b JOIN "AdPatchCandidates" c USING(service_id,revision) WHERE b.service_id=20"#)
         .fetch_one(pool).await.unwrap();
     assert_eq!(state, ("Ready".into(), "test-daemon".into(), 123));
+    super::size_tests::database_image_limits(pool).await;
     let retained: bool = sqlx::query_scalar(
         r#"SELECT EXISTS(SELECT 1 FROM "AdProtectedLocalImages" WHERE image_id=$1)"#,
     )
@@ -378,9 +402,9 @@ pub(crate) async fn exercise_queue(pool: &sqlx::PgPool) {
 
 #[test]
 fn malformed_oci_and_external_descriptors_are_rejected() {
-    assert!(archive::verify(b"not an image".to_vec()).is_err());
+    assert!(verify(b"not an image".to_vec()).is_err());
     let mut tar = tar::Builder::new(Vec::new());
     archive::append(&mut tar,"index.json",br#"{"manifests":[{"digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":0,"urls":["https://example.invalid"]}]}"#,0o600).unwrap();
     tar.finish().unwrap();
-    assert!(archive::verify(tar.into_inner().unwrap()).is_err());
+    assert!(verify(tar.into_inner().unwrap()).is_err());
 }

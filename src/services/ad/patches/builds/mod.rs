@@ -2,10 +2,15 @@
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 
 mod archive;
+mod limits;
+mod oci;
 mod queue;
 mod runner;
 #[cfg(test)]
 mod runtime_tests;
+#[cfg(test)]
+mod size_tests;
+mod spool;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -16,7 +21,6 @@ use tokio::{sync::watch, task::JoinHandle};
 
 pub(crate) const PROFILE: &str = "rsctf-native-rootless-v1";
 pub(crate) const DEADLINE: Duration = Duration::from_secs(300);
-pub(crate) const MAX_IMAGE: usize = 256 * 1024 * 1024;
 pub(crate) use archive::validate_recipe;
 pub(crate) use queue::enqueue;
 pub(crate) use queue::profile;
@@ -65,6 +69,12 @@ pub(crate) enum Failure {
     Image,
     Timeout,
     Storage,
+    BaseTooLarge,
+    OutputTooLarge,
+    StorageLimit,
+    MemoryLimit,
+    Capacity,
+    Configuration,
 }
 impl Failure {
     pub(crate) fn code(self) -> &'static str {
@@ -77,6 +87,12 @@ impl Failure {
             Self::Image => "ImageRejected",
             Self::Timeout => "BuildTimeout",
             Self::Storage => "BuildStorageFailed",
+            Self::BaseTooLarge => "BaseImageTooLarge",
+            Self::OutputTooLarge => "OutputImageTooLarge",
+            Self::StorageLimit => "BuildStorageExceeded",
+            Self::MemoryLimit => "BuildMemoryExceeded",
+            Self::Capacity => "BuildCapacityUnavailable",
+            Self::Configuration => "BuildConfigurationInvalid",
         }
     }
 }
@@ -164,7 +180,12 @@ async fn process(st: &SharedState, db: &mut PgConnection, job: &queue::Job) -> R
     queue::phase(db, job, "Building")
         .await
         .map_err(|_| Failure::Storage)?;
-    let candidate = runner::build(job.attempt, context).await?;
+    let candidate = runner::build(
+        job.attempt,
+        context,
+        std::path::Path::new(&st.config.storage_root),
+    )
+    .await?;
     queue::phase(db, job, "Verifying")
         .await
         .map_err(|_| Failure::Storage)?;

@@ -1,6 +1,9 @@
 use super::{
     archive::{self, Context, Image},
-    Failure, MAX_IMAGE,
+    limits::{Limits, Resources, MIB},
+    oci::Budget,
+    spool::{self, Spool},
+    Failure,
 };
 use bollard::{
     container::{
@@ -13,7 +16,7 @@ use bollard::{
     Docker,
 };
 use futures::StreamExt;
-use std::{collections::HashMap, time::Instant};
+use std::{collections::HashMap, path::Path, time::Instant};
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
@@ -75,7 +78,12 @@ impl Drop for Capsule {
     }
 }
 
-pub(super) fn configuration(apparmor: bool, attempt: Uuid) -> Config<String> {
+pub(super) fn configuration(
+    apparmor: bool,
+    attempt: Uuid,
+    limits: Limits,
+    resources: Resources,
+) -> Config<String> {
     // keyctl stays blocked with ENOSYS so runc can use its keyring-less path;
     // add_key/request_key remain denied. No keyring API is granted to uploads.
     let mut security = vec![format!("seccomp={}", include_str!("seccomp.json"))];
@@ -99,6 +107,7 @@ pub(super) fn configuration(apparmor: bool, attempt: Uuid) -> Config<String> {
             "HOME=/work/home".into(),
             "TMPDIR=/work/tmp".into(),
             "XDG_RUNTIME_DIR=/work/run".into(),
+            format!("RSCTF_OUTPUT_BYTES={}", limits.output_archive_mib * MIB),
         ]),
         labels: Some(HashMap::from([
             (LABEL.into(), attempt.to_string()),
@@ -113,8 +122,8 @@ pub(super) fn configuration(apparmor: bool, attempt: Uuid) -> Config<String> {
             privileged: Some(false),
             cap_drop: Some(vec!["ALL".into()]),
             cap_add: Some(vec!["SETUID".into(), "SETGID".into()]),
-            memory: Some(2 * 1024 * 1024 * 1024),
-            memory_swap: Some(2 * 1024 * 1024 * 1024),
+            memory: Some(resources.memory as i64),
+            memory_swap: Some(resources.memory as i64),
             nano_cpus: Some(2_000_000_000),
             pids_limit: Some(512),
             security_opt: Some(security),
@@ -125,7 +134,10 @@ pub(super) fn configuration(apparmor: bool, attempt: Uuid) -> Config<String> {
                     "/work".into(),
                     // Docker otherwise adds noexec: native snapshots must run
                     // the approved toolchain inside this private tmpfs.
-                    "rw,exec,nosuid,nodev,size=1536m,uid=1000,gid=1000,mode=0700".into(),
+                    format!(
+                        "rw,exec,nosuid,nodev,size={},uid=1000,gid=1000,mode=0700",
+                        resources.work
+                    ),
                 ),
                 ("/tmp".into(), "rw,nosuid,nodev,size=32m,mode=1777".into()),
                 (
@@ -254,7 +266,7 @@ pub(super) async fn reap(db: &mut sqlx::PgConnection) -> Result<bool, Failure> {
     Ok(true)
 }
 
-async fn send_inputs(docker: &Docker, id: &str, bytes: Vec<u8>) -> Result<(), Failure> {
+async fn send_inputs(docker: &Docker, id: &str, archive: Spool) -> Result<(), Failure> {
     let exec = docker
         .create_exec(
             id,
@@ -284,8 +296,8 @@ async fn send_inputs(docker: &Docker, id: &str, bytes: Vec<u8>) -> Result<(), Fa
     else {
         return Err(Failure::Storage);
     };
-    input
-        .write_all(&bytes)
+    let mut source = tokio::fs::File::from_std(archive.reader().map_err(|_| Failure::Storage)?);
+    tokio::io::copy(&mut source, &mut input)
         .await
         .map_err(|_| Failure::Storage)?;
     input.shutdown().await.map_err(|_| Failure::Storage)?;
@@ -304,18 +316,36 @@ async fn send_inputs(docker: &Docker, id: &str, bytes: Vec<u8>) -> Result<(), Fa
     Ok(())
 }
 
-async fn bounded<S, E>(mut stream: S, limit: usize) -> Result<Vec<u8>, Failure>
+pub(super) async fn bounded<S, E>(
+    mut stream: S,
+    directory: &Path,
+    limit: u64,
+    oversized: Failure,
+) -> Result<Spool, Failure>
 where
     S: futures::Stream<Item = Result<bytes::Bytes, E>> + Unpin,
 {
-    let mut result = Vec::new();
+    let directory = directory.to_owned();
+    let mut result = tokio::task::spawn_blocking(move || Spool::new_in(&directory, limit))
+        .await
+        .map_err(|_| Failure::Storage)??;
+    let mut output =
+        tokio::fs::File::from_std(result.file.try_clone().map_err(|_| Failure::Storage)?);
     while let Some(block) = stream.next().await {
         let block = block.map_err(|_| Failure::Image)?;
-        if block.len() > limit.saturating_sub(result.len()) {
-            return Err(Failure::Image);
+        if block.len() as u64 > limit.saturating_sub(result.len) {
+            return Err(oversized);
         }
-        result.extend_from_slice(&block);
+        output
+            .write_all(&block)
+            .await
+            .map_err(|e| spool::failure(e, oversized))?;
+        result.len += block.len() as u64;
     }
+    output
+        .flush()
+        .await
+        .map_err(|e| spool::failure(e, oversized))?;
     Ok(result)
 }
 
@@ -335,7 +365,12 @@ fn image_failure(_stage: &str, _error: impl std::fmt::Debug) -> Failure {
 
 /// Docker's archive endpoint cannot see container tmpfs contents. Read through
 /// the container's mount namespace as its unprivileged user, with a fixed path.
-pub(super) async fn read_output(docker: &Docker, id: &str) -> Result<Vec<u8>, Failure> {
+pub(super) async fn read_output(
+    docker: &Docker,
+    id: &str,
+    directory: &Path,
+    limit: u64,
+) -> Result<Spool, Failure> {
     let exec = docker
         .create_exec(
             id,
@@ -362,7 +397,9 @@ pub(super) async fn read_output(docker: &Docker, id: &str) -> Result<Vec<u8>, Fa
             Ok(_) => Err(Failure::Image),
             Err(error) => Err(image_failure("output stream", error)),
         }),
-        MAX_IMAGE,
+        directory,
+        limit,
+        Failure::OutputTooLarge,
     )
     .await?;
     if docker
@@ -377,8 +414,35 @@ pub(super) async fn read_output(docker: &Docker, id: &str) -> Result<Vec<u8>, Fa
     Ok(bytes)
 }
 
-pub(super) async fn build(attempt: Uuid, context: Context) -> Result<Candidate, Failure> {
+pub(super) async fn build(
+    attempt: Uuid,
+    context: Context,
+    storage: &Path,
+) -> Result<Candidate, Failure> {
     let started = Instant::now();
+    let limits = Limits::from_env()?;
+    let directory = storage.join("patch-builds");
+    let prepare = directory.clone();
+    tokio::task::spawn_blocking(move || {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&prepare)
+            .map_err(|_| Failure::Storage)
+    })
+    .await
+    .map_err(|_| Failure::Storage)??;
+    let base_budget = Budget {
+        archive: limits.base_archive_mib * MIB,
+        expanded: limits.expanded_layers_mib * MIB,
+        oversized: Failure::BaseTooLarge,
+    };
+    let output_budget = Budget {
+        archive: limits.output_archive_mib * MIB,
+        expanded: limits.expanded_layers_mib * MIB,
+        oversized: Failure::OutputTooLarge,
+    };
     let docker = Docker::connect_with_local_defaults().map_err(unavailable)?;
     let info = docker.info().await.map_err(unavailable)?;
     if info.memory_limit != Some(true)
@@ -419,39 +483,73 @@ pub(super) async fn build(attempt: Uuid, context: Context) -> Result<Candidate, 
             result.map_err(unavailable)?;
         }
     }
-    let saved = bounded(docker.export_image(&context.base), MAX_IMAGE)
-        .await
-        .map_err(|_| Failure::Base)?;
+    if base_info
+        .size
+        .is_some_and(|n| n > base_budget.expanded as i64)
+    {
+        return Err(Failure::BaseTooLarge);
+    }
+    let saved = bounded(
+        docker.export_image(&context.base),
+        &directory,
+        base_budget.archive,
+        Failure::BaseTooLarge,
+    )
+    .await?;
     let approved = context.base.clone();
     let bundle = tokio::task::spawn_blocking(move || {
-        let (base, manifest) = archive::base_layout(&saved, &approved)?;
-        let mut bundle = tar::Builder::new(Vec::new());
+        let base = archive::base_layout(saved, &approved, base_budget)?;
+        let resources =
+            limits.resources(base.archive.len, base.expanded, context.source.len() as u64)?;
+        let bundle_limit = base.archive.len + context.source.len() as u64 + 1024 * 1024;
+        let mut bundle = tar::Builder::new(base.archive.sibling(bundle_limit)?);
         archive::append(&mut bundle, "source.tar", &context.source, 0o600)?;
-        archive::append(&mut bundle, "base.tar", &base, 0o600)?;
+        let mut header = tar::Header::new_gnu();
+        header.set_size(base.archive.len);
+        header.set_mode(0o600);
+        header.set_cksum();
+        bundle
+            .append_data(
+                &mut header,
+                "base.tar",
+                base.archive.slice(0, base.archive.len),
+            )
+            .map_err(|e| spool::failure(e, Failure::StorageLimit))?;
         archive::append(&mut bundle, "Dockerfile", &context.recipe, 0o600)?;
-        archive::append(&mut bundle, "base-digest", manifest.as_bytes(), 0o600)?;
+        archive::append(&mut bundle, "base-digest", base.manifest.as_bytes(), 0o600)?;
         // The fixed-fixture test binary retains diagnostics; production never
         // forwards compiler output into the marker stream or player responses.
         let script = include_str!("build.sh");
         #[cfg(test)]
         let script = script.replace(">/dev/null 2>&1", "2>&1");
         archive::append(&mut bundle, "rsctf-build.sh", script.as_bytes(), 0o700)?;
-        bundle.finish().map_err(|_| Failure::Source)?;
+        bundle
+            .finish()
+            .map_err(|e| spool::failure(e, Failure::StorageLimit))?;
         Ok::<_, Failure>((
-            bundle.into_inner().map_err(|_| Failure::Source)?,
+            bundle
+                .into_inner()
+                .map_err(|e| spool::failure(e, Failure::StorageLimit))?,
             context.base,
             context.configured_recipe,
+            resources,
         ))
     })
     .await
     .map_err(|_| Failure::Source)??;
+    if info
+        .mem_total
+        .is_none_or(|n| n < (bundle.3.memory + 512 * MIB) as i64)
+    {
+        return Err(Failure::Capacity);
+    }
     let created = docker
         .create_container(
             Some(CreateContainerOptions {
                 name: format!("rsctf-patch-{attempt}"),
                 platform: None,
             }),
-            configuration(apparmor, attempt),
+            configuration(apparmor, attempt, limits, bundle.3),
         )
         .await
         .map_err(unavailable)?;
@@ -490,6 +588,28 @@ pub(super) async fn build(attempt: Uuid, context: Context) -> Result<Candidate, 
         }
     }
     if !ready {
+        if docker
+            .inspect_container(&capsule.id, None)
+            .await
+            .ok()
+            .and_then(|c| c.state)
+            .and_then(|s| s.oom_killed)
+            == Some(true)
+        {
+            return Err(Failure::MemoryLimit);
+        }
+        if seen
+            .windows(b"RSCTF_PATCH_STORAGE_LIMIT".len())
+            .any(|p| p == b"RSCTF_PATCH_STORAGE_LIMIT")
+        {
+            return Err(Failure::StorageLimit);
+        }
+        if seen
+            .windows(b"RSCTF_PATCH_OUTPUT_LIMIT".len())
+            .any(|p| p == b"RSCTF_PATCH_OUTPUT_LIMIT")
+        {
+            return Err(Failure::OutputTooLarge);
+        }
         #[cfg(test)]
         eprintln!(
             "rootless fixture bootstrap output: {}",
@@ -506,29 +626,39 @@ pub(super) async fn build(attempt: Uuid, context: Context) -> Result<Candidate, 
             },
         );
     }
-    let output = read_output(&docker, &capsule.id).await?;
+    let output = read_output(&docker, &capsule.id, &directory, output_budget.archive).await?;
     capsule.remove().await?;
-    let image = tokio::task::spawn_blocking(move || {
-        archive::verify(output).map_err(|error| image_failure("verify OCI", error))
-    })
-    .await
-    .map_err(|_| Failure::Image)??;
+    let image = tokio::task::spawn_blocking(move || archive::verify(output, output_budget))
+        .await
+        .map_err(|_| Failure::Image)??;
     // Loading is separate from compilation and never changes a running service.
     // Only an independently verified archive reaches the production daemon.
     let tag = format!("{}:{attempt}", repository());
     let (image, import) = tokio::task::spawn_blocking(move || {
-        archive::for_import(&image, &tag)
-            .map(|bytes| (image, bytes))
-            .map_err(|error| image_failure("prepare import", error))
+        archive::for_import(&image, &tag, output_budget).map(|bytes| (image, bytes))
     })
     .await
     .map_err(|_| Failure::Image)??;
-    let mut load = docker.import_image(ImportImageOptions { quiet: true }, import.into(), None);
+    let file = tokio::fs::File::from_std(import.reader().map_err(|_| Failure::Storage)?);
+    let io_failed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let failed = io_failed.clone();
+    let stream =
+        tokio_util::io::ReaderStream::with_capacity(file, 65536).map(move |block| match block {
+            Ok(bytes) => bytes,
+            Err(_) => {
+                failed.store(true, std::sync::atomic::Ordering::Relaxed);
+                bytes::Bytes::new()
+            }
+        });
+    let mut load = docker.import_image_stream(ImportImageOptions { quiet: true }, stream, None);
     while let Some(result) = load.next().await {
         let progress = result.map_err(|error| image_failure("load stream", error))?;
         if let Some(error) = progress.error {
             return Err(image_failure("load response", error));
         }
+    }
+    if io_failed.load(std::sync::atomic::Ordering::Relaxed) {
+        return Err(Failure::Storage);
     }
     let loaded = docker
         .inspect_image(&image.config)

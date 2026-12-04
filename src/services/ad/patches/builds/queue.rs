@@ -208,21 +208,30 @@ pub(super) async fn publish(
     .bind(job.service_id)
     .bind(job.revision)
     .bind(&candidate.image.archive_digest)
-    .bind(i32::try_from(candidate.image.bytes.len())?)
+    .bind(i64::try_from(candidate.image.archive.len)?)
     .bind(&candidate.image.manifest)
     .bind(&candidate.image.config)
     .bind(&candidate.daemon)
     .execute(&mut *tx)
     .await?;
-    for (part, block) in candidate.image.bytes.chunks(1024 * 1024).enumerate() {
+    use tokio::io::AsyncReadExt;
+    let mut archive = tokio::fs::File::from_std(candidate.image.archive.reader()?);
+    let mut remaining = candidate.image.archive.len;
+    let mut block = vec![0; 1024 * 1024];
+    let mut part = 0i32;
+    while remaining > 0 {
+        let size = remaining.min(block.len() as u64) as usize;
+        archive.read_exact(&mut block[..size]).await?;
         sqlx::query(
             r#"INSERT INTO "AdPatchCandidateChunks"(service_id,part,payload) VALUES($1,$2,$3)"#,
         )
         .bind(job.service_id)
-        .bind(i32::try_from(part)?)
-        .bind(block)
+        .bind(part)
+        .bind(&block[..size])
         .execute(&mut *tx)
         .await?;
+        remaining -= size as u64;
+        part += 1;
     }
     sqlx::query(
         r#"UPDATE "AdPatchBuilds" SET status='Replaced' WHERE service_id=$1 AND status='Ready'"#,

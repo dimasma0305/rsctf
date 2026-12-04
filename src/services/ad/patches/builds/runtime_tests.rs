@@ -11,7 +11,14 @@ async fn native_builder_reads_private_tmpfs_output() {
     // A fixed text fixture exercises retrieval only; it never builds uploaded
     // code or bypasses the production builder's cgroup preflight.
     let docker = bollard::Docker::connect_with_local_defaults().unwrap();
-    let image = runner::configuration(false, uuid::Uuid::new_v4()).image;
+    let limits = limits::Limits::default();
+    let image = runner::configuration(
+        false,
+        uuid::Uuid::new_v4(),
+        limits,
+        limits.resources(0, 0, 0).unwrap(),
+    )
+    .image;
     let created = docker
         .create_container(
             None::<bollard::container::CreateContainerOptions<String>>,
@@ -55,7 +62,13 @@ async fn native_builder_reads_private_tmpfs_output() {
             .await
             .ok_or(Failure::Unavailable)?
             .map_err(|_| Failure::Unavailable)?;
-        runner::read_output(&docker, &created.id).await
+        runner::read_output(
+            &docker,
+            &created.id,
+            &std::env::temp_dir(),
+            limits::MAX_ARCHIVE_BYTES,
+        )
+        .await
     })
     .await;
     docker
@@ -69,7 +82,7 @@ async fn native_builder_reads_private_tmpfs_output() {
         )
         .await
         .unwrap();
-    assert_eq!(result.unwrap().unwrap(), b"fixture");
+    assert_eq!(result.unwrap().unwrap().bytes(), b"fixture");
 }
 
 #[tokio::test]
@@ -94,14 +107,16 @@ async fn rootless_builder_security_boundaries() {
         recipe: format!("FROM rsctf-starter\nRUN [\"/probe\",\"{action}\"]\n").into_bytes(),
     };
     let attempt = uuid::Uuid::new_v4();
-    let candidate = tokio::time::timeout(DEADLINE, runner::build(attempt, context("normal")))
-        .await
-        .unwrap()
-        .unwrap();
+    let candidate = tokio::time::timeout(
+        DEADLINE,
+        runner::build(attempt, context("normal"), &std::env::temp_dir()),
+    )
+    .await
+    .unwrap()
+    .unwrap();
     assert!(candidate.elapsed_ms > 0);
     eprintln!("native rootless build: {} ms", candidate.elapsed_ms);
     if let Ok(path) = std::env::var("RSCTF_NATIVE_PATCH_TEST_OUTPUT") {
-        use std::io::Write;
         use std::os::unix::fs::OpenOptionsExt;
         let mut output = std::fs::OpenOptions::new()
             .write(true)
@@ -109,7 +124,7 @@ async fn rootless_builder_security_boundaries() {
             .mode(0o600)
             .open(path)
             .unwrap();
-        output.write_all(&candidate.image.bytes).unwrap();
+        std::io::copy(&mut candidate.image.archive.reader().unwrap(), &mut output).unwrap();
     }
     let docker = bollard::Docker::connect_with_local_defaults().unwrap();
     assert_eq!(
@@ -130,7 +145,7 @@ async fn rootless_builder_security_boundaries() {
     ] {
         let result = tokio::time::timeout(
             DEADLINE,
-            runner::build(uuid::Uuid::new_v4(), context(action)),
+            runner::build(uuid::Uuid::new_v4(), context(action), &std::env::temp_dir()),
         )
         .await
         .unwrap();
@@ -142,7 +157,7 @@ async fn rootless_builder_security_boundaries() {
     let mut wrong = context("normal");
     wrong.base = format!("sha256:{}", "f".repeat(64));
     assert!(matches!(
-        runner::build(uuid::Uuid::new_v4(), wrong).await,
+        runner::build(uuid::Uuid::new_v4(), wrong, &std::env::temp_dir()).await,
         Err(Failure::Base)
     ));
     // Removing this test's generated tag cannot affect any unrelated image name.
