@@ -17,11 +17,16 @@ pub(super) struct Spool {
 impl Spool {
     pub fn new_in(directory: &Path, limit: u64) -> Result<Self, Failure> {
         let stats = nix::sys::statvfs::statvfs(directory).map_err(|_| Failure::Storage)?;
-        if stats
+        let available = stats
             .blocks_available()
-            .saturating_mul(stats.fragment_size())
-            < limit.saturating_add(512 * 1024 * 1024)
-        {
+            .saturating_mul(stats.fragment_size());
+        let required = limit.saturating_add(512 * 1024 * 1024);
+        if available < required {
+            tracing::warn!(
+                available_bytes = available,
+                required_bytes = required,
+                "ZIP patch spool has insufficient free storage"
+            );
             return Err(Failure::StorageLimit);
         }
         let path = directory.join(format!("rsctf-image-{}", uuid::Uuid::new_v4()));

@@ -2,6 +2,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 
 mod archive;
+mod diagnostics;
 mod limits;
 mod oci;
 mod queue;

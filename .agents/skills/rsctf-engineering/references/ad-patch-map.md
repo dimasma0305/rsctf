@@ -24,7 +24,10 @@ transfers under the validated [resource budgets](../../../../src/services/ad/pat
 The [large-image regressions](../../../../src/services/ad/patches/builds/size_tests.rs)
 cover 1.3 GiB archives, expanded-layer limits, private-file cleanup, and persistence bounds.
 The [native runtime regression](../../../../src/services/ad/patches/builds/runtime_tests.rs)
-checks a normal build and host-file, network, privileged-operation and wrong-base failures.
+checks temporary build storage beyond the image-size estimate, real storage
+exhaustion, and host-file, network, privileged-operation and wrong-base failures.
+The [failure diagnostics](../../../../src/services/ad/patches/builds/diagnostics.rs)
+accept only fixed stages and numeric filesystem counters, never compiler output.
 The [Toolkit build control](../../../../web/src/components/competition/AdPatchBuildAction.tsx)
 polls the [team-scoped build endpoint](../../../../src/controllers/game/ad/patch_preview/builds.rs).
 The [HTTP regression](../../../../src/controllers/game/ad/patch_preview/tests/history/builds.rs)

@@ -86,8 +86,13 @@ async fn native_builder_reads_private_tmpfs_output() {
 }
 
 #[tokio::test]
-#[ignore = "requires cgroup-enforced Docker, scoped AppArmor, and RSCTF_NATIVE_PATCH_TEST_BASE"]
+#[ignore = "requires cgroup-enforced Docker, scoped AppArmor, the native probe image and 3 GiB work budget"]
 async fn rootless_builder_security_boundaries() {
+    assert_eq!(
+        limits::Limits::from_env().unwrap().work_storage_mib,
+        3072,
+        "use the CI fixture's explicit RSCTF_AD_PATCH_BUILD_LIMITS"
+    );
     let base = std::env::var("RSCTF_NATIVE_PATCH_TEST_BASE").unwrap();
     let mut source = tar::Builder::new(Vec::new());
     // This supplied recipe must never be selected by the Dockerfile frontend.
@@ -109,7 +114,7 @@ async fn rootless_builder_security_boundaries() {
     let attempt = uuid::Uuid::new_v4();
     let candidate = tokio::time::timeout(
         DEADLINE,
-        runner::build(attempt, context("normal"), &std::env::temp_dir()),
+        runner::build(attempt, context("scratch"), &std::env::temp_dir()),
     )
     .await
     .unwrap()
@@ -136,6 +141,21 @@ async fn rootless_builder_security_boundaries() {
             .as_deref(),
         Some(candidate.image.config.as_str())
     );
+    // The same real sandbox must stop a temporary write beyond its configured
+    // work budget, even though the successful candidate contains no scratch file.
+    assert!(matches!(
+        tokio::time::timeout(
+            DEADLINE,
+            runner::build(
+                uuid::Uuid::new_v4(),
+                context("scratch-exhausted"),
+                &std::env::temp_dir()
+            ),
+        )
+        .await
+        .unwrap(),
+        Err(Failure::StorageLimit)
+    ));
     for action in [
         "host",
         "network",

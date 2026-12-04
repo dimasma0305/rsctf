@@ -99,8 +99,17 @@ pub(super) async fn database_image_limits(pool: &sqlx::PgPool) {
 fn build_budgets_cover_large_bases_and_reject_inconsistent_or_unbounded_limits() {
     let limits = Limits::default();
     let resources = limits.resources(1300 * MIB, 1300 * MIB, 16 * MIB).unwrap();
-    assert!(resources.work > 4 * 1024 * MIB);
-    assert!(resources.memory >= resources.work + 1024 * MIB);
+    assert_eq!(resources.work, 8192 * MIB);
+    assert_eq!(resources.memory, 10240 * MIB);
+    let larger = Limits {
+        work_storage_mib: 12288,
+        memory_mib: 14336,
+        ..limits
+    }
+    .resources(1300 * MIB, 1300 * MIB, 16 * MIB)
+    .unwrap();
+    assert_eq!(larger.work, 12288 * MIB);
+    assert_eq!(larger.memory, 14336 * MIB);
     assert!(limits.resources(u64::MAX, u64::MAX, 1).is_err());
     assert!(Limits {
         output_archive_mib: 2049,

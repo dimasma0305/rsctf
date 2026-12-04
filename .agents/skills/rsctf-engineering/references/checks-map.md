@@ -44,6 +44,9 @@ that the patch is still present and the HTTP health endpoint answers.
 The [native patch tests](../../../../src/services/ad/patches/builds/runtime_tests.rs)
 exercise offline rootless BuildKit with a fixed [probe](../../../../scripts/test-native-patch-builder.c).
 CI installs the scoped AppArmor profile and enforces real Docker cgroups.
+The fixture uses an explicit 3072 MiB work budget and 4096 MiB memory budget
+from `.github/workflows/ci.yml`; its scratch-space success and exhaustion cases
+require those limits.
 The native output also feeds the existing PostgreSQL and TLS registry transfer
 tests, including private receipts, retention, and digest pulls.
 

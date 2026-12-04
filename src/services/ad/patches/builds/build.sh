@@ -1,17 +1,35 @@
 #!/bin/sh
 set -eu
 umask 077
+stage=prepare_source
+daemon=
+finish() {
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    # Only fixed stage/area names and numeric filesystem counters leave the
+    # capsule. Never forward compiler output, source paths, or commands.
+    for area in work tmp; do
+      df -Pk "/$area" | awk -v stage="$stage" -v area="$area" \
+        'NR == 2 { print "RSCTF_PATCH_USAGE", stage, area, "kib", $3, $4 }' || true
+      df -Pi "/$area" | awk -v stage="$stage" -v area="$area" \
+        'NR == 2 { print "RSCTF_PATCH_USAGE", stage, area, "inodes", $3, $4 }' || true
+    done
+  fi
+  if [ -n "$daemon" ]; then kill "$daemon" 2>/dev/null || true; fi
+}
+trap finish EXIT
 mkdir -p /work/home /work/tmp /work/run /work/source /work/base /work/recipe
 tar -xf /work/input/source.tar -C /work/source || { echo RSCTF_PATCH_STORAGE_LIMIT; exit 1; }
+stage=prepare_base
 tar -xf /work/input/base.tar -C /work/base || { echo RSCTF_PATCH_STORAGE_LIMIT; exit 1; }
 cp /work/input/Dockerfile /work/recipe/Dockerfile
 base=$(cat /work/input/base-digest)
 rm -rf /work/input
+stage=bootstrap
 buildkitd --root /work/state --addr unix:///work/run/buildkit.sock \
   --oci-worker=true --containerd-worker=false --oci-worker-snapshotter=overlayfs \
   --oci-worker-net=host >/dev/null 2>&1 &
 daemon=$!
-trap 'kill "$daemon" 2>/dev/null || true' EXIT
 ctl() { buildctl --addr unix:///work/run/buildkit.sock "$@"; }
 until ctl debug workers >/dev/null 2>&1; do
   kill -0 "$daemon"
@@ -21,6 +39,7 @@ done
 # BusyBox ash counts 512-byte blocks. Only the exporter inherits this ceiling.
 ulimit -f "$((RSCTF_OUTPUT_BYTES / 512))"
 printf 'RSCTF_PATCH_BUILDING\n'
+stage=build_or_export
 (
 if ctl build --frontend dockerfile.v0 --local context=/work/source --local dockerfile=/work/recipe \
   --opt force-network-mode=none --opt no-cache= --oci-layout patchbase=/work/base \
@@ -41,6 +60,7 @@ if [ "$(cat /tmp/rsctf-build.status)" != 0 ]; then
   fi
   exit 1
 fi
+stage=output
 [ "$(wc -c < /work/result.oci)" -le "$RSCTF_OUTPUT_BYTES" ] || { echo RSCTF_PATCH_OUTPUT_LIMIT; exit 1; }
 rm -f /tmp/rsctf-build.log /tmp/rsctf-build.status
 printf 'RSCTF_PATCH_READY\n'

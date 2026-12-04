@@ -69,20 +69,24 @@ impl Limits {
         source: u64,
     ) -> Result<Resources, Failure> {
         self.validate()?;
-        // The overlay snapshotter retains OCI blobs and unpacked/copy-on-write
-        // snapshots alongside the result. tmpfs is charged to the cgroup, so
-        // leave separate headroom for BuildKit and the approved compiler.
-        let work = base_archive
+        // This is an admission floor, not a prediction of compiler scratch space
+        // or intermediate snapshots. An archive cannot bound those requirements.
+        let minimum = base_archive
             .checked_add(expanded.checked_mul(2).ok_or(Failure::Capacity)?)
             .and_then(|n| n.checked_add(self.output_archive_mib * MIB))
             .and_then(|n| n.checked_add(source))
             .and_then(|n| n.checked_add(256 * MIB))
             .ok_or(Failure::Capacity)?
             .max(1536 * MIB);
-        let memory = work.checked_add(1024 * MIB).ok_or(Failure::Capacity)?;
-        if work > self.work_storage_mib * MIB || memory > self.memory_mib * MIB {
+        if minimum > self.work_storage_mib * MIB {
             return Err(Failure::Capacity);
         }
-        Ok(Resources { work, memory })
+        // Honor the operator's actual budgets. A tmpfs size is a ceiling, not
+        // preallocated RAM; the separate cgroup also accounts for BuildKit and
+        // compiler memory, with swap disabled by the runner.
+        Ok(Resources {
+            work: self.work_storage_mib * MIB,
+            memory: self.memory_mib * MIB,
+        })
     }
 }

@@ -13,7 +13,27 @@
 
 int main(int argc, char **argv) {
     if (argc != 2) return 2;
-    if (!strcmp(argv[1], "normal")) {
+    int scratch = !strcmp(argv[1], "scratch");
+    int exhausted = !strcmp(argv[1], "scratch-exhausted");
+    if (scratch || exhausted) {
+        /* Real temporary compiler-like output, not sparse truncation. The
+         * successful case removes it before export, so final image size cannot
+         * predict this storage requirement. CI supplies 3 GiB of work storage. */
+        FILE *temporary = fopen("/compiler-scratch", "w");
+        if (!temporary) return 2;
+        static const unsigned char block[1024 * 1024] = {0};
+        int blocks = exhausted ? 4096 : 2048;
+        for (int i = 0; i < blocks; i++) {
+            if (fwrite(block, 1, sizeof(block), temporary) != sizeof(block)) {
+                perror("fixed scratch fixture");
+                fclose(temporary);
+                return 2;
+            }
+        }
+        if (fclose(temporary) != 0) { perror("fixed scratch fixture"); return 2; }
+        if (unlink("/compiler-scratch") != 0 || exhausted) return 2;
+    }
+    if (!strcmp(argv[1], "normal") || scratch) {
         /* runc accepts an unavailable keyring API; uploads must never gain it. */
         if (syscall(SYS_keyctl, KEYCTL_JOIN_SESSION_KEYRING, NULL, 0, 0, 0) >= 0 ||
             (errno != ENOSYS && errno != EPERM)) return 2;

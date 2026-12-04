@@ -64,12 +64,19 @@ Keep these values identical across cooperating replicas. Compose accepts the
 JSON through its environment file; Helm installations can use the role's extra
 environment variables.
 
-Each build receives a work tmpfs sized to the larger of 1536 MiB and
-`base archive + twice expanded base layers + output budget + source + 256 MiB`.
-Its memory limit adds 1024 MiB to that size; swap is disabled. Both must fit the
-configured ceilings, and the Docker host must have at least another 512 MiB
-of total RAM. Provision additional RAM for live services and the database;
-this total-RAM check does not reserve capacity for other host workloads.
+Each build's private `/work` tmpfs uses `workStorageMiB` as its size limit and
+its cgroup uses `memoryMiB` as its memory limit; swap is disabled. These are
+ceilings, not preallocated RAM. The memory budget covers filesystem pages,
+BuildKit, and the compiler. The Docker host must have at least the configured
+memory limit plus 512 MiB of total RAM. Provision additional RAM for live services
+and the database; this total-RAM check does not reserve capacity for other workloads.
+
+Before starting, the work budget must accommodate an admission floor of
+`max(1536 MiB, base archive + twice expanded base layers + output budget + source + 256 MiB)`.
+The image's size does not predict temporary compiler output or intermediate
+snapshots: provision enough work storage for the approved recipe, even when
+those files are removed from the final image. Increasing `workStorageMiB`
+increases the actual filesystem limit; adjust `memoryMiB` alongside it.
 
 Image transfers and verification use private, unlinked files under
 `RSCTF_STORAGE_ROOT/patch-builds`, never the application's small `/tmp` tmpfs.
@@ -82,6 +89,13 @@ Players receive distinct fixed errors for oversized bases, oversized output,
 storage exhaustion, memory exhaustion, and insufficient configured capacity.
 Compiler output and host paths remain private. Edit policy, approved image
 identity, offline compilation, image hashes, and explicit activation still apply.
+Control logs record each attempt's exact work and memory limits. On ordinary
+capsule failure they also record allowlisted stages and numeric used/free block
+and inode counters for the work and diagnostic filesystems. `build_or_export`
+covers the BuildKit solve and OCI export together; it is not an individual
+Dockerfile command. Abrupt kills may prevent the final counters being emitted.
+Host-side export, retrieval, verification, and import stages are logged separately;
+spool admission failures include numeric required and available disk space.
 
 ## S3 blob storage
 

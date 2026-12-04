@@ -489,6 +489,7 @@ pub(super) async fn build(
     {
         return Err(Failure::BaseTooLarge);
     }
+    tracing::info!(%attempt, stage = "export_base", "ZIP patch build progress");
     let saved = bounded(
         docker.export_image(&context.base),
         &directory,
@@ -543,6 +544,12 @@ pub(super) async fn build(
     {
         return Err(Failure::Capacity);
     }
+    tracing::info!(
+        %attempt,
+        work_bytes = bundle.3.work,
+        memory_bytes = bundle.3.memory,
+        "ZIP patch build resource limits"
+    );
     let created = docker
         .create_container(
             Some(CreateContainerOptions {
@@ -588,6 +595,7 @@ pub(super) async fn build(
         }
     }
     if !ready {
+        super::diagnostics::record(attempt, &seen);
         if docker
             .inspect_container(&capsule.id, None)
             .await
@@ -626,14 +634,17 @@ pub(super) async fn build(
             },
         );
     }
+    tracing::info!(%attempt, stage = "retrieve_output", "ZIP patch build progress");
     let output = read_output(&docker, &capsule.id, &directory, output_budget.archive).await?;
     capsule.remove().await?;
+    tracing::info!(%attempt, stage = "verify_output", "ZIP patch build progress");
     let image = tokio::task::spawn_blocking(move || archive::verify(output, output_budget))
         .await
         .map_err(|_| Failure::Image)??;
     // Loading is separate from compilation and never changes a running service.
     // Only an independently verified archive reaches the production daemon.
     let tag = format!("{}:{attempt}", repository());
+    tracing::info!(%attempt, stage = "prepare_import", "ZIP patch build progress");
     let (image, import) = tokio::task::spawn_blocking(move || {
         archive::for_import(&image, &tag, output_budget).map(|bytes| (image, bytes))
     })
@@ -642,6 +653,7 @@ pub(super) async fn build(
     let file = tokio::fs::File::from_std(import.reader().map_err(|_| Failure::Storage)?);
     let io_failed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let failed = io_failed.clone();
+    tracing::info!(%attempt, stage = "import_image", "ZIP patch build progress");
     let stream =
         tokio_util::io::ReaderStream::with_capacity(file, 65536).map(move |block| match block {
             Ok(bytes) => bytes,
