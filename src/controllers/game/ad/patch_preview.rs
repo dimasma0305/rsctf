@@ -51,6 +51,7 @@ mod tests;
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Preview {
+    patch_allowed: bool,
     starter_tree: String,
     candidate_tree: String,
     base_revision: i32,
@@ -371,10 +372,14 @@ pub async fn preview(
         }
         _ => Baseline::Starter(load(st.pg(), challenge, &starter).await?),
     };
-    let (candidate_tree, changes) = tokio::task::spawn_blocking(move || {
+    let (candidate_tree, changes, manifest) = tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let baseline = baseline.manifest()?;
-        Ok::<_, String>((candidate.tree_id(), candidate.changes_from(&baseline)))
+        Ok::<_, String>((
+            candidate.tree_id(),
+            candidate.changes_from(&baseline),
+            candidate.to_record().map_err(|e| e.to_string())?,
+        ))
     })
     .await
     .map_err(|e| AppError::internal(e.to_string()))?
@@ -392,10 +397,18 @@ pub async fn preview(
             "A teammate saved a revision. Compare files again.",
         ));
     }
+    let patch_allowed = crate::services::ad::patches::edit_policy::allows(
+        roster.transaction_mut(),
+        challenge,
+        &manifest,
+    )
+    .await
+    .map_err(|e| AppError::internal(e.to_string()))?;
     roster.release().await?;
     Ok((
         [(header::CACHE_CONTROL, "private, no-store")],
         Json(Preview {
+            patch_allowed,
             starter_tree: starter.tree_id,
             candidate_tree,
             base_revision,

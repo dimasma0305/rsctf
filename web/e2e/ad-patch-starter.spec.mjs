@@ -359,6 +359,9 @@ test('organizer registers a starter and sees the original after the event starts
 })
 
 test('player opens a hosted challenge from the Toolkit and compares a private patch', async ({ page }) => {
+  let patchAllowed = true
+  let previewPath = 'contracts/version.txt'
+  let candidateTree = 'b'.repeat(64)
   const reducedMotion = page.viewportSize()?.width === 320
   if (reducedMotion) await page.emulateMedia({ reducedMotion: 'reduce' })
   const game = createCompetitionFixture()
@@ -408,8 +411,9 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
       const base = url.searchParams.get('base')
       expect(base).toBe(writes.length > 2 ? 'starter' : 'latest')
       const same = base === 'latest' && revisions.length > 0
-      return route.fulfill({ json: { starterTree: 'a'.repeat(64), candidateTree: 'b'.repeat(64), baseRevision: revisions.length,
-        comparisonRevision: base === 'latest' ? revisions.length : undefined, changes: same ? [] : [{ path: 'contracts/version.txt', kind: 'Added' }] } })
+      return route.fulfill({ json: { patchAllowed, starterTree: 'a'.repeat(64), candidateTree: patchAllowed === true ? candidateTree : 'c'.repeat(64), baseRevision: revisions.length,
+        comparisonRevision: base === 'latest' ? revisions.length : undefined,
+        changes: same ? [] : [{ path: previewPath, kind: previewPath === 'contracts/version.txt' ? 'Added' : 'Modified' }] } })
     }
     if (path === root + '/patch-revisions') {
       if (req.method() === 'GET') return route.fulfill({ json: revisions })
@@ -590,6 +594,39 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
   await expect(panel.getByText(/Compared with revision 1\./)).toHaveCount(0)
   await panel.getByRole('button', { name: 'Compare files' }).click()
   await expect(panel.getByText(/Compared with the starter ZIP\.\s*Files changed: 1/)).toBeVisible()
+  await panel.getByText('Team revision history', { exact: true }).click()
+  // Server policy verdicts control saving, including an absent verdict during
+  // a mixed-version rollout. Never infer permission from the displayed diff.
+  for (const verdict of [false, undefined]) {
+    patchAllowed = verdict
+    previewPath = verdict === false ? 'contracts/Setup.sol' : 'Dockerfile'
+    await input.setInputFiles({ name: 'invalid-patch.zip', mimeType: 'application/zip', buffer: candidate })
+    await panel.getByRole('button', { name: 'Compare files' }).focus()
+    await page.keyboard.press('Enter')
+    await expect(panel.getByRole('listitem').filter({ hasText: previewPath })).toBeVisible()
+    const viewport = page.viewportSize()
+    await page.setViewportSize({ width: viewport.width, height: 1600 })
+    await panel.scrollIntoViewIfNeeded()
+    await panel.screenshot({ path: test.info().outputPath(`patch-policy-${verdict === false ? 'blocked' : 'unchecked'}.png`) })
+    await page.setViewportSize(viewport)
+    await expect(panel.getByRole('alert')).toContainText(verdict === false ? 'Restore those files' : 'Compare files again before saving')
+    await expect(panel.getByRole('button', { name: 'Save private revision' })).toBeDisabled()
+    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    expect(await panel.evaluate(async element => (await window.axe.run(element, {
+      runOnly: { type: 'tag', values: ['wcag2a','wcag2aa','wcag21aa'] },
+    })).violations.map(item => ({ id: item.id, nodes: item.nodes.map(node => ({ target: node.target, reason: node.failureSummary })) })))).toEqual([])
+    expect(revisions).toHaveLength(1)
+    await panel.getByRole('button', { name: 'Clear selected patch ZIP' }).click()
+    await expect(panel.getByRole('alert')).toHaveCount(0)
+    await expect(panel.getByRole('button', { name: 'Save private revision' })).toHaveCount(0)
+  }
+  patchAllowed = true
+  previewPath = 'contracts/version.txt'
+  candidateTree = 'd'.repeat(64)
+  await input.setInputFiles({ name: 'corrected-patch.zip', mimeType: 'application/zip', buffer: candidate })
+  await panel.getByRole('button', { name: 'Compare files' }).click()
+  await expect(panel.getByRole('alert')).toHaveCount(0)
+  await expect(panel.getByRole('button', { name: 'Save private revision' })).toBeEnabled()
   await page.addScriptTag({ path: resolve(repositoryRoot, 'web/node_modules/axe-core/axe.min.js') })
   expect(await panel.evaluate(async element => (await window.axe.run(element, {
     runOnly: { type: 'tag', values: ['wcag2a','wcag2aa','wcag21aa'] },

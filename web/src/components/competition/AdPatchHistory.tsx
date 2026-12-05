@@ -46,7 +46,7 @@ export function AdPatchHistory({ gameId, challengeId, serviceId, file, report, s
       ? report.changes.length > 0
       : report.candidateTree !== (head?.treeId ?? report.starterTree))
   const save = async () => {
-    if (!file || !report || !data || before || error || outdated || pending.current) return
+    if (!file || !report || report.patchAllowed !== true || !data || before || error || outdated || pending.current) return
     const controller = new AbortController()
     pending.current = controller
     setSaving(true)
@@ -92,7 +92,7 @@ export function AdPatchHistory({ gameId, challengeId, serviceId, file, report, s
           </Text>
         ) : (
           <Group>
-            <Button size="xs" loading={saving} onClick={() => void save()}>
+            <Button size="xs" loading={saving} disabled={report?.patchAllowed !== true} onClick={() => void save()}>
               {t('game.ad.patch.save_revision', 'Save private revision')}
             </Button>
           </Group>

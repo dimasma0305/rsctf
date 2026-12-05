@@ -121,6 +121,9 @@ The [flag verdict dialog](../../../../web/src/components/FlagVerdictOverlay.tsx)
 with the same motion and challenge-specific copy.
 The [player routes](../../../../src/controllers/game/ad/patch_preview.rs) handle the download
 and comparison against the starter. The [PostgreSQL test](../../../../src/controllers/game/ad/patch_preview/tests.rs)
-covers revocation during upload and division access. The [revision tests](../../../../src/controllers/game/ad/patch_preview/tests/history.rs)
+covers revocation during upload, division access, and preview/save edit-policy parity.
+Preview returns `patchAllowed` from the same [policy check](../../../../src/services/ad/patches/edit_policy.rs)
+used by save, independent of the selected diff baseline; save rechecks the current policy.
+The [revision tests](../../../../src/controllers/game/ad/patch_preview/tests/history.rs)
 also cover private comparison baselines and a teammate saving during an upload. The [browser test](../../../../web/e2e/ad-patch-starter.spec.mjs)
 exercises the organizer and player flows.

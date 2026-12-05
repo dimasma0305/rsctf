@@ -4617,6 +4617,7 @@ export interface AdPublishedPatchChange {
 }
 
 export interface AdPatchPreview {
+  patchAllowed: boolean
   starterTree: string
   candidateTree: string
   baseRevision: number

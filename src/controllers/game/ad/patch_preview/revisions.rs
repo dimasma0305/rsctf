@@ -98,15 +98,9 @@ pub async fn save(
             1,
         ));
     }
-    let allowed: bool = sqlx::query_scalar(
-        r#"SELECT rsctf_patch_allowed(edit_policy,tree_id,$2) FROM "AdPatchStarters"
-           WHERE challenge_id=$1 FOR SHARE"#,
-    )
-    .bind(challenge)
-    .bind(&tree.manifest)
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(db_error)?;
+    let allowed = crate::services::ad::patches::edit_policy::allows(tx, challenge, &tree.manifest)
+        .await
+        .map_err(db_error)?;
     if !allowed {
         return Err(AppError::bad_request(
             "The patch changes a protected starter file",

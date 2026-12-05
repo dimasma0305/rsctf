@@ -44,6 +44,15 @@ pub(super) fn starter_sources(
 }
 
 impl PatchManifest {
+    pub(crate) fn to_record(&self) -> Result<String, serde_json::Error> {
+        let entries: Vec<_> = self
+            .0
+            .iter()
+            .map(|(path, file)| (path, hex::encode(file.digest), file.mode))
+            .collect();
+        serde_json::to_string(&entries)
+    }
+
     pub(crate) fn from_record(record: &str) -> anyhow::Result<Self> {
         let entries: Vec<(String, String, u32)> = serde_json::from_str(record)?;
         let mut files = std::collections::BTreeMap::new();
@@ -71,13 +80,11 @@ impl SourceTree {
         let shared_changes =
             super::public_diff::changes(sources, &starter, &manifest, &mut original_zip, &mut zip)?;
         let sources = starter_sources(starter, &mut original_zip)?;
-        let mut entries = Vec::with_capacity(manifest.0.len());
         let mut blobs = BTreeMap::<String, SourceBlob>::new();
         let mut zip_header_bytes = 22; // EOCD, plus the local and central headers per file.
         let mut packed_bytes = 0usize;
         for (path, file) in &manifest.0 {
             let oid = hex::encode(file.digest);
-            entries.push((path, oid.clone(), file.mode));
             zip_header_bytes += 76 + 2 * path.len();
             // The manifest above validated the uncompressed bytes, CRC and both
             // ZIP headers. Retain only that member's compressed payload, without
@@ -119,7 +126,7 @@ impl SourceTree {
         Ok(Self {
             oid: manifest.tree_id(),
             shared_changes,
-            manifest: serde_json::to_string(&entries)?,
+            manifest: manifest.to_record()?,
             blobs: blobs.into_values().collect(),
             zip_header_bytes,
         })

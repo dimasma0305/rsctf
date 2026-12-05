@@ -254,7 +254,20 @@ export function AdPatchPreviewPanel({
           disabled={busy || saving}
           value={file}
           clearButtonProps={{ 'aria-label': t('game.ad.patch.clear', 'Clear selected patch ZIP') }}
-          error={tooLarge && t('game.ad.patch.zip_too_large', 'Choose a ZIP of {{mib}} MiB or smaller.', { mib })}
+          error={
+            tooLarge
+              ? t('game.ad.patch.zip_too_large', 'Choose a ZIP of {{mib}} MiB or smaller.', { mib })
+              : report && report.patchAllowed !== true && (
+                  <Text component="span" inherit c="var(--mantine-color-text)" role="alert">
+                    {report.patchAllowed === false
+                      ? t(
+                          'game.ad.patch.protected_edit',
+                          'This ZIP changes protected files or files outside the editable directory. Restore those files from the starter ZIP, then choose the corrected ZIP and compare again.'
+                        )
+                      : t('game.ad.patch.policy_unchecked', 'Patch rules could not be checked. Compare files again before saving.')}
+                  </Text>
+                )
+          }
           onChange={(next) => {
             setFile(next)
             setReport(null)

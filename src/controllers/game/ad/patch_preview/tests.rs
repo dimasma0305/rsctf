@@ -468,6 +468,24 @@ async fn policy_fences_saved_and_historical_patch_trees() {
         }
         z.finish().unwrap().into_inner()
     }
+    async fn check_preview(router: &Router, user: &CurrentUser, zip: &[u8], allowed: bool) {
+        for base in ["starter", "latest"] {
+            let response = request(
+                router,
+                "POST",
+                10,
+                &format!("patch-preview?base={base}"),
+                Some(user),
+                Body::from(zip.to_vec()),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::OK);
+            let body: serde_json::Value =
+                serde_json::from_slice(&to_bytes(response.into_body(), 1024 * 1024).await.unwrap())
+                    .unwrap();
+            assert_eq!(body["patchAllowed"], allowed, "{base}: {body}");
+        }
+    }
     let files = [
         ("Dockerfile", 0o644, "FROM scratch"),
         ("contracts/Setup.sol", 0o644, "setup"),
@@ -484,6 +502,7 @@ async fn policy_fences_saved_and_historical_patch_trees() {
         .unwrap();
     let mut invalid = files;
     invalid[1].2 = "changed";
+    check_preview(&router, &user, &archive(&invalid), true).await;
     assert_eq!(
         history::save(&router, &user, 0, &archive(&invalid))
             .await
@@ -498,6 +517,9 @@ async fn policy_fences_saved_and_historical_patch_trees() {
     )
     .await
     .unwrap();
+    // The latest saved tree predates the policy. An empty latest diff must
+    // still reject its protected edit using the complete candidate manifest.
+    check_preview(&router, &user, &archive(&invalid), false).await;
     let eligible = |revision| {
         sqlx::query_scalar::<_,bool>(r#"SELECT EXISTS(SELECT 1 FROM "AdPatchPermittedRevisions" WHERE service_id=20 AND revision=$1)"#).bind(revision).fetch_one(&db.pool)
     };
@@ -505,6 +527,7 @@ async fn policy_fences_saved_and_historical_patch_trees() {
     for idx in [0, 1, 3, 4] {
         let mut modified = files;
         modified[idx].2 = "changed";
+        check_preview(&router, &user, &archive(&modified), false).await;
         assert_eq!(
             history::save(&router, &user, 1, &archive(&modified))
                 .await
@@ -514,6 +537,7 @@ async fn policy_fences_saved_and_historical_patch_trees() {
     }
     let mut changed = files.to_vec();
     changed.remove(1);
+    check_preview(&router, &user, &archive(&changed), false).await;
     assert_eq!(
         history::save(&router, &user, 1, &archive(&changed))
             .await
@@ -522,6 +546,7 @@ async fn policy_fences_saved_and_historical_patch_trees() {
     );
     let mut changed = files;
     changed[1].1 = 0o755;
+    check_preview(&router, &user, &archive(&changed), false).await;
     assert_eq!(
         history::save(&router, &user, 1, &archive(&changed))
             .await
@@ -530,6 +555,7 @@ async fn policy_fences_saved_and_historical_patch_trees() {
     );
     changed = files;
     changed[2].0 = "contracts2/new";
+    check_preview(&router, &user, &archive(&changed), false).await;
     assert_eq!(
         history::save(&router, &user, 1, &archive(&changed))
             .await
@@ -537,6 +563,7 @@ async fn policy_fences_saved_and_historical_patch_trees() {
         StatusCode::BAD_REQUEST
     );
     changed[2].0 = "contracts/Renamed.sol";
+    check_preview(&router, &user, &archive(&changed), true).await;
     assert_eq!(
         history::save(&router, &user, 1, &archive(&changed))
             .await

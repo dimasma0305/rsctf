@@ -12,6 +12,23 @@ pub(crate) struct PlayerPatchPolicy {
     protected_files: Vec<String>,
 }
 
+/// Preview and save use the same complete candidate projection, independently
+/// of the baseline selected for displaying a diff. Saving always rechecks it.
+pub(crate) async fn allows(
+    db: &mut sqlx::PgConnection,
+    challenge: i32,
+    manifest: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        r#"SELECT rsctf_patch_allowed(edit_policy,tree_id,$2) FROM "AdPatchStarters"
+           WHERE challenge_id=$1 FOR SHARE"#,
+    )
+    .bind(challenge)
+    .bind(manifest)
+    .fetch_one(db)
+    .await
+}
+
 /// Only exceptions inside the editable directory are needed to explain the rule.
 pub(crate) async fn player_policy(
     db: &mut sqlx::PgConnection,
