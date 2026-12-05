@@ -303,7 +303,7 @@ async fn player_download_preview_and_revocation_during_upload() {
         serde_json::from_slice(&to_bytes(report.into_body(), 8192).await.unwrap()).unwrap();
     assert_eq!(
         json,
-        serde_json::json!({"starterTree":original,"candidateTree":PatchManifest::from_zip(&candidate).unwrap().tree_id(),"baseRevision":3,"changes":[{"path":"src/version.txt","kind":"Added"}]})
+        serde_json::json!({"patchAllowed":true,"starterTree":original,"candidateTree":PatchManifest::from_zip(&candidate).unwrap().tree_id(),"baseRevision":3,"changes":[{"path":"src/version.txt","kind":"Added"}]})
     );
     for cid in [11, 12] {
         assert_eq!(
