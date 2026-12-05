@@ -88,7 +88,7 @@ async fn zip_patch_unlock_requires_a_recent_unexposed_flag_for_own_service() {
     assert_eq!(info["starterDownloadAfterUnlock"], true);
     assert_eq!(
         info["patchPolicy"],
-        serde_json::json!({"editableDirectory":"src","protectedFiles":["src/locked.rs"]})
+        serde_json::json!({"editableDirectory":"src","protectedFiles":["src/locked.rs"],"preserveExecutablePermissions":false})
     );
     assert_eq!(
         request(

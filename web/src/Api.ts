@@ -4600,7 +4600,7 @@ export interface AdPatchAccess extends AdPatchStarter {
 export interface PlayerAdPatchAccess extends AdPatchAccess {
   patchUnlocked: boolean;
   starterDownloadAfterUnlock?: boolean;
-  patchPolicy?: { editableDirectory: string; protectedFiles: string[] } | null;
+  patchPolicy?: { editableDirectory: string; protectedFiles: string[]; preserveExecutablePermissions?: boolean } | null;
   maxZipBytes?: number;
 }
 

@@ -36,6 +36,7 @@ ad:
     starterZipDownloadAccess: afterPatchUnlock
     patchPolicy:
       editableDirectory: contracts
+      preserveExecutablePermissions: true
       protectedFiles:
         - contracts/Setup.sol
 ```
@@ -254,6 +255,7 @@ ad:
       RUN forge build --offline
     patchPolicy:
       editableDirectory: contracts
+      preserveExecutablePermissions: true
       protectedFiles:
         - contracts/Setup.sol
 ```
@@ -270,6 +272,15 @@ and activation. Paths are relative to the ZIP root; files outside the editable
 directory and the explicitly protected files must stay unchanged. A newer saved
 revision supersedes older queued work. A completed build cannot overwrite a
 newer candidate or publish after the service loses its unlock or eligibility.
+
+Set `ad.zip.patchPolicy.preserveExecutablePermissions: true` to also preserve the
+executable status of every existing starter file inside the editable directory.
+New files must be non-executable. Existing executable files may keep their
+executable status while their contents are edited. The restriction compares
+against the registered starter, including when previewing against the latest
+revision. Omitting the setting or setting it to `false` permits executable-bit
+changes to editable files. ZIP permissions are normalized to executable or
+non-executable; other Unix permission bits are not retained.
 
 One successful private candidate per service is stored in PostgreSQL in chunks
 of up to 1 MiB. Allow up to 2 GiB per candidate plus source history, WAL, and

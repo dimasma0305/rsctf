@@ -103,7 +103,7 @@ pub async fn save(
         .map_err(db_error)?;
     if !allowed {
         return Err(AppError::bad_request(
-            "The patch changes a protected starter file",
+            "The patch violates the challenge's file or executable permission rules",
         ));
     }
     let revision = save_on(tx, who, service, &starter.tree_id, expected, tree).await?;

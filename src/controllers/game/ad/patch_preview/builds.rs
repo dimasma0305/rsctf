@@ -86,7 +86,7 @@ pub async fn build(
         ).bind(service).bind(revision).fetch_one(&mut *db).await.map_err(super::revisions::db_error)?;
         if !permitted {
             return Err(AppError::bad_request(
-                "The saved revision changes a protected starter file",
+                "The saved revision violates the challenge's file or executable permission rules",
             ));
         }
         let profile = build

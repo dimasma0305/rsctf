@@ -66,7 +66,24 @@ async fn repository_registers_starter_from_src_and_pins_initial_image() {
     };
     let (initial, image, awaiting) = read_starter().await.unwrap();
     assert!(image.is_none() && awaiting);
-    let recipe_manifest = tokio::fs::read_to_string(&manifest).await.unwrap().replace(
+    let source_manifest = tokio::fs::read_to_string(&manifest).await.unwrap();
+    let enabled = source_manifest.replace(
+        "      editableDirectory:",
+        "      preserveExecutablePermissions: true\n      editableDirectory:",
+    );
+    tokio::fs::write(&manifest, &enabled).await.unwrap();
+    assert_eq!(import().await.unwrap().challenge_id, first.challenge_id);
+    let modes: serde_json::Value = sqlx::query_scalar(
+        r#"SELECT edit_policy->'fileModes' FROM "AdPatchStarters" WHERE challenge_id=$1"#,
+    )
+    .bind(first.challenge_id)
+    .fetch_one(state.pg())
+    .await
+    .unwrap();
+    assert_eq!(modes["editable/team.txt"], 0o644);
+    assert_eq!(modes["Dockerfile"], 0o644);
+    assert_eq!(read_starter().await.unwrap().0, initial);
+    let recipe_manifest = enabled.replace(
         "  zip:\n",
         "  zip:\n    buildDockerfile: |\n      FROM rsctf-starter\n      COPY editable/ /app/\n",
     );

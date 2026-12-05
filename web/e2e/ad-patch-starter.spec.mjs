@@ -405,7 +405,7 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
     if (path === root + '/patch-preview') {
       if (req.method() === 'GET') return route.fulfill({
         json: { treeId: 'a'.repeat(64), archiveBytes: starter.length, zipPatchEnabled: true, allowStarterDownload: legacyDownload || patchUnlocked,
-          starterDownloadAfterUnlock: !legacyDownload, patchPolicy: { editableDirectory: 'contracts', protectedFiles: ['contracts/Setup.sol'] }, patchUnlocked },
+          starterDownloadAfterUnlock: !legacyDownload, patchPolicy: { editableDirectory: 'contracts', protectedFiles: ['contracts/Setup.sol'], preserveExecutablePermissions: true }, patchUnlocked },
       })
       writes.push(req.postDataBuffer())
       const base = url.searchParams.get('base')
@@ -599,7 +599,7 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
   // a mixed-version rollout. Never infer permission from the displayed diff.
   for (const verdict of [false, undefined]) {
     patchAllowed = verdict
-    previewPath = verdict === false ? 'contracts/Setup.sol' : 'Dockerfile'
+    previewPath = verdict === false ? 'contracts/FeePool.sol' : 'Dockerfile'
     await input.setInputFiles({ name: 'invalid-patch.zip', mimeType: 'application/zip', buffer: candidate })
     await panel.getByRole('button', { name: 'Compare files' }).focus()
     await page.keyboard.press('Enter')
@@ -609,7 +609,8 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
     await panel.scrollIntoViewIfNeeded()
     await panel.screenshot({ path: test.info().outputPath(`patch-policy-${verdict === false ? 'blocked' : 'unchecked'}.png`) })
     await page.setViewportSize(viewport)
-    await expect(panel.getByRole('alert')).toContainText(verdict === false ? 'Restore those files' : 'Compare files again before saving')
+    await expect(panel.getByText('Keep executable permissions unchanged for starter files. New files must be non-executable.')).toBeVisible()
+    await expect(panel.getByRole('alert')).toContainText(verdict === false ? 'executable permissions' : 'Compare files again before saving')
     await expect(panel.getByRole('button', { name: 'Save private revision' })).toBeDisabled()
     expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
     expect(await panel.evaluate(async element => (await window.axe.run(element, {

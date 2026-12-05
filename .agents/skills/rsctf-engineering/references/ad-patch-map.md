@@ -124,6 +124,9 @@ and comparison against the starter. The [PostgreSQL test](../../../../src/contro
 covers revocation during upload, division access, and preview/save edit-policy parity.
 Preview returns `patchAllowed` from the same [policy check](../../../../src/services/ad/patches/edit_policy.rs)
 used by save, independent of the selected diff baseline; save rechecks the current policy.
+The optional YAML `preserveExecutablePermissions` rule projects starter file modes
+into that same policy. The [mode regression](../../../../src/controllers/game/ad/patch_preview/tests/executable_permissions.rs)
+checks opt-in behavior, existing revisions, executable additions, and both preview baselines.
 The [revision tests](../../../../src/controllers/game/ad/patch_preview/tests/history.rs)
 also cover private comparison baselines and a teammate saving during an upload. The [browser test](../../../../web/e2e/ad-patch-starter.spec.mjs)
 exercises the organizer and player flows.

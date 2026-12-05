@@ -245,6 +245,7 @@ pub(crate) mod m0387_starter_download_after_unlock;
 pub(crate) mod m0388_ad_patch_edit_policy;
 pub(crate) mod m0389_native_patch_builds;
 pub(crate) mod m0390_large_patch_images;
+pub(crate) mod m0391_ad_patch_executable_permissions;
 
 #[cfg(test)]
 pub(crate) use m0261_control_plane_jobs::UP_SQL as CONTROL_JOBS_SQL;
@@ -521,6 +522,7 @@ impl MigratorTrait for Migrator {
             Box::new(m0388_ad_patch_edit_policy::Migration),
             Box::new(m0389_native_patch_builds::Migration),
             Box::new(m0390_large_patch_images::Migration),
+            Box::new(m0391_ad_patch_executable_permissions::Migration),
         ]
     }
 }
@@ -665,7 +667,7 @@ mod tests {
             .map(|migration| migration.name().to_owned())
             .collect::<Vec<_>>();
 
-        assert_eq!(names.len(), 221);
+        assert_eq!(names.len(), 222);
         assert_eq!(names.iter().collect::<HashSet<_>>().len(), names.len());
         let recent = [
             "m0108_koth_observer_rotation_operations",
@@ -782,6 +784,7 @@ mod tests {
             "m0388_ad_patch_edit_policy",
             "m0389_native_patch_builds",
             "m0390_large_patch_images",
+            "m0391_ad_patch_executable_permissions",
         ];
         assert_eq!(&names[names.len() - recent.len()..], recent);
     }

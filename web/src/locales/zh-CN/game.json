@@ -1,6 +1,8 @@
 {
   "ad": {
     "patch": {
+      "preserve_executable_permissions": "保持初始文件的可执行权限不变。新增文件不得具有可执行权限。",
+      "protected_edit": "此 ZIP 违反了上述补丁规则。请对照初始 ZIP 检查受保护文件、路径和可执行权限，然后选择修正后的 ZIP 重新比较。",
       "edit_only": "仅可修改此目录中的文件：",
       "keep_files": "以下文件须保持原样：",
       "more_protected": "其余受保护文件（{{count}}）",

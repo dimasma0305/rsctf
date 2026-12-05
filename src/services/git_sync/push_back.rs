@@ -686,7 +686,7 @@ mod tests {
         let mut challenge = challenge(ChallengeType::AttackDefense);
         challenge.ad_allow_egress = true;
         for (source, mode) in [
-            ("zip: {starterZipDownloadAccess: afterPatchUnlock, patchPolicy: {editableDirectory: contracts, protectedFiles: [contracts/Setup.sol]}}", "zip"),
+            ("zip: {starterZipDownloadAccess: afterPatchUnlock, patchPolicy: {editableDirectory: contracts, protectedFiles: [contracts/Setup.sol], preserveExecutablePermissions: true}}", "zip"),
             ("ssh: {serviceHostedBy: platform, requireRecentFlagForSshAccess: false}", "ssh"),
         ] {
             let source = format!("name: example\nad:\n  {source}\n");

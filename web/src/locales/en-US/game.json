@@ -1,6 +1,8 @@
 {
   "ad": {
     "patch": {
+      "preserve_executable_permissions": "Keep executable permissions unchanged for starter files. New files must be non-executable.",
+      "protected_edit": "This ZIP violates the patch rules above. Check protected files, paths, and executable permissions against the starter ZIP, then choose the corrected ZIP and compare again.",
       "edit_only": "Edit only files under",
       "keep_files": "Keep unchanged:",
       "more_protected": "More protected files ({{count}})",

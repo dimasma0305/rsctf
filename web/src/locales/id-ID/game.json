@@ -1,6 +1,8 @@
 {
   "ad": {
     "patch": {
+      "preserve_executable_permissions": "Pertahankan izin eksekusi setiap file starter. File baru tidak boleh memiliki izin eksekusi.",
+      "protected_edit": "ZIP ini melanggar aturan patch di atas. Periksa file yang dilindungi, jalur, dan izin eksekusi sesuai ZIP starter, lalu pilih ZIP yang sudah diperbaiki dan bandingkan kembali.",
       "choose_zip": "Pilih ZIP patch",
       "archive": "Patch yang diterapkan",
       "archive_help": "Perubahan dari starter untuk file yang dipilih penyelenggara.",

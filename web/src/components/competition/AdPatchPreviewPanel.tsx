@@ -166,6 +166,14 @@ export function AdPatchPreviewPanel({
           </Stack>
         )}
       </div>
+      {policy.preserveExecutablePermissions && (
+        <Text size="xs">
+          {t(
+            'game.ad.patch.preserve_executable_permissions',
+            'Keep executable permissions unchanged for starter files. New files must be non-executable.'
+          )}
+        </Text>
+      )}
     </SectionCard>
   )
   if (!data.patchUnlocked) {
@@ -262,7 +270,7 @@ export function AdPatchPreviewPanel({
                     {report.patchAllowed === false
                       ? t(
                           'game.ad.patch.protected_edit',
-                          'This ZIP changes protected files or files outside the editable directory. Restore those files from the starter ZIP, then choose the corrected ZIP and compare again.'
+                          'This ZIP violates the patch rules above. Check protected files, paths, and executable permissions against the starter ZIP, then choose the corrected ZIP and compare again.'
                         )
                       : t('game.ad.patch.policy_unchecked', 'Patch rules could not be checked. Compare files again before saving.')}
                   </Text>

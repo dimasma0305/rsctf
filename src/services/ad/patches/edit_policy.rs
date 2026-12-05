@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) struct PlayerPatchPolicy {
     editable_directory: String,
     protected_files: Vec<String>,
+    preserve_executable_permissions: bool,
 }
 
 /// Preview and save use the same complete candidate projection, independently
@@ -38,7 +39,8 @@ pub(crate) async fn player_policy(
         r#"SELECT edit_policy->>'directory' AS editable_directory,
                   ARRAY(SELECT path FROM jsonb_object_keys(edit_policy->'protected') AS p(path)
                          WHERE starts_with(path, (edit_policy->>'directory') || '/')
-                         ORDER BY path) AS protected_files
+                         ORDER BY path) AS protected_files,
+                  edit_policy ? 'fileModes' AS preserve_executable_permissions
              FROM "AdPatchStarters" WHERE challenge_id=$1 AND edit_policy IS NOT NULL"#,
     )
     .bind(challenge)
@@ -59,6 +61,7 @@ pub(crate) fn projection(
     starter: PatchManifest,
     directory: &str,
     exceptions: &[String],
+    preserve_executable_permissions: bool,
 ) -> anyhow::Result<Value> {
     ensure!(valid_path(directory), "invalid editable directory");
     let prefix = format!("{directory}/");
@@ -74,13 +77,24 @@ pub(crate) fn projection(
         );
     }
     let tree = starter.tree_id();
+    let file_modes = preserve_executable_permissions.then(|| {
+        starter
+            .0
+            .iter()
+            .map(|(path, file)| (path.clone(), file.mode))
+            .collect::<BTreeMap<_, _>>()
+    });
     let protected: BTreeMap<_, _> = starter
         .0
         .into_iter()
         .filter(|(path, _)| !path.starts_with(&prefix) || exceptions.contains(path.as_str()))
         .map(|(path, file)| (path, (hex::encode(file.digest), file.mode)))
         .collect();
-    Ok(json!({"tree":tree,"directory":directory,"protected":protected}))
+    let mut policy = json!({"tree":tree,"directory":directory,"protected":protected});
+    if let Some(file_modes) = file_modes {
+        policy["fileModes"] = json!(file_modes);
+    }
+    Ok(policy)
 }
 
 pub async fn configure(
@@ -100,6 +114,7 @@ pub async fn configure(
             PatchManifest::from_zip(&zip).map_err(anyhow::Error::msg)?,
             &directory,
             &exceptions,
+            false,
         )
     })
     .await??;

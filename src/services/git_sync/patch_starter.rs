@@ -86,6 +86,7 @@ fn validate(
                 manifest,
                 &policy.editable_directory,
                 &policy.protected_files,
+                policy.preserve_executable_permissions,
             )
         })
         .transpose()

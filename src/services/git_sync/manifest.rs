@@ -211,6 +211,8 @@ pub(super) struct PatchPolicy {
     pub editable_directory: String,
     #[serde(default)]
     pub protected_files: Vec<String>,
+    #[serde(default)]
+    pub preserve_executable_permissions: bool,
 }
 
 impl<'de> Deserialize<'de> for AdSection {
