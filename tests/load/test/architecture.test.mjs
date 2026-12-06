@@ -17,5 +17,11 @@ test('architecture check rejects new service-to-controller calls and oversized m
     assert.deepEqual((await checkArchitecture(root)).errors, [])
     await writeFile(path.join(root, 'src/services/example.rs'), '// line\n'.repeat(1001))
     assert.match((await checkArchitecture(root)).errors[0], /1000-line/)
+    await writeFile(path.join(root, 'src/services/example.rs'), '#![cfg(test)]\nfn example() { crate::controllers::admin::router(); }\n')
+    assert.deepEqual((await checkArchitecture(root)).errors, [])
+    await writeFile(path.join(root, 'src/services/example.rs'), '#[cfg(test)]\nfn test() {}\nfn production() { crate::controllers::admin::router(); }\n')
+    assert.equal((await checkArchitecture(root)).errors.length, 1)
+    await writeFile(path.join(root, 'src/services/example.rs'), '#![cfg(test)]\n' + '// line\n'.repeat(1000))
+    assert.match((await checkArchitecture(root)).errors[0], /1000-line/)
   } finally { await rm(root, { recursive: true }) }
 })

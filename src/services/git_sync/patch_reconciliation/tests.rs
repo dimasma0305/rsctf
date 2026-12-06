@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::*;
 use crate::services::git_sync::{
     self,

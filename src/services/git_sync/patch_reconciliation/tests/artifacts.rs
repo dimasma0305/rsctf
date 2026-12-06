@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::*;
 use crate::services::ad::patches::PatchManifest;
 use std::io::{Cursor, Write};

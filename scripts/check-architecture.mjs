@@ -34,6 +34,9 @@ export async function checkArchitecture(repository = root) {
     const naming = relative.startsWith('src/bin/') ? /^[a-z][a-z0-9_-]*\.rs$/ : /^[a-z][a-z0-9_]*\.rs$/
     if (!naming.test(path.basename(file))) errors.push(`${relative}: Rust module names must use snake_case (binary names may contain hyphens)`)
     if (!relative.startsWith('src/services/')) continue
+    // An inner cfg removes the entire module from production compilation. API
+    // regressions may assemble real routers without reversing production layers.
+    if (/^#!\[cfg\(test\)\]$/m.test(source)) continue
     for (const dependency of controllerDependencies(source)) {
       const key = `${relative} -> ${dependency}`
       counts[key] = (counts[key] ?? 0) + 1
