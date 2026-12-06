@@ -615,6 +615,19 @@ export const ADMIN_OPERATIONS = Object.freeze([
       params: { id: "bindingId" },
     },
   ),
+  // The lifecycle's solved Jeopardy fixture must reject this hosted ZIP-only
+  // exception. Successful live application is covered by PostgreSQL regressions.
+  ...["preview", "apply"].map((action) => operation(
+    `admin_repo_patch_settings_${action}`,
+    "POST",
+    `/api/admin/repobindings/{id}/challenges/{challenge}/patch-settings/${action}`,
+    {
+      mutation: action === "apply",
+      responseKind: "error",
+      expectedStatuses: [409],
+      params: { id: "bindingId", challenge: "challengeId" },
+    },
+  )),
   operation(
     "ad_admin_services_get",
     "GET",

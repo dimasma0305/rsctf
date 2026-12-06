@@ -1,6 +1,28 @@
 //! HTTP admission for repository binding operations.
 use super::*;
 mod queries;
+use crate::services::git_sync::patch_reconciliation::{self, ApplyRequest, Preview};
+
+pub(crate) async fn preview_patch_settings(
+    State(st): State<SharedState>,
+    admin: AdminUser,
+    Path((binding, challenge)): Path<(i32, i32)>,
+) -> AppResult<RequestResponse<Preview>> {
+    Ok(RequestResponse::ok(
+        patch_reconciliation::reconcile(&st, &admin.0, binding, challenge, None).await?,
+    ))
+}
+
+pub(crate) async fn apply_patch_settings(
+    State(st): State<SharedState>,
+    admin: AdminUser,
+    Path((binding, challenge)): Path<(i32, i32)>,
+    Json(request): Json<ApplyRequest>,
+) -> AppResult<RequestResponse<Preview>> {
+    Ok(RequestResponse::ok(
+        patch_reconciliation::reconcile(&st, &admin.0, binding, challenge, Some(request)).await?,
+    ))
+}
 pub(crate) use crate::services::repository_bindings::{
     delete_repo_binding_record, update_repo_binding_record,
 };

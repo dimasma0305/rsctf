@@ -68,6 +68,12 @@ checks a recent flag from that team service separately from attack scoring.
 The [state query](../../../../src/controllers/game/ad/state_tail.rs) withholds the
 team flag until the ZIP unlock. The [worker eligibility view](../../../../src/migrations/m0386_ad_patch_unlocks.rs)
 applies the unlock to queued builds, registry staging, and activation.
+The [administrator reconciliation service](../../../../src/services/git_sync/patch_reconciliation/mod.rs)
+previews and atomically applies ZIP-only repository settings after scoring starts.
+It checks the immutable package and registered starter, retains the normal scoring
+lock, and never queues builds or service replacements. Its
+[PostgreSQL/API regressions](../../../../src/services/git_sync/patch_reconciliation/tests.rs)
+cover stale reviews, authorization, mixed changes, and retained patch artifacts.
 The [SSH bastion](../../../../src/services/ad/ssh.rs) denies new shells and revokes open
 player SSH sessions for hosted challenges with ZIP patching enabled.
 For SSH challenges, the [recent flag check](../../../../src/services/ad/ssh/recent_flag_gate.sql)

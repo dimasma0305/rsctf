@@ -718,6 +718,7 @@ function materializeCatalogPath(template, fixture) {
     game_id: fixture.gameId,
     userid: fixture.userId,
     challengeid: fixture.challengeId,
+    challenge: fixture.challengeId,
     challenge_id: fixture.challengeId,
     participation_id: fixture.participationId,
     auditid: fixture.auditId,
@@ -3121,6 +3122,19 @@ async function repositoryLifecycle() {
     };
   };
   const beforeScan = await solveSnapshot();
+  for (const action of ["preview", "apply"]) {
+    await call(
+      "POST",
+      `/api/admin/repobindings/{id}/challenges/{challenge}/patch-settings/${action}`,
+      `/api/admin/repobindings/${repoBindingId}/challenges/${repoChallengeId}/patch-settings/${action}`,
+      {
+        expected: 409,
+        ...(action === "apply" ? { body: { sourceCommit: "a".repeat(40), expectedRevision: "b".repeat(64) } } : {}),
+      },
+    );
+  }
+  requireCondition(JSON.stringify(await solveSnapshot()) === JSON.stringify(beforeScan),
+    "rejected patch reconciliation changed the solved repository fixture");
   requireCondition(
     beforeScan.database.submissionId === repoSubmissionId &&
       beforeScan.database.firstSolveSubmissionId === repoSubmissionId &&

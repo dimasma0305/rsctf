@@ -57,6 +57,7 @@ Controllers still own HTTP adaptation and some orchestration; follow actual call
 | Authorization and team effects | [game_authorization](../../../../src/services/game_authorization.rs), [team_effects](../../../../src/services/team_effects.rs), [team_invites](../../../../src/services/team_invites.rs) |
 | Invalidation and configuration effects | [asset_invalidation](../../../../src/services/asset_invalidation.rs), [game_cache](../../../../src/services/game_cache.rs), [scoreboard_invalidation](../../../../src/services/scoreboard_invalidation.rs), [configuration_effects](../../../../src/services/configuration_effects.rs) |
 | Repository operations | [repository_bindings](../../../../src/services/repository_bindings.rs), [repository_push](../../../../src/services/repository_push.rs) |
+| Live A&D ZIP settings reconciliation | [admin preview/apply](../../../../src/controllers/admin/repo_bindings.rs), [validation and atomic publication](../../../../src/services/git_sync/patch_reconciliation/mod.rs), [PostgreSQL and API regressions](../../../../src/services/git_sync/patch_reconciliation/tests.rs) |
 | Supervision and sampled operational state | [supervision](../../../../src/services/supervision.rs), [observability_state](../../../../src/services/observability_state.rs) |
 
 ## Data, authorization and wire contracts

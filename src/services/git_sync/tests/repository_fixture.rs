@@ -13,16 +13,16 @@ use crate::services::{cache::InMemoryCache, container::NoopContainerManager, tok
 use crate::storage::LocalBlobStorage;
 use crate::utils::{enums::RepoWatchStatus, test_database::TestDatabase};
 
-pub(super) struct RepositoryFixture {
-    pub(super) test_db: TestDatabase,
-    pub(super) state: SharedState,
-    pub(super) root: PathBuf,
-    pub(super) binding: repo_binding::Model,
-    pub(super) game: game::Model,
-    pub(super) now: chrono::DateTime<Utc>,
+pub(crate) struct RepositoryFixture {
+    pub(crate) test_db: TestDatabase,
+    pub(crate) state: SharedState,
+    pub(crate) root: PathBuf,
+    pub(crate) binding: repo_binding::Model,
+    pub(crate) game: game::Model,
+    pub(crate) now: chrono::DateTime<Utc>,
 }
 
-pub(super) async fn repository_fixture() -> RepositoryFixture {
+pub(crate) async fn repository_fixture() -> RepositoryFixture {
     let test_db = crate::utils::test_database::TestDatabase::new("repo_sync").await;
     let database = SqlxPostgresConnector::from_sqlx_postgres_pool(test_db.pool.clone());
     crate::migrations::Migrator::up(&database, None)

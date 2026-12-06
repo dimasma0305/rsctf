@@ -20,7 +20,8 @@ pub(crate) struct BuildOutcome {
 
 mod archive;
 pub(crate) use archive::{
-    visit_build_files, write_build_context, MAX_ENTRIES, MAX_FILE_BYTES, MAX_TOTAL_BYTES,
+    visit_build_files, visit_package_files, write_build_context, MAX_ENTRIES, MAX_FILE_BYTES,
+    MAX_TOTAL_BYTES,
 };
 mod docker_io;
 use archive::zip_bytes_to_tar;

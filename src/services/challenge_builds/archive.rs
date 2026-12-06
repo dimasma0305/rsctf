@@ -41,6 +41,25 @@ pub(crate) fn write_build_context(
 pub(crate) fn visit_build_files(
     zip_bytes: &[u8],
     context_subdir: Option<&str>,
+    visit: impl FnMut(&str, u32, u64, &mut dyn Read) -> Result<(), String>,
+) -> Result<(), String> {
+    visit_files(zip_bytes, context_subdir, true, visit)
+}
+
+/// Validate a complete organizer package, whose Dockerfile may live in src/.
+/// This shares every ZIP safety check with build contexts without requiring a
+/// Dockerfile at the package root. It does not authorize a package for building.
+pub(crate) fn visit_package_files(
+    zip_bytes: &[u8],
+    visit: impl FnMut(&str, u32, u64, &mut dyn Read) -> Result<(), String>,
+) -> Result<(), String> {
+    visit_files(zip_bytes, None, false, visit)
+}
+
+fn visit_files(
+    zip_bytes: &[u8],
+    context_subdir: Option<&str>,
+    require_dockerfile: bool,
     mut visit: impl FnMut(&str, u32, u64, &mut dyn Read) -> Result<(), String>,
 ) -> Result<(), String> {
     if zip_bytes.len() > super::MAX_BUILD_ARCHIVE_BLOB_BYTES {
@@ -184,7 +203,7 @@ pub(crate) fn visit_build_files(
             return Err("entry size does not match ZIP metadata".into());
         }
     }
-    if !has_dockerfile {
+    if require_dockerfile && !has_dockerfile {
         return Err("selected build context is missing Dockerfile".to_string());
     }
     Ok(())

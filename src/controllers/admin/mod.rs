@@ -292,6 +292,14 @@ pub fn router() -> Router<SharedState> {
         )
         .route("/api/admin/repobindings/{id}/scan", post(scan_repo_binding))
         .route(
+            "/api/admin/repobindings/{id}/challenges/{challenge}/patch-settings/preview",
+            limited(Policy::Query, post(preview_patch_settings)),
+        )
+        .route(
+            "/api/admin/repobindings/{id}/challenges/{challenge}/patch-settings/apply",
+            limited(Policy::Concurrency, post(apply_patch_settings)),
+        )
+        .route(
             "/api/admin/repobindings/{id}/scans",
             get(repo_binding_scans),
         )

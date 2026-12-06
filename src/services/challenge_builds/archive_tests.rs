@@ -8,6 +8,29 @@ use crate::services::container::ContainerBackendKind;
 mod failed_candidate;
 
 #[test]
+fn organizer_package_validation_does_not_relax_build_context_requirements() {
+    let package = zip_entries(
+        &[
+            ("challenge.yaml", b"name: Test"),
+            ("src/Dockerfile", b"FROM scratch"),
+        ],
+        zip::CompressionMethod::Stored,
+    );
+    let mut names = Vec::new();
+    visit_package_files(&package, |name, _, _, data| {
+        std::io::copy(data, &mut std::io::sink()).map_err(|error| error.to_string())?;
+        names.push(name.to_owned());
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(names, ["challenge.yaml", "src/Dockerfile"]);
+    assert!(zip_bytes_to_tar(&package, None).is_err());
+    assert!(zip_bytes_to_tar(&package, Some("src")).is_ok());
+    let bad = zip_entry("../outside", b"bad");
+    assert!(visit_package_files(&bad, |_, _, _, _| Ok(())).is_err());
+}
+
+#[test]
 fn archive_builds_use_buildkit_dockerfiles() {
     assert_eq!(
         ARCHIVE_BUILDER_VERSION,

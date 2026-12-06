@@ -282,6 +282,39 @@ revision. Omitting the setting or setting it to `false` permits executable-bit
 changes to editable files. ZIP permissions are normalized to executable or
 non-executable; other Unix permission bits are not retained.
 
+Administrators can reconcile ZIP patch settings for an existing hosted ZIP
+challenge after scoring starts. This operation requires the retained repository
+package and an exact match between repository `src/` and the registered starter,
+including executable permissions. Only `ad.zip` patch policy, build recipe, and
+starter download access may change. Other package changes, including runtime,
+scoring, checker, and attachment changes, require a normal maintenance window.
+The recipe must pass the offline approved-base validation. Omitted policy or
+recipe fields retain the existing setting; download access defaults to disabled.
+
+Use an authenticated administrator session to call:
+
+```text
+POST /api/admin/repobindings/{bindingId}/challenges/{challengeId}/patch-settings/preview
+```
+
+Review `current`, `proposed`, `sourceCommit`, and
+`starterTree`. Apply exactly that preview with:
+
+```text
+POST /api/admin/repobindings/{bindingId}/challenges/{challengeId}/patch-settings/apply
+Content-Type: application/json
+
+{"sourceCommit":"<reviewed commit SHA>","expectedRevision":"<preview expectedRevision>"}
+```
+
+A stale preview returns HTTP 409; preview again before applying. Publication
+rechecks administrator access and configuration, updates the patch settings
+atomically, and records an audit entry. It does not build, restart, or replace
+services, change unlocks, or remove saved revisions and candidates. Existing
+revisions must satisfy the current policy before building or activating.
+The repository scan continues reporting `PolicyBlocked` while the broader
+scoring lock applies; patch reconciliation is not a full repository import.
+
 One successful private candidate per service is stored in PostgreSQL in chunks
 of up to 1 MiB. Allow up to 2 GiB per candidate plus source history, WAL, and
 transaction overhead. A failed build preserves the previous candidate.

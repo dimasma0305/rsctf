@@ -1248,6 +1248,9 @@ jobs:
             registered_import_roles_recover_committed_side_effects_and_replay_http_receipts
             repository_update_preserves_challenge_solves_and_refreshes_content
             repository_registers_starter_from_src_and_pins_initial_image
+            live_patch_reconciliation_is_atomic_preserves_artifacts_and_rejects_stale_previews
+            reconciliation_rejects_mixed_source_recipe_policy_and_revoked_admin
+            reconciliation_api_requires_administrator_and_valid_review_identity
             real_cleanup_preserves_snapshot_and_runtime_across_export_capture_and_destroy_failures
             real_redis_l1_fill_shares_payload_and_preserves_authoritative_operations
             real_redis_interruption_bounds_staleness_and_fails_closed_for_credentials_and_fences

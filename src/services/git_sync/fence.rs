@@ -237,7 +237,7 @@ async fn resolve_existing_locked(
     }
 }
 
-async fn try_definition(
+pub(super) async fn try_definition(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     game_id: i32,
     challenge_id: i32,

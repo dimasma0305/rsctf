@@ -39,9 +39,8 @@
 //!
 //! Private repos need a GitHub PAT. [`GitCredentials`] rewrites an `https://` URL
 //! to embed `x-access-token:<pat>` as HTTP Basic userinfo — GitHub's smart-HTTP
-//! transport expects Basic auth with the documented user `x-access-token` and the
-//! PAT as the password (a Bearer token works for the REST API but makes git fall
-//! through to a credential prompt). Any embedded credential is scrubbed from
+//! transport expects Basic auth with user `x-access-token` and the PAT as password.
+//! Bearer auth makes git prompt. Any embedded credential is scrubbed from
 //! error messages before they reach a caller or log.
 
 use std::path::Path;
@@ -64,6 +63,7 @@ use sea_orm::{
 };
 
 mod checker;
+pub(crate) mod patch_reconciliation;
 use checker::{
     checker_dest_dir, checker_source_dir, cleanup_unpublished_checker, stage_checker_venv,
     validate_checker_source,
