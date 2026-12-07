@@ -44,6 +44,10 @@ CREATE INDEX ix_submissions_monitor_answer_trgm
     ON "Submissions" USING GIST (LOWER(answer) gist_trgm_ops(siglen=64));
 CREATE INDEX ix_gameevents_monitor_values_trgm
     ON "GameEvents" USING GIST (LOWER(values::text) gist_trgm_ops(siglen=64));
+-- Sample the complete bounded fixture and retain enough histogram entries for
+-- rare-pattern estimates, including when autovacuum refreshes these statistics.
+ALTER INDEX ix_submissions_monitor_answer_trgm ALTER COLUMN 1 SET STATISTICS 1000;
+ALTER INDEX ix_gameevents_monitor_values_trgm ALTER COLUMN 1 SET STATISTICS 1000;
 "#;
 
 async fn statement_calls(pool: &sqlx::PgPool, marker: &str) -> Option<i64> {
@@ -206,10 +210,13 @@ async fn large_monitor_history_is_bounded_indexed_and_one_query_per_page() {
         .execute(&pool)
         .await
         .expect("create monitor indexes");
-    sqlx::query("ANALYZE")
-        .execute(&pool)
-        .await
-        .expect("analyze monitor fixtures");
+    sqlx::raw_sql(
+        r#"ANALYZE "Teams"; ANALYZE "AspNetUsers"; ANALYZE "GameChallenges";
+           ANALYZE "GameEvents"; ANALYZE "Submissions";"#,
+    )
+    .execute(&pool)
+    .await
+    .expect("analyze monitor fixtures");
 
     let event_calls_before = statement_calls(&pool, r#""GameEvents" event"#).await;
     let events = load_event_page(
