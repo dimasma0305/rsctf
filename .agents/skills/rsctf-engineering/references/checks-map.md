@@ -50,6 +50,13 @@ require those limits.
 The native output also feeds the existing PostgreSQL and TLS registry transfer
 tests, including private receipts, retention, and digest pulls.
 
+Native VPN compatibility uses [tests/vpn-clients/](../../../../tests/vpn-clients/README.md).
+The required Linux fixture gate obtains two personal teammate profiles from the
+real A&D/KoTH download route and verifies their kernel peers. Windows WireGuardNT
+and macOS utun jobs consume those profiles and check concurrent TCP/UDP, native DNS
+and reconnects. The macOS App Store Network Extension and external NAT are outside
+this gate; see the harness README for topology, local commands and limitations.
+
 Same-origin SSH address selection is tested in
 [endpoint.rs](../../../../src/services/ad/ssh/endpoint.rs). The ignored
 `same_origin_ssh_kernel_regression` runs the production INPUT rules through
@@ -123,6 +130,7 @@ under a fresh prefix; multi-host and object-version-history recovery remain sepa
 | Repository YAML score curves | [score_curve_regression.rs](../../../../src/services/git_sync/tests/score_curve_regression.rs), [push-back round trips](../../../../src/services/git_sync/push_back.rs); filter `score_curve` | Real PostgreSQL `repository_update_preserves_challenge_solves_and_refreshes_content -- --ignored`: creation, omission, explicit reset, grading lock and queued Git push-back |
 | Repository A&D starter ZIP | [ZIP validation](../../../../src/services/git_sync/patch_starter.rs), [starter import regression](../../../../src/services/git_sync/tests/starter_zip_regression.rs) | CLI archive validation and PostgreSQL `repository_registers_starter_from_src_and_pins_initial_image -- --ignored` cover import, rescan and image pinning |
 | A&D/KotH correctness | Tests under controllers/services `ad/`, `koth/`; [tools/ad-scoring-sim/README.md](../../../../tools/ad-scoring-sim/README.md) | [Native Docker flag publication and replay](../../../../src/services/cron/round_finish/tests/docker_publication.rs), [tests/load/managed-koth.md](../../../../tests/load/managed-koth.md), [tests/load/arena-read.mjs](../../../../tests/load/arena-read.mjs), real runtime lifecycle |
+| Arena impact frame time and context loss | [impact physics tests](../../../../web/src/utils/ArenaImpactPhysics.test.ts) | [fixed-rate frame benchmark](../../../../tests/visual/arena-impact-performance.mjs), [browser audit](../../../../tests/visual/attack-arena.mjs) |
 | Live-only globe land and actionable notices | [ArenaCountries.test.ts](../../../../web/src/utils/ArenaCountries.test.ts), [ArenaGlobeDom.test.ts](../../../../web/src/utils/ArenaGlobeDom.test.ts), [CompetitionStatus.test.ts](../../../../web/src/components/competition/CompetitionStatus.test.ts) | [attack-arena.mjs](../../../../tests/visual/attack-arena.mjs), [event-navigation.mjs](../../../../tests/visual/event-navigation.mjs): desktop/320px land, keyboard disclosures, next action, and removal of duplicate team-menu feed |
 | Docker retry/first start | [src/services/container/real_docker_tests.rs](../../../../src/services/container/real_docker_tests.rs), [src/services/image_preflight/](../../../../src/services/image_preflight/) | Same-run Docker retry/adoption and repaired-image CI regressions |
 | Runtime profile switching and MicroVM isolation | [router/registration tests](../../../../src/services/container/profiles/tests.rs), [editor/recovery PostgreSQL tests](../../../../src/controllers/edit/challenges/runtime_profile_tests.rs), [YAML sync regressions](../../../../src/services/git_sync/tests/runtime_profile_regression.rs), [real lifecycle/capacity tests](../../../../src/services/container/profiles/real_tests.rs), [Kata wire tests](../../../../src/services/k8s/retry_tests.rs) | [test-runtime-profiles.sh](../../../../scripts/test-runtime-profiles.sh) requires real KVM/Kata and verifies all six directions; [runtime-profiles.mjs](../../../../tests/visual/runtime-profiles.mjs) checks editor confirmation and live badge geometry in both themes down to 320px |

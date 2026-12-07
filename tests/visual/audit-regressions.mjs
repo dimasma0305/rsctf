@@ -112,6 +112,7 @@ try {
     [...radio.labels].forEach(label=>label.remove());
     const link=document.querySelector('a[href$="scoreboard"]');
     link.replaceChildren();
+    link.removeAttribute('aria-label');
     return (await axe.run(document,{runOnly:{type:'rule',values:['label','link-name']}})).violations.map(v=>v.id);
   })()`)
   assert.ok(missingNames.includes('label'), 'Axe must still reject a radio without a label')

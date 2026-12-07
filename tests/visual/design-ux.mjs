@@ -43,7 +43,12 @@ const evaluate = async (expression) => {
 };
 const wait = async (expression) => {
   for (let attempt = 0; attempt < 100; attempt++) {
-    if (await evaluate(`Boolean(document.body && (${expression}))`)) return;
+    if (
+      typeof expression === "function"
+        ? await expression()
+        : await evaluate(`Boolean(document.body && (${expression}))`)
+    )
+      return;
     await pause(100);
   }
   const active = await evaluate(
@@ -463,6 +468,9 @@ try {
       state.failAfterSave = false;
       await edit("Resolved draft");
       await clickText("button", "Save Changes");
+      // The click can return before React commits its pending state. Observe
+      // the request before checking completion, not an initially idle button.
+      await wait(() => state.writes.length >= 3);
       await wait(
         '!document.querySelector("[data-settings-conflict]") && !document.querySelector("button[data-loading]")',
       );

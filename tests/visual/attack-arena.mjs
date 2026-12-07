@@ -43,7 +43,11 @@ const navigate = async () => {
 try {
   await cdp.send('Page.enable'); await cdp.send('Runtime.enable')
   cdp.on('Runtime.exceptionThrown', ({ exceptionDetails }) => errors.push(exceptionDetails.exception?.description || exceptionDetails.text))
-  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: arenaBrowserSetup })
+  // Native fullscreen may remain pending under headless viewport emulation.
+  // Keep the supported overlay fixture across reloads, not just on one stage.
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: arenaBrowserSetup + `
+    Element.prototype.requestFullscreen = () => Promise.reject(new DOMException('Fullscreen unavailable in this fixture', 'NotAllowedError'));
+  ` })
   await cdp.send('Fetch.enable', { patterns: [{urlPattern:`${target}/api/*`},{urlPattern:`${target}/hub*`}] })
   cdp.on('Fetch.requestPaused', async ({ requestId, request }) => {
     requests.push({ url: request.url, method: request.method })
@@ -130,9 +134,6 @@ try {
   await evaluate(`${q('#browseTeams')}.click()`)
   assert.equal(await evaluate(`${root}.activeElement.id`), 'ranklist')
   await inspect('desktop-teams-inspector')
-  // Exercise the supported overlay path deterministically in headless Chromium,
-  // where a native fullscreen request can remain pending under viewport emulation.
-  await evaluate(`Object.defineProperty(${q('.midrow')}, 'requestFullscreen', { value: () => Promise.reject(new DOMException('Fullscreen unavailable in this fixture', 'NotAllowedError')) })`)
   await evaluate(`${q('#fsBtn')}.focus()`); await press('Enter', 13)
   await waitFor(`${q('.midrow')}.classList.contains('theater')`)
   await waitFor(`${q('.midrow')}.matches(':popover-open')`)
@@ -253,7 +254,9 @@ try {
       // Compact theater: the inspector becomes a bottom sheet under a viewport-sized globe.
       await evaluate(`${q('#fsBtn')}.click()`)
       await waitFor(`${q('.midrow')}.classList.contains('theater')`)
+      await waitFor(`${q('.midrow')}.matches(':popover-open')`)
       await evaluate(`${q('#arena-tab-teams')}.click()`)
+      await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
       const sheet = await evaluate(`(() => { const r=${q('.inspector')}.getBoundingClientRect(); const g=${q('#arena')}.getBoundingClientRect(); return {bottom:r.bottom, top:r.top, globeBottom:g.bottom, globeWidth:g.width}; })()`)
       assert.ok(sheet.bottom <= height && sheet.top >= sheet.globeBottom - 1, 'compact theater keeps the globe above the inspector sheet')
       assert.ok(sheet.globeWidth >= 300, 'compact theater still shows a large globe')
@@ -277,10 +280,19 @@ try {
   denseChallenges.Web = Array.from({length:48},(_,i)=>({...denseChallenges.Web[0],id:2000+i,title:`Web country ${i+1}`}))
   await navigate()
   await evaluate(`${q('.continent-choice[data-continent="Web"]')}.click()`)
+  // Earlier pointer tests leave the cursor over the newly projected labels.
+  // Measure idle marks without hover expansion changing their hit targets.
+  await cdp.send('Input.dispatchMouseEvent', {type:'mouseMoved',x:0,y:0})
+  // Camera state and label placement are published by the next render frame.
+  await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
   await waitFor(`${q('#arena')}.dataset.cameraMoving === 'false'`)
   assert.equal(await evaluate(`${root}.querySelectorAll('.country[data-continent="Web"]').length`),48)
   assert.equal(await evaluate(`${root}.querySelectorAll('.continent-outline').length`),4)
-  assert.equal(await evaluate(`(() => {const pins=[...${root}.querySelectorAll('.island-pin[data-compact="true"]:not([hidden]):not(:hover):not(:focus-visible)')];return pins.length>0&&pins.every(p=>getComputedStyle(p).zIndex==='0'&&p.getBoundingClientRect().width>=24);})()`),true,'compact map marks keep a touch target without drawing over country labels')
+  // Wait for compact layout as well as the camera before measuring idle marks.
+  await waitFor(`(() => {const pins=[...${root}.querySelectorAll('.island-pin[data-compact="true"]:not([hidden]):not(:hover):not(:focus-visible)')];return pins.length>0&&pins.every(p=>getComputedStyle(p).zIndex==='0'&&p.getBoundingClientRect().width>=24);})()`)
+  const compactMarks = await evaluate(`[...${root}.querySelectorAll('.island-pin[data-compact="true"]:not([hidden]):not(:hover):not(:focus-visible)')].map(p=>({id:p.dataset.challengeId,zIndex:getComputedStyle(p).zIndex,width:p.getBoundingClientRect().width}))`)
+  assert.ok(compactMarks.length > 0 && compactMarks.every(p => p.zIndex === '0' && p.width >= 24),
+    'compact map marks keep a touch target without drawing over country labels: ' + JSON.stringify(compactMarks))
   await inspect('dense-continent-48-countries')
   await cdp.send('Emulation.setEmulatedMedia', {features:[{name:'prefers-reduced-motion',value:'reduce'}]})
   data = createArenaFixture('mixed', 8); await navigate()
@@ -329,6 +341,16 @@ try {
   await burst('Normal')
   await waitFor(`${q('#arenaSurface')}.dataset.impacts === '256'`)
   assert.match(await evaluate(`${q('#arenaSurface')}.style.clipPath`), /^polygon/)
+  const gpuLayer = q('canvas.planet-impact:not([id])')
+  const lost = await evaluate(`(() => {
+    const extension = ${gpuLayer}?.getContext('webgl')?.getExtension('WEBGL_lose_context')
+    if (extension) extension.loseContext()
+    return Boolean(extension)
+  })()`)
+  if (lost) {
+    await waitFor(`!${gpuLayer} && ${q('#impactBed')}.width >= 320`)
+    assert.equal(await evaluate(`${q('#arenaSurface')}.dataset.impacts`), '256', 'context loss retains all impacts')
+  }
   data.ad.isFrozenView = true
   await navigate()
   await waitFor(`${q('#fzOverlay')}.classList.contains('show')`)
@@ -372,6 +394,9 @@ try {
     assert.ok(await evaluate(`${q('#fbChal')}.textContent.length > 0`))
   }
   await cdp.send('Emulation.setEmulatedMedia', {features:[{name:'prefers-reduced-motion',value:'no-preference'}]})
+  await waitFor(`!${q('#motionBtn')}.disabled`)
+  assert.equal(await evaluate(`${root}.host.dataset.motion`), 'off', 'removing the OS preference preserves the earlier manual motion choice')
+  await evaluate(`${q('#motionBtn')}.click()`)
   await waitFor(`${root}.host.dataset.motion === 'on'`)
   await evaluate(`${q('#fbJeoBtn')}.click()`)
   const ray = q('.fracture-rays path')

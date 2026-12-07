@@ -65,6 +65,7 @@ const Tab: FC<TabButtonProps> = ({
     ref={buttonRef}
     type="button"
     role="tab"
+    aria-label={typeof label === 'string' ? label : undefined}
     aria-selected={active}
     aria-controls={idPrefix ? `${idPrefix}-panel` : undefined}
     id={idPrefix ? `${idPrefix}-tab-${tabKey}` : undefined}
@@ -83,6 +84,7 @@ const Tab: FC<TabButtonProps> = ({
 const NavigationTab: FC<TabButtonProps> = ({ to, color, label, active, icon, disabled, onClick }) => (
   <Link
     to={to ?? '#'}
+    aria-label={typeof label === 'string' ? label : undefined}
     aria-current={active ? 'page' : undefined}
     aria-disabled={disabled || undefined}
     tabIndex={disabled ? -1 : undefined}
