@@ -1265,7 +1265,11 @@ jobs:
         shell: bash
         run: |
           go mod verify
-          test -z "$(gofmt -l *.go)"
+          unformatted="$(gofmt -l *.go)"
+          if [ -n "$unformatted" ]; then
+            printf 'Go files need formatting:\n%s\n' "$unformatted"
+            exit 1
+          fi
           go vet ./...
           go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
           go build -mod=readonly -o vpn-fixture.exe .
@@ -1611,7 +1615,9 @@ jobs:
             echo "::error::Container publication must use native architecture runners, not QEMU."
             exit 1
           fi
-          test "$(grep -c 'docker/github-builder/.github/workflows/build.yml@4345a1cea1e4cfb65c8a5e2b1b80f9e630068827' "$workflow")" -eq 2
+          builder_pins="$(grep -Eo 'docker/github-builder/\.github/workflows/build\.yml@[0-9a-f]{40}($|[[:space:]])' "$workflow" | sed 's/[[:space:]]*$//')"
+          test "$(printf '%s\n' "$builder_pins" | wc -l)" -eq 2
+          test "$(printf '%s\n' "$builder_pins" | sort -u | wc -l)" -eq 1
           grep -q '^  workflow_dispatch:$' "$workflow"
           if grep -q '^    branches:' "$workflow" || grep -q '^  pull_request:' "$workflow"; then
             echo "::error::Native container builds must remain manual; normal pushes and pull requests use application CI only."

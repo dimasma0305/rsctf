@@ -1,8 +1,10 @@
 import { MantineProvider } from '@mantine/core'
+import { computeAccessibleName } from 'dom-accessibility-api'
 import { Window } from 'happy-dom'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { act, createElement } from 'react'
+import { MemoryRouter } from 'react-router'
 import { installTestDom } from '../test/installDom'
 import { IconTabs } from './IconTabs'
 
@@ -55,6 +57,30 @@ test('controlled section tabs follow URL state during rapid Back navigation; unc
     assert.equal(selected(), 'test-tab-security')
     await act(async () => container.querySelector<HTMLButtonElement>('#test-tab-general')?.click())
     assert.equal(selected(), 'test-tab-general')
+
+    await act(async () =>
+      root.render(
+        createElement(
+          MantineProvider,
+          null,
+          createElement(
+            MemoryRouter,
+            null,
+            createElement(IconTabs, {
+              mode: 'navigation',
+              tabs: [{ tabKey: 'scoreboard', label: 'Scoreboard', to: '/scoreboard' }],
+            })
+          )
+        )
+      )
+    )
+    const link = container.querySelector<HTMLAnchorElement>('a')!
+    link.querySelector<HTMLSpanElement>('span span')!.style.visibility = 'hidden'
+    assert.equal(
+      computeAccessibleName(link),
+      'Scoreboard',
+      'navigation retains its name when its visual label is hidden'
+    )
   } finally {
     await act(async () => root.unmount())
     delete (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { execFile, execFileSync, spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
 import test from 'node:test'
 import { jobComponents } from '../../../scripts/ci-plan.mjs'
@@ -17,6 +19,28 @@ const releaseWorkflow = readFileSync(
   new URL('../../../.github/workflows/worker-agent-release.yml', import.meta.url),
   'utf8',
 )
+
+test('native publication accepts updated immutable builder pins and rejects mixed or mutable pins', () => {
+  const guard = ciWorkflow.match(/          builder_pins=[\s\S]*?(?=          grep -q '\^  workflow_dispatch)/)?.[0]
+  assert.ok(guard, 'exercise the actual CI pin guard')
+  const directory = mkdtempSync(join(tmpdir(), 'rsctf-builder-pin-'))
+  try {
+    const workflow = join(directory, 'image.yml')
+    const run = (pins) => {
+      writeFileSync(workflow, pins.map(pin => `    uses: docker/github-builder/.github/workflows/build.yml@${pin}`).join('\n') + '\n')
+      return spawnSync('bash', ['-e', '-o', 'pipefail', '-c', guard], {
+        env: { PATH: process.env.PATH, workflow }, encoding: 'utf8',
+      }).status
+    }
+    const sha = 'a'.repeat(40)
+    assert.equal(run([sha, sha]), 0)
+    for (const pins of [[sha], [sha, 'b'.repeat(40)], ['main', 'main'], [sha, `${sha}1`], [sha, sha, sha]]) {
+      assert.notEqual(run(pins), 0)
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
 
 test('the companion digest cannot invalidate Rust release compilation', () => {
   const cook = dockerfile.indexOf('cargo chef cook --release --locked --recipe-path recipe.json')

@@ -2759,6 +2759,8 @@ function runArena(
   /* -------- teardown -------- */
   return () => {
     killed = true
+    limbAnimation?.cancel()
+    tickerAnimation?.cancel()
     window.removeEventListener('hashchange', updateModeLink)
     motionQuery.removeEventListener('change', applyMotion)
     timers.forEach((id) => clearInterval(id))

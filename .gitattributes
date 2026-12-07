@@ -1,0 +1,2 @@
+# Native-client fixtures must pass gofmt on Windows as well as Unix runners.
+tests/vpn-clients/*.go text eol=lf

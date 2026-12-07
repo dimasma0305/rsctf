@@ -2,7 +2,7 @@ import { MantineProvider } from '@mantine/core'
 import { DatesProvider } from '@mantine/dates'
 import { emotionTransform, MantineEmotionProvider } from '@mantine/emotion'
 import { ModalsProvider } from '@mantine/modals'
-import { Notifications } from '@mantine/notifications'
+import { Notifications, showNotification } from '@mantine/notifications'
 import i18next from 'i18next'
 import { FC, Suspense, useEffect, useRef, useState } from 'react'
 import { ErrorBoundary } from 'react-error-boundary'
@@ -62,7 +62,6 @@ const authAwareFetcher = async (args: Parameters<typeof rawFetcher>[0]) => {
     ) {
       authRedirectInFlight = true
       try {
-        const { showNotification } = await import('@mantine/notifications')
         showNotification({
           id: 'session-expired',
           color: 'red',

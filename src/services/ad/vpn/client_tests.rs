@@ -1,4 +1,6 @@
 //! Exports disposable profiles from the real download route for native client CI.
+#![cfg(test)]
+
 use super::*;
 use axum::{
     body::{to_bytes, Body},
