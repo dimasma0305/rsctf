@@ -54,8 +54,15 @@ const fill = async (selector, text) => {
 }
 const audit = async (name, scope = 'document', screenshotName = null) => {
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 })
+  // Setup retains its headings in a hidden loading panel until both reads finish.
+  // Wait for that panel too, rather than auditing during its visibility change.
+  await wait(`!document.querySelector('main [aria-busy="true"]')`)
   await wait(`!document.querySelector('[data-event-tabs]') || [...document.querySelectorAll('[data-event-tabs] a')].every(a => a.innerText.trim().length > 0)`)
+  await evaluate('document.fonts.ready')
   await evaluate('Promise.all(document.getAnimations().filter(a=>a.effect?.getComputedTiming().endTime!==Infinity).map(a=>a.finished.catch(()=>{})))')
+  await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
+  const headingColors = await evaluate(`[...document.querySelectorAll('main section h2')].map(heading=>{const style=getComputedStyle(heading);return {color:style.color,fill:style.webkitTextFillColor};})`)
+  assert.ok(headingColors.every(style=>style.color===style.fill), 'section headings must paint with their theme text color')
   await evaluate(readFileSync(resolve(repositoryRoot, 'web/node_modules/axe-core/axe.min.js'), 'utf8'))
   const result = await evaluate(`(async () => ({ overflow: document.documentElement.scrollWidth > innerWidth + 1, violations: (await axe.run(${scope},{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}})).violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>({target:n.target,html:n.html,summary:n.failureSummary}))})) }))()`)
   reports.push({ name, ...result })
@@ -116,6 +123,16 @@ try {
   // Close any transient error notification before capturing the actual setup.
   await evaluate(`document.querySelectorAll('.mantine-Notification-closeButton').forEach(b=>b.click())`)
   await audit('desktop-setup', 'document', 'getting-started')
+  // Settling the loading panel must not conceal a genuinely unreadable heading.
+  const contrastControl = await evaluate(`(async()=>{
+    const heading=document.querySelector('main section h2');
+    const original=heading.style.color;
+    heading.style.color='#000';
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    try { const audit=await axe.run(document,{runOnly:{type:'rule',values:['color-contrast']}}); return {violations:audit.violations.map(v=>v.id),color:getComputedStyle(heading).color,background:getComputedStyle(heading.closest('section')).backgroundColor,heading:heading.outerHTML}; }
+    finally { heading.style.color=original; }
+  })()`)
+  assert.ok(contrastControl.violations.includes('color-contrast'), 'Axe must reject black heading text on the dark fixture: '+JSON.stringify(contrastControl))
   await click('Try answer')
   await wait(`document.querySelector('[role="dialog"] input')`)
   await fill('[role="dialog"] input', 'wrong')
