@@ -112,6 +112,12 @@ const snapshot = async (name) => {
 const audit = async (name) => {
   await evaluate("document.fonts.ready");
   await evaluate(
+    "Promise.all(document.getAnimations().filter(a => Number.isFinite(a.effect?.getComputedTiming().endTime)).map(a => a.finished.catch(() => {})))",
+  );
+  await evaluate(
+    "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
+  );
+  await evaluate(
     readFileSync(
       resolve(repositoryRoot, "web/node_modules/axe-core/axe.min.js"),
       "utf8",
@@ -138,6 +144,11 @@ const audit = async (name) => {
 };
 const visit = async (path, options = {}) => {
   state?.release();
+  // Retire the old document while it still owns its fixture. Its final polls
+  // must not be answered by the fixture for the page we are about to open.
+  await cdp.send("Page.navigate", { url: "about:blank" });
+  await wait('location.href === "about:blank"');
+  await Promise.allSettled([...pending]);
   state = createDesignFixture(options);
   owners.push(state);
   if (documentScript)
@@ -148,7 +159,6 @@ const visit = async (path, options = {}) => {
   documentScript = (
     await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: setup })
   ).identifier;
-  await cdp.send("Page.navigate", { url: "about:blank" });
   await cdp.send("Page.navigate", { url: server.origin + path });
   await wait('document.querySelector("#main-content h1")');
   await pause(600);
