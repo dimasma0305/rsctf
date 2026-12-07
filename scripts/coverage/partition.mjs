@@ -35,6 +35,7 @@ export const databaseExclusions = Object.freeze([
   'rootless_builder_security_boundaries', // Rust CI supplies the cgroup-enforced daemon, AppArmor profile, and approved fixture image.
   'native_builder_reads_private_tmpfs_output', // Rust CI supplies Docker and the pinned builder image.
   'large_approved_image_streams_through_verification_and_import', // Rust CI runs the 5 GiB disk regression once.
+  'native_client_profiles_keep_teammates_independent', // Privileged native-vpn fixture CI gate.
   'same_origin_ssh_kernel_regression', // Privileged network namespace gate runs in runtime CI.
   'byoc_listener_recovers_after_services_route_appears', // Requires a fresh network namespace.
   's3_round_trip',

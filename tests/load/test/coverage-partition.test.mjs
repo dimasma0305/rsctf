@@ -115,6 +115,7 @@ test('coverage keeps the established environment-only exclusions and complete in
     'rootless_builder_security_boundaries',
     'native_builder_reads_private_tmpfs_output',
     'large_approved_image_streams_through_verification_and_import',
+    'native_client_profiles_keep_teammates_independent',
     'same_origin_ssh_kernel_regression',
     'byoc_listener_recovers_after_services_route_appears',
     's3_round_trip',
