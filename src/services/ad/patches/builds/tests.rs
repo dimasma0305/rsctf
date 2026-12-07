@@ -281,9 +281,17 @@ pub(crate) async fn exercise_queue(pool: &sqlx::PgPool) {
             .await
             .is_ok()
     );
-    first.close().await.unwrap();
     let mut next = pool.acquire().await.unwrap().detach();
-    assert!(queue::register(&mut next, 10).await.unwrap());
+    assert!(!queue::register(&mut next, 10).await.unwrap());
+    first.close().await.unwrap();
+    // SQLx sends Terminate without waiting for PostgreSQL to release session locks.
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while !queue::register(&mut next, 10).await.unwrap() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("disconnected builder must release its lease");
     let recovered = queue::claim(&mut next, 10).await.unwrap().unwrap();
     assert_eq!(stale.attempt, recovered.attempt);
     assert_ne!(stale.claim, recovered.claim);
