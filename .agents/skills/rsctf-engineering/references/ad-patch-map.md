@@ -67,6 +67,10 @@ exercise two-service teardown failures, atomic pin publication, retries, retaine
 evidence and rejected starter-source changes against real PostgreSQL with an
 injected runtime adapter. Native queue regressions separately verify new-base
 claim inputs and candidate publication without executing BuildKit.
+The [Docker maintenance regression](../../../../src/services/ad/maintenance/runtime_tests.rs)
+retires two real services, provisions the new immutable base, resets one service,
+checks flag delivery and completed-job replay, and preserves an unrelated container.
+The architecture runtime CI job runs it with the static flag-service fixture.
 
 The [starter ZIP editor](../../../../web/src/components/admin/AdPatchStarterInput.tsx)
 sends an explicitly selected source archive to the [hosted challenge endpoint](../../../../src/controllers/edit/ad/patch_starter.rs).

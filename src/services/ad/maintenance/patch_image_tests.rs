@@ -51,7 +51,7 @@ fn image(marker: char) -> String {
     )
 }
 
-fn starter() -> Vec<u8> {
+pub(super) fn starter() -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     zip.start_file("Dockerfile", zip::write::SimpleFileOptions::default())
         .unwrap();
@@ -59,7 +59,7 @@ fn starter() -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
-async fn evidence(pool: &sqlx::PgPool) -> Value {
+pub(super) async fn evidence(pool: &sqlx::PgPool) -> Value {
     sqlx::query_scalar(
         r#"SELECT jsonb_build_array(
       (SELECT jsonb_agg(to_jsonb(f) ORDER BY id) FROM "AdFlags" f),

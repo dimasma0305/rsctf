@@ -16,6 +16,8 @@ pub(crate) mod patch_images;
 #[cfg(test)]
 mod pg_tests;
 mod resume;
+#[cfg(test)]
+mod runtime_tests;
 pub(crate) use resume::execute_resume;
 
 #[derive(Debug, Serialize, FromRow)]
