@@ -97,25 +97,33 @@ pub(super) async fn claim(
     challenge: i32,
 ) -> Result<Option<Job>, sqlx::Error> {
     sqlx::query_as(r#"WITH next AS (
-        SELECT b.attempt FROM "AdPatchBuilds" b JOIN "AdPatchZipEligibleServices" e USING(service_id)
+        SELECT b.attempt,st.runtime_generation FROM "AdPatchBuilds" b
+        JOIN "AdPatchZipEligibleServices" e USING(service_id)
+        JOIN "AdPatchStarters" st USING(challenge_id)
         WHERE e.challenge_id=$1 AND b.status IN ('Queued','Building')
         ORDER BY (b.status='Building') DESC,b.queued_at,b.service_id LIMIT 1 FOR UPDATE OF b)
         UPDATE "AdPatchBuilds" b SET status='Building',phase='Preparing',failure_code=NULL,
-            profile=$3,claim=$2,claimed_by=pg_backend_pid()
+            profile=$3,claim=$2,claimed_by=pg_backend_pid(),runtime_generation=next.runtime_generation
         FROM next WHERE b.attempt=next.attempt RETURNING b.service_id,b.revision,b.attempt,b.claim"#)
         .bind(challenge).bind(Uuid::new_v4()).bind(profile()).fetch_optional(db).await
 }
 
 pub(super) async fn inputs(db: &mut PgConnection, job: &Job) -> Result<Inputs, sqlx::Error> {
-    sqlx::query_as(r#"SELECT st.archive,r.tree_id,st.runtime_image_ref AS base,st.build_dockerfile AS recipe,
+    sqlx::query_as(
+        r#"SELECT st.archive,r.tree_id,st.runtime_image_ref AS base,st.build_dockerfile AS recipe,
         ch.runtime_profile,s.container_id
         FROM "AdPatchBuilds" b JOIN "AdPatchRevisions" r USING(service_id,revision)
         JOIN "AdPatchZipEligibleServices" e USING(service_id)
         JOIN "AdPatchStarters" st USING(challenge_id)
         JOIN "GameChallenges" ch ON ch.id=e.challenge_id
         JOIN "AdTeamServices" s ON s.id=b.service_id
-        WHERE b.attempt=$1 AND b.claim=$2 AND b.claimed_by=pg_backend_pid() AND b.status='Building'"#)
-        .bind(job.attempt).bind(job.claim).fetch_one(db).await
+        WHERE b.attempt=$1 AND b.claim=$2 AND b.claimed_by=pg_backend_pid() AND b.status='Building'
+          AND b.runtime_generation=st.runtime_generation"#,
+    )
+    .bind(job.attempt)
+    .bind(job.claim)
+    .fetch_one(db)
+    .await
 }
 
 pub(super) async fn phase(
@@ -181,6 +189,7 @@ pub(super) async fn publish(
         JOIN "AdPatchStarters" st ON st.challenge_id=ch.id
         JOIN "AdPatchUnlocks" u ON u.service_id=s.id
         WHERE b.attempt=$1 AND b.claim=$2 AND b.status='Building' AND st.runtime_image_ref=$3
+        AND b.runtime_generation=st.runtime_generation
         AND b.claimed_by=pg_backend_pid() AND st.build_dockerfile IS NOT DISTINCT FROM $4
         AND NOT EXISTS(SELECT 1 FROM "AdPatchBuilds" newer WHERE newer.service_id=b.service_id
             AND newer.queued_at>b.queued_at AND newer.status IN ('Queued','Building','Ready'))

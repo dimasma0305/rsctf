@@ -308,6 +308,15 @@ pub(crate) async fn exercise_queue(pool: &sqlx::PgPool) {
     let mut wrong = candidate();
     wrong.base = format!("sha256:{}", "b".repeat(64));
     assert!(queue::publish(&mut next, &recovered, wrong).await.is_err());
+    sqlx::query(r#"UPDATE "AdPatchStarters" SET runtime_generation=1 WHERE challenge_id=10"#)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert!(queue::publish(&mut next, &recovered, candidate())
+        .await
+        .is_err());
+    assert!(queue::inputs(&mut next, &recovered).await.is_err());
+    let recovered = queue::claim(&mut next, 10).await.unwrap().unwrap();
     queue::phase(&mut next, &recovered, "Verifying")
         .await
         .unwrap();
@@ -341,6 +350,13 @@ pub(crate) async fn exercise_queue(pool: &sqlx::PgPool) {
         .fetch_one(pool)
     };
     assert!(activatable().await.unwrap());
+    // A completed maintenance base transition invalidates an otherwise Ready
+    // candidate even if an older writer has not updated its status yet.
+    sqlx::query(r#"UPDATE "AdPatchStarters" SET runtime_generation=2 WHERE challenge_id=10"#)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert!(!activatable().await.unwrap());
     sqlx::query(r#"UPDATE "AdPatchStarters" SET edit_policy=jsonb_build_object('tree',tree_id,'directory','allowed','protected','{}'::jsonb) WHERE challenge_id=10"#)
         .execute(pool).await.unwrap();
     assert!(!activatable().await.unwrap());
@@ -405,6 +421,39 @@ pub(crate) async fn exercise_queue(pool: &sqlx::PgPool) {
     .await
     .unwrap();
     assert_eq!(status, ("Failed".into(), Some("SourceRejected".into())));
+    // Rebuild saved source on the current generation. Claim inputs must use
+    // the replacement base, and only the new publication may activate.
+    let replacement_base = format!("sha256:{}", "d".repeat(64));
+    sqlx::query(r#"UPDATE "AdPatchStarters" SET runtime_image_ref=$1,runtime_generation=3 WHERE challenge_id=10"#)
+        .bind(&replacement_base).execute(pool).await.unwrap();
+    sqlx::query(r#"INSERT INTO "AdPatchUnlocks" VALUES(20)"#)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query(r#"UPDATE "AdPatchBuilds" SET status='Queued',attempt=$1 WHERE service_id=20 AND revision=2"#)
+        .bind(uuid::Uuid::new_v4()).execute(pool).await.unwrap();
+    let rebuilt = queue::claim(&mut next, 10).await.unwrap().unwrap();
+    assert_eq!(
+        queue::inputs(&mut next, &rebuilt)
+            .await
+            .unwrap()
+            .base
+            .as_deref(),
+        Some(replacement_base.as_str())
+    );
+    let mut current = candidate();
+    current.base = replacement_base;
+    queue::publish(&mut next, &rebuilt, current).await.unwrap();
+    assert!(activatable().await.unwrap());
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            r#"SELECT runtime_generation FROM "AdPatchBuilds" WHERE service_id=20 AND revision=2"#
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap(),
+        3
+    );
     next.close().await.unwrap();
 }
 

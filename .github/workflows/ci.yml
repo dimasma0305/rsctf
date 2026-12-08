@@ -1401,6 +1401,7 @@ jobs:
             orphan_sweep_respects_reclaimable_ad_reset_receipts
             missing_reset_image_preserves_live_endpoint_and_scoring
             player_reset_restores_the_registered_starter_after_an_organizer_rebuild
+            maintenance_replaces_real_docker_services_and_reset_uses_new_base
             query_preserves_fresh_tail_and_filters_services
             native_round_publication_records_each_managed_service_acknowledgement
             registered_edits_keep_separate_private_histories_in_docker

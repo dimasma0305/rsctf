@@ -11,8 +11,13 @@ use uuid::Uuid;
 use crate::utils::error::{AppError, AppResult};
 
 #[cfg(test)]
+mod patch_image_tests;
+pub(crate) mod patch_images;
+#[cfg(test)]
 mod pg_tests;
 mod resume;
+#[cfg(test)]
+mod runtime_tests;
 pub(crate) use resume::execute_resume;
 
 #[derive(Debug, Serialize, FromRow)]
