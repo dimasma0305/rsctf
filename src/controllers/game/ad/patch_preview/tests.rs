@@ -136,6 +136,8 @@ async fn fixture() -> Fixture {
         crate::migrations::m0389_native_patch_builds::UP_SQL,
         crate::migrations::m0390_large_patch_images::UP_SQL,
         crate::migrations::m0390_large_patch_images::UP_SQL,
+        crate::migrations::m0392_ad_patch_runtime_generations::LINEAGE_SQL,
+        crate::migrations::m0392_ad_patch_runtime_generations::LINEAGE_SQL,
     ] {
         sqlx::raw_sql(migration).execute(&db.pool).await.unwrap();
     }

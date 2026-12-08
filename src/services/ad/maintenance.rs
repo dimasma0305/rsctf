@@ -11,6 +11,9 @@ use uuid::Uuid;
 use crate::utils::error::{AppError, AppResult};
 
 #[cfg(test)]
+mod patch_image_tests;
+pub(crate) mod patch_images;
+#[cfg(test)]
 mod pg_tests;
 mod resume;
 pub(crate) use resume::execute_resume;

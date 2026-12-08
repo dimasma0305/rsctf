@@ -45,6 +45,8 @@ struct ResetJobInput {
     candidate_attempt: Option<uuid::Uuid>,
     candidate_runtime_profile: Option<String>,
     candidate_daemon_id: Option<String>,
+    #[serde(default)]
+    patch_runtime_generation: i64,
 }
 
 fn backend_matches(actual: Option<&str>, expected: Option<&str>) -> bool {
@@ -78,7 +80,9 @@ pub(super) async fn owns_unpublished_service(
     sqlx::query_scalar(
         r#"SELECT EXISTS (SELECT 1 FROM "ControlPlaneJobs"
             WHERE kind IN ('AdReset','AdRollback','AdActivate') AND scope_key=$1 AND status IN (0,1)
-              AND game_id=$2 AND challenge_id=$3 AND input @> $4)"#,
+              AND game_id=$2 AND challenge_id=$3 AND input @> $4
+              AND NOT EXISTS(SELECT 1 FROM "AdPatchStarters" st WHERE st.challenge_id=$3
+                  AND st.runtime_generation<>COALESCE((input->>'patchRuntimeGeneration')::bigint,0)))"#,
     )
     .bind(format!("ad-service:{}", service.id))
     .bind(service.game_id)
@@ -167,6 +171,17 @@ pub async fn execute_job(
         })
         .ok_or_else(|| AppError::not_found("Service not found"))?;
     let replacement_checkpointed = input.replacement_backend_id.is_some();
+    if !super::maintenance::patch_images::job_generation_current(
+        st.pg(),
+        service.challenge_id,
+        input.patch_runtime_generation,
+    )
+    .await?
+    {
+        return Err(AppError::conflict(
+            "Maintenance replaced the patch base; request a new reset or rebuild the saved revision before activation",
+        ));
+    }
     let published = input
         .replacement_backend_id
         .as_deref()

@@ -58,6 +58,16 @@ builds an untagged image and publishes the tag after verifying the build receipt
 
 ## Starter access, SSH, and public history
 
+Hosted image replacement during live maintenance is coordinated by
+[patch runtime plans](../../../../src/services/ad/maintenance/patch_images.rs).
+The [generation migration](../../../../src/migrations/m0392_ad_patch_runtime_generations.rs)
+fences candidate activation and queued reset jobs. The
+[maintenance regressions](../../../../src/services/ad/maintenance/patch_image_tests.rs)
+exercise two-service teardown failures, atomic pin publication, retries, retained
+evidence and rejected starter-source changes against real PostgreSQL with an
+injected runtime adapter. Native queue regressions separately verify new-base
+claim inputs and candidate publication without executing BuildKit.
+
 The [starter ZIP editor](../../../../web/src/components/admin/AdPatchStarterInput.tsx)
 sends an explicitly selected source archive to the [hosted challenge endpoint](../../../../src/controllers/edit/ad/patch_starter.rs).
 The editor and [repository manifest](../../../../src/services/git_sync/manifest.rs) set separate

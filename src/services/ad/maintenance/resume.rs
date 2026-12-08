@@ -10,6 +10,8 @@ use crate::utils::error::{AppError, AppResult};
 const OPERATIONAL_FIELDS: &[&str] = &[
     "container_image",
     "build_image_digest",
+    "original_archive_blob_path",
+    "build_context_subdir",
     "ad_checker_image",
     "workload_spec",
     "runtime_profile",
@@ -120,7 +122,7 @@ async fn resume(st: &SharedState, game_id: i32, window_id: Uuid) -> AppResult<Va
     let before = before
         .and_then(|value| value.as_array().cloned())
         .ok_or_else(|| AppError::internal("Maintenance baseline is missing"))?;
-    let after = match stored_after {
+    let mut after = match stored_after {
         Some(value) => value
             .as_array()
             .cloned()
@@ -196,6 +198,47 @@ async fn resume(st: &SharedState, game_id: i32, window_id: Uuid) -> AppResult<Va
             affected
         }
     };
+    // Upgrade an Applying checkpoint written by an older server as well. Once
+    // recorded, the reviewed base/tree/generation must survive every retry.
+    for row in &mut after {
+        if row.get("patchRuntime").is_some() {
+            continue;
+        }
+        let challenge_id = id(row)?;
+        let challenge = load_challenge_locked(connection, game_id, challenge_id).await?;
+        if challenge.challenge_type != ChallengeType::AttackDefense || challenge.ad_self_hosted {
+            continue;
+        }
+        let registered: bool = sqlx::query_scalar(
+            r#"SELECT EXISTS(SELECT 1 FROM "AdPatchStarters" WHERE challenge_id=$1)"#,
+        )
+        .bind(challenge_id)
+        .fetch_one(&mut *connection)
+        .await
+        .map_err(database_error)?;
+        if !registered {
+            continue;
+        }
+        let old = before
+            .iter()
+            .find(|old| old.get("id") == row.get("id"))
+            .ok_or_else(|| AppError::conflict("Registered starter has no maintenance baseline"))?;
+        let image = crate::services::challenge_images::runtime_image(st, &challenge)?;
+        if let Some(plan) =
+            super::patch_images::prepare(connection, challenge_id, old, row, &image).await?
+        {
+            row["patchRuntime"] = serde_json::to_value(plan)
+                .map_err(|error| AppError::internal(error.to_string()))?;
+        }
+    }
+    if state == "Applying" {
+        sqlx::query(r#"UPDATE "CompetitionMaintenanceWindows" SET after_snapshot=$2 WHERE id=$1"#)
+            .bind(window_id)
+            .bind(json!(after))
+            .execute(&mut *connection)
+            .await
+            .map_err(database_error)?;
+    }
     if state == "Editing" {
         sqlx::query(
             r#"UPDATE "CompetitionMaintenanceWindows" SET state = 'Applying',
@@ -265,6 +308,15 @@ async fn resume(st: &SharedState, game_id: i32, window_id: Uuid) -> AppResult<Va
         .map_err(database_error)?;
     for row in &after {
         let challenge_id = id(row)?;
+        if let Some(plan) = row.get("patchRuntime") {
+            let current: Value = sqlx::query_scalar(
+                r#"SELECT rsctf_competition_definition(c) FROM "GameChallenges" c WHERE id=$1 FOR UPDATE"#,
+            ).bind(challenge_id).fetch_one(&mut *connection).await.map_err(database_error)?;
+            super::patch_images::validate_source(row, &current)?;
+            let plan = serde_json::from_value(plan.clone())
+                .map_err(|_| AppError::internal("Invalid patch runtime maintenance plan"))?;
+            super::patch_images::apply(connection, window_id, challenge_id, &plan).await?;
+        }
         sqlx::query(
             r#"UPDATE "GameChallenges" SET is_enabled = $3,
              revision = revision + 1, ad_control_revision = ad_control_revision + 1
