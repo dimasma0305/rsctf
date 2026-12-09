@@ -131,7 +131,7 @@ export function accountAccessFixture() {
   }
 }
 
-export async function serveAccountBuild(buildRoot) {
+export async function serveAccountBuild(buildRoot, handleRequest = () => false) {
   const root = resolve(buildRoot)
   if (!existsSync(resolve(root, 'index.html')))
     throw new Error('Build the web client before running account regressions')
@@ -149,6 +149,7 @@ export async function serveAccountBuild(buildRoot) {
     '.wasm': 'application/wasm'
   }
   const server = http.createServer((req, res) => {
+    if (handleRequest(req, res)) return
     const path = new URL(req.url, 'http://localhost').pathname
     if (
       !['GET', 'HEAD'].includes(req.method) ||

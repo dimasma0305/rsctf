@@ -12,7 +12,24 @@ import { repositoryRoot } from './route-catalog.mjs'
 const baseline = process.argv.includes('--baseline')
 const output = resolve(process.env.RSCTF_CONNECTION_OUTPUT || `${repositoryRoot}/visual-audit-output/connection-tools`)
 mkdirSync(output, { recursive: true })
-const server = await serveAccountBuild(resolve(process.env.RSCTF_CONNECTION_BUILD || `${repositoryRoot}/web/build`))
+let downloadScenario
+const downloadRequests = []
+// Chromium downloads may leave the page's intercepted request pipeline. Serve
+// these tiny credential-free fixtures over real HTTP, including the API gate.
+const server = await serveAccountBuild(resolve(process.env.RSCTF_CONNECTION_BUILD || `${repositoryRoot}/web/build`), (req, res) => {
+  const path = new URL(req.url, 'http://localhost').pathname
+  if (!path.toLowerCase().endsWith('/vpn/config')) return false
+  downloadRequests.push(path)
+  const allowed = path === '/api/game/901/vpn/config'
+    ? downloadScenario.proof
+    : path === '/api/Game/901/Ad/Vpn/Config' && ['AttackDefense', 'KingOfTheHill'].includes(downloadScenario.type)
+  res.writeHead(allowed ? 200 : 400, allowed ? {
+    'Content-Type': 'text/plain',
+    'Content-Disposition': 'attachment; filename=rsctf-event-901.conf',
+  } : { 'Content-Type': 'application/json' })
+  res.end(allowed ? '# Download routing fixture only; no VPN credentials\n' : '{"title":"This event does not require VPN access"}')
+  return true
+})
 const browser = await chromium.launch({ executablePath: resolveChromium(), args: ['--no-sandbox'] })
 const report = []
 try {
@@ -23,6 +40,8 @@ try {
       { name: 'ordinary', type: 'StaticAttachment', proof: false, notice: false },
       { name: 'proof-required', type: 'StaticAttachment', proof: true, notice: true },
     ]) {
+      downloadScenario = scenario
+      downloadRequests.length = 0
       const page = await browser.newPage({ viewport: { width, height: width === 320 ? 568 : 844 }, reducedMotion: 'reduce' })
       const data = createCompetitionFixture(), errors = [], requests = []
       page.on('pageerror', error => errors.push(error.message))
@@ -47,6 +66,7 @@ try {
         if (url.origin !== server.origin) return route.abort()
         if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/hub')) return route.continue()
         requests.push(url.pathname.toLowerCase())
+        if (url.pathname.toLowerCase().endsWith('/vpn/config')) return route.continue()
         let result = data.fixture(url.href, request.method())
         if (result.status === 404) result = fallback(url.pathname + url.search, request.method(), 'User')
         return route.fulfill({ status: result.status || 200, json: result.body })
@@ -68,9 +88,16 @@ try {
       if (scenario.notice && !baseline) {
         await expect(notice).toBeVisible()
         await expect(panel.getByText(/A&D Toolkit/)).toBeVisible()
-        await expect(download).toHaveAttribute('href', '/api/game/901/vpn/config')
+        const expectedPath = scenario.proof ? '/api/game/901/vpn/config' : '/api/Game/901/Ad/Vpn/Config'
+        await expect(download).toHaveAttribute('href', expectedPath)
         await download.focus()
         await expect(download).toBeFocused()
+        const downloaded = page.waitForEvent('download')
+        await download.click()
+        const file = await downloaded
+        assert.equal(file.suggestedFilename(), 'rsctf-event-901.conf')
+        assert.equal(await file.failure(), null)
+        assert.equal(readFileSync(await file.path(), 'utf8'), '# Download routing fixture only; no VPN credentials\n')
       } else if (!scenario.notice) {
         await expect(notice).toHaveCount(0)
         await expect(download).toHaveCount(0)
@@ -88,7 +115,8 @@ try {
       assert.deepEqual(errors, [])
       assert.equal(requests.filter(path => path === '/api/game/901').length, 1, 'manager reuses the shared game read')
       assert.equal(requests.filter(path => path === '/api/game/901/ad/state').length, stateReadsBeforeOpen, 'manager adds no service-state reads')
-      assert.ok(!requests.some(path => /\/vpn\/config|\/ad\/targets/.test(path)), 'guidance reads no credentials or additional targets')
+      assert.equal(downloadRequests.length, scenario.notice && !baseline ? 1 : 0, 'profile is fetched only after an explicit click')
+      assert.ok(!requests.some(path => /\/ad\/targets/.test(path)), 'guidance adds no target reads')
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no page overflow')
       report.push({ width, scenario: scenario.name, vpnAccessRequired: scenario.proof,
         noticeVisible: await notice.isVisible(), axe: violations, gameReads: 1 })
