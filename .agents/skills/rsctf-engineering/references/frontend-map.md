@@ -5,6 +5,11 @@ Start with the feature row in [application-map.md](application-map.md). Read
 
 ## Routes and composition
 
+Connection tools uses [EventConnections.ts](../../../../web/src/utils/EventConnections.ts)
+and the existing participant-visible game challenge catalog to identify A&D/KotH
+target networking independently of the API tunnel-proof setting. Both navigation
+entry points share [WsrxManager.tsx](../../../../web/src/components/WsrxManager.tsx).
+
 The A&D Toolkit's example request/response live in
 [AdSubmissionExamples.ts](../../../../web/src/utils/AdSubmissionExamples.ts), with
 shared JSON checked against the Rust flag grammar. Event SSH guidance uses

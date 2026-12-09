@@ -25,7 +25,8 @@ try {
     page.on('pageerror', error => { errors.push(error.message); console.error('Page error:', error.message) })
     data.game.title = 'Tryhard CTF A&D Finals — local fixture'
     data.game.allowUserSubmissions = false
-    data.game.vpnAccessRequired = true
+    data.game.vpnAccessRequired = false
+    data.game.challenges = Object.groupBy(data.challenges, challenge => challenge.category)
     data.responses['/api/config'].portMapping = 'PlatformProxy'
     data.responses['/api/game/901/scoreboard/combined'] = {
       items: [], divisions: [], generatedAt: Date.now(), isFrozenView: false, freeze: null, fullySettled: false,

@@ -9,6 +9,7 @@ import { useLocation } from 'react-router'
 import { DefaultWsrxOptions, useWsrx } from '@Components/WsrxProvider'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { useGame } from '@Hooks/useGame'
+import { eventRequiresWireGuard } from '@Utils/EventConnections'
 import misc from '@Styles/Misc.module.css'
 
 /**
@@ -35,7 +36,7 @@ export const WsrxManager: FC = () => {
 
   return (
     <Stack gap="xs">
-      {game?.vpnAccessRequired && (
+      {eventRequiresWireGuard(game) && (
         <StatusAlert tone="info">
           <Text size="sm">
             {t(
