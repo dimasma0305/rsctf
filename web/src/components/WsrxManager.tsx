@@ -5,7 +5,10 @@ import { Icon } from '@mdi/react'
 import { WsrxState } from '@xdsec/wsrx'
 import { FC, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation } from 'react-router'
 import { DefaultWsrxOptions, useWsrx } from '@Components/WsrxProvider'
+import { StatusAlert } from '@Components/ui/StatusAlert'
+import { useGame } from '@Hooks/useGame'
 import misc from '@Styles/Misc.module.css'
 
 /**
@@ -16,6 +19,9 @@ import misc from '@Styles/Misc.module.css'
 export const WsrxManager: FC = () => {
   const { wsrxState, wsrxOptions, doWsrxConnect, applyWsrxOptions } = useWsrx()
   const { t } = useTranslation()
+  const { pathname } = useLocation()
+  const gameId = Number(/^\/games\/(\d+)(?:\/|$)/.exec(pathname)?.[1] ?? 0)
+  const { game } = useGame(gameId)
 
   const [showConfig, setShowConfig] = useState(false)
   const [option, setOption] = useState(wsrxOptions)
@@ -29,6 +35,19 @@ export const WsrxManager: FC = () => {
 
   return (
     <Stack gap="xs">
+      {game?.vpnAccessRequired && (
+        <StatusAlert tone="info">
+          <Text size="sm">
+            {t(
+              'wsrx.event_vpn',
+              'This event requires WireGuard. For A&D, open A&D Toolkit → VPN config. WSRX does not replace the event VPN.'
+            )}
+          </Text>
+          <Anchor href={`/api/game/${gameId}/vpn/config`} download>
+            {t('game.button.ad.download_vpn', 'Download .conf')}
+          </Anchor>
+        </StatusAlert>
+      )}
       <Group wrap="nowrap" justify="space-between" gap={2}>
         <Stack flex={1} gap={0}>
           <Text size="sm" fw="bold" c={wsrxState === WsrxState.Usable ? 'green' : 'orange'} lineClamp={1} truncate>

@@ -8,7 +8,6 @@ import {
   Divider,
   Group,
   List,
-  Modal,
   ModalProps,
   ScrollArea,
   Stack,
@@ -40,8 +39,10 @@ import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
 import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AccessibleModal as Modal } from '@Components/AccessibleModal'
 import { AdTokenOwner, AdTokenSection, AdVpnSection, AdTokenRevealModal } from '@Components/AdToolkitSections'
 import { StatusAlert } from '@Components/ui/StatusAlert'
+import { adSubmitCurl, adUnknownFlagsResponse } from '@Utils/AdSubmissionExamples'
 import { eventChallengeHash } from '@Utils/ChallengeLinks'
 import {
   claimPlayerCredentialOperation,
@@ -66,6 +67,7 @@ interface AdToolkitModalProps extends ModalProps {
   gameId: number
   tokenOwner: AdTokenOwner
   patchChallenges?: { id: number; title: string }[]
+  sshEnabled?: boolean
 }
 
 /**
@@ -75,7 +77,13 @@ interface AdToolkitModalProps extends ModalProps {
  * from "Player Guide" because half the content is interactive rather than
  * read-only.
  */
-export const AdGuideModal: FC<AdToolkitModalProps> = ({ gameId, tokenOwner, patchChallenges = [], ...modalProps }) => {
+export const AdGuideModal: FC<AdToolkitModalProps> = ({
+  gameId,
+  tokenOwner,
+  patchChallenges = [],
+  sshEnabled,
+  ...modalProps
+}) => {
   const { t } = useTranslation()
   const { scope } = useViewerIdentity()
   const activeSshViewerScope = useRef(scope)
@@ -94,7 +102,7 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({ gameId, tokenOwner, patc
   const { data: sshKey, mutate: mutateSshKey } = api.game.useAdGameGetSshKey(
     gameId,
     OnceSWRConfig,
-    Boolean(modalProps.opened && gameId > 0)
+    Boolean(modalProps.opened && gameId > 0 && sshEnabled)
   )
 
   const [sshTab, setSshTab] = useState<string>('paste')
@@ -273,24 +281,8 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({ gameId, tokenOwner, patc
   // token in.
   const exampleBearer = freshToken ?? storedToken ?? '<your-token>'
 
-  const curlExample = [
-    `curl -X POST ${apiUrl}/Submit \\`,
-    `  -H "Authorization: Bearer ${exampleBearer}" \\`,
-    `  -H "Content-Type: application/json" \\`,
-    `  -d '{"flags":["flag{captured_from_team_b}","flag{another}"]}'`,
-  ].join('\n')
-
-  const responseExample = `{
-  "acceptedCount": 1,
-  "results": [
-    { "flag": "flag{captured_from_team_b}",
-      "status": "accepted",
-      "flagPlantedAtRound": 7 },
-    { "flag": "flag{another}",
-      "status": "wrong",
-      "message": "flag not recognized" }
-  ]
-}`
+  const curlExample = adSubmitCurl(apiUrl, exampleBearer)
+  const responseExample = JSON.stringify(adUnknownFlagsResponse, null, 2)
 
   const targetsCurlExample = [`curl -sS ${apiUrl}/Targets \\`, `  -H "Authorization: Bearer ${exampleBearer}"`].join(
     '\n'
@@ -330,6 +322,8 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({ gameId, tokenOwner, patc
           </Group>
         }
         {...modalProps}
+        trapFocus={!tokenModalOpen && !privKeyModalOpen}
+        closeOnEscape={!tokenModalOpen && !privKeyModalOpen}
       >
         <ScrollArea h="70vh" scrollbarSize={6}>
           <Stack gap="md" pr="sm">
@@ -393,161 +387,175 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({ gameId, tokenOwner, patc
               />
 
               {/* SSH */}
-              <Accordion.Item value="ssh">
-                <Accordion.Control icon={<Icon path={mdiConsole} size={1} color="var(--mantine-color-grape-6)" />}>
-                  <Text fw={600}>{t('game.content.ad.guide.ssh.title', 'Shell access (SSH)')}</Text>
-                </Accordion.Control>
-                <Accordion.Panel>
-                  <Stack gap="sm">
-                    <Text size="sm">
-                      {t(
-                        'game.content.ad.guide.ssh.intro',
-                        "Use your registered SSH key and the challenge ID to open your team's shell. If the challenge requires flag proof, submit a valid flag for that challenge in the flag submission form. SSH access lasts while the accepted flag is current. Hosted ZIP challenges use the patch controls."
-                      )}
-                    </Text>
-
-                    <Group justify="space-between" wrap="wrap" gap="xs">
-                      <Group gap="xs">
-                        <Text size="sm" fw={600}>
-                          {t('game.content.ad.guide.ssh.current', 'Your registered key')}:
-                        </Text>
-                        {sshKey?.exists ? (
-                          <Group gap={4}>
-                            <Text size="sm" className={misc.ffmono}>
-                              {sshKey.fingerprint}
-                            </Text>
-                            <Text size="xs" c="dimmed">
-                              ({sshKey.algorithm}
-                              {sshKey.platformGenerated &&
-                                t('game.content.ad.guide.ssh.generated_tag', ', platform-generated')}
-                              )
-                            </Text>
-                          </Group>
-                        ) : (
-                          <Text size="sm" c="dimmed">
-                            {t('game.content.ad.guide.ssh.no_key', 'No key yet')}
-                          </Text>
+              {sshEnabled ? (
+                <Accordion.Item value="ssh">
+                  <Accordion.Control icon={<Icon path={mdiConsole} size={1} color="var(--mantine-color-grape-6)" />}>
+                    <Text fw={600}>{t('game.content.ad.guide.ssh.title', 'Shell access (SSH)')}</Text>
+                  </Accordion.Control>
+                  <Accordion.Panel>
+                    <Stack gap="sm">
+                      <Text size="sm">
+                        {t(
+                          'game.content.ad.guide.ssh.intro',
+                          "Use your registered SSH key and the challenge ID to open your team's shell. If the challenge requires flag proof, submit a valid flag for that challenge in the flag submission form. SSH access lasts while the accepted flag is current. Hosted ZIP challenges use the patch controls."
                         )}
-                      </Group>
-                      {sshKey?.exists && (
-                        <Button
-                          size="xs"
-                          variant="default"
-                          color="red"
-                          leftSection={<Icon path={mdiDelete} size={0.7} />}
-                          loading={sshBusy}
-                          onClick={onRevokeSshKey}
-                        >
-                          {t('game.button.ad.ssh.revoke', 'Revoke')}
-                        </Button>
-                      )}
-                    </Group>
-                    {sshKey?.exists && sshKey.lastUsedAt && (
-                      <Text size="xs" c="dimmed">
-                        {t('game.content.ad.last_used', 'Last used')}: {dayjs(sshKey.lastUsedAt).fromNow()}
                       </Text>
-                    )}
 
-                    <Divider />
-
-                    <Tabs value={sshTab} onChange={(v) => v && setSshTab(v)}>
-                      <Tabs.List>
-                        <Tabs.Tab value="paste" leftSection={<Icon path={mdiKeyOutline} size={0.8} />}>
-                          {t('game.content.ad.guide.ssh.tab_paste', 'Paste public key')}
-                        </Tabs.Tab>
-                        <Tabs.Tab value="generate" leftSection={<Icon path={mdiKeyChain} size={0.8} />}>
-                          {t('game.content.ad.guide.ssh.tab_generate', 'Generate keypair')}
-                        </Tabs.Tab>
-                      </Tabs.List>
-
-                      <Tabs.Panel value="paste" pt="sm">
-                        <Stack gap="xs">
-                          <Text size="xs" c="dimmed">
-                            {t(
-                              'game.content.ad.guide.ssh.paste_hint',
-                              'Run `cat ~/.ssh/id_ed25519.pub` (or id_rsa.pub) locally and paste the single line below. The private half never leaves your machine.'
-                            )}
+                      <Group justify="space-between" wrap="wrap" gap="xs">
+                        <Group gap="xs">
+                          <Text size="sm" fw={600}>
+                            {t('game.content.ad.guide.ssh.current', 'Your registered key')}:
                           </Text>
-                          <Textarea
-                            label={t('game.content.ad.guide.ssh.public_key_label', 'SSH public key')}
-                            value={pastedPubkey}
-                            onChange={(e) => setPastedPubkey(e.currentTarget.value)}
-                            placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5... your-comment"
-                            minRows={2}
-                            maxRows={4}
-                            autosize
-                            styles={{ input: { fontFamily: 'monospace', fontSize: '0.75rem' } }}
-                          />
-                          <Group justify="flex-end">
-                            <Button
-                              size="xs"
-                              leftSection={<Icon path={mdiUpload} size={0.8} />}
-                              loading={sshBusy}
-                              disabled={!pastedPubkey.trim()}
-                              onClick={onUploadSshKey}
-                            >
-                              {sshKey?.exists
-                                ? t('game.button.ad.ssh.replace', 'Replace')
-                                : t('game.button.ad.ssh.upload', 'Upload')}
-                            </Button>
-                          </Group>
-                        </Stack>
-                      </Tabs.Panel>
-
-                      <Tabs.Panel value="generate" pt="sm">
-                        <Stack gap="xs">
-                          <Text size="xs" c="dimmed">
-                            {t(
-                              'game.content.ad.guide.ssh.generate_hint',
-                              "Less secure (the private key crosses the network once). Useful if you don't have ssh-keygen locally, e.g. on Windows without WSL. Downloads a .key file you save and pass to ssh -i."
-                            )}
-                          </Text>
-                          <Group justify="flex-end">
-                            <Button
-                              size="xs"
-                              color="grape"
-                              leftSection={<Icon path={mdiKeyChain} size={0.8} />}
-                              loading={sshBusy}
-                              onClick={onGenerateSshKey}
-                            >
-                              {t('game.button.ad.ssh.generate', 'Generate ed25519 keypair')}
-                            </Button>
-                          </Group>
-                        </Stack>
-                      </Tabs.Panel>
-                    </Tabs>
-
-                    <Divider />
-
-                    <Text size="sm" fw={600}>
-                      {t('game.content.ad.guide.ssh.connect', 'Connect')}
-                    </Text>
-                    <Code block tabIndex={0} className={misc.ffmono} style={{ fontSize: '0.75rem' }}>
-                      {sshExample}
-                    </Code>
-                    <Group justify="flex-end">
-                      <CopyButton value={sshExample}>
-                        {({ copied, copy }) => (
+                          {sshKey?.exists ? (
+                            <Group gap={4}>
+                              <Text size="sm" className={misc.ffmono}>
+                                {sshKey.fingerprint}
+                              </Text>
+                              <Text size="xs" c="dimmed">
+                                ({sshKey.algorithm}
+                                {sshKey.platformGenerated &&
+                                  t('game.content.ad.guide.ssh.generated_tag', ', platform-generated')}
+                                )
+                              </Text>
+                            </Group>
+                          ) : (
+                            <Text size="sm" c="dimmed">
+                              {t('game.content.ad.guide.ssh.no_key', 'No key yet')}
+                            </Text>
+                          )}
+                        </Group>
+                        {sshKey?.exists && (
                           <Button
                             size="xs"
-                            variant="subtle"
-                            leftSection={<Icon path={mdiContentCopy} size={0.7} />}
-                            onClick={copy}
+                            variant="default"
+                            color="red"
+                            leftSection={<Icon path={mdiDelete} size={0.7} />}
+                            loading={sshBusy}
+                            onClick={onRevokeSshKey}
                           >
-                            {copied ? t('game.tooltip.copy.copied', 'Copied') : t('common.button.copy', 'Copy')}
+                            {t('game.button.ad.ssh.revoke', 'Revoke')}
                           </Button>
                         )}
-                      </CopyButton>
-                    </Group>
-                    <Text size="xs" c="dimmed">
-                      {t(
-                        'game.content.ad.guide.ssh.connect_hint',
-                        'Replace <challenge-id> with the numeric id from the challenge card (visible in the URL and the "SSH access" hint inside each challenge). The username doubles as the target selector — `ssh 76@host` lands in your team\'s container for challenge 76.'
+                      </Group>
+                      {sshKey?.exists && sshKey.lastUsedAt && (
+                        <Text size="xs" c="dimmed">
+                          {t('game.content.ad.last_used', 'Last used')}: {dayjs(sshKey.lastUsedAt).fromNow()}
+                        </Text>
                       )}
-                    </Text>
-                  </Stack>
-                </Accordion.Panel>
-              </Accordion.Item>
+
+                      <Divider />
+
+                      <Tabs value={sshTab} onChange={(v) => v && setSshTab(v)}>
+                        <Tabs.List>
+                          <Tabs.Tab value="paste" leftSection={<Icon path={mdiKeyOutline} size={0.8} />}>
+                            {t('game.content.ad.guide.ssh.tab_paste', 'Paste public key')}
+                          </Tabs.Tab>
+                          <Tabs.Tab value="generate" leftSection={<Icon path={mdiKeyChain} size={0.8} />}>
+                            {t('game.content.ad.guide.ssh.tab_generate', 'Generate keypair')}
+                          </Tabs.Tab>
+                        </Tabs.List>
+
+                        <Tabs.Panel value="paste" pt="sm">
+                          <Stack gap="xs">
+                            <Text size="xs" c="dimmed">
+                              {t(
+                                'game.content.ad.guide.ssh.paste_hint',
+                                'Run `cat ~/.ssh/id_ed25519.pub` (or id_rsa.pub) locally and paste the single line below. The private half never leaves your machine.'
+                              )}
+                            </Text>
+                            <Textarea
+                              label={t('game.content.ad.guide.ssh.public_key_label', 'SSH public key')}
+                              value={pastedPubkey}
+                              onChange={(e) => setPastedPubkey(e.currentTarget.value)}
+                              placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5... your-comment"
+                              minRows={2}
+                              maxRows={4}
+                              autosize
+                              styles={{ input: { fontFamily: 'monospace', fontSize: '0.75rem' } }}
+                            />
+                            <Group justify="flex-end">
+                              <Button
+                                size="xs"
+                                leftSection={<Icon path={mdiUpload} size={0.8} />}
+                                loading={sshBusy}
+                                disabled={!pastedPubkey.trim()}
+                                onClick={onUploadSshKey}
+                              >
+                                {sshKey?.exists
+                                  ? t('game.button.ad.ssh.replace', 'Replace')
+                                  : t('game.button.ad.ssh.upload', 'Upload')}
+                              </Button>
+                            </Group>
+                          </Stack>
+                        </Tabs.Panel>
+
+                        <Tabs.Panel value="generate" pt="sm">
+                          <Stack gap="xs">
+                            <Text size="xs" c="dimmed">
+                              {t(
+                                'game.content.ad.guide.ssh.generate_hint',
+                                "Less secure (the private key crosses the network once). Useful if you don't have ssh-keygen locally, e.g. on Windows without WSL. Downloads a .key file you save and pass to ssh -i."
+                              )}
+                            </Text>
+                            <Group justify="flex-end">
+                              <Button
+                                size="xs"
+                                color="grape"
+                                leftSection={<Icon path={mdiKeyChain} size={0.8} />}
+                                loading={sshBusy}
+                                onClick={onGenerateSshKey}
+                              >
+                                {t('game.button.ad.ssh.generate', 'Generate ed25519 keypair')}
+                              </Button>
+                            </Group>
+                          </Stack>
+                        </Tabs.Panel>
+                      </Tabs>
+
+                      <Divider />
+
+                      <Text size="sm" fw={600}>
+                        {t('game.content.ad.guide.ssh.connect', 'Connect')}
+                      </Text>
+                      <Code block tabIndex={0} className={misc.ffmono} style={{ fontSize: '0.75rem' }}>
+                        {sshExample}
+                      </Code>
+                      <Group justify="flex-end">
+                        <CopyButton value={sshExample}>
+                          {({ copied, copy }) => (
+                            <Button
+                              size="xs"
+                              variant="subtle"
+                              leftSection={<Icon path={mdiContentCopy} size={0.7} />}
+                              onClick={copy}
+                            >
+                              {copied ? t('game.tooltip.copy.copied', 'Copied') : t('common.button.copy', 'Copy')}
+                            </Button>
+                          )}
+                        </CopyButton>
+                      </Group>
+                      <Text size="xs" c="dimmed">
+                        {t(
+                          'game.content.ad.guide.ssh.connect_hint',
+                          'Replace <challenge-id> with the numeric id from the challenge card (visible in the URL and the "SSH access" hint inside each challenge). The username doubles as the target selector — `ssh 76@host` lands in your team\'s container for challenge 76.'
+                        )}
+                      </Text>
+                    </Stack>
+                  </Accordion.Panel>
+                </Accordion.Item>
+              ) : (
+                <StatusAlert tone="info">
+                  {sshEnabled === false
+                    ? t(
+                        'game.content.ad.guide.zip_only',
+                        'This event uses ZIP patches only. Open your challenge, unlock ZIP patching, then upload a patch. Participant SSH access is disabled.'
+                      )
+                    : t(
+                        'game.content.ad.guide.patch_access_loading',
+                        'Checking event patch access. Reopen the Toolkit if this message persists.'
+                      )}
+                </StatusAlert>
+              )}
 
               {/* ROUNDS */}
               <Accordion.Item value="rounds">
@@ -721,6 +729,18 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({ gameId, tokenOwner, patc
                     <Text size="sm" fw={600}>
                       {t('game.content.ad.guide.submit.request', 'Submit request')}
                     </Text>
+                    <Text size="sm">
+                      {t(
+                        'game.content.ad.guide.submit.grammar',
+                        'A&D flags are exactly flag{ followed by 32 ASCII characters from A–Z, a–z, 0–9, underscore (_) or hyphen (-), then }. No spaces or extra characters.'
+                      )}
+                    </Text>
+                    <Text size="sm" c="dimmed">
+                      {t(
+                        'game.content.ad.guide.submit.fake_examples',
+                        'These examples are fake but correctly formatted. Unknown flags return HTTP 200 with acceptedCount 0, status wrong, and no explanatory message. Replace them with captured flags to submit real evidence.'
+                      )}
+                    </Text>
                     <Code block className={misc.ffmono} style={{ fontSize: '0.75rem' }}>
                       {curlExample}
                     </Code>
@@ -796,10 +816,15 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({ gameId, tokenOwner, patc
                       )}
                     </List.Item>
                     <List.Item>
-                      {t(
-                        'game.content.ad.guide.container.patch',
-                        'Keep a copy of your SSH patches outside the container. Replacing the container discards edits in its writable layer. On local Docker, compatible team data volumes keep their current contents.'
-                      )}
+                      {sshEnabled
+                        ? t(
+                            'game.content.ad.guide.container.patch',
+                            'Keep a copy of your SSH patches outside the container. Replacing the container discards edits in its writable layer. On local Docker, compatible team data volumes keep their current contents.'
+                          )
+                        : t(
+                            'game.content.ad.guide.container.zip_patch',
+                            'Keep a local copy of your patch ZIP. Saving and building a revision leaves your live service unchanged until you deploy it.'
+                          )}
                     </List.Item>
                     <List.Item>
                       {t(

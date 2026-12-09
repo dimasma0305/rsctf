@@ -325,6 +325,12 @@ submit it in **A&D Toolkit → Patch your service**. One teammate unlocks ZIP
 upload, build, and deployment for the whole team on that challenge. This
 submission awards zero points. SSH is disabled for those challenges.
 
+Select **Choose patch ZIP**, compare the files, then **Save private revision**.
+The saved revision's build status appears immediately, including elapsed time
+when available and recovery guidance if it fails. Saving and building leave
+your running service unchanged. Choose **Deploy revision** when the verified
+image is ready and you want to run it.
+
 Keep a backup and a repeatable patch script outside the running container.
 A hosted reset replaces the container's writable layer. On local Docker,
 the replacement keeps the current contents of compatible team data volumes.
@@ -399,8 +405,14 @@ AD_TOKEN='replace-with-team-token'
 curl -X POST 'https://ctf.example/api/Game/GAME_ID/Ad/Submit' \
   -H "Authorization: Bearer ${AD_TOKEN}" \
   -H 'Content-Type: application/json' \
-  -d '{"flags":["flag{captured_from_team_b}","flag{another_capture}"]}'
+  -d '{"flags":["flag{FAKE_EXAMPLE_ONE________________}","flag{FAKE_EXAMPLE_TWO________________}"]}'
 ```
+
+Flags must match `flag{[A-Za-z0-9_-]{32}}`: exactly 32 ASCII letters, digits,
+underscores or hyphens inside `flag{…}`, with no spaces. The examples above are
+fake but correctly formatted. Unknown flags return HTTP 200 with
+`acceptedCount: 0`, `status: "wrong"`, `flagPlantedAtRound: null` and
+`message: null`; replace the examples with captured flags.
 
 The endpoint accepts 1 to 100 flags per request. Each result reports one of the
 following states:

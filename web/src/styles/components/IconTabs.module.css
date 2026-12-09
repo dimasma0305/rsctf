@@ -72,6 +72,14 @@
   justify-content: var(--group-justify, flex-end);
 }
 
+.root[data-wrap='wrap'] .panes {
+  width: 100%;
+}
+
+.root[data-wrap='wrap'] .scroller {
+  overflow: visible;
+}
+
 .default {
   display: block;
   min-width: max-content;

@@ -130,7 +130,21 @@ export function AdPatchBuildAction({
         {t('game.ad.patch.reload_build', 'Reload build status')}
       </Button>
     )
-  if (!data || (!data.available && !data.status)) return null
+  if (!data)
+    return (
+      <Text size="sm" role="status">
+        {t('game.ad.patch.loading_build', 'Loading build status…')}
+      </Text>
+    )
+  if (!data.available && !data.status)
+    return (
+      <Text size="sm" role="status">
+        {t(
+          'game.ad.patch.build_unavailable',
+          'Build status is unavailable. Ask an organizer to check the challenge builder.'
+        )}
+      </Text>
+    )
   const message = {
     Queued: t('game.ad.patch.queued', 'Build queued'),
     Building:
@@ -210,8 +224,22 @@ export function AdPatchBuildAction({
             : message[data.status]}
         </Text>
       )}
-      {data.status === 'Failed' && data.failureCode && Object.hasOwn(failureMessages, data.failureCode) && (
-        <Text size="sm">{failureMessages[data.failureCode]}</Text>
+      {data.elapsedMs != null && Number.isFinite(data.elapsedMs) && (
+        <Text size="xs" c="dimmed">
+          {t('game.ad.patch.elapsed', 'Elapsed: {{seconds}} s', {
+            seconds: Math.max(0, Math.floor(data.elapsedMs / 1000)),
+          })}
+        </Text>
+      )}
+      {data.status === 'Failed' && (
+        <Text size="sm">
+          {data.failureCode && Object.hasOwn(failureMessages, data.failureCode)
+            ? failureMessages[data.failureCode]
+            : t(
+                'game.ad.patch.failure.unknown',
+                'Retry the build. If it fails again, ask an organizer to check the builder.'
+              )}
+        </Text>
       )}
       {data.status === 'Ready' && !data.active && !data.canActivate && (
         <Button size="xs" variant="subtle" loading={isValidating} onClick={() => void mutate().catch(() => {})}>

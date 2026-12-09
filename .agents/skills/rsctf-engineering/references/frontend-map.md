@@ -5,6 +5,14 @@ Start with the feature row in [application-map.md](application-map.md). Read
 
 ## Routes and composition
 
+The A&D Toolkit's example request/response live in
+[AdSubmissionExamples.ts](../../../../web/src/utils/AdSubmissionExamples.ts), with
+shared JSON checked against the Rust flag grammar. Event SSH guidance uses
+[AdToolkitAccess.ts](../../../../web/src/utils/AdToolkitAccess.ts) and the existing
+route-owned state. [AdPatchHistory](../../../../web/src/components/competition/AdPatchHistory.tsx)
+owns the immediately visible saved-revision build status; expanded history
+reuses that status owner instead of adding another poller for the same revision.
+
 The [first-game guide](../../../../web/src/pages/admin/games/%5Bid%5D/Setup.tsx)
 connects simple challenge creation, saved-answer testing, readiness and sharing.
 [SampleGameButton](../../../../web/src/components/admin/SampleGameButton.tsx)

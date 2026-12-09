@@ -26,7 +26,9 @@ try {
     data.responses['/api/game/901/ad/token'] = { exists: false, canManage: false, revision: 1 }
     data.responses['/api/game/901/ad/state'] = {
       currentRound: 7, startRound: 1, epochTicks: 8, roundEndsAt: Date.now() + 60000,
-      flagsReady: true, flagDeliveryFailures: 0, scoringPaused: false, services: [],
+      flagsReady: true, flagDeliveryFailures: 0, scoringPaused: false,
+      services: [{ challengeId: data.responses['/api/game/901/details'].challenges.Web[0].id,
+        adTeamServiceId: 91, selfHosted: false, zipPatchEnabled: false }],
     }
     let key = { exists: false, revision: 7, algorithm: 'ssh-ed25519', fingerprint: '', platformGenerated: false }
     await page.addInitScript(userId => {

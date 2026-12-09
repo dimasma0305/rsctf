@@ -145,6 +145,10 @@ const ACCEPTED_ATTACK_SQL: &str = r#"
        AND candidate.flag_id = inserted.flag_id
 "#;
 
+#[cfg(test)]
+#[path = "submit_toolkit_tests.rs"]
+mod toolkit_tests;
+
 /// Body for `POST /api/Game/{id}/Ad/Submit` (`AdBatchSubmitModel`).
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]

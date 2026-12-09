@@ -32,6 +32,18 @@ in the release gate. CI coverage discovers and runs this ignored database test.
 
 ## Discover the smallest meaningful check
 
+Participant Toolkit examples and mobile navigation are covered by
+[participant-playtest.mjs](../../../../tests/visual/participant-playtest.mjs).
+It runs fixture-only Chromium checks at 320, 390 and 1440 px, including token
+dialog Axe/focus, copied flag grammar, ZIP-only guidance, WireGuard connection
+tools and mobile arena controls. `--baseline` captures the same fixture without
+candidate assertions; `RSCTF_PARTICIPANT_BUILD` selects a saved build and
+`RSCTF_PARTICIPANT_OUTPUT` selects its evidence directory.
+The `ad-patch-starter.spec.mjs` browser tests cover visible save-to-ready and
+save-to-failure progress without opening revision history. The focused Rust
+`toolkit_example_body_passes_backend_flag_grammar_and_unknown_response_contract`
+test validates the shared example JSON against the real backend grammar.
+
 The [BYOC Compose regression](../../../../scripts/test-byoc-source-compose.py)
 installs the generated bundle with the example repository's self-hosted service
 and the current agent. The [live tunnel test](../../../../src/controllers/game/ad/byoc_live_source_tests.rs)

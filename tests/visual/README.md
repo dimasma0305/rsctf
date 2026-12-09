@@ -1,5 +1,20 @@
 # Full-page visual audit
 
+## Participant Toolkit and patch feedback
+
+After building, run `scripts/bounded-frontend.sh exec node ../tests/visual/participant-playtest.mjs`.
+This isolated fixture checks event navigation at 320, 390 and 1440 px, mobile
+arena controls, token-dialog keyboard focus/Axe, copied submission JSON, and
+ZIP-only/WireGuard guidance. It makes no production requests.
+Screenshots and the report are written to `visual-audit-output/participant-playtest/after`.
+Use `--baseline` with `RSCTF_PARTICIPANT_BUILD` pointing to an unchanged build
+and `RSCTF_PARTICIPANT_OUTPUT` to capture comparable before screenshots.
+
+`scripts/bounded-frontend.sh exec playwright test ad-patch-starter.spec.mjs`
+covers immediately visible queued, building, verifying, ready and failed builds
+after saving, plus failure recovery when history refresh fails. These browser
+fixtures validate UI behavior, not a real worker or deployment.
+
 ## Navigation layout shifts
 
 Run `scripts/bounded-frontend.sh exec node ../tests/visual/navigation-layout.mjs`

@@ -64,8 +64,18 @@ test('failure messages are fixed public explanations, never arbitrary server out
   for (const failureCode of ['private source at /root/secret', '__proto__', 'toString']) {
     const html = await render({ status: 'Failed', failureCode })
     assert.match(html, /Build failed/)
+    assert.match(html, /Retry the build/)
     assert.ok(!html.includes(failureCode))
   }
+})
+
+test('build status displays bounded elapsed time and an explicit unavailable state', async () => {
+  assert.match(await render({ elapsedMs: 158801 }), /Elapsed: 158 s/)
+  assert.match(await render({ elapsedMs: -10 }), /Elapsed: 0 s/)
+  for (const elapsedMs of [undefined, null, NaN, Infinity]) {
+    assert.doesNotMatch(await render({ elapsedMs }), /Elapsed:/)
+  }
+  assert.match(await render({ available: false, status: null }), /Ask an organizer/)
 })
 
 test('image size and resource failures give distinct recovery guidance', async () => {

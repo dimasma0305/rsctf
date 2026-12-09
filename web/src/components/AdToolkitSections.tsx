@@ -1,10 +1,11 @@
-import { Accordion, ActionIcon, Box, Button, Code, CopyButton, Group, Modal, Stack, Text, Tooltip } from '@mantine/core'
+import { Accordion, ActionIcon, Box, Button, Code, CopyButton, Group, Stack, Text, Tooltip } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import { mdiCheck, mdiContentCopy, mdiDownload, mdiEye, mdiEyeOff, mdiKeyChain, mdiVpn } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
 import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AccessibleModal } from '@Components/AccessibleModal'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import {
   claimPlayerCredentialOperation,
@@ -280,6 +281,7 @@ export const AdTokenSection: FC<AdTokenSectionProps> = ({
               )}
             </Group>
             <Button
+              data-autofocus
               size="xs"
               variant="default"
               leftSection={<Icon path={mdiKeyChain} size={0.7} />}
@@ -440,7 +442,7 @@ export const AdTokenRevealModal: FC<AdTokenRevealModalProps> = ({ opened, onClos
   const { t } = useTranslation()
 
   return (
-    <Modal opened={opened} onClose={onClose} title={title} centered>
+    <AccessibleModal opened={opened} onClose={onClose} title={title} centered returnFocus={false}>
       <Stack gap="sm">
         <StatusAlert tone="warning">{warning}</StatusAlert>
         <Box style={{ position: 'relative' }}>
@@ -463,6 +465,6 @@ export const AdTokenRevealModal: FC<AdTokenRevealModalProps> = ({ opened, onClos
           <Button onClick={onClose}>{t('common.modal.confirm', 'Confirm')}</Button>
         </Group>
       </Stack>
-    </Modal>
+    </AccessibleModal>
   )
 }

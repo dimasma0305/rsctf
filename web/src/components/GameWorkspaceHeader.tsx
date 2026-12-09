@@ -154,6 +154,7 @@ export const GameWorkspaceHeader: FC<{ gameId: number; game?: DetailedGameInfoMo
         <IconTabs
           mode="navigation"
           appearance="underline"
+          wrap="wrap"
           position="flex-start"
           ariaLabel={t('game.tab.navigation', 'Game sections')}
           active={active}

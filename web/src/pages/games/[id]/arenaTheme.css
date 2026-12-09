@@ -789,6 +789,8 @@ a:hover {
   border-top: 1px solid var(--line);
 }
 .inspector {
+  grid-column: 2;
+  grid-row: 1;
   align-self: start;
   overflow: hidden;
 }
@@ -1512,11 +1514,15 @@ a:hover {
   }
   .arena-wrap {
     grid-column: 1;
-    grid-row: 1;
+    grid-row: 2;
   }
   .inspector {
     grid-column: 1;
-    grid-row: 2;
+    grid-row: 1;
+  }
+  .midrow:not(.theater) .inspector {
+    max-height: min(28rem, 60svh);
+    overflow-y: auto;
   }
   #ranklist {
     max-height: 480px;
