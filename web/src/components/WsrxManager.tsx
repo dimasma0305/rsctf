@@ -9,7 +9,9 @@ import { useLocation } from 'react-router'
 import { DefaultWsrxOptions, useWsrx } from '@Components/WsrxProvider'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { useGame } from '@Hooks/useGame'
+import { eventRequiresWireGuard } from '@Utils/EventConnections'
 import misc from '@Styles/Misc.module.css'
+import api from '@Api'
 
 /**
  * WsrxManager component
@@ -35,7 +37,7 @@ export const WsrxManager: FC = () => {
 
   return (
     <Stack gap="xs">
-      {game?.vpnAccessRequired && (
+      {eventRequiresWireGuard(game) && (
         <StatusAlert tone="info">
           <Text size="sm">
             {t(
@@ -43,7 +45,10 @@ export const WsrxManager: FC = () => {
               'This event requires WireGuard. For A&D, open A&D Toolkit → VPN config. WSRX does not replace the event VPN.'
             )}
           </Text>
-          <Anchor href={`/api/game/${gameId}/vpn/config`} download>
+          <Anchor
+            href={game?.vpnAccessRequired ? `/api/game/${gameId}/vpn/config` : api.game.gameAdVpnConfigUrl(gameId)}
+            download
+          >
             {t('game.button.ad.download_vpn', 'Download .conf')}
           </Anchor>
         </StatusAlert>

@@ -2,6 +2,14 @@
 
 ## Participant Toolkit and patch feedback
 
+`scripts/bounded-frontend.sh exec node ../tests/visual/connection-tools.mjs`
+checks desktop navbar and mobile/header Connection tools at 1440, 390 and 320 px.
+A&D/KotH target guidance must appear with API tunnel proof disabled; ordinary
+events omit it unless proof is enabled. It checks WSRX settings, keyboard use,
+Axe, and reuse of the existing game read. `RSCTF_CONNECTION_BUILD` selects a
+saved build; `RSCTF_CONNECTION_OUTPUT` selects screenshots/report output.
+`--baseline` records the old notice behavior without candidate assertions.
+
 After building, run `scripts/bounded-frontend.sh exec node ../tests/visual/participant-playtest.mjs`.
 This isolated fixture checks event navigation at 320, 390 and 1440 px, mobile
 arena controls, token-dialog keyboard focus/Axe, copied submission JSON, and

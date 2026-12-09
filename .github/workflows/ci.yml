@@ -828,6 +828,9 @@ jobs:
       - name: Exercise participant navigation, token dialogs, and connection guidance
         run: node tests/visual/participant-playtest.mjs
 
+      - name: Exercise event VPN guidance independently of API tunnel proof
+        run: node tests/visual/connection-tools.mjs
+
       - name: Exercise team invites and canceled requests in Chromium
         run: node tests/visual/team-access.mjs
 

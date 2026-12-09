@@ -3784,6 +3784,8 @@ export type ChallengeCatalogMode = "jeopardy" | "koth" | "attackDefense";
 
 /** Detailed game information, including detailed introduction and current team registration status */
 export interface DetailedGameInfoModel {
+  /** Visible challenge formats, projected by the server after participation and division checks. */
+  challenges?: Record<string, { id: number; type: ChallengeType }[]>;
   /** @format int32 */
   id?: number;
   /** Game title */

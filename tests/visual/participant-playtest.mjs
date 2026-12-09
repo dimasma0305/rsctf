@@ -25,7 +25,8 @@ try {
     page.on('pageerror', error => { errors.push(error.message); console.error('Page error:', error.message) })
     data.game.title = 'Tryhard CTF A&D Finals — local fixture'
     data.game.allowUserSubmissions = false
-    data.game.vpnAccessRequired = true
+    data.game.vpnAccessRequired = false
+    data.game.challenges = Object.groupBy(data.challenges, challenge => challenge.category)
     data.responses['/api/config'].portMapping = 'PlatformProxy'
     data.responses['/api/game/901/scoreboard/combined'] = {
       items: [], divisions: [], generatedAt: Date.now(), isFrozenView: false, freeze: null, fullySettled: false,
@@ -149,7 +150,7 @@ try {
       if (width < 800) await page.getByRole('button', { name: 'Open menu' }).click()
       else await page.getByRole('button', { name: 'Connection tools', exact: true }).click()
       await expect(page.getByText(/This event requires WireGuard/)).toBeVisible()
-      await expect(page.getByRole('link', { name: 'Download .conf', exact: true })).toHaveAttribute('href', '/api/game/901/vpn/config')
+      await expect(page.getByRole('link', { name: 'Download .conf', exact: true })).toHaveAttribute('href', '/api/Game/901/Ad/Vpn/Config')
       await expect(page.getByRole('button', { name: 'WSRX Settings', exact: true })).toBeVisible()
       await page.screenshot({ path: resolve(output, `${width}-connection-tools.png`) })
       // Both Toolkit callers use the same token dialog; verify the second parent too.
