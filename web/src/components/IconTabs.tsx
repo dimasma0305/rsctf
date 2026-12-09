@@ -116,6 +116,7 @@ export const IconTabs: FC<IconTabsProps> = (props) => {
     idPrefix,
     position,
     grow,
+    wrap = 'nowrap',
     orientation = 'horizontal',
     appearance = 'surface',
     ...others
@@ -176,7 +177,7 @@ export const IconTabs: FC<IconTabsProps> = (props) => {
   }
 
   return (
-    <div className={classes.root} data-orientation={orientation} data-appearance={appearance}>
+    <div className={classes.root} data-orientation={orientation} data-appearance={appearance} data-wrap={wrap}>
       {(withIcon || aside) && (
         <div className={classes.context}>
           {withIcon && <LogoHeader className={classes.hidable} />}
@@ -190,7 +191,7 @@ export const IconTabs: FC<IconTabsProps> = (props) => {
           aria-orientation={mode === 'tabs' ? orientation : undefined}
           aria-label={ariaLabel}
           gap={4}
-          wrap="nowrap"
+          wrap={wrap}
           justify={position}
           grow={grow}
           className={classes.panes}

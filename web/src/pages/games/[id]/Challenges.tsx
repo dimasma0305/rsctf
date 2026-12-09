@@ -15,6 +15,7 @@ import { WithGameTab } from '@Components/WithGameTab'
 import { GAME_PAGE_CONTENT_WIDTH, WithNavBar } from '@Components/WithNavbar'
 import { WithRole } from '@Components/WithRole'
 import { CompetitionStatus } from '@Components/competition/CompetitionStatus'
+import { eventSshEnabled } from '@Utils/AdToolkitAccess'
 import { isReadOnlyGameArchive } from '@Utils/gameArchive'
 import { useAdState, useGameStatus, useGameTeamInfo } from '@Hooks/useGame'
 import { AdServiceDeliveryState, ChallengeType, Role } from '@Api'
@@ -52,11 +53,14 @@ const Challenges: FC = () => {
   const { adState, error: adStateError, mutate: mutateAdState } = useAdState(numId, hasAdEngine && !archived)
   const patchChallenges = useMemo(() => {
     if (archived || adStateError || !teamInfo?.challenges) return []
-    const hosted = new Set(adState?.services
-      .filter(service => !service.selfHosted && service.deliveryState === AdServiceDeliveryState.Managed)
-      .map(service => service.challengeId))
-    return Object.values(teamInfo.challenges).flatMap(list =>
-      (list ?? []).filter(challenge => challenge.type === ChallengeType.AttackDefense && hosted.has(challenge.id)))
+    const hosted = new Set(
+      adState?.services
+        .filter((service) => !service.selfHosted && service.deliveryState === AdServiceDeliveryState.Managed)
+        .map((service) => service.challengeId)
+    )
+    return Object.values(teamInfo.challenges).flatMap((list) =>
+      (list ?? []).filter((challenge) => challenge.type === ChallengeType.AttackDefense && hosted.has(challenge.id))
+    )
   }, [archived, adState, adStateError, teamInfo])
   const adStateOwner = useMemo(
     () => ({ data: adState, error: adStateError, mutate: mutateAdState }),
@@ -110,6 +114,14 @@ const Challenges: FC = () => {
             <AdGuideModal
               gameId={numId}
               patchChallenges={patchChallenges}
+              sshEnabled={
+                adStateError
+                  ? undefined
+                  : eventSshEnabled(
+                      Object.values(teamInfo?.challenges ?? {}).flatMap((list) => list ?? []),
+                      adState
+                    )
+              }
               tokenOwner={tokenOwner}
               opened={adGuideOpened}
               onClose={adGuideHandlers.close}

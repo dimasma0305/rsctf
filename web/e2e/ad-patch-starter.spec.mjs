@@ -358,7 +358,7 @@ test('organizer registers a starter and sees the original after the event starts
   expect(errors).toEqual([])
 })
 
-test('player opens a hosted challenge from the Toolkit and compares a private patch', async ({ page }) => {
+for (const outcome of ['ready', 'failed']) test(`player opens a hosted challenge from the Toolkit and saves a private patch (${outcome})`, async ({ page }) => {
   let patchAllowed = true
   let previewPath = 'contracts/version.txt'
   let candidateTree = 'b'.repeat(64)
@@ -377,6 +377,9 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
   const revisions = []
   let buildAttempt = null
   let buildPhase = 'Queued'
+  let buildRetries = 0
+  let historyUnavailable = false
+  const buildReadTimes = []
   let publishedRounds = []
   let staged = false
   let deployed = false
@@ -416,12 +419,15 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
         changes: same ? [] : [{ path: previewPath, kind: previewPath === 'contracts/version.txt' ? 'Added' : 'Modified' }] } })
     }
     if (path === root + '/patch-revisions') {
-      if (req.method() === 'GET') return route.fulfill({ json: revisions })
+      if (req.method() === 'GET') return historyUnavailable
+        ? route.fulfill({ status: 503, json: { title: 'Fixture history temporarily unavailable' } })
+        : route.fulfill({ json: revisions })
       expect(req.headers()['x-rsctf-expected-revision']).toBe('0')
       expect(req.headers()['x-rsctf-expected-service']).toBe('91')
       expect(req.postDataBuffer().equals(candidate)).toBe(true)
       revisions.push({ revision: 1, commitId: '1'.repeat(64), parentId: '2'.repeat(64), treeId: 'b'.repeat(64), createdAt: 1700000000000 })
       buildAttempt = 'bb071404-0670-4655-94dd-726e8ea59254'
+      historyUnavailable = outcome === 'failed'
       return route.fulfill({ json: revisions[0] })
     }
     if (path === root + '/patch-revisions/1/changes') return route.fulfill({
@@ -436,13 +442,27 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
     if (path === root + '/patch-revisions/1/build') {
       expect(url.searchParams.get('service')).toBe('91')
       expect(url.searchParams.get('commit')).toBe(revisions[0].commitId)
-      expect(req.method()).toBe('GET')
+      if (req.method() === 'POST') {
+        expect(buildPhase).toBe('Failed')
+        buildRetries++
+        buildPhase = 'Queued'
+      } else {
+        expect(req.method()).toBe('GET')
+        buildReadTimes.push(Date.now())
+      }
+      if (buildPhase === 'Failed') return route.fulfill({ json: {
+        available: true, status: 'Failed', attempt: buildAttempt, elapsedMs: 139547,
+        failureCode: 'BuildStorageExceeded', staged: false, canActivate: false, active: false,
+      } })
       if (buildPhase === 'Queued') {
         return route.fulfill({ json: { available: true, status: 'Queued', attempt: buildAttempt } })
       }
       if (buildPhase === 'Building') {
         return route.fulfill({ json: { available: false, status: 'Building', attempt: buildAttempt } })
       }
+      if (buildPhase === 'Verifying') return route.fulfill({ json: {
+        available: true, status: 'Building', phase: 'Verifying', attempt: buildAttempt, elapsedMs: 120000,
+      } })
       return route.fulfill({ json: { available: true, status: buildAttempt ? 'Ready' : null, attempt: buildAttempt, staged,
         canActivate: staged && !deployed, active: deployed } })
     }
@@ -560,8 +580,33 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
   expect(revisions).toHaveLength(0)
   await panel.getByRole('button', { name: 'Save private revision' }).click()
   await expect(panel.getByText('Revision 1 saved. Your service keeps running.')).toBeVisible()
+  const savedBuild = panel.getByRole('region', { name: 'Saved revision build' })
+  await expect(savedBuild.getByText('Build queued')).toBeVisible()
+  await expect(savedBuild.getByText(/Building does not change your live service/)).toBeVisible()
+  if (outcome === 'ready') await expect(panel.locator('details').filter({ hasText: 'Team revision history' })).not.toHaveAttribute('open')
+  await savedBuild.screenshot({ path: test.info().outputPath('saved-build-queued.png') })
+  const captureViewport = page.viewportSize()
+  await page.setViewportSize({ width: captureViewport.width, height: 1600 })
+  await panel.scrollIntoViewIfNeeded()
+  await panel.screenshot({ path: test.info().outputPath('saved-revision.png') })
+  await page.setViewportSize(captureViewport)
   expect(deployed).toBe(false)
   expect(buildAttempt).not.toBeNull()
+  if (outcome === 'failed') {
+    await expect(panel.getByRole('button', { name: 'Reload revision history' })).toBeVisible()
+    buildPhase = 'Failed'
+    await expect(savedBuild.getByText('Build failed. Your service keeps running.')).toBeVisible({ timeout: 25000 })
+    await expect(savedBuild.getByText(/storage budget/)).toBeVisible()
+    await expect(savedBuild.getByText('Elapsed: 139 s')).toBeVisible()
+    await expect(panel.getByRole('button', { name: 'Deploy revision 1' })).toHaveCount(0)
+    await savedBuild.screenshot({ path: test.info().outputPath('saved-build-failed.png') })
+    await savedBuild.getByRole('button', { name: 'Build revision 1' }).click()
+    await expect(savedBuild.getByText('Build queued')).toBeVisible()
+    expect(buildRetries).toBe(1)
+    expect(revisions).toHaveLength(1)
+    expect(deployed).toBe(false)
+    return
+  }
   await panel.getByText('Team revision history').click()
   await expect(panel.getByText('111111111111')).toBeVisible()
   await panel.getByRole('button', { name: 'Changes in revision 1' }).click()
@@ -572,8 +617,13 @@ test('player opens a hosted challenge from the Toolkit and compares a private pa
   await expect(panel.getByRole('status').filter({ hasText: 'SSH report 8' })).toContainText('Differences in this ZIP: 1')
   await expect(panel.getByText('src/ssh-only.py')).toBeVisible()
   await expect(panel.getByText('Waiting for the challenge builder to reconnect.')).toBeVisible({ timeout: 25000 })
+  buildPhase = 'Verifying'
+  await expect(savedBuild.getByText('Verifying the built image…')).toBeVisible({ timeout: 25000 })
+  await expect(savedBuild.getByText('Elapsed: 120 s')).toBeVisible()
   buildPhase = 'Ready'
   await expect(panel.getByText(/^Candidate ready\./)).toBeVisible({ timeout: 25000 })
+  // Expanding the same revision must not mount a second completion poller.
+  for (let i = 1; i < buildReadTimes.length; i++) expect(buildReadTimes[i] - buildReadTimes[i - 1]).toBeGreaterThan(12000)
   staged = true
   await panel.getByRole('button', { name: 'Reload build status' }).click()
   await expect(panel.getByText(/^Image verified and ready to deploy\./)).toBeVisible()

@@ -33,7 +33,7 @@ test('closed dialogs do not mount duplicate roster or SSH reads', () => {
   assert.match(gameJoin, /teams\?: TeamSelectorInfoModel\[\]/)
   assert.doesNotMatch(teamEdit, /useTeamGetTeamsInfo\(/)
   assert.match(teamEdit, /mutateTeams: KeyedMutator<TeamInfoModel\[\]>/)
-  assert.match(adGuide, /Boolean\(modalProps\.opened && gameId > 0\)/)
+  assert.match(adGuide, /Boolean\(modalProps\.opened && gameId > 0 && sshEnabled\)/)
   assert.match(challengeRoute, /<ChallengePanel[\s\S]*adStateOwner=/)
   assert.match(adPanel, /active: active && !stateOwner/)
 })

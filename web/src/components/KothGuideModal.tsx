@@ -7,7 +7,6 @@ import {
   Divider,
   Group,
   List,
-  Modal,
   ModalProps,
   ScrollArea,
   Stack,
@@ -31,6 +30,7 @@ import { Icon } from '@mdi/react'
 import { FC, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import useSWR from 'swr'
+import { AccessibleModal as Modal } from '@Components/AccessibleModal'
 import { AdTokenOwner, AdTokenSection, AdVpnSection, AdTokenRevealModal } from '@Components/AdToolkitSections'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import type { KothScoreboardModel } from '@Hooks/useGame'
@@ -176,6 +176,8 @@ write_to_hill "/koth/king" "$TOKEN"`,
           </Group>
         }
         {...modalProps}
+        trapFocus={!tokenModalOpen}
+        closeOnEscape={!tokenModalOpen}
       >
         <ScrollArea h="70vh" scrollbarSize={6}>
           <Stack gap="md" pr="sm">

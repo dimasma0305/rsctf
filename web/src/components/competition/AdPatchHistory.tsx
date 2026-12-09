@@ -5,7 +5,7 @@ import { downloadBlob } from '@Utils/ApiHelper'
 import { assertJsonResponse } from '@Utils/ChallengePolling'
 import { showErrorMsg } from '@Utils/Shared'
 import { useChallengePolling } from '@Hooks/useChallengePolling'
-import api, { type AdPatchPreview } from '@Api'
+import api, { type AdPatchPreview, type AdPatchRevision } from '@Api'
 import { AdPatchBuildAction } from './AdPatchBuildAction'
 import { AdPatchChangeList } from './AdPatchChangeList'
 import { AdPatchSshComparison } from './AdPatchSshComparison'
@@ -25,6 +25,7 @@ export function AdPatchHistory({ gameId, challengeId, serviceId, file, report, s
   const [before, setBefore] = useState<number>()
   const [selected, setSelected] = useState<number>()
   const [notice, setNotice] = useState('')
+  const [savedRevision, setSavedRevision] = useState<AdPatchRevision | null>(null)
   const pending = useRef<AbortController | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
   const request = useCallback(
@@ -46,7 +47,8 @@ export function AdPatchHistory({ gameId, challengeId, serviceId, file, report, s
       ? report.changes.length > 0
       : report.candidateTree !== (head?.treeId ?? report.starterTree))
   const save = async () => {
-    if (!file || !report || report.patchAllowed !== true || !data || before || error || outdated || pending.current) return
+    if (!file || !report || report.patchAllowed !== true || !data || before || error || outdated || pending.current)
+      return
     const controller = new AbortController()
     pending.current = controller
     setSaving(true)
@@ -58,6 +60,7 @@ export function AdPatchHistory({ gameId, challengeId, serviceId, file, report, s
         })
       )
       if (controller.signal.aborted) return
+      setSavedRevision(saved)
       setNotice(
         t('game.ad.patch.saved_revision', 'Revision {{number}} saved. Your service keeps running.', {
           number: saved.revision,
@@ -74,16 +77,11 @@ export function AdPatchHistory({ gameId, challengeId, serviceId, file, report, s
       if (!controller.signal.aborted) setSaving(false)
     }
   }
-  if (error)
-    return (
-      <Button size="xs" variant="subtle" onClick={() => void mutate().catch(() => {})}>
-        {t('game.ad.patch.history_retry', 'Reload revision history')}
-      </Button>
-    )
-  if (!data) return null
   return (
     <Stack gap="xs">
-      {file &&
+      {!error &&
+        data &&
+        file &&
         changed &&
         !before &&
         (outdated ? (
@@ -102,7 +100,28 @@ export function AdPatchHistory({ gameId, challengeId, serviceId, file, report, s
           {notice}
         </Text>
       )}
-      {(data.length > 0 || before) && (
+      {savedRevision && (
+        <Stack gap="xs" role="region" aria-label={t('game.ad.patch.saved_build', 'Saved revision build')}>
+          <Text size="xs" c="dimmed">
+            {t(
+              'game.ad.patch.build_deploy_note',
+              'Building does not change your live service. Deploy the verified revision when you are ready.'
+            )}
+          </Text>
+          <AdPatchBuildAction
+            key={savedRevision.commitId}
+            {...{ gameId, challengeId, serviceId }}
+            revision={savedRevision.revision}
+            commitId={savedRevision.commitId}
+          />
+        </Stack>
+      )}
+      {error && (
+        <Button size="xs" variant="subtle" onClick={() => void mutate().catch(() => {})}>
+          {t('game.ad.patch.history_retry', 'Reload revision history')}
+        </Button>
+      )}
+      {!error && data && (data.length > 0 || before) && (
         <details
           onToggle={(event) => {
             if (!event.currentTarget.open) setSelected(undefined)
@@ -132,6 +151,7 @@ export function AdPatchHistory({ gameId, challengeId, serviceId, file, report, s
                   serviceId={serviceId}
                   revision={r.revision}
                   commitId={r.commitId}
+                  showBuild={savedRevision?.commitId !== r.commitId}
                 />
               )}
             </Stack>
@@ -165,7 +185,8 @@ function RevisionChanges({
   serviceId,
   revision,
   commitId,
-}: Pick<Props, 'gameId' | 'challengeId' | 'serviceId'> & { revision: number; commitId: string }) {
+  showBuild,
+}: Pick<Props, 'gameId' | 'challengeId' | 'serviceId'> & { revision: number; commitId: string; showBuild: boolean }) {
   const { t } = useTranslation()
   const [downloading, setDownloading] = useState(false)
   const request = useCallback(
@@ -198,7 +219,7 @@ function RevisionChanges({
         key={`${serviceId}:${commitId}`}
         {...{ gameId, challengeId, serviceId, revision, commitId }}
       />
-      <AdPatchBuildAction key={commitId} {...{ gameId, challengeId, serviceId, revision, commitId }} />
+      {showBuild && <AdPatchBuildAction key={commitId} {...{ gameId, challengeId, serviceId, revision, commitId }} />}
       <Group>
         <Button
           size="xs"

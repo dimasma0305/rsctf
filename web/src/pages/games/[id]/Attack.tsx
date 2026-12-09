@@ -88,6 +88,47 @@ const ARENA_BODY = `
     </div>
     ${previewPanel}
     <div class="midrow">
+      <aside class="panel inspector" aria-label="Arena explorer">
+        <div class="inspector-tabs" role="tablist" aria-label="Explore the arena">
+          <button type="button" role="tab" id="arena-tab-islands" data-arena-pane="islands" aria-controls="arena-pane-islands" aria-selected="true">Countries</button>
+          <button type="button" role="tab" id="arena-tab-teams" data-arena-pane="teams" aria-controls="arena-pane-teams" aria-selected="false" tabindex="-1">Teams</button>
+          <button type="button" role="tab" id="arena-tab-activity" data-arena-pane="activity" aria-controls="arena-pane-activity" aria-selected="false" tabindex="-1">Activity</button>
+        </div>
+        <section class="territory-browser" id="arena-pane-islands" role="tabpanel" aria-labelledby="arena-tab-islands">
+          <div>
+            <h2>Challenge countries</h2>
+            <p id="territorySummary" role="status">Loading countries</p>
+            <progress id="territoryProgress" value="0" max="1" aria-label="Jeopardy challenges with an accepted solve"></progress>
+          </div>
+          <section id="territoryDetail" aria-label="Selected country" aria-live="polite"></section>
+          <div class="territory-directory">
+            <label for="territorySearch">Find a challenge</label>
+            <input id="territorySearch" type="search" placeholder="Name or category">
+            <div class="territory-filters" role="group" aria-label="Filter challenge countries">
+              <button class="btn" data-territory-filter="all" aria-pressed="true">All</button>
+              <button class="btn" data-territory-filter="open" aria-pressed="false">Unsolved Jeopardy</button>
+              <button class="btn" data-territory-filter="solved" aria-pressed="false">Solved Jeopardy</button>
+            </div>
+            <p id="territoryResults" role="status"></p>
+            <div id="jeop" role="region" tabindex="0" aria-label="Challenge countries grouped by continent"></div>
+          </div>
+        </section>
+        <section class="rank" id="arena-pane-teams" role="tabpanel" aria-labelledby="arena-tab-teams" hidden>
+          <div class="phead">
+            <h2 class="t" id="rankingTitle">Rankings</h2>
+            <span class="rank-tabs" id="rankTabs" role="group" aria-label="Scoring mode">
+              <button data-rm="ad" class="on" aria-pressed="true">A&amp;D</button>
+              <button data-rm="koth" aria-pressed="false">KotH</button>
+              <button data-rm="jeopardy" aria-pressed="false">Jeopardy</button>
+            </span>
+          </div>
+          <div id="ranklist" role="region" tabindex="0" aria-label="Live team ranking"></div>
+        </section>
+        <section class="log-panel" id="arena-pane-activity" role="tabpanel" aria-labelledby="arena-tab-activity" hidden>
+          <div class="phead"><h2 class="t" id="logTitle">Recent activity</h2></div>
+          <div id="log" role="log" tabindex="0" aria-live="polite" aria-label="Battle event log"></div>
+        </section>
+      </aside>
       <section class="panel arena-wrap" aria-labelledby="globeTitle">
         <div class="map-heading">
           <div><h2 id="globeTitle">Conquest globe</h2><p>Categories are continents. Challenges are countries.</p></div>
@@ -137,47 +178,6 @@ const ARENA_BODY = `
         </div>
         <p class="globe-help map-legend">◇ Jeopardy · ⚔ A&D · ♛ KotH. Every challenge has a country; categories form continents. Jeopardy flags mark the first solver, KotH colors show the current holder, and A&D services remain neutral because every team defends its own instance. Numbered outposts are teams. The gold ring marks your selection. Terrain, roads, and settlements are decorative, not player locations or game state.</p>
       </section>
-      <aside class="panel inspector" aria-label="Arena explorer">
-        <div class="inspector-tabs" role="tablist" aria-label="Explore the arena">
-          <button type="button" role="tab" id="arena-tab-islands" data-arena-pane="islands" aria-controls="arena-pane-islands" aria-selected="true">Countries</button>
-          <button type="button" role="tab" id="arena-tab-teams" data-arena-pane="teams" aria-controls="arena-pane-teams" aria-selected="false" tabindex="-1">Teams</button>
-          <button type="button" role="tab" id="arena-tab-activity" data-arena-pane="activity" aria-controls="arena-pane-activity" aria-selected="false" tabindex="-1">Activity</button>
-        </div>
-        <section class="territory-browser" id="arena-pane-islands" role="tabpanel" aria-labelledby="arena-tab-islands">
-          <div>
-            <h2>Challenge countries</h2>
-            <p id="territorySummary" role="status">Loading countries</p>
-            <progress id="territoryProgress" value="0" max="1" aria-label="Jeopardy challenges with an accepted solve"></progress>
-          </div>
-          <section id="territoryDetail" aria-label="Selected country" aria-live="polite"></section>
-          <div class="territory-directory">
-            <label for="territorySearch">Find a challenge</label>
-            <input id="territorySearch" type="search" placeholder="Name or category">
-            <div class="territory-filters" role="group" aria-label="Filter challenge countries">
-              <button class="btn" data-territory-filter="all" aria-pressed="true">All</button>
-              <button class="btn" data-territory-filter="open" aria-pressed="false">Unsolved Jeopardy</button>
-              <button class="btn" data-territory-filter="solved" aria-pressed="false">Solved Jeopardy</button>
-            </div>
-            <p id="territoryResults" role="status"></p>
-            <div id="jeop" role="region" tabindex="0" aria-label="Challenge countries grouped by continent"></div>
-          </div>
-        </section>
-        <section class="rank" id="arena-pane-teams" role="tabpanel" aria-labelledby="arena-tab-teams" hidden>
-          <div class="phead">
-            <h2 class="t" id="rankingTitle">Rankings</h2>
-            <span class="rank-tabs" id="rankTabs" role="group" aria-label="Scoring mode">
-              <button data-rm="ad" class="on" aria-pressed="true">A&amp;D</button>
-              <button data-rm="koth" aria-pressed="false">KotH</button>
-              <button data-rm="jeopardy" aria-pressed="false">Jeopardy</button>
-            </span>
-          </div>
-          <div id="ranklist" role="region" tabindex="0" aria-label="Live team ranking"></div>
-        </section>
-        <section class="log-panel" id="arena-pane-activity" role="tabpanel" aria-labelledby="arena-tab-activity" hidden>
-          <div class="phead"><h2 class="t" id="logTitle">Recent activity</h2></div>
-          <div id="log" role="log" tabindex="0" aria-live="polite" aria-label="Battle event log"></div>
-        </section>
-      </aside>
     </div>
   </div>
 
