@@ -281,12 +281,20 @@ try {
             ),
             false,
           );
+        await wait(
+          'document.querySelector(".mantine-Notification-root")?.textContent.includes("Reference: ERR-")',
+        );
         assert.equal(
           await evaluate(
             'document.querySelectorAll(".mantine-Notification-root").length',
           ),
-          0,
-          "one read failure must not create repeated toasts",
+          1,
+          "one read failure shows one diagnostic reference without repeated toasts",
+        );
+        assert.ok(
+          await evaluate(
+            'document.querySelector(".mantine-Notification-root")?.textContent.includes("Reference: ERR-")',
+          ),
         );
         await audit(viewport.name + "-failed-" + failed.split("/").at(-1));
         state.failed.clear();
