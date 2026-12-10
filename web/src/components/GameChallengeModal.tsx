@@ -31,6 +31,7 @@ import { resolveChallengeDeliveryGuide } from '@Utils/GuideState'
 import {
   clearDestroyedInstanceContext,
   createReconciledInstance,
+  isContainerRuntimeUnavailable,
   destroyReconciledInstance,
   extendReconciledInstance,
   mergeExtendedInstanceContext,
@@ -459,16 +460,21 @@ export const GameChallengeModal: FC<GameChallengeModalProps> = (props) => {
           const scope = currentScope.current
           return scope.mounted && scope.opened && scope.gameId === gameId && scope.challengeId === challengeId
         },
-        onRetryScheduled: () => {
+        onRetryScheduled: (_delay, error) => {
           if (waiting) return
           waiting = true
+          const runtimeUnavailable = isContainerRuntimeUnavailable(error)
           showNotification({
             id: startingNotificationId,
             color: 'orange',
             loading: true,
             autoClose: false,
-            title: t('challenge.notification.instance.starting.title'),
-            message: t('challenge.notification.instance.starting.message'),
+            title: runtimeUnavailable
+              ? t('challenge.notification.instance.runtime_unavailable.title', 'Platform runtime temporarily unavailable')
+              : t('challenge.notification.instance.starting.title'),
+            message: runtimeUnavailable
+              ? t('challenge.notification.instance.runtime_unavailable.retrying', 'The platform is retrying this container start with the same operation ID.')
+              : t('challenge.notification.instance.starting.message'),
           })
         },
       })
@@ -486,7 +492,18 @@ export const GameChallengeModal: FC<GameChallengeModalProps> = (props) => {
       if (operation && isTerminalContainerOperationError(e)) {
         clearContainerOperation(containerCreateOperationRef, operation)
       }
-      showErrorMsg(e, t)
+      if (isContainerRuntimeUnavailable(e) && operation) {
+        showNotification({
+          color: 'orange',
+          title: t('challenge.notification.instance.runtime_unavailable.title', 'Platform runtime temporarily unavailable'),
+          message: t('challenge.notification.instance.runtime_unavailable.retry_later', {
+            operationId: operation.id,
+            defaultValue: 'The container could not start yet. Choose Start again to retry operation {{operationId}} safely.',
+          }),
+        })
+      } else {
+        showErrorMsg(e, t)
+      }
     } finally {
       if (waiting) notifications.hide(startingNotificationId)
       setDisabled(false)

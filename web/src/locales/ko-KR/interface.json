@@ -68,6 +68,9 @@
     "filter_options": "필터 및 보기"
   },
   "dashboard": {
+    "docker_bridge_warning_title": "컨테이너 브리지를 사용할 수 없습니다",
+    "docker_bridge_warning": "Docker가 컨테이너를 브리지에 연결하지 못했습니다. 호스트 브리지와 Docker를 확인한 후 같은 작업을 다시 시도하세요. RSCTF는 호스트 네트워크 인터페이스를 변경하지 않습니다.",
+    "docker_bridge_check_failed": "브리지 상태를 확인할 수 없습니다.",
     "users": "사용자",
     "teams": "팀",
     "containers": "컨테이너",

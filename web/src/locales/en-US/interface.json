@@ -68,6 +68,9 @@
     "filter_options": "Filters and view"
   },
   "dashboard": {
+    "docker_bridge_warning_title": "Container runtime bridge unavailable",
+    "docker_bridge_warning": "Docker could not attach a challenge container to its bridge. Check the host bridge and Docker daemon, then retry the same operation. RSCTF will not change host network interfaces.",
+    "docker_bridge_check_failed": "Container runtime bridge readiness could not be checked.",
     "users": "Users",
     "teams": "Teams",
     "containers": "Containers",

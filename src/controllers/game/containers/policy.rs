@@ -34,3 +34,9 @@ pub(super) fn allows_practice_container(
             .is_some_and(|image| !image.is_empty())
         && challenge.expose_port.is_some()
 }
+/// Immutable identity precondition for a player container lifecycle mutation.
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExpectedContainerQuery {
+    pub expected_container_id: uuid::Uuid,
+}

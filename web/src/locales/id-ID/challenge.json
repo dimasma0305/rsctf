@@ -171,6 +171,11 @@
           "title": "Masa berlaku instance telah diperpanjang"
         }
       },
+      "runtime_unavailable": {
+        "title": "Runtime platform sementara tidak tersedia",
+        "retrying": "Platform mencoba memulai kontainer lagi dengan ID operasi yang sama.",
+        "retry_later": "Kontainer belum dapat dimulai. Pilih Mulai lagi untuk mengulangi operasi {{operationId}} dengan aman."
+      },
       "starting": {
         "message": "Host kontainer masih menyiapkan instance ini. Proses ini bisa memakan waktu beberapa menit.",
         "title": "Instance masih dimulai"

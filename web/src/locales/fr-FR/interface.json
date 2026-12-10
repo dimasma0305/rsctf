@@ -68,6 +68,9 @@
     "filter_options": "Filtres et affichage"
   },
   "dashboard": {
+    "docker_bridge_warning_title": "Pont réseau des conteneurs indisponible",
+    "docker_bridge_warning": "Docker n’a pas pu connecter le conteneur au pont. Vérifiez le pont de l’hôte et Docker, puis réessayez la même opération. RSCTF ne modifie pas les interfaces réseau de l’hôte.",
+    "docker_bridge_check_failed": "Impossible de vérifier la disponibilité du pont.",
     "users": "Utilisateurs",
     "teams": "Équipes",
     "containers": "Conteneurs",

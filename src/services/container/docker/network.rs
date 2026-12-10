@@ -7,8 +7,9 @@ use bollard::network::{CreateNetworkOptions, InspectNetworkOptions};
 use ipnet::Ipv4Net;
 
 use super::super::{scoped_managed_labels, DockerContainerManager, MANAGED_LABEL, SCOPE_LABEL};
+use super::runtime_failure;
 use crate::services::docker_admission::docker_admission;
-use crate::utils::error::{AppError, AppResult};
+use crate::utils::error::{AppError, AppResult, ContainerRuntimePhase};
 
 /// Legacy Compose-created bridges did not carry an rsctf scope label. Continue
 /// to accept those after checking their exact name/subnet/internal shape, but a
@@ -65,13 +66,20 @@ pub(in crate::services::container) fn bridge_network_matches(
 impl DockerContainerManager {
     async fn inspect_network(&self, name: &str) -> AppResult<Option<Network>> {
         let docker = self.client()?;
-        Ok(docker_admission()
+        let inspected = docker_admission()
             .read(
                 "inspect_network",
                 docker.inspect_network(name, None::<InspectNetworkOptions<String>>),
             )
-            .await?
-            .ok())
+            .await?;
+        match inspected {
+            Ok(network) => Ok(Some(network)),
+            Err(error) if super::is_not_found(&error) => Ok(None),
+            Err(error) => Err(runtime_failure(
+                &error,
+                ContainerRuntimePhase::NetworkAttach,
+            )),
+        }
     }
 
     pub(in crate::services::container) async fn ensure_bridge_network(
@@ -135,9 +143,10 @@ impl DockerContainerManager {
                     {
                         Ok(())
                     }
-                    _ => Err(AppError::internal(format!(
-                        "failed to create Docker network {name}: {create_error}"
-                    ))),
+                    _ => Err(runtime_failure(
+                        &create_error,
+                        ContainerRuntimePhase::NetworkAttach,
+                    )),
                 }
             }
         }

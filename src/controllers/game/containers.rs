@@ -1,5 +1,6 @@
 //! Per-team dynamic container lifecycle (create/destroy/extend).
 use super::*;
+use crate::services::container::bridge_readiness::observe_result;
 use axum::http::HeaderMap;
 
 use crate::services::live_roster::LiveParticipationIdentity;
@@ -24,17 +25,11 @@ mod policy;
 use crate::services::player_containers::reaping;
 use crate::services::player_containers::shared;
 use crate::services::player_containers::workload_fence;
+pub use policy::ExpectedContainerQuery;
 use policy::{allows_practice_container, container_op_too_frequent};
 pub(crate) use reaping::destroy_managed_container_row;
 pub(crate) use shared::get_or_create_shared_container_locked;
 use workload_fence::{ensure_publication_definition_current, load_playable_definition_snapshot};
-
-/// Immutable identity precondition for a player container lifecycle mutation.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExpectedContainerQuery {
-    pub expected_container_id: Uuid,
-}
 
 /// `POST /api/game/{id}/container/{challengeId}` — provision a per-team dynamic
 /// container (mirrors RSCTF `GameInstanceRepository.CreateContainer`).
@@ -129,7 +124,10 @@ pub async fn create_container(
     let owner_user = user.clone();
     let owner_operation = operation.clone();
     let owner = operations::spawn_owner(st.pg().clone(), operation, async move {
-        perform_create_container(owner_st, owner_user, id, cid, owner_operation).await
+        let operation_id = owner_operation.operation_id;
+        let result =
+            perform_create_container(owner_st.clone(), owner_user, id, cid, owner_operation).await;
+        observe_result(&owner_st, result, id, cid, operation_id).await
     });
     let model = operations::await_owner(owner).await?;
     Ok(RequestResponse::ok(model))

@@ -100,7 +100,9 @@ cdp.on("Fetch.requestPaused", (event) => {
     if (!url.pathname.startsWith("/api/") && !url.pathname.startsWith("/hub/"))
       return cdp.send("Fetch.continueRequest", { requestId: event.requestId });
     let response;
-    if (url.pathname === "/api/admin/errors")
+    if (url.pathname === "/api/admin/runtime/docker-bridge")
+      response = { body: { warning: true } };
+    else if (url.pathname === "/api/admin/errors")
       response = { body: empty ? [] : [issue] };
     else if (url.pathname === `/api/admin/errors/${id}`) {
       if (event.request.method === "PATCH") {
@@ -118,6 +120,10 @@ cdp.on("Fetch.requestPaused", (event) => {
                 release: "0.1.208",
                 gitSha: "a".repeat(40),
                 context: {
+                  gameId: 58,
+                  challengeId: 953,
+                  operationId: id,
+                  lifecyclePhase: "NetworkAttach",
                   browser: "Firefox",
                   os: "Linux",
                   frames: [{ line: 120, column: 7 }],
@@ -204,11 +210,15 @@ try {
       deviceScaleFactor: 1,
       mobile: false,
     });
+    await cdp.send("Page.navigate", { url: server.origin + "/admin/dashboard" });
+    await wait('document.body.innerText.includes("Container runtime bridge unavailable")');
+    await audit(`runtime-warning-${width}`);
     await cdp.send("Page.navigate", { url: server.origin + "/admin/errors" });
     await wait('document.body.innerText.includes("4 occurrences")');
     await audit(`inbox-${width}`);
     await click("View issue");
     await wait('document.querySelector("[role=dialog]")');
+    await wait('document.body.innerText.includes("Phase: NetworkAttach") && document.body.innerText.includes("Challenge #953")');
     await audit(`detail-${width}`);
     await evaluate(
       'document.querySelector("[role=dialog] [role=combobox]").focus();document.querySelector("[role=dialog] [role=combobox]").click()',

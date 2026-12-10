@@ -5,6 +5,95 @@ use super::{
 };
 
 #[tokio::test]
+async fn network_start_failure_keeps_created_container_for_exact_recovery() {
+    use bollard::container::ListContainersOptions;
+    use bollard::models::ContainerStateStatusEnum;
+    use std::collections::HashMap;
+    use std::sync::atomic::Ordering;
+
+    let Ok(image) = std::env::var("RSCTF_REAL_DOCKER_RETRY_IMAGE") else {
+        return;
+    };
+    let manager = DockerContainerManager::connect().expect("test Docker daemon");
+    let operation_id = format!("test-network-recovery:{}", uuid::Uuid::new_v4());
+    let spec = ContainerSpec {
+        runtime_profile: None,
+        game_kind: rsctf_worker_protocol::GameKind::Jeopardy,
+        image,
+        memory_limit: 64,
+        cpu_count: 1,
+        storage_limit: DEFAULT_CONTAINER_STORAGE_MB,
+        expose_port: 8080,
+        publish_port: true,
+        proxy_only: false,
+        env: Vec::new(),
+        flag: None,
+        ad_network: None,
+        allow_egress: true,
+        team_storage: None,
+        control_plane_callback_ports: Vec::new(),
+        network_mode: crate::utils::enums::NetworkMode::Open,
+        operation_id: Some(operation_id.clone()),
+    };
+    manager
+        .simulated_start_failure
+        .store(true, Ordering::Release);
+    let first = manager
+        .create(spec.clone())
+        .await
+        .expect_err("injected start failure");
+    assert!(matches!(
+        first,
+        crate::utils::error::AppError::ContainerRuntimeUnavailable {
+            phase: crate::utils::error::ContainerRuntimePhase::NetworkAttach,
+            ..
+        }
+    ));
+    let docker = manager.client().expect("Docker client");
+    let matching = docker
+        .list_containers(Some(ListContainersOptions::<String> {
+            all: true,
+            filters: HashMap::from([(
+                "label".into(),
+                vec![format!("rsctf.operation={operation_id}")],
+            )]),
+            ..Default::default()
+        }))
+        .await
+        .expect("retained Docker inventory");
+    assert_eq!(matching.len(), 1, "the failed start must retain one holder");
+    let retained_id = matching[0].id.as_deref().expect("retained ID").to_owned();
+    let retained = docker
+        .inspect_container(&retained_id, None)
+        .await
+        .expect("retained CREATED container");
+    assert_eq!(
+        retained.state.and_then(|state| state.status),
+        Some(ContainerStateStatusEnum::CREATED)
+    );
+    let retry = manager.create(spec).await;
+    let inventory_after = docker
+        .list_containers(Some(ListContainersOptions::<String> {
+            all: true,
+            filters: HashMap::from([(
+                "label".into(),
+                vec![format!("rsctf.operation={operation_id}")],
+            )]),
+            ..Default::default()
+        }))
+        .await
+        .expect("recovered Docker inventory");
+    manager.destroy(&retained_id).await.expect("test cleanup");
+    let recovered = retry.expect("same operation after runtime recovery");
+    assert_eq!(recovered.id, retained_id);
+    assert_eq!(
+        inventory_after.len(),
+        1,
+        "retry must not duplicate the workload"
+    );
+}
+
+#[tokio::test]
 async fn default_admission_shares_cpu_and_preserves_real_docker_limits() {
     use super::capacity::{config, store, CapacityGatedDockerManager, HostResources};
     let Ok(image) = std::env::var("RSCTF_REAL_DOCKER_RETRY_IMAGE") else {

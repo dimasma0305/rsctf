@@ -68,6 +68,9 @@
     "filter_options": "筛选与视图"
   },
   "dashboard": {
+    "docker_bridge_warning_title": "容器网桥不可用",
+    "docker_bridge_warning": "Docker 无法将容器连接到网桥。请检查主机网桥和 Docker，然后重试同一操作。RSCTF 不会修改主机网络接口。",
+    "docker_bridge_check_failed": "无法检查容器网桥状态。",
     "users": "用户",
     "teams": "队伍",
     "containers": "容器",

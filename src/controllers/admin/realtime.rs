@@ -30,3 +30,19 @@ pub(super) async fn realtime_metrics(
         performance: crate::services::observability::snapshot(),
     })
 }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct DockerBridgeReadiness {
+    /// An observed managed launch could not attach to the Docker bridge.
+    warning: bool,
+}
+
+pub(super) async fn docker_bridge_readiness(
+    State(st): State<SharedState>,
+    _admin: AdminUser,
+) -> RequestResponse<DockerBridgeReadiness> {
+    RequestResponse::ok(DockerBridgeReadiness {
+        warning: crate::services::container::bridge_readiness::warning(&st).await,
+    })
+}

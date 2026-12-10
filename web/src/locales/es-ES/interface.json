@@ -68,6 +68,9 @@
     "filter_options": "Filtros y vista"
   },
   "dashboard": {
+    "docker_bridge_warning_title": "Puente de contenedores no disponible",
+    "docker_bridge_warning": "Docker no pudo conectar el contenedor al puente. Revise el puente del host y Docker y reintente la misma operación. RSCTF no modifica las interfaces de red del host.",
+    "docker_bridge_check_failed": "No se pudo comprobar la disponibilidad del puente.",
     "users": "Usuarios",
     "teams": "Equipos",
     "containers": "Contenedores",

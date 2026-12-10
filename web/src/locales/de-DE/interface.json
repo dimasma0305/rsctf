@@ -68,6 +68,9 @@
     "filter_options": "Filter und Ansicht"
   },
   "dashboard": {
+    "docker_bridge_warning_title": "Container-Bridge nicht verfügbar",
+    "docker_bridge_warning": "Docker konnte den Container nicht mit der Bridge verbinden. Prüfen Sie die Host-Bridge und Docker und wiederholen Sie denselben Vorgang. RSCTF verändert keine Host-Netzwerkschnittstellen.",
+    "docker_bridge_check_failed": "Die Verfügbarkeit der Container-Bridge konnte nicht geprüft werden.",
     "users": "Benutzer",
     "teams": "Teams",
     "containers": "Container",

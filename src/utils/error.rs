@@ -6,6 +6,14 @@ use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Serialize;
+use uuid::Uuid;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub enum ContainerRuntimePhase {
+    Create,
+    Start,
+    NetworkAttach,
+}
 
 /// True if a `sqlx` error is a Postgres unique-constraint violation (SQLSTATE 23505).
 /// Lets a concurrent-insert race (e.g. a double-clicked round advance hitting
@@ -42,6 +50,16 @@ pub enum AppError {
 
     #[error("{title}")]
     RetryableUnavailable { title: String, retry_after: u64 },
+
+    #[error(
+        "The platform container runtime is temporarily unavailable. Retry this operation shortly."
+    )]
+    ContainerRuntimeUnavailable {
+        phase: ContainerRuntimePhase,
+        game_id: Option<i32>,
+        challenge_id: Option<i32>,
+        operation_id: Option<Uuid>,
+    },
 
     /// Carries a RSCTF numeric `ErrorCode` in the response body distinct from the
     /// HTTP status (e.g. 10001/10002 for game-not-started/ended, which the React
@@ -97,6 +115,30 @@ impl AppError {
             retry_after,
         }
     }
+    pub fn container_runtime_unavailable(phase: ContainerRuntimePhase) -> Self {
+        Self::ContainerRuntimeUnavailable {
+            phase,
+            game_id: None,
+            challenge_id: None,
+            operation_id: None,
+        }
+    }
+    pub fn with_container_operation(
+        self,
+        game_id: i32,
+        challenge_id: i32,
+        operation_id: Uuid,
+    ) -> Self {
+        match self {
+            Self::ContainerRuntimeUnavailable { phase, .. } => Self::ContainerRuntimeUnavailable {
+                phase,
+                game_id: Some(game_id),
+                challenge_id: Some(challenge_id),
+                operation_id: Some(operation_id),
+            },
+            other => other,
+        }
+    }
     pub fn overloaded(msg: impl Into<String>, retry_after_seconds: u64) -> Self {
         AppError::RetryableUnavailable {
             title: msg.into(),
@@ -135,9 +177,9 @@ impl AppError {
             AppError::Conflict(_) => StatusCode::CONFLICT,
             AppError::TooManyRequests { .. } => StatusCode::TOO_MANY_REQUESTS,
             AppError::PayloadTooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
-            AppError::ServiceUnavailable(_) | AppError::RetryableUnavailable { .. } => {
-                StatusCode::SERVICE_UNAVAILABLE
-            }
+            AppError::ServiceUnavailable(_)
+            | AppError::RetryableUnavailable { .. }
+            | AppError::ContainerRuntimeUnavailable { .. } => StatusCode::SERVICE_UNAVAILABLE,
             AppError::Coded { http, .. } => *http,
             AppError::Database(_) | AppError::SqlDatabase(_) | AppError::Internal(_) => {
                 StatusCode::INTERNAL_SERVER_ERROR
@@ -184,6 +226,7 @@ impl IntoResponse for AppError {
                 retry_after: Some(retry_after),
             }
             | AppError::RetryableUnavailable { retry_after, .. } => Some(*retry_after),
+            AppError::ContainerRuntimeUnavailable { .. } => Some(5),
             _ => None,
         };
         let mut response = (status, Json(body)).into_response();
@@ -191,6 +234,25 @@ impl IntoResponse for AppError {
             let code = match self {
                 Self::Database(_) | Self::SqlDatabase(_) => "DatabaseFailure",
                 Self::Internal(_) => "InternalFailure",
+                Self::ContainerRuntimeUnavailable {
+                    phase,
+                    game_id,
+                    challenge_id,
+                    operation_id,
+                } => {
+                    response.extensions_mut().insert(
+                        crate::services::error_inbox::capture::FailureContext(
+                            crate::services::error_inbox::Context {
+                                game_id,
+                                challenge_id,
+                                operation_id,
+                                lifecycle_phase: Some(phase),
+                                ..Default::default()
+                            },
+                        ),
+                    );
+                    "ContainerRuntimeUnavailable"
+                }
                 _ => "ServiceUnavailable",
             };
             response
@@ -201,6 +263,17 @@ impl IntoResponse for AppError {
             if let Ok(value) = HeaderValue::from_str(&retry_after.to_string()) {
                 response.headers_mut().insert(header::RETRY_AFTER, value);
             }
+        }
+        if response.status() == StatusCode::SERVICE_UNAVAILABLE
+            && response
+                .extensions()
+                .get::<crate::services::error_inbox::capture::FailureContext>()
+                .is_some()
+        {
+            response.headers_mut().insert(
+                "x-rsctf-runtime-unavailable",
+                HeaderValue::from_static("container"),
+            );
         }
         response
     }
@@ -213,7 +286,50 @@ mod tests {
     use axum::http::{header, StatusCode};
     use axum::response::IntoResponse;
 
-    use super::AppError;
+    use super::{AppError, ContainerRuntimePhase};
+    use uuid::Uuid;
+
+    #[test]
+    fn container_runtime_failure_is_retryable_and_has_only_typed_diagnostics() {
+        let operation_id = Uuid::new_v4();
+        let response =
+            AppError::container_runtime_unavailable(ContainerRuntimePhase::NetworkAttach)
+                .with_container_operation(58, 953, operation_id)
+                .into_response();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.headers().get(header::RETRY_AFTER).unwrap(), "5");
+        assert_eq!(
+            response
+                .headers()
+                .get("x-rsctf-runtime-unavailable")
+                .unwrap(),
+            "container"
+        );
+        assert_eq!(
+            response
+                .extensions()
+                .get::<crate::services::error_inbox::capture::FailureCode>()
+                .unwrap()
+                .0,
+            "ContainerRuntimeUnavailable"
+        );
+        let context = &response
+            .extensions()
+            .get::<crate::services::error_inbox::capture::FailureContext>()
+            .unwrap()
+            .0;
+        let json = serde_json::to_string(context).unwrap();
+        assert_eq!(context.game_id, Some(58));
+        assert_eq!(context.challenge_id, Some(953));
+        assert_eq!(context.operation_id, Some(operation_id));
+        assert_eq!(
+            context.lifecycle_phase,
+            Some(ContainerRuntimePhase::NetworkAttach)
+        );
+        for forbidden in ["docker0", "/private", "flag{", "secret", "environment"] {
+            assert!(!json.contains(forbidden));
+        }
+    }
     #[test]
     fn overload_responses_are_typed_and_retryable() {
         let response = AppError::overloaded("capacity is busy", 2).into_response();
