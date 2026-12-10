@@ -1,0 +1,221 @@
+//! Best-effort, bounded operational diagnostics. Never accept arbitrary automatic text.
+#![deny(clippy::unwrap_used, clippy::expect_used)]
+
+pub mod capture;
+pub(crate) mod store;
+#[cfg(test)]
+mod tests;
+mod writer;
+
+use serde::{Deserialize, Serialize};
+use std::sync::{
+    atomic::{AtomicU64, Ordering::Relaxed},
+    Mutex,
+};
+use tokio::sync::mpsc;
+use uuid::Uuid;
+pub use writer::start;
+
+pub static DROPPED: AtomicU64 = AtomicU64::new(0);
+pub static CAPTURED: AtomicU64 = AtomicU64::new(0);
+pub static CLIENT_ERRORS: AtomicU64 = AtomicU64::new(0);
+const CAPACITY: usize = 256;
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Context {
+    pub request_id: Option<Uuid>,
+    pub operation_id: Option<Uuid>,
+    pub job_id: Option<Uuid>,
+    pub worker_id: Option<Uuid>,
+    pub binding_id: Option<i32>,
+    pub game_id: Option<i32>,
+    pub challenge_id: Option<i32>,
+    pub browser: Option<Browser>,
+    pub os: Option<Os>,
+    #[serde(default)]
+    pub frames: Vec<Frame>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Frame {
+    pub line: u32,
+    pub column: u32,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub enum Browser {
+    Chromium,
+    Firefox,
+    Safari,
+    Other,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub enum Os {
+    Windows,
+    Mac,
+    Linux,
+    Android,
+    Ios,
+    Other,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub enum BrowserCode {
+    ReactFailure,
+    ScriptFailure,
+    UnhandledRejection,
+    NetworkFailure,
+    GatewayFailure,
+    UserReportedFailure,
+}
+impl BrowserCode {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::ReactFailure => "ReactFailure",
+            Self::ScriptFailure => "ScriptFailure",
+            Self::UnhandledRejection => "UnhandledRejection",
+            Self::NetworkFailure => "NetworkFailure",
+            Self::GatewayFailure => "GatewayFailure",
+            Self::UserReportedFailure => "UserReportedFailure",
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub enum BrowserRoute {
+    Account,
+    Game,
+    Admin,
+    Challenge,
+    Team,
+    Other,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BrowserReport {
+    pub release: Option<String>,
+    pub git_sha: Option<String>,
+    pub code: BrowserCode,
+    pub route: BrowserRoute,
+    pub browser: Browser,
+    pub os: Os,
+    #[serde(default)]
+    pub frames: Vec<Frame>,
+}
+impl BrowserRoute {
+    pub fn template(self) -> &'static str {
+        match self {
+            Self::Account => "/account/*",
+            Self::Game => "/games/{id}/*",
+            Self::Admin => "/admin/*",
+            Self::Challenge => "/challenges/*",
+            Self::Team => "/teams",
+            Self::Other => "<browser>",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Event {
+    pub release: String,
+    pub git_sha: String,
+    pub id: Uuid,
+    pub source: &'static str,
+    pub code: &'static str,
+    pub route: String,
+    pub location: String,
+    pub session_hash: Option<String>,
+    pub context: Context,
+}
+impl Event {
+    pub(crate) fn new(source: &'static str, code: &'static str) -> Self {
+        Self {
+            release: release().into(),
+            git_sha: git_sha().into(),
+            id: Uuid::new_v4(),
+            source,
+            code,
+            route: String::new(),
+            location: String::new(),
+            session_hash: None,
+            context: Context::default(),
+        }
+    }
+    fn fingerprint(&self) -> String {
+        crate::utils::codec::sha256_str(&format!(
+            "{}\0{}\0{}\0{}",
+            self.source, self.code, self.route, self.location
+        ))
+    }
+}
+
+/// Fixed buckets bound admission memory independently of distinct sessions.
+/// Collisions conservatively share quota. No tokens, IPs or raw account IDs are retained.
+pub struct Queue {
+    sender: mpsc::Sender<Event>,
+    receiver: Mutex<Option<mpsc::Receiver<Event>>>,
+    minute: [AtomicU64; 257],
+}
+impl Default for Queue {
+    fn default() -> Self {
+        let (sender, receiver) = mpsc::channel(CAPACITY);
+        Self {
+            sender,
+            receiver: Mutex::new(Some(receiver)),
+            minute: std::array::from_fn(|_| AtomicU64::new(0)),
+        }
+    }
+}
+fn admit(counter: &AtomicU64, limit: u64, minute: u64) -> bool {
+    counter
+        .fetch_update(Relaxed, Relaxed, |old| {
+            let count = if old >> 16 == minute { old & 0xffff } else { 0 };
+            (count < limit).then_some((minute << 16) | (count + 1))
+        })
+        .is_ok()
+}
+impl Queue {
+    #[cfg(test)]
+    pub(crate) fn test_receiver(&self) -> Option<mpsc::Receiver<Event>> {
+        self.receiver
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .take()
+    }
+    pub(crate) fn admission(&self, session: Option<&str>) -> bool {
+        let minute = chrono::Utc::now().timestamp().max(0) as u64 / 60;
+        let global = admit(&self.minute[256], 600, minute);
+        let session_ok = session.is_none_or(|s| {
+            let bucket = s
+                .bytes()
+                .fold(0usize, |a, b| a.wrapping_mul(31).wrapping_add(b as usize))
+                % 256;
+            admit(&self.minute[bucket], 20, minute)
+        });
+        global && session_ok
+    }
+    pub(crate) fn send(&self, event: Event) -> bool {
+        if !self.admission(event.session_hash.as_deref()) || self.sender.try_send(event).is_err() {
+            DROPPED.fetch_add(1, Relaxed);
+            false
+        } else {
+            CAPTURED.fetch_add(1, Relaxed);
+            true
+        }
+    }
+}
+
+pub(crate) fn session_hash(headers: &axum::http::HeaderMap, secret: &str) -> Option<String> {
+    use hmac::{Hmac, KeyInit, Mac};
+    let id = Uuid::parse_str(headers.get("x-rsctf-error-session")?.to_str().ok()?).ok()?;
+    let mut mac = Hmac::<sha2::Sha256>::new_from_slice(secret.as_bytes()).ok()?;
+    mac.update(b"rsctf-error-session\0");
+    mac.update(id.as_bytes());
+    Some(hex::encode(mac.finalize().into_bytes()))
+}
+
+pub(crate) fn release() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+pub(crate) fn git_sha() -> &'static str {
+    option_env!("RSCTF_GIT_SHA").unwrap_or("unknown")
+}

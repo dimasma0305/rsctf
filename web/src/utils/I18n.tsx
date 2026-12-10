@@ -14,7 +14,7 @@ import 'dayjs/locale/zh-tw'
 import localizedFormat from 'dayjs/plugin/localizedFormat'
 import { PropsWithChildren, createContext, useCallback, useContext, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { RSCTF_REPOSITORY } from '@Hooks/useConfig'
+import { RSCTF_REPOSITORY } from '@Utils/ProjectLinks'
 
 dayjs.extend(localizedFormat)
 

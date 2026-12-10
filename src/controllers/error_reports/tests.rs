@@ -1,0 +1,240 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+use crate::services::error_inbox::{capture, store};
+use crate::{
+    app_state::{AppState, SharedState},
+    models::internal::configs::AppConfig,
+    utils::{enums::Role, test_database::TestDatabase},
+};
+use axum::{
+    body::{to_bytes, Body},
+    http::{Request, StatusCode},
+    routing::get,
+    Json, Router,
+};
+use sea_orm_migration::MigratorTrait;
+use std::sync::Arc;
+use tower::ServiceExt;
+use uuid::Uuid;
+
+async fn fixture() -> (TestDatabase, SharedState, Router, String, String) {
+    let db = TestDatabase::new("error_http").await;
+    let database = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(db.pool.clone());
+    crate::migrations::Migrator::up(&database, None)
+        .await
+        .unwrap();
+    let mut config = AppConfig::default();
+    config.jwt_secret = "0123456789abcdef0123456789abcdef".into();
+    let state = AppState::new(
+        database,
+        Arc::new(config),
+        Arc::new(crate::services::cache::InMemoryCache::new()),
+        Arc::new(crate::storage::LocalBlobStorage::new(std::env::temp_dir())),
+        crate::services::token::TokenService::new("0123456789abcdef0123456789abcdef", 3600),
+        Arc::new(crate::services::container::NoopContainerManager),
+    );
+    let mut tokens = Vec::new();
+    for (role, name) in [(Role::Admin, "administrator"), (Role::User, "participant")] {
+        let id = Uuid::new_v4();
+        sqlx::query(r#"INSERT INTO "AspNetUsers" (id,user_name,email_confirmed,phone_number_confirmed,two_factor_enabled,
+            lockout_enabled,access_failed_count,role,ip,last_signed_in_utc,last_visited_utc,register_time_utc,
+            bio,real_name,std_number,exercise_visible,security_stamp)
+            VALUES($1,$2,true,false,false,false,0,$3,'',now(),now(),now(),'','','',true,'stamp')"#)
+            .bind(id).bind(name).bind(role as i16).execute(state.pg()).await.unwrap();
+        tokens.push(state.token.issue(id, role, name, "stamp").unwrap());
+    }
+    let app = Router::new()
+        .merge(crate::controllers::admin::router())
+        .merge(crate::controllers::error_reports::router())
+        .route(
+            "/fixture/{id}",
+            get(|| async {
+                crate::utils::error::AppError::internal("flag{secret} password=private /host/path")
+            }),
+        )
+        .route(
+            "/expected",
+            get(|| async { crate::utils::error::AppError::Forbidden }),
+        )
+        .route(
+            "/success",
+            get(|| async { Json(serde_json::json!({"ok":true})) }),
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            capture::middleware,
+        ))
+        .with_state(state.clone());
+    (db, state, app, tokens.remove(0), tokens.remove(0))
+}
+fn request(
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    session: Uuid,
+    body: serde_json::Value,
+) -> Request<Body> {
+    let mut request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("content-type", "application/json")
+        .header("x-rsctf-error-session", session.to_string())
+        .header(capture::HEADER, "ERR-00000000-0000-0000-0000-000000000000");
+    if let Some(token) = token {
+        request = request.header("authorization", format!("Bearer {token}"));
+    }
+    request.body(Body::from(body.to_string())).unwrap()
+}
+#[tokio::test]
+#[ignore = "requires RSCTF_TEST_DATABASE_URL"]
+async fn http_references_privacy_feedback_and_admin_authorization() {
+    let (db, state, app, admin, user) = fixture().await;
+    let session = Uuid::new_v4();
+    let response = app
+        .clone()
+        .oneshot(request(
+            "GET",
+            "/fixture/private?token=secret",
+            Some(&user),
+            session,
+            serde_json::Value::Null,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let reference = response
+        .headers()
+        .get(capture::HEADER)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert_ne!(reference, "ERR-00000000-0000-0000-0000-000000000000");
+    let body = to_bytes(response.into_body(), 4096).await.unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["reference"], reference);
+    assert!(!String::from_utf8_lossy(&body).contains("secret"));
+    let mut receiver = state.error_inbox.test_receiver().unwrap();
+    let event = receiver.try_recv().unwrap();
+    assert_eq!(event.route, "/fixture/{id}");
+    assert_eq!(event.code, "InternalFailure");
+    store::write_batch(state.pg(), &[event]).await.unwrap();
+    let issue: Uuid = sqlx::query_scalar(r#"SELECT id FROM "ErrorIssues" LIMIT 1"#)
+        .fetch_one(state.pg())
+        .await
+        .unwrap();
+    for token in [None, Some(user.as_str())] {
+        for method in ["GET", "PATCH"] {
+            let response = app
+                .clone()
+                .oneshot(request(
+                    method,
+                    &format!("/api/admin/errors/{issue}"),
+                    token,
+                    session,
+                    serde_json::json!({"status":"Resolved"}),
+                ))
+                .await
+                .unwrap();
+            assert_eq!(
+                response.status(),
+                if token.is_none() {
+                    StatusCode::UNAUTHORIZED
+                } else {
+                    StatusCode::FORBIDDEN
+                }
+            );
+        }
+    }
+    for path in ["/expected", "/success"] {
+        let response = app
+            .clone()
+            .oneshot(request("GET", path, None, session, serde_json::Value::Null))
+            .await
+            .unwrap();
+        assert!(response.headers().contains_key(capture::HEADER));
+    }
+    assert!(receiver.try_recv().is_err());
+    for (token, status) in [
+        (None, StatusCode::UNAUTHORIZED),
+        (Some(user.as_str()), StatusCode::FORBIDDEN),
+        (Some(admin.as_str()), StatusCode::OK),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(request(
+                "GET",
+                "/api/admin/errors",
+                token,
+                session,
+                serde_json::Value::Null,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status);
+    }
+    let feedback = serde_json::json!({"reference":reference.trim_start_matches("ERR-"),"trying":"view challenge","expected":"details","contact":false});
+    let mut contact = feedback.clone();
+    contact["contact"] = serde_json::json!(true);
+    let response = app
+        .clone()
+        .oneshot(request(
+            "POST",
+            "/api/errors/feedback",
+            None,
+            session,
+            contact,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    for (token, identity, status) in [
+        (None, session, StatusCode::NO_CONTENT),
+        (Some(user.as_str()), Uuid::new_v4(), StatusCode::NOT_FOUND),
+        (Some(user.as_str()), session, StatusCode::NO_CONTENT),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(request(
+                "POST",
+                "/api/errors/feedback",
+                token,
+                identity,
+                feedback.clone(),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status);
+    }
+    let valid =
+        serde_json::json!({"code":"ReactFailure","route":"Game","browser":"Firefox","os":"Linux"});
+    let response = app
+        .clone()
+        .oneshot(request(
+            "POST",
+            "/api/errors/report",
+            None,
+            session,
+            valid.clone(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    let report: serde_json::Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+    assert_eq!(report["accepted"], true);
+    let mut invalid = valid;
+    invalid["stack"] = serde_json::json!("flag{private}");
+    let response = app
+        .oneshot(request(
+            "POST",
+            "/api/errors/report",
+            None,
+            session,
+            invalid,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    drop(state);
+    db.close().await;
+}

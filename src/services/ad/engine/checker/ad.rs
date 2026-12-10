@@ -103,6 +103,16 @@ async fn run_scheduled_probe(input: AdProbeInput, timing: AdCheckerTiming) -> Ad
     if !can_start {
         metrics::CHECKER_NO_RUNWAY.fetch_add(1, Relaxed);
     }
+    if status == AdCheckStatus::InternalError {
+        crate::services::error_inbox::capture::process_failure(
+            "Checker",
+            "CheckerInfrastructureFailure",
+            crate::services::error_inbox::Context {
+                challenge_id: Some(input.challenge_id),
+                ..Default::default()
+            },
+        );
+    }
     AdProbeResult {
         service_id: input.service_id,
         participation_id: input.participation_id,

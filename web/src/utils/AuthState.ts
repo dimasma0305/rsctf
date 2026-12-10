@@ -21,11 +21,14 @@
  * anonymous visit never redirects; an in-session SPA expiry still does, because
  * the earlier successful profile load already set it true.
  */
+import { resetErrorSession } from './ErrorTelemetry'
+
 let authed = false
 let signInRevision = 0
 
 /** Only a completed, fresh-profile sign-in advances this request fence. */
 export const commitAuthSession = (): void => {
+  resetErrorSession()
   authed = true
   signInRevision += 1
 }
@@ -33,6 +36,7 @@ export const commitAuthSession = (): void => {
 export const authSessionRevision = (): number => signInRevision
 
 export const setAuthSession = (value: boolean): void => {
+  if (!value && authed) resetErrorSession()
   authed = value
 }
 

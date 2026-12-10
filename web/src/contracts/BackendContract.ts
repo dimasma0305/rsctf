@@ -57,6 +57,7 @@ export type ControlJobStatus =
   | "Cancelled";
 
 export interface ErrorBody {
+  reference?: string | null;
   /**
    * @format int32
    * @min 0

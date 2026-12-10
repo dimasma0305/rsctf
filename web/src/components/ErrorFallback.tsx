@@ -1,23 +1,27 @@
-import { Button, Center, Text, Stack, Title, useMantineTheme, Textarea, Group, Paper } from '@mantine/core'
-import { FC } from 'react'
-import { getErrorMessage, FallbackProps } from 'react-error-boundary'
+import { Button, Center, Text, Stack, Title, useMantineTheme, Group, Paper } from '@mantine/core'
+import { FC, useEffect, useState } from 'react'
+import { FallbackProps } from 'react-error-boundary'
 import { useTranslation } from 'react-i18next'
+import { ReportProblem } from '@Components/ReportProblem'
 import { clearLocalCache } from '@Utils/Cache'
+import { reportBrowserFailure } from '@Utils/ErrorTelemetry'
 import { useIsMobile } from '@Utils/ThemeOverride'
 import classes from '@Styles/ErrorFallback.module.css'
-
-function getErrorStack(thrown: unknown): string | undefined {
-  if (typeof thrown === 'object' && thrown !== null && 'stack' in thrown && typeof thrown.stack === 'string') {
-    return thrown.stack
-  }
-
-  return getErrorMessage(thrown)
-}
 
 export const ErrorFallback: FC<FallbackProps> = ({ error, resetErrorBoundary }: FallbackProps) => {
   const theme = useMantineTheme()
   const { t } = useTranslation()
   const isMobile = useIsMobile()
+  const [reference, setReference] = useState<string>()
+  useEffect(() => {
+    let active = true
+    void reportBrowserFailure('ReactFailure', error).then((id) => {
+      if (active) setReference(id)
+    })
+    return () => {
+      active = false
+    }
+  }, [error])
 
   return (
     <Center
@@ -52,29 +56,15 @@ export const ErrorFallback: FC<FallbackProps> = ({ error, resetErrorBoundary }: 
               {t('common.button.browse_events', 'Browse events')}
             </Button>
           </Group>
-          <details className={classes.details}>
-            <summary>{t('common.content.diagnostic_details', 'Diagnostic details')}</summary>
-            <Stack gap="sm" mt="sm">
-              <Text size="sm" c="dimmed">
-                {t(
-                  'common.content.report_error_help',
-                  'If this keeps happening, share these details with the organizer.'
-                )}
-              </Text>
-              <Textarea
-                label={t('common.content.error_message', 'Error message')}
-                value={getErrorStack(error)}
-                readOnly
-                autosize
-                minRows={4}
-                maxRows={8}
-                styles={{ input: { fontFamily: theme.fontFamilyMonospace, fontSize: theme.fontSizes.sm } }}
-              />
-              <Button variant="default" onClick={clearLocalCache}>
-                {t('common.tab.account.clean_cache')}
-              </Button>
-            </Stack>
-          </details>
+          {reference && (
+            <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
+              Reference: {reference}
+            </Text>
+          )}
+          <ReportProblem reference={reference} />
+          <Button variant="default" onClick={clearLocalCache}>
+            {t('common.tab.account.clean_cache')}
+          </Button>
         </Stack>
       </Paper>
     </Center>

@@ -3,6 +3,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 fn main() {
+    println!("cargo:rerun-if-env-changed=RSCTF_GIT_SHA");
+    let revision = std::env::var("RSCTF_GIT_SHA")
+        .ok()
+        .filter(|value| value.len() == 40 && value.bytes().all(|b| b.is_ascii_hexdigit()))
+        .unwrap_or_else(|| "unknown".into());
+    println!("cargo:rustc-env=RSCTF_GIT_SHA={revision}");
     let root = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let mut files = vec![root.join("Cargo.toml"), root.join("build.rs")];
     let lockfile = root.join("Cargo.lock");

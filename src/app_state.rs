@@ -15,6 +15,7 @@ use crate::storage::BlobStorage;
 use sea_orm::DatabaseConnection;
 
 pub struct AppState {
+    pub(crate) error_inbox: crate::services::error_inbox::Queue,
     pub db: DatabaseConnection,
     pub config: Arc<AppConfig>,
     pub cache: Arc<dyn Cache>,
@@ -164,6 +165,7 @@ impl AppState {
             db.get_postgres_connection_pool().clone(),
         );
         Arc::new(Self {
+            error_inbox: Default::default(),
             db,
             config,
             cache,

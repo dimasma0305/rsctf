@@ -19,6 +19,10 @@ async fn fixture() -> crate::utils::test_database::TestDatabase {
         .execute(&db.pool)
         .await
         .unwrap();
+    sqlx::raw_sql(crate::migrations::m0393_error_inbox::UP_SQL)
+        .execute(&db.pool)
+        .await
+        .unwrap();
     db
 }
 
@@ -38,6 +42,67 @@ async fn queue(pool: &sqlx::PgPool, kind: ControlJobKind, game: i32) -> Uuid {
     .await
     .unwrap();
     id
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn error_inbox_job_reference_survives_claim_and_idempotent_retry() {
+    use crate::services::error_inbox::capture::{RequestContext, REQUEST};
+    let db = fixture().await;
+    let reference = Uuid::new_v4();
+    let operation = Uuid::new_v4();
+    let request = || {
+        super::super::enqueue(
+            &db.pool,
+            ControlJobKind::BuildBatch,
+            "error-inbox-job",
+            1,
+            None,
+            operation,
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            serde_json::json!({}),
+        )
+    };
+    let first = REQUEST
+        .scope(
+            RequestContext {
+                id: reference,
+                route: "/fixture".into(),
+                session: Some("pseudonymous-session".into()),
+            },
+            request(),
+        )
+        .await
+        .unwrap();
+    let second = REQUEST
+        .scope(
+            RequestContext {
+                id: Uuid::new_v4(),
+                route: "/fixture".into(),
+                session: Some("different-session".into()),
+            },
+            request(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(first.id, second.id);
+    let claimed = claim_next(
+        &db.pool,
+        ControlJobKind::BuildBatch,
+        Duration::from_secs(30),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(claimed.error_request_id, Some(reference));
+    assert_eq!(
+        claimed.error_session_hash.as_deref(),
+        Some("pseudonymous-session")
+    );
+    let wire = serde_json::to_string(&claimed.model).unwrap();
+    assert!(!wire.contains("pseudonymous-session"));
+    assert!(!wire.contains("errorSession"));
+    db.close().await;
 }
 
 #[tokio::test]

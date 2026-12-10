@@ -570,6 +570,17 @@ async fn check_one_hill(
         }
     };
     let message = bounded_optional_diagnostic(message);
+    if status == AdCheckStatus::InternalError {
+        crate::services::error_inbox::capture::process_failure(
+            "Checker",
+            "CheckerInfrastructureFailure",
+            crate::services::error_inbox::Context {
+                game_id: Some(game_id),
+                challenge_id: Some(challenge_id),
+                ..Default::default()
+            },
+        );
+    }
     let observed_at = Utc::now();
 
     let mut control = koth_auth::acquire_engine_game_lock(db, game_id).await?;

@@ -10,7 +10,7 @@ const RESULT_SUMMARY_RESERVE_BYTES: usize = 128;
 
 pub(super) fn bounded_error(error: &AppError) -> String {
     let mut message = match error {
-        AppError::Database(_) | AppError::Internal(_) => {
+        AppError::Database(_) | AppError::SqlDatabase(_) | AppError::Internal(_) => {
             "Challenge import failed due to an internal error".to_string()
         }
         _ => error.to_string(),

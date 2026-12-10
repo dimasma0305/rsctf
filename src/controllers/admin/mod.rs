@@ -10,6 +10,7 @@
 pub mod ad;
 pub(crate) mod agent_signatures;
 pub(crate) mod ai_chat_providers;
+mod errors;
 mod flag_egress;
 #[path = "participation.rs"]
 mod participation_review;
@@ -84,6 +85,7 @@ pub struct SearchModel {
 
 pub fn router() -> Router<SharedState> {
     Router::new()
+        .merge(errors::router())
         // --- Diagnostics ---
         .route("/api/admin/MyIp", get(my_ip))
         .route(

@@ -71,6 +71,10 @@ authorities. A merged manifest does not prove a live setting was applied.
 
 ## Start from a symptom
 
+For an `ERR-` reference, open the [error inbox](../../../../web/src/pages/admin/errors.tsx).
+The [monitoring guide](../../../../docs/deploy/error-inbox.md) describes grouping,
+capture scope, feedback access, sampling and retention bounds.
+
 For security-sensitive changes, use the initial
 [route → policy → regression index](security-boundaries.md). Its scope and missing
 end-to-end evidence are explicit.

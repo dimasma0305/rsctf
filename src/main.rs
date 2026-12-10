@@ -14,6 +14,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use tracing_subscriber::prelude::*;
 use tracing_subscriber::EnvFilter;
 
 use rsctf::app_state::{AppState, SharedState};
@@ -61,8 +62,10 @@ fn main() -> anyhow::Result<()> {
 }
 
 async fn async_main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+    tracing_subscriber::registry()
+        .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .with(tracing_subscriber::fmt::layer())
+        .with(rsctf::services::error_inbox::capture::ErrorLayer)
         .init();
 
     let config = Arc::new(AppConfig::from_env());
@@ -799,6 +802,9 @@ fn start_background_services(
     }
 
     let mut optional = Vec::new();
+    rsctf::services::error_inbox::capture::install(state);
+    rsctf::services::error_inbox::capture::install_panic_hook();
+    optional.push(rsctf::services::error_inbox::start(state, shutdown.clone()));
     if role.capabilities().api || role.capabilities().network {
         optional.push(rsctf::services::honeypot_telemetry::start_writer(
             state,

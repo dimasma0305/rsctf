@@ -113,6 +113,8 @@ impl ControlJobStatus {
 
 #[derive(Clone, Debug, FromRow)]
 struct JobRow {
+    error_session_hash: Option<String>,
+    error_request_id: Option<Uuid>,
     id: Uuid,
     kind: String,
     scope_key: String,
@@ -193,17 +195,19 @@ impl TryFrom<JobRow> for ControlJobModel {
 
 #[derive(Clone, Debug)]
 pub struct ClaimedControlJob {
+    pub error_session_hash: Option<String>,
+    pub error_request_id: Option<Uuid>,
     pub model: ControlJobModel,
     pub input: Value,
     pub lease_token: Uuid,
     pub input_revision: i32,
 }
 
-const JOB_COLUMNS: &str = r#"id, kind, scope_key, game_id, challenge_id,
+const JOB_COLUMNS: &str = r#"id, kind, scope_key, game_id, challenge_id, error_request_id, error_session_hash,
  operation_id, fingerprint, input, input_revision, status, progress_current, progress_total,
  result, error, lease_token, cancel_requested_at_utc, created_at_utc,
  updated_at_utc, finished_at_utc"#;
-const JOB_COLUMNS_QUALIFIED: &str = r#"job.id, job.kind, job.scope_key, job.game_id,
+const JOB_COLUMNS_QUALIFIED: &str = r#"job.id, job.kind, job.scope_key, job.game_id, job.error_request_id, job.error_session_hash,
  job.challenge_id, job.operation_id, job.fingerprint, job.input, job.input_revision,
  job.status, job.progress_current, job.progress_total, job.result, job.error,
  job.lease_token, job.cancel_requested_at_utc, job.created_at_utc,
@@ -446,8 +450,8 @@ pub async fn enqueue(
     let insert_sql = format!(
         r#"INSERT INTO "ControlPlaneJobs"
               (id, kind, scope_key, game_id, challenge_id, operation_id,
-               fingerprint, input)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+               fingerprint, input, error_request_id, error_session_hash)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
             RETURNING {JOB_COLUMNS}"#
     );
     let row = match sqlx::query_as::<_, JobRow>(&insert_sql)
@@ -459,6 +463,8 @@ pub async fn enqueue(
         .bind(operation_id)
         .bind(&effective_fingerprint)
         .bind(input)
+        .bind(crate::services::error_inbox::capture::request_id())
+        .bind(crate::services::error_inbox::capture::request_session())
         .fetch_one(&mut *transaction)
         .await
     {
@@ -836,6 +842,8 @@ async fn claim_matching(
             .lease_token
             .ok_or_else(|| AppError::internal("claimed control job has no durable lease token"))?;
         Ok(ClaimedControlJob {
+            error_session_hash: row.error_session_hash.clone(),
+            error_request_id: row.error_request_id,
             model: row.try_into()?,
             input,
             lease_token,

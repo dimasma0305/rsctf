@@ -133,6 +133,8 @@ export default defineConfig({
             { text: 'Private challenge workers', link: '/deploy/workers' },
             { text: 'Reverse proxy and HTTPS', link: '/deploy/reverse-proxy' },
             { text: 'Back up and update', link: '/deploy/operations' },
+            { text: 'Metrics and monitoring', link: '/deploy/monitoring' },
+            { text: 'Error inbox and feedback', link: '/deploy/error-inbox' },
             { text: 'Security checklist', link: '/deploy/security' },
             { text: 'GitHub integration', link: '/deploy/github' },
           ],

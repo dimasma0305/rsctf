@@ -138,6 +138,9 @@ jobs:
       cache: true
       cache-mode: max
       cache-scope: rsctf-image
+      build-args: |
+        RSCTF_GIT_SHA=${{ github.sha }}
+        RSCTF_RELEASE_VERSION=${{ needs.prepare.outputs.version }}
       context: .
       file: Dockerfile
       job-name-prefix: Server

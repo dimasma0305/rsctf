@@ -342,6 +342,12 @@
           "status"
         ],
         "properties": {
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "status": {
             "type": "integer",
             "format": "int32",

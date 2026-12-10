@@ -10,6 +10,8 @@ pub(crate) fn profile() -> String {
 
 #[derive(sqlx::FromRow)]
 pub(super) struct Job {
+    pub error_session_hash: Option<String>,
+    pub error_request_id: Option<Uuid>,
     pub service_id: i32,
     pub revision: i32,
     pub attempt: Uuid,
@@ -45,8 +47,8 @@ pub(crate) async fn enqueue(
     .execute(&mut *db)
     .await?;
     sqlx::query(
-        r#"INSERT INTO "AdPatchBuilds"(service_id,revision,attempt,status,profile,phase)
-        SELECT $1,$2,$3,'Queued',$4,'Queued' FROM "AdPatchPermittedRevisions" p
+        r#"INSERT INTO "AdPatchBuilds"(service_id,revision,attempt,status,profile,phase,error_request_id,error_session_hash)
+        SELECT $1,$2,$3,'Queued',$4,'Queued',$5,$6 FROM "AdPatchPermittedRevisions" p
         JOIN "AdPatchZipEligibleServices" e USING(service_id)
         WHERE p.service_id=$1 AND p.revision=$2
         ON CONFLICT(service_id,revision) DO NOTHING"#,
@@ -55,6 +57,8 @@ pub(crate) async fn enqueue(
     .bind(revision)
     .bind(Uuid::new_v4())
     .bind(profile())
+    .bind(crate::services::error_inbox::capture::request_id())
+    .bind(crate::services::error_inbox::capture::request_session())
     .execute(db)
     .await?;
     Ok(())
@@ -104,7 +108,7 @@ pub(super) async fn claim(
         ORDER BY (b.status='Building') DESC,b.queued_at,b.service_id LIMIT 1 FOR UPDATE OF b)
         UPDATE "AdPatchBuilds" b SET status='Building',phase='Preparing',failure_code=NULL,
             profile=$3,claim=$2,claimed_by=pg_backend_pid(),runtime_generation=next.runtime_generation
-        FROM next WHERE b.attempt=next.attempt RETURNING b.service_id,b.revision,b.attempt,b.claim"#)
+        FROM next WHERE b.attempt=next.attempt RETURNING b.service_id,b.revision,b.attempt,b.claim,b.error_request_id,b.error_session_hash"#)
         .bind(challenge).bind(Uuid::new_v4()).bind(profile()).fetch_optional(db).await
 }
 

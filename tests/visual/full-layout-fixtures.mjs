@@ -31,6 +31,7 @@ const responses = {
   "/api/team/selector": [{ id: 7, name: "TCP1P", captain: true }],
   "/api/team": [],
   "/api/admin/workers": [],
+  "/api/admin/errors": [],
   "/api/donations": {
     provider: "Trakteer",
     currency: "IDR",

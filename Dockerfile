@@ -5,6 +5,9 @@ ARG RSCTF_DEFAULT_BYOC_AGENT_MULTIARCH="false"
 # The frontend output is architecture-independent. Build it natively on the
 # BuildKit host instead of running Node under QEMU for arm64 release images.
 FROM --platform=$BUILDPLATFORM node:22-bookworm AS web-builder
+ARG RSCTF_GIT_SHA=unknown
+ARG RSCTF_RELEASE_VERSION=unknown
+ENV VITE_APP_GIT_SHA=${RSCTF_GIT_SHA} VITE_APP_GIT_NAME=${RSCTF_RELEASE_VERSION}
 RUN corepack enable
 WORKDIR /web
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
@@ -40,6 +43,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo chef cook --release --locked --recipe-path recipe.json
 
 FROM dependency-builder AS builder
+ARG RSCTF_GIT_SHA=unknown
+ENV RSCTF_GIT_SHA=${RSCTF_GIT_SHA}
 COPY Cargo.toml Cargo.lock* build.rs ./
 COPY scripts/bootstrap-worker.sh scripts/bootstrap-worker.ps1 ./scripts/
 COPY src ./src
