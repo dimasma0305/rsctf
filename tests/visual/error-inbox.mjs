@@ -1,0 +1,284 @@
+// Browser-only fixtures: all API reads/writes are intercepted; no production calls.
+import assert from "node:assert/strict";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { launchBrowser, isRetiredInterception } from "./cdp.mjs";
+import { serveAccountBuild } from "./account-access-fixtures.mjs";
+import { fixture } from "./full-layout-fixtures.mjs";
+import { repositoryRoot } from "./route-catalog.mjs";
+
+const output = resolve(repositoryRoot, "visual-audit-output/error-inbox");
+mkdirSync(output, { recursive: true });
+const server = await serveAccountBuild(resolve(repositoryRoot, "web/build"));
+const browser = await launchBrowser();
+const { cdp } = browser;
+const id = "018f47d2-0c9a-4b31-8d1f-a1976639466f",
+  reference = `ERR-${id}`;
+const issue = {
+  id,
+  source: "Browser",
+  code: "ReactFailure",
+  route: "/games/{id}/*",
+  location: "browser:120:7",
+  status: "New",
+  firstSeen: Date.now(),
+  lastSeen: Date.now(),
+  occurrences: 4,
+  affectedSessions: 2,
+  firstRelease: "0.1.208",
+  lastRelease: "0.1.208",
+};
+const errors = [],
+  writes = [],
+  reports = [];
+const pending = new Set();
+let empty = false,
+  unavailable = false;
+const evaluate = async (expression) => {
+  const r = await cdp.send("Runtime.evaluate", {
+    expression,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  if (r.exceptionDetails)
+    throw new Error(
+      r.exceptionDetails.exception?.description || r.exceptionDetails.text,
+    );
+  return r.result?.value;
+};
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const wait = async (expression) => {
+  for (let n = 0; n < 100; n++) {
+    if (await evaluate(`Boolean(document.body && (${expression}))`)) return;
+    await pause(100);
+  }
+  throw new Error(`Timed out: ${expression}`);
+};
+const click = async (label) => {
+  const q = `Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()===${JSON.stringify(label)}&&b.getBoundingClientRect().height>0)`;
+  await wait(q);
+  await evaluate(`${q}.focus();${q}.click()`);
+};
+const audit = async (name) => {
+  await pause(350);
+  await evaluate(
+    readFileSync(
+      resolve(repositoryRoot, "web/node_modules/axe-core/axe.min.js"),
+      "utf8",
+    ),
+  );
+  const result = await evaluate(
+    `axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}).then(r=>r.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)})))`,
+  );
+  assert.deepEqual(result, [], name + " accessibility");
+  assert.equal(
+    await evaluate("document.documentElement.scrollWidth<=innerWidth+1"),
+    true,
+    name + " overflow",
+  );
+  const screenshot = await cdp.send("Page.captureScreenshot", {
+    format: "png",
+    captureBeyondViewport: true,
+  });
+  writeFileSync(
+    resolve(output, `${name}.png`),
+    Buffer.from(screenshot.data, "base64"),
+  );
+  reports.push({ name, axe: result, overflow: false });
+};
+cdp.on("Fetch.requestPaused", (event) => {
+  const task = (async () => {
+    const url = new URL(event.request.url);
+    if (!url.pathname.startsWith("/api/") && !url.pathname.startsWith("/hub/"))
+      return cdp.send("Fetch.continueRequest", { requestId: event.requestId });
+    let response;
+    if (url.pathname === "/api/admin/errors")
+      response = { body: empty ? [] : [issue] };
+    else if (url.pathname === `/api/admin/errors/${id}`) {
+      if (event.request.method === "PATCH") {
+        const input = JSON.parse(event.request.postData);
+        issue.status = input.status;
+        writes.push({ path: url.pathname, input });
+        response = { status: 204 };
+      } else
+        response = {
+          body: {
+            occurrences: [
+              {
+                id,
+                seen: Date.now(),
+                release: "0.1.208",
+                gitSha: "a".repeat(40),
+                context: {
+                  browser: "Firefox",
+                  os: "Linux",
+                  frames: [{ line: 120, column: 7 }],
+                },
+              },
+            ],
+            feedback: [],
+            trend: [
+              { hour: Math.floor(Date.now() / 3600000) * 3600000, count: 4 },
+            ],
+          },
+        };
+    } else if (url.pathname === "/api/errors/report") {
+      const input = JSON.parse(event.request.postData);
+      writes.push({ path: url.pathname, input });
+      assert.equal(JSON.stringify(input).includes("do-not-send"), false);
+      assert.deepEqual(
+        Object.keys(input).filter(
+          (key) =>
+            ![
+              "code",
+              "route",
+              "browser",
+              "os",
+              "frames",
+              "release",
+              "gitSha",
+            ].includes(key),
+        ),
+        [],
+      );
+      response = unavailable
+        ? { status: 503, body: { title: "unavailable" } }
+        : { status: 202, body: { accepted: true, reference } };
+    } else if (url.pathname === "/api/errors/feedback") {
+      writes.push({
+        path: url.pathname,
+        input: JSON.parse(event.request.postData),
+      });
+      response = { status: 204 };
+    } else
+      response = fixture(
+        url.pathname + url.search,
+        event.request.method,
+        "Admin",
+      );
+    if (response.status === 404) errors.push(`Unknown fixture ${url.pathname}`);
+    await cdp.send("Fetch.fulfillRequest", {
+      requestId: event.requestId,
+      responseCode: response.status ?? 200,
+      responseHeaders: [{ name: "content-type", value: "application/json" }],
+      body: Buffer.from(
+        response.status === 204 ? "" : JSON.stringify(response.body),
+      ).toString("base64"),
+    });
+  })().catch((error) => {
+    if (!isRetiredInterception(error)) errors.push(String(error));
+  });
+  pending.add(task);
+  task.finally(() => pending.delete(task));
+});
+try {
+  cdp.on("Runtime.exceptionThrown", ({ exceptionDetails }) =>
+    errors.push(
+      exceptionDetails.exception?.description || exceptionDetails.text,
+    ),
+  );
+  await cdp.send("Page.enable");
+  await cdp.send("Runtime.enable");
+  await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
+  for (const width of [1440, 320]) {
+    issue.status = "New";
+    empty = false;
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await cdp.send("Page.navigate", { url: server.origin + "/admin/errors" });
+    await wait('document.body.innerText.includes("4 occurrences")');
+    await audit(`inbox-${width}`);
+    await click("View issue");
+    await wait('document.querySelector("[role=dialog]")');
+    await audit(`detail-${width}`);
+    await evaluate(
+      'document.querySelector("[role=dialog] [role=combobox]").focus();document.querySelector("[role=dialog] [role=combobox]").click()',
+    );
+    await wait(
+      'Array.from(document.querySelectorAll("[role=option]")).some(x=>x.textContent==="Resolved"&&x.getBoundingClientRect().height>0)',
+    );
+    await pause(250);
+    const position = await evaluate(
+      '(() => {const r=Array.from(document.querySelectorAll("[role=option]")).find(x=>x.textContent==="Resolved"&&x.getBoundingClientRect().height>0).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()',
+    );
+    await cdp.send("Input.dispatchMouseEvent", {
+      type: "mousePressed",
+      button: "left",
+      clickCount: 1,
+      ...position,
+    });
+    await cdp.send("Input.dispatchMouseEvent", {
+      type: "mouseReleased",
+      button: "left",
+      clickCount: 1,
+      ...position,
+    });
+    await wait('!document.querySelector("[role=dialog]")');
+    assert.equal(issue.status, "Resolved");
+    await evaluate(
+      `window.dispatchEvent(new ErrorEvent('error',{error:new Error('flag{do-not-send} https://private.invalid/?token=do-not-send')}))`,
+    );
+    await click("Report this problem");
+    await wait('document.querySelector("[role=dialog] textarea")');
+    await audit(`feedback-${width}`);
+    await evaluate('document.querySelector("[role=dialog] textarea").focus()');
+    await cdp.send("Input.insertText", {
+      text: "I opened the challenge card.",
+    });
+    await click("Send report");
+    await wait('document.body.innerText.includes("Report sent")');
+    assert.equal(writes.at(-1).input.reference, id);
+    assert.equal(writes.at(-1).input.contact, false);
+    await click("Close");
+  }
+  empty = true;
+  await click("Refresh");
+  await wait('document.body.innerText.includes("No issues")');
+  await audit("empty-320");
+  unavailable = true;
+  const before = writes.length;
+  await evaluate(
+    "window.dispatchEvent(new ErrorEvent('error',{error:new Error('report transport fails')}))",
+  );
+  await pause(600);
+  assert.equal(
+    writes.length,
+    before + 1,
+    "report transport failures do not recurse",
+  );
+  assert.deepEqual(errors, []);
+  writeFileSync(
+    resolve(output, "report.json"),
+    JSON.stringify({ reports, writes, errors }, null, 2),
+  );
+  console.log(
+    JSON.stringify({
+      screenshots: reports.length,
+      writes: writes.length,
+      errors,
+    }),
+  );
+} catch (error) {
+  console.error(
+    JSON.stringify({
+      errors,
+      writes,
+      body: await evaluate("document.body.innerText"),
+      url: await evaluate("location.href"),
+    }),
+  );
+  const shot = await cdp.send("Page.captureScreenshot", { format: "png" });
+  writeFileSync(
+    resolve(output, "failure.png"),
+    Buffer.from(shot.data, "base64"),
+  );
+  throw error;
+} finally {
+  await Promise.allSettled([...pending]);
+  await browser.close();
+  await server.close();
+}

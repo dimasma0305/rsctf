@@ -413,6 +413,15 @@ async fn run_claimed_to_completion(
                 }
             }
             Err(error) => {
+                crate::services::error_inbox::capture::background_failure(
+                    &st,
+                    "Repository",
+                    "RepositoryScanFailed",
+                    crate::services::error_inbox::Context {
+                        binding_id: Some(claim.id),
+                        ..Default::default()
+                    },
+                );
                 if let Err(finalize_error) =
                     finish_failure_bounded(st.pg(), &claim, &error.to_string()).await
                 {

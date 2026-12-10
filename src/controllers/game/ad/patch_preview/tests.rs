@@ -138,6 +138,7 @@ async fn fixture() -> Fixture {
         crate::migrations::m0390_large_patch_images::UP_SQL,
         crate::migrations::m0392_ad_patch_runtime_generations::LINEAGE_SQL,
         crate::migrations::m0392_ad_patch_runtime_generations::LINEAGE_SQL,
+        crate::migrations::m0393_error_inbox::UP_SQL,
     ] {
         sqlx::raw_sql(migration).execute(&db.pool).await.unwrap();
     }
@@ -188,15 +189,25 @@ async fn fixture() -> Fixture {
 #[tokio::test]
 #[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
 async fn native_revision_queue_recovers_and_publishes_atomically() {
+    use crate::services::error_inbox::capture::{RequestContext, REQUEST};
     let Fixture {
         db, state, user, ..
     } = fixture().await;
     let router = super::super::web_router().with_state(state);
+    let reference = Uuid::new_v4();
+    let context = RequestContext {
+        id: reference,
+        route: "/fixture".into(),
+        session: Some("patch-test-session".into()),
+    };
     assert_eq!(
-        history::save(&router, &user, 0, &zip(true)).await.status(),
+        REQUEST
+            .scope(context, history::save(&router, &user, 0, &zip(true)))
+            .await
+            .status(),
         StatusCode::OK
     );
-    crate::services::ad::patches::builds::tests::exercise_queue(&db.pool).await;
+    crate::services::ad::patches::builds::tests::exercise_queue(&db.pool, reference).await;
     db.close().await;
 }
 

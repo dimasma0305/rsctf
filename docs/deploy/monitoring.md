@@ -1,5 +1,8 @@
 # Runtime monitoring
 
+Use the [error inbox](error-inbox.md) for individual application failures and
+participant feedback. Metrics remain aggregate operational counters.
+
 Every serving role exposes `GET /metrics` in Prometheus text format alongside
 its health endpoints. Set `RSCTF_METRICS_TOKEN` to a randomly generated token of
 at least 32 characters and configure the scraper's Bearer authorization header.
@@ -14,7 +17,7 @@ individual replicas and makes process counters appear to reset between requests.
 
 The existing `/api/admin/realtime/metrics` JSON contract is preserved. Both
 representations use the same fixed-cardinality atomics. Each replica exports
-201 series, including five per control-job kind. This count stays fixed as the
+204 series, including five per control-job kind. This count stays fixed as the
 number of teams, services, and patch revisions grows.
 The exporter omits user IDs, flags, paths, credentials, and cache keys.
 The exporter does not query PostgreSQL or allocate a second metrics registry.

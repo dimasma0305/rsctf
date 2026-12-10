@@ -1,0 +1,253 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+use super::*;
+
+#[test]
+fn automatic_browser_payload_is_closed_and_typed() {
+    use super::BrowserReport as Report;
+    let valid = r#"{"code":"ReactFailure","route":"Game","browser":"Firefox","os":"Linux"}"#;
+    assert!(serde_json::from_str::<Report>(valid).is_ok());
+    for extra in ["message", "stack", "url", "token", "body", "ip"] {
+        let value = valid.replace("}", &format!(",\"{extra}\":\"private\"}}"));
+        assert!(serde_json::from_str::<Report>(&value).is_err());
+    }
+    assert!(
+        serde_json::from_str::<Report>(&valid.replace("Game", "/games/secret?flag=private"))
+            .is_err()
+    );
+}
+
+#[test]
+fn admission_is_fixed_size_and_session_limited() {
+    let queue = Queue::default();
+    for _ in 0..20 {
+        let mut event = Event::new("Browser", "ScriptFailure");
+        event.session_hash = Some("session".into());
+        assert!(queue.send(event));
+    }
+    let mut event = Event::new("Browser", "ScriptFailure");
+    event.session_hash = Some("session".into());
+    assert!(!queue.send(event));
+    assert_eq!(queue.sender.max_capacity(), CAPACITY);
+    let queue = Queue::default();
+    for _ in 0..CAPACITY {
+        assert!(queue.send(Event::new("Job", "BackgroundFailure")));
+    }
+    assert!(!queue.send(Event::new("Job", "BackgroundFailure")));
+}
+
+#[test]
+fn session_ids_are_validated_and_keyed() {
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert("x-rsctf-error-session", "secret-token".parse().unwrap());
+    assert!(session_hash(&headers, "secret").is_none());
+    headers.insert(
+        "x-rsctf-error-session",
+        Uuid::new_v4().to_string().parse().unwrap(),
+    );
+    assert_ne!(session_hash(&headers, "one"), session_hash(&headers, "two"));
+}
+
+#[tokio::test]
+#[ignore = "requires RSCTF_TEST_DATABASE_URL"]
+async fn grouping_recurrence_feedback_ownership_and_retention() {
+    let db = crate::utils::test_database::TestDatabase::new("error_inbox").await;
+    sqlx::raw_sql(crate::migrations::m0393_error_inbox::UP_SQL)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    // Migration is idempotent.
+    sqlx::raw_sql(crate::migrations::m0393_error_inbox::UP_SQL)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let mut event = Event::new("Api", "InternalFailure");
+    event.session_hash = Some("one".into());
+    store::write_batch(&db.pool, &[event.clone(), event.clone()])
+        .await
+        .unwrap();
+    let query = || store::ListQuery {
+        status: None,
+        before: None,
+        before_id: None,
+    };
+    let issues = store::list(&db.pool, query()).await.unwrap();
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].occurrences, 1);
+    let issue = issues[0].id;
+    let mut replay = event.clone();
+    replay.code = "AlternateClassification";
+    store::write_batch(&db.pool, &[replay]).await.unwrap();
+    assert_eq!(store::list(&db.pool, query()).await.unwrap().len(), 1);
+    store::set_status(&db.pool, issue, "Resolved")
+        .await
+        .unwrap();
+    let input = || store::FeedbackInput {
+        reference: event.id,
+        trying: "opened page".into(),
+        expected: "page loads".into(),
+        contact: false,
+    };
+    assert!(
+        store::feedback(&db.pool, "wrong", Some(Uuid::new_v4()), input())
+            .await
+            .is_err()
+    );
+    store::feedback(&db.pool, "one", Some(Uuid::new_v4()), input())
+        .await
+        .unwrap();
+    let details = store::detail(&db.pool, issue).await.unwrap();
+    assert_eq!(details.feedback.len(), 1);
+    assert!(details.feedback[0].contact_user.is_none());
+    let mut next = event.clone();
+    next.id = Uuid::new_v4();
+    store::write_batch(&db.pool, &[next]).await.unwrap();
+    let issues = store::list(&db.pool, query()).await.unwrap();
+    assert_eq!(issues[0].status, "Recurring");
+    assert_eq!(issues[0].occurrences, 2);
+    assert_eq!(issues[0].affected_sessions, 1);
+    let mut tasks = Vec::new();
+    for _ in 0..8 {
+        let pool = db.pool.clone();
+        tasks.push(tokio::spawn(async move {
+            store::write_batch(&pool, &[Event::new("Job", "BackgroundFailure")]).await
+        }));
+    }
+    for task in tasks {
+        task.await.unwrap().unwrap();
+    }
+    assert_eq!(
+        store::list(&db.pool, query())
+            .await
+            .unwrap()
+            .iter()
+            .find(|x| x.source == "Job")
+            .unwrap()
+            .occurrences,
+        8
+    );
+    let now = chrono::Utc::now().timestamp_millis();
+    let hour = now / 3_600_000 * 3_600_000;
+    for age in 0..=24_i64 {
+        sqlx::query(
+            r#"INSERT INTO "ErrorOccurrences"(id,issue_id,seen,release,git_sha,context)
+            VALUES($1,$2,$3,'test','test','{}'::jsonb)"#,
+        )
+        .bind(Uuid::new_v4())
+        .bind(issue)
+        .bind(if age == 24 {
+            hour - 23 * 3_600_000 - 1
+        } else {
+            now - age * 3_600_000
+        })
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    }
+    let trend = store::detail(&db.pool, issue).await.unwrap().trend;
+    assert_eq!(trend.len(), 24);
+    assert_eq!(
+        trend.last().unwrap().hour,
+        hour,
+        "current hour remains visible"
+    );
+    assert_eq!(trend.first().unwrap().hour, hour - 23 * 3_600_000);
+    sqlx::query(r#"UPDATE "ErrorOccurrences" SET seen=0"#)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    sqlx::query(r#"UPDATE "ErrorFeedback" SET seen=0"#)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    store::write_batch(&db.pool, &[]).await.unwrap();
+    assert!(store::detail(&db.pool, issue)
+        .await
+        .unwrap()
+        .occurrences
+        .is_empty());
+    assert!(store::detail(&db.pool, issue)
+        .await
+        .unwrap()
+        .feedback
+        .is_empty());
+    let mut held = db.pool.acquire().await.unwrap();
+    sqlx::query("SELECT pg_advisory_lock($1)")
+        .bind(0x455252494e424f58_i64)
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let started = std::time::Instant::now();
+    assert!(
+        store::write_batch(&db.pool, &[Event::new("Job", "StorageBlocked")])
+            .await
+            .is_err()
+    );
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    sqlx::query("SELECT pg_advisory_unlock($1)")
+        .bind(0x455252494e424f58_i64)
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    drop(held);
+    db.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires RSCTF_TEST_DATABASE_URL"]
+async fn total_storage_caps_and_equal_timestamp_pagination() {
+    let db = crate::utils::test_database::TestDatabase::new("error_bounds").await;
+    sqlx::raw_sql(crate::migrations::m0393_error_inbox::UP_SQL)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let now = chrono::Utc::now().timestamp_millis();
+    sqlx::query(r#"INSERT INTO "ErrorIssues"(id,fingerprint,source,code,route,location,first_seen,last_seen,first_release,last_release)
+        SELECT md5(n::text)::uuid,md5(n::text),'Job','Test','','',$1,$1,'test','test' FROM generate_series(1,2100) n"#)
+        .bind(now).execute(&db.pool).await.unwrap();
+    let issue: Uuid =
+        sqlx::query_scalar(r#"SELECT id FROM "ErrorIssues" ORDER BY id DESC LIMIT 1"#)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    sqlx::query(r#"INSERT INTO "ErrorOccurrences"(id,issue_id,seen,release,git_sha,context)
+        SELECT md5(n::text)::uuid,$1,$2,'test','unknown','{}'::jsonb FROM generate_series(1,20100) n"#)
+        .bind(issue).bind(now).execute(&db.pool).await.unwrap();
+    store::write_batch(&db.pool, &[]).await.unwrap();
+    let count: i64 = sqlx::query_scalar(r#"SELECT count(*) FROM "ErrorIssues""#)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, store::MAX_ISSUES);
+    let count: i64 = sqlx::query_scalar(r#"SELECT count(*) FROM "ErrorOccurrences""#)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, store::MAX_OCCURRENCES);
+    let first = store::list(
+        &db.pool,
+        store::ListQuery {
+            status: None,
+            before: None,
+            before_id: None,
+        },
+    )
+    .await
+    .unwrap();
+    let last = first.last().unwrap();
+    let second = store::list(
+        &db.pool,
+        store::ListQuery {
+            status: None,
+            before: Some(last.last_seen),
+            before_id: Some(last.id),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(first.len(), 50);
+    assert_eq!(second.len(), 50);
+    assert!(second
+        .iter()
+        .all(|row| !first.iter().any(|old| old.id == row.id)));
+    db.close().await;
+}

@@ -226,7 +226,9 @@ async fn hosted_team_ssh_disconnect_records_only_its_registered_source() {
             )
             .await;
         let oid = hex::encode(Sha256::digest(format!("blob {}\0{value}", value.len())));
-        tokio::time::timeout(Duration::from_secs(12),async {
+        // The observer may finish one bounded 12-second sample and then take
+        // another on disconnect. Give both attempts time under CI load.
+        tokio::time::timeout(Duration::from_secs(30),async {
             loop {
                 let found=sqlx::query_scalar::<_,bool>(r#"SELECT EXISTS(SELECT 1 FROM "AdHostedSshSourceHistory"
                      WHERE service_id=$1 AND files::jsonb->'game.py'->>'blob'=$2 AND files::jsonb - 'game.py' = '{}'::jsonb)"#)

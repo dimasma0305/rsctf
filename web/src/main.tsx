@@ -7,6 +7,7 @@ import { initReactI18next } from 'react-i18next'
 import { BrowserRouter } from 'react-router'
 import manifest from 'virtual:i18n-manifest'
 import { installClipboardPolyfill } from '@Utils/clipboardPolyfill'
+import { installBrowserErrorListeners } from '@Utils/ErrorTelemetry'
 import { convertLanguage, LanguageProvider } from '@Utils/I18n'
 
 // Browsers gate navigator.clipboard behind a secure context (HTTPS or
@@ -14,6 +15,7 @@ import { convertLanguage, LanguageProvider } from '@Utils/I18n'
 // CopyButton silently — install the execCommand fallback before any
 // Mantine code runs.
 installClipboardPolyfill()
+installBrowserErrorListeners()
 
 i18n
   .use(LanguageDetector)

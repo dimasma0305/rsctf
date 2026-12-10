@@ -347,6 +347,19 @@ export const ADMIN_OPERATIONS = Object.freeze([
     responseKind: "array",
     query: "level=All&count=25&skip=0",
   }),
+  operation("admin_errors_get", "GET", "/api/admin/errors", {
+    responseKind: "array",
+  }),
+  operation("admin_error_get", "GET", "/api/admin/errors/{id}", {
+    responseKind: "object",
+    params: { id: "errorIssueId" },
+  }),
+  operation("admin_error_update", "PATCH", "/api/admin/errors/{id}", {
+    mutation: true,
+    responseKind: "empty",
+    expectedStatuses: [204],
+    params: { id: "errorIssueId" },
+  }),
   operation("admin_instances_get", "GET", "/api/admin/instances", {
     poll: true,
     responseKind: "page",

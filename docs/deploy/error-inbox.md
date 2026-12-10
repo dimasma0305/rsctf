@@ -1,0 +1,70 @@
+# Error inbox
+
+Platform administrators open **Administration → Errors** at `/admin/errors`.
+Issues group application failures by source, code, route template and static
+location. A new occurrence reopens a resolved issue as recurring; ignored issues
+stay ignored. Details show occurrences, hourly retained counts, releases,
+request/operation/job references, and participant feedback.
+
+Every HTTP response carries a server-generated `x-rsctf-request-id` beginning
+with `ERR-`. Internal JSON errors also include `reference`. Supplied request IDs
+are replaced. Share the reference with administrators instead of copying error
+diagnostics. Control jobs and ZIP builds retain the originating request UUID.
+
+Capture covers API `5xx`, browser network/gateway failures, React boundaries,
+uncaught script errors and promise rejections, application error tracing,
+repository scan failures, expired worker sessions, control-job failures/timeouts,
+ZIP build failures, and checker infrastructure failures. Ordinary client errors,
+canceled requests, wrong answers and participant-attributed checker results do
+not create automatic incidents. `4xx` increments `rsctf_http_client_errors_total`.
+
+## Privacy and feedback
+
+Automatic events contain fixed categories, code-authored route templates and
+locations, typed identifiers, release metadata, and coarse browser/OS families.
+Browser stack frames retain only bounded numeric line/column positions; messages,
+function names, filenames and URLs are discarded before transmission. The server
+validates the closed payload again. Browser release metadata is browser-reported,
+not an authenticated build attestation.
+
+Automatic reports exclude bodies, flags, submissions, cookies, tokens, VPN/SSH
+configuration, attachment or patch content, raw IPs, console output, DOM,
+screenshots, replay and browser fingerprints. Affected-session counts use a keyed
+digest of a random, memory-only ID, reset on reload/authentication changes. They
+are not unique-account counts. Session digests are never returned by admin APIs.
+Originating request IDs and session digests on durable jobs/builds follow those
+records' existing retention; they do not retain browser or account details.
+
+**Report this problem** opens separate feedback. Sending requires the matching
+diagnostic session; a reference alone does not authorize reading or feedback.
+Descriptions are visible only to platform administrators. Account identity is
+attached only when signed in and with permission to contact. The form warns against
+private content and the server removes recognizable URL, credential and
+flag-shaped tokens. Arbitrary challenge answers cannot always be recognized in
+voluntary free text.
+
+## Bounds and availability
+
+Each process has a 256-event queue, a 600-event/minute limit and a 20-event/minute
+limit per hashed session bucket. Collisions conservatively share quota. The
+browser sends at most ten reports per minute. Batches contain at most 32 events,
+with a two-second database budget and 100ms writer-lock budget. Gameplay only
+attempts a non-blocking queue handoff; failure/saturation can drop diagnostics.
+
+Across replicas, PostgreSQL retains at most 20,000 occurrences, 2,000 summaries
+and 2,000 feedback rows. Occurrences/feedback expire after 30 days and inactive
+summaries after 90 days. Batch and periodic sweeps enforce retention. Fields and
+JSON are bounded; lists return at most 50 rows with a composite cursor. These
+are logical payload/row bounds: indexes, WAL, backups and vacuum space require
+normal database capacity planning.
+
+Monitor `rsctf_telemetry_captured_total` for admitted handoffs and
+`rsctf_telemetry_dropped_total` for rejected/failed handoffs and writes. Inbox
+trends describe retained, sampled occurrences, not an exhaustive failure rate.
+No external exporter, replay or outgoing alert message is enabled.
+
+Reporting, including panic capture, is best effort. Abrupt termination, OOM kills
+and initialization failures may leave no incident. Proxy failures can be reported
+only when the browser reaches the reporting endpoint afterward. Retain process
+and proxy monitoring. An accepted report is queued, not guaranteed durable;
+feedback may require a retry while the occurrence is pending or unavailable.

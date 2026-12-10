@@ -2498,3 +2498,21 @@ cores / 296 MB — the RAM + the 20 s onboarding p95 are the **argon2 register f
 (memory-hard by design, on `spawn_blocking`, so healthz never blocked). This run **found
 a real bug** — a first-blood race (concurrent correct submits 500'd on `pk-FirstSolves`),
 fixed with an `ON CONFLICT` claim.
+
+## Error inbox
+
+`npm run error-inbox` requires a fresh disposable release server on a loopback
+`TARGET`, `PG_DATABASE=rsctf_error_inbox_load`, `PG_CONTAINER`, `RSCTF_CONTAINER`,
+`RSCTF_METRICS_TOKEN` matching the server, and `RSCTF_ERROR_INBOX_LOAD_ACK=disposable`. The fixture must have no games or
+existing error occurrences. Set `SUMMARY_JSON` to retain evidence.
+For a native loopback development process, set `RSCTF_ERROR_INBOX_PID` instead
+of sampling the application container. Process snapshots use cumulative CPU
+percentage and resident KiB; container snapshots use Docker's CPU/memory values.
+
+It runs two 30-second fixed-rate phases: 2 anonymous reports/second and 20 health
+reads/second, first normally and then while the diagnostics writer lock is held.
+Both phases require zero server errors or dropped iterations and p95 below
+200ms. Post-run checks verify grouping/count integrity, dropped-report accounting, no writes while blocked,
+and no event creation. Resource snapshots and complete k6 distributions are
+saved beside the summary. This is a functional latency gate, not a before/after
+performance improvement claim.

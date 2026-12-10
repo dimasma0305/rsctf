@@ -154,6 +154,19 @@ async fn run_pass(st: &SharedState) -> anyhow::Result<()> {
             .unwrap_or(Err(Failure::Timeout)),
     };
     if let Err(failure) = result {
+        crate::services::error_inbox::capture::linked_failure(
+            st,
+            "Build",
+            failure.code(),
+            job.attempt,
+            job.error_session_hash.clone(),
+            crate::services::error_inbox::Context {
+                request_id: job.error_request_id,
+                job_id: Some(job.attempt),
+                challenge_id: Some(challenge),
+                ..Default::default()
+            },
+        );
         queue::fail(&mut db, &job, failure, started.elapsed()).await?;
     }
     db.close().await?;

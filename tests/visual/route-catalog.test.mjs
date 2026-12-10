@@ -16,7 +16,7 @@ const context = { gameId: 67, challengeId: 326, postId: 'ffac23df' }
 const routes = discoverPageRoutes(context)
 
 test('visual route catalog covers every React page component exactly once', () => {
-  assert.equal(routes.length, 57)
+  assert.equal(routes.length, 58)
   assert.deepEqual(validatePageRoutes(routes), [])
   assert.ok(routes.every((route) => route.sourceFile.endsWith('.tsx')))
   assert.ok(routes.some((route) => route.sourceFile === '[...all].tsx'))
@@ -140,7 +140,7 @@ test('visual audit covers ultrawide, desktop, intermediate, and compact breakpoi
 test('visual route shards cover every route exactly once', () => {
   const first = selectRouteShard(routes, parseRouteShard('1/2'))
   const second = selectRouteShard(routes, parseRouteShard('2/2'))
-  assert.equal(first.length, 28)
+  assert.equal(first.length, 29)
   assert.equal(second.length, 29)
   assert.deepEqual([...first, ...second], routes)
   assert.throws(() => parseRouteShard('0/2'), /INDEX\/TOTAL/)

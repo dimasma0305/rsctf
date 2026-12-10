@@ -32,6 +32,13 @@ It does not yet cover the whole legacy client.
 
 ## Domain services
 
+Native failure grouping, bounded ingestion, retention and feedback are owned by
+[error_inbox](../../../../src/services/error_inbox/). The
+[browser reporting controller](../../../../src/controllers/error_reports.rs) and
+[admin inbox controller](../../../../src/controllers/admin/errors.rs) enforce
+closed payloads, session ownership and administrator access. HTTP regressions
+live beside the reporting controller; service regressions use real PostgreSQL.
+
 For the complete cheat-rule capability inventory and evidence pipeline, use the
 [cheat-detection map](cheat-detection-map.md). Operational metrics and global
 honeypot telemetry have separate owners and do not establish cheating.

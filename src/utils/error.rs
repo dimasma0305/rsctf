@@ -61,6 +61,9 @@ pub enum AppError {
     Database(#[from] sea_orm::DbErr),
 
     #[error(transparent)]
+    SqlDatabase(#[from] sqlx::Error),
+
+    #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }
 
@@ -136,7 +139,9 @@ impl AppError {
                 StatusCode::SERVICE_UNAVAILABLE
             }
             AppError::Coded { http, .. } => *http,
-            AppError::Database(_) | AppError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            AppError::Database(_) | AppError::SqlDatabase(_) | AppError::Internal(_) => {
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
         }
     }
 }
@@ -145,6 +150,8 @@ impl AppError {
 pub(crate) struct ErrorBody {
     title: String,
     status: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reference: Option<String>,
 }
 
 impl IntoResponse for AppError {
@@ -152,8 +159,8 @@ impl IntoResponse for AppError {
         let status = self.status();
         // Never leak internal error details to clients.
         let title = match &self {
-            AppError::Database(_) | AppError::Internal(_) => {
-                tracing::error!(error = %self, "internal error");
+            AppError::Database(_) | AppError::SqlDatabase(_) | AppError::Internal(_) => {
+                tracing::error!("internal request failure; use the request reference");
                 "Internal server error".to_string()
             }
             other => other.to_string(),
@@ -167,6 +174,10 @@ impl IntoResponse for AppError {
         let body = ErrorBody {
             title,
             status: body_status,
+            reference: status
+                .is_server_error()
+                .then(crate::services::error_inbox::capture::reference)
+                .flatten(),
         };
         let retry_after = match &self {
             AppError::TooManyRequests {
@@ -176,6 +187,16 @@ impl IntoResponse for AppError {
             _ => None,
         };
         let mut response = (status, Json(body)).into_response();
+        if status.is_server_error() {
+            let code = match self {
+                Self::Database(_) | Self::SqlDatabase(_) => "DatabaseFailure",
+                Self::Internal(_) => "InternalFailure",
+                _ => "ServiceUnavailable",
+            };
+            response
+                .extensions_mut()
+                .insert(crate::services::error_inbox::capture::FailureCode(code));
+        }
         if let Some(retry_after) = retry_after {
             if let Ok(value) = HeaderValue::from_str(&retry_after.to_string()) {
                 response.headers_mut().insert(header::RETRY_AFTER, value);

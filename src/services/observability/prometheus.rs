@@ -35,6 +35,21 @@ fn histogram(out: &mut String, name: &str, value: HistogramSnapshot) {
 
 pub(crate) fn render(pool_size: u32, pool_idle: usize) -> String {
     let mut out = String::with_capacity(12 * 1024);
+    counter(
+        &mut out,
+        "telemetry_dropped_total",
+        crate::services::error_inbox::DROPPED.load(Relaxed),
+    );
+    counter(
+        &mut out,
+        "telemetry_captured_total",
+        crate::services::error_inbox::CAPTURED.load(Relaxed),
+    );
+    counter(
+        &mut out,
+        "http_client_errors_total",
+        crate::services::error_inbox::CLIENT_ERRORS.load(Relaxed),
+    );
     for (name, value) in [
         ("cache_l1_hits_total", &CACHE_L1_HITS),
         ("cache_l1_misses_total", &CACHE_L1_MISSES),
@@ -156,7 +171,7 @@ mod tests {
         assert!(out.len() < 20_000);
         let samples = out.lines().filter(|line| !line.starts_with('#'));
         // Each of the ten fixed control-job kinds has four gauges and one counter.
-        assert_eq!(samples.clone().count(), 201);
+        assert_eq!(samples.clone().count(), 204);
         assert_eq!(
             samples
                 .filter(|line| line.contains("{kind=\"AdActivate\"}"))

@@ -242,7 +242,7 @@ fn team_dockerfile_is_never_the_build_recipe() {
 }
 
 /// Uses the HTTP fixture's policy-checked revision and a real PostgreSQL lease.
-pub(crate) async fn exercise_queue(pool: &sqlx::PgPool) {
+pub(crate) async fn exercise_queue(pool: &sqlx::PgPool, request_id: uuid::Uuid) {
     use sqlx::Connection;
     let (saved, image_id) = saved_image();
     let (oci, _) = base_layout(&saved, &image_id).unwrap();
@@ -275,6 +275,11 @@ pub(crate) async fn exercise_queue(pool: &sqlx::PgPool) {
     assert_eq!(queue::next_challenge(&mut first).await.unwrap(), Some(10));
     assert!(queue::register(&mut first, 10).await.unwrap());
     let stale = queue::claim(&mut first, 10).await.unwrap().unwrap();
+    assert_eq!(stale.error_request_id, Some(request_id));
+    assert_eq!(
+        stale.error_session_hash.as_deref(),
+        Some("patch-test-session")
+    );
     assert_eq!(stale.service_id, 20);
     assert!(
         super::super::claimed_source(pool, stale.attempt, stale.claim)
@@ -293,6 +298,7 @@ pub(crate) async fn exercise_queue(pool: &sqlx::PgPool) {
     .await
     .expect("disconnected builder must release its lease");
     let recovered = queue::claim(&mut next, 10).await.unwrap().unwrap();
+    assert_eq!(recovered.error_request_id, Some(request_id));
     assert_eq!(stale.attempt, recovered.attempt);
     assert_ne!(stale.claim, recovered.claim);
     assert!(

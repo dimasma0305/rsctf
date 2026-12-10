@@ -171,6 +171,14 @@ prove server boundaries separately.
 
 ## Rust commands and infrastructure
 
+The native error inbox uses `error_inbox` service tests and `error_reports`
+controller tests, including ignored PostgreSQL tests. Control-job correlation
+is covered by `error_inbox_job_reference_survives_claim_and_idempotent_retry`;
+the native revision queue test covers build correlation across lease recovery.
+[The browser journey](../../../../tests/visual/error-inbox.mjs) checks populated,
+empty, detail and feedback views at desktop/320px, status changes and reporting
+transport failures with intercepted APIs. Run it after building the client.
+
 Use the bounded wrapper for every local Cargo invocation, including agent crates.
 These are examples, not a command to run every suite after a small docs edit:
 

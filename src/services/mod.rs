@@ -32,6 +32,7 @@ pub(crate) mod deletion_locks;
 pub mod discord_webhook;
 pub mod docker_admission;
 pub mod donations;
+pub mod error_inbox;
 pub mod event_bus;
 pub mod event_security;
 pub(crate) mod exercise_containers;

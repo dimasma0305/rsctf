@@ -59,6 +59,10 @@ async fn registered_owners_consume_recover_and_stop_claiming_on_shutdown() {
         .execute(&db.pool)
         .await
         .unwrap();
+    sqlx::raw_sql(crate::migrations::m0393_error_inbox::UP_SQL)
+        .execute(&db.pool)
+        .await
+        .unwrap();
     for role in [
         RuntimeRole::All,
         RuntimeRole::Control,

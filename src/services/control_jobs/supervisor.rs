@@ -173,6 +173,7 @@ async fn execute_one(state: &StateHandle, job: ClaimedControlJob) -> AppResult<(
             }
         }
         Ok(Err(error)) => {
+            crate::services::error_inbox::capture::control_failure(state, &job, "ControlJobFailed");
             metrics::CONTROL_JOB_FAILED.fetch_add(1, Relaxed);
             fail(
                 state.pg(),
@@ -184,6 +185,11 @@ async fn execute_one(state: &StateHandle, job: ClaimedControlJob) -> AppResult<(
             .await?;
         }
         Err(_) => {
+            crate::services::error_inbox::capture::control_failure(
+                state,
+                &job,
+                "ControlJobTimeout",
+            );
             metrics::CONTROL_JOB_FAILED.fetch_add(1, Relaxed);
             fail(
                 state.pg(),

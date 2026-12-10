@@ -2,6 +2,7 @@ import { Button, Group, Text } from '@mantine/core'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useSWR from 'swr'
+import { ReportProblem } from '@Components/ReportProblem'
 import { assertJsonResponse, createChallengePollOwner } from '@Utils/ChallengePolling'
 import { createOperationId, waitForControlJob } from '@Utils/ControlJobs'
 import { httpErrorStatus } from '@Utils/ProfileRetry'
@@ -232,14 +233,17 @@ export function AdPatchBuildAction({
         </Text>
       )}
       {data.status === 'Failed' && (
-        <Text size="sm">
-          {data.failureCode && Object.hasOwn(failureMessages, data.failureCode)
-            ? failureMessages[data.failureCode]
-            : t(
-                'game.ad.patch.failure.unknown',
-                'Retry the build. If it fails again, ask an organizer to check the builder.'
-              )}
-        </Text>
+        <>
+          <Text size="sm">
+            {data.failureCode && Object.hasOwn(failureMessages, data.failureCode)
+              ? failureMessages[data.failureCode]
+              : t(
+                  'game.ad.patch.failure.unknown',
+                  'Retry the build. If it fails again, ask an organizer to check the builder.'
+                )}
+          </Text>
+          <ReportProblem reference={data.attempt ? `ERR-${data.attempt}` : undefined} />
+        </>
       )}
       {data.status === 'Ready' && !data.active && !data.canActivate && (
         <Button size="xs" variant="subtle" loading={isValidating} onClick={() => void mutate().catch(() => {})}>

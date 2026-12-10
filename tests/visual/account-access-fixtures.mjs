@@ -99,6 +99,15 @@ export function accountAccessFixture() {
       }
     } else if (path.startsWith('/api/oauth/'))
       result = { body: { audit: 'OAuth navigation intercepted' } }
+    else if (path === '/api/errors/report' && method === 'POST') {
+      const allowed = new Set(['code', 'route', 'browser', 'os', 'frames', 'release', 'gitSha'])
+      if (!body || Object.keys(body).some((key) => !allowed.has(key)))
+        owner.blockedWrites.push(path)
+      result = {
+        status: 202,
+        body: { reference: 'ERR-018f47d2-0c9a-4b31-8d1f-a1976639466f', accepted: true }
+      }
+    }
     else if (path.startsWith('/hub'))
       result = { status: 503, body: { error: 'Read-only fixture' } }
     else if (!['GET', 'HEAD'].includes(method)) {

@@ -61,6 +61,27 @@ export function createDesignFixture(options = {}) {
         status: 503,
         body: { title: "Fixture unavailable", status: 503 },
       };
+    if (path === "/api/errors/report" && method === "POST") {
+      const body = request.postData ? JSON.parse(request.postData) : null;
+      const allowed = new Set([
+        "code",
+        "route",
+        "browser",
+        "os",
+        "frames",
+        "release",
+        "gitSha",
+      ]);
+      if (!body || Object.keys(body).some((key) => !allowed.has(key)))
+        state.unknown.push({ method, path, body });
+      return {
+        status: 202,
+        body: {
+          reference: "ERR-018f47d2-0c9a-4b31-8d1f-a1976639466f",
+          accepted: true,
+        },
+      };
+    }
     if (path === "/api/account/profile" && state.role === "Manager")
       return adminNavigation(path, method, "Manager");
     if (path === "/api/admin/users/search" && method === "POST") {

@@ -16,5 +16,6 @@ pub mod proxy;
 pub mod team;
 pub mod workers;
 
+pub mod error_reports;
 #[cfg(test)]
 mod public_image_tests;

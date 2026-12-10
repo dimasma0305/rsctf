@@ -115,6 +115,14 @@ async fn expire_sessions(store: &WorkerStore, service: &WorkerService) {
     match store.expire_sessions(BATCH_SIZE).await {
         Ok(expired) => {
             for worker_id in expired {
+                crate::services::error_inbox::capture::process_failure(
+                    "Worker",
+                    "WorkerSessionExpired",
+                    crate::services::error_inbox::Context {
+                        worker_id: Some(worker_id),
+                        ..Default::default()
+                    },
+                );
                 service.registry().disconnect(worker_id).await;
             }
         }

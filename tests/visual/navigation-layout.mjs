@@ -136,6 +136,27 @@ try {
         ["/api/team/selector", "/api/admin/users"].includes(path)
           ? player.fixture(url.pathname + url.search, request.method)
           : overview(url.pathname + url.search, request.method);
+      if (path === "/api/errors/report" && request.method === "POST") {
+        const body = request.postData ? JSON.parse(request.postData) : null;
+        const allowed = new Set([
+          "code",
+          "route",
+          "browser",
+          "os",
+          "frames",
+          "release",
+          "gitSha",
+        ]);
+        if (!body || Object.keys(body).some((key) => !allowed.has(key)))
+          unknown.push(path);
+        response = {
+          status: 202,
+          body: {
+            reference: "ERR-018f47d2-0c9a-4b31-8d1f-a1976639466f",
+            accepted: true,
+          },
+        };
+      }
       if (path.startsWith("/hub"))
         response = { body: { error: "Read-only fixture" } };
       if (

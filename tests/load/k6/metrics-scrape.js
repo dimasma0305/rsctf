@@ -32,7 +32,7 @@ export function scrape() {
   serverErrors.add(response.status >= 500);
   const body = response.body || '';
   const series = body.split('\n').filter(line => line && !line.startsWith('#'));
-  let invalid = response.status !== 200 || body.length >= 20000 || series.length >= 200
+  let invalid = response.status !== 200 || body.length >= 24000 || series.length > 204
     || response.headers['Cache-Control'] !== 'no-store'
     || !response.headers['Content-Type']?.startsWith('text/plain; version=0.0.4')
     || body.includes(token);

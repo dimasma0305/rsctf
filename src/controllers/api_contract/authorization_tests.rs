@@ -34,6 +34,10 @@ async fn covered_routes_keep_anonymous_and_wrong_event_managers_out() {
         .execute(&db.pool)
         .await
         .unwrap();
+    sqlx::raw_sql(crate::migrations::m0393_error_inbox::UP_SQL)
+        .execute(&db.pool)
+        .await
+        .unwrap();
     let id = Uuid::new_v4();
     sqlx::query(
         r#"INSERT INTO "ControlPlaneJobs" (id, kind, scope_key, game_id, operation_id, fingerprint)

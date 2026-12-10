@@ -1,10 +1,10 @@
 import dayjs from 'dayjs'
 import { useEffect, useRef } from 'react'
 import { SWRConfiguration } from 'swr'
+import { RSCTF_REPOSITORY } from '@Utils/ProjectLinks'
 import api, { ClientConfig, ContainerPortMappingType } from '@Api'
 
-export const RSCTF_REPOSITORY = 'https://github.com/dimasma0305/rsctf'
-export const RSCTF_DOCUMENTATION = `${RSCTF_REPOSITORY}/tree/main/docs`
+export { RSCTF_REPOSITORY, RSCTF_DOCUMENTATION } from '@Utils/ProjectLinks'
 
 export const OnceSWRConfig: SWRConfiguration = {
   refreshInterval: 0,

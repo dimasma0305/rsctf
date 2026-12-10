@@ -6,6 +6,7 @@ import { Notifications, showNotification } from '@mantine/notifications'
 import i18next from 'i18next'
 import { FC, Suspense, useEffect, useRef, useState } from 'react'
 import { ErrorBoundary } from 'react-error-boundary'
+import { ErrorReportNotice } from '@Components/ErrorReportNotice'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useRoutes } from 'react-router'
 import { SWRConfig } from 'swr'
@@ -141,6 +142,7 @@ const ThemedApp: FC = () => {
       <MantineEmotionProvider>
         <ErrorBoundary FallbackComponent={ErrorFallback}>
           <Notifications position="bottom-right" limit={5} zIndex={5000} className="app-notifications" />
+          <ErrorReportNotice />
           <DatesProvider settings={{ locale }}>
             <ModalsProvider labels={{ confirm: t('common.modal.confirm'), cancel: t('common.modal.cancel') }}>
               <WsrxProvider>

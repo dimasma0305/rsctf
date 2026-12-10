@@ -11,6 +11,8 @@
  */
 
 import type { ControlJobModel } from './contracts/BackendContract';
+import { installErrorTelemetry } from './utils/ErrorTelemetry';
+import { parseIssues, parseDetail, type IssueStatus } from './utils/ErrorInbox';
 export type { ControlJobModel, ControlJobStatus } from './contracts/BackendContract';
 
 export enum CaptchaProvider {
@@ -5495,6 +5497,12 @@ import useSWR, { MutatorOptions, SWRConfiguration, mutate } from "swr";
 export class Api<
   SecurityDataType extends unknown,
 > extends HttpClient<SecurityDataType> {
+  errorInbox = {
+    list: async (status?: IssueStatus, cursor?: {before:number;beforeId:string}) => parseIssues((await this.request<unknown>({path:'/api/admin/errors',method:'GET',query:{status,...cursor}})).data),
+    detail: async (id: string) => parseDetail((await this.request<unknown>({path:`/api/admin/errors/${encodeURIComponent(id)}`,method:'GET'})).data),
+    update: (id: string, status: IssueStatus) => this.request<void>({path:`/api/admin/errors/${encodeURIComponent(id)}`,method:'PATCH',type:ContentType.Json,body:{status}}),
+    feedback: (body: {reference:string;trying:string;expected:string;contact:boolean}) => this.request<void>({path:'/api/errors/feedback',method:'POST',type:ContentType.Json,body}),
+  };
   account = {
     /**
      * @description Get compact solve statistics for the current user
@@ -13383,6 +13391,7 @@ export class Api<
 }
 
 const api = new Api();
+installErrorTelemetry(api.instance);
 installEventVpnProof(api.instance);
 installServerClock(api.instance);
 export default api;

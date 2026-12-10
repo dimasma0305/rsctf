@@ -1855,6 +1855,7 @@
     }
   },
   "tab": {
+    "errors": "Errors",
     "games": {
       "challenges": "Challenges",
       "divisions": "Divisions",

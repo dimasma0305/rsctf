@@ -100,8 +100,9 @@ export default function () {
   solverDuration.add(solvers.timings.duration);
   server5xx.add(detail.status >= 500 || solvers.status >= 500);
   requestIdentityFailures.add(
-    detail.headers["X-Rsctf-Request-Id"] !== requestId("challenge") ||
-      solvers.headers["X-Rsctf-Request-Id"] !== requestId("solvers"),
+    !/^ERR-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(detail.headers["X-Rsctf-Request-Id"] || "") ||
+      !/^ERR-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(solvers.headers["X-Rsctf-Request-Id"] || "") ||
+      detail.headers["X-Rsctf-Request-Id"] === solvers.headers["X-Rsctf-Request-Id"],
   );
 
   let detailModel = null;
