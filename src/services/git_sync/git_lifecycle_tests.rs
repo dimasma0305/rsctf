@@ -1,6 +1,47 @@
 use super::*;
 
 #[tokio::test]
+async fn ignored_challenge_does_not_block_publication_of_other_changes() {
+    let f = Fixture::new().await;
+    f.sync(None).await.unwrap();
+    std::fs::write(
+        f.source.join("challenge.yaml"),
+        "name: Opted out\nignore: true\n",
+    )
+    .unwrap();
+    std::fs::write(f.source.join("README"), "unrelated update").unwrap();
+    let expected = f.commit("update beside ignored challenge").await;
+    f.sync(None).await.unwrap();
+    assert_eq!(head_sha(&f.live).await.unwrap(), expected);
+    assert_eq!(
+        std::fs::read_to_string(f.live.join("README")).unwrap(),
+        "unrelated update"
+    );
+    f.settled().await;
+}
+
+#[tokio::test]
+async fn explicit_tag_wins_over_an_identically_named_branch() {
+    let f = Fixture::new().await;
+    let tagged = head_sha(&f.source).await.unwrap();
+    git(&f.source, &["tag", "same-name"]).await;
+    std::fs::write(f.source.join("README"), "branch contents").unwrap();
+    let branch = f.commit("branch update").await;
+    git(&f.source, &["branch", "same-name"]).await;
+    f.sync(Some("same-name")).await.unwrap();
+    assert_eq!(head_sha(&f.live).await.unwrap(), branch);
+    f.sync(Some("refs/tags/same-name")).await.unwrap();
+    assert_eq!(head_sha(&f.live).await.unwrap(), tagged);
+    assert_eq!(
+        git(&f.live, &["rev-parse", "--abbrev-ref", "HEAD"]).await,
+        "HEAD"
+    );
+    f.sync(Some("refs/heads/same-name")).await.unwrap();
+    assert_eq!(head_sha(&f.live).await.unwrap(), branch);
+    f.settled().await;
+}
+
+#[tokio::test]
 async fn in_flight_git_quota_stops_a_real_clone_before_its_deadline() {
     use std::os::unix::fs::PermissionsExt;
     let mut f = Fixture::new().await;

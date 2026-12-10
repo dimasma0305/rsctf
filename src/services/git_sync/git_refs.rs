@@ -31,6 +31,7 @@ pub(super) async fn resolve_target(
         format!("refs/tags/{reference}")
     };
     let peeled = format!("{tag_ref}^{{}}");
+    let tag_branch = format!("refs/heads/{}", tag_ref.trim_start_matches("refs/tags/"));
     let output = run_git_with_transport(
         None,
         transport,
@@ -42,6 +43,7 @@ pub(super) async fn resolve_target(
             &branch_ref,
             &tag_ref,
             &peeled,
+            &tag_branch,
         ],
     )
     .await?;
@@ -76,7 +78,12 @@ pub(super) async fn resolve_target(
         .map(|commit| Target {
             commit: commit.to_ascii_lowercase(),
             branch: None,
-            clone_ref: tag_ref.strip_prefix("refs/tags/").map(str::to_owned),
+            // clone --branch prefers a branch over an identically named tag.
+            // Use the resolved commit in a fresh depth-one staging repository
+            // for that ambiguity, preserving explicit tag selection.
+            clone_ref: hash(&tag_branch)
+                .is_none()
+                .then(|| tag_ref.trim_start_matches("refs/tags/").to_owned()),
         })
         .ok_or_else(|| {
             AppError::bad_request("requested repository ref is not advertised by the remote")

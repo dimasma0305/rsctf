@@ -5,7 +5,7 @@ use crate::services::git_sync::limits::CheckoutLimits;
 #[derive(Clone, Default)]
 pub(crate) struct Config {
     pub git_args: Vec<String>,
-    pub limits: Option<CheckoutLimits>,
+    pub(in crate::services::git_sync) limits: Option<CheckoutLimits>,
     pub global_config: Option<PathBuf>,
     pub timeout: Option<Duration>,
     pub available: Option<u64>,

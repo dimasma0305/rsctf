@@ -48,7 +48,11 @@ pub(in super::super) async fn validate_checkout_manifests(
         if let Some(model) =
             parse_yaml::<ChallengeYaml>(root, &manifest, "challenge manifest", &mut report).await
         {
-            validate_challenge(root, &manifest, &model, &mut report).await;
+            // An opted-out challenge is retained by import_manifest and must
+            // not prevent unrelated challenges from receiving this generation.
+            if model.ignore != Some(true) {
+                validate_challenge(root, &manifest, &model, &mut report).await;
+            }
         }
     }
     report

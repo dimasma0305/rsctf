@@ -21,7 +21,7 @@ mod refs;
 mod staged;
 #[cfg(test)]
 #[path = "git_test_support.rs"]
-pub(super) mod testing;
+pub(crate) mod testing;
 #[cfg(test)]
 use process::monitored_git_workspace;
 use process::run_git_opt_cwd;

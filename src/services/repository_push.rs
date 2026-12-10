@@ -439,7 +439,7 @@ pub fn start(
     st: SharedState,
     mut shutdown: tokio::sync::watch::Receiver<bool>,
 ) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
+    let worker = async move {
         loop {
             if let Err(error) = tick(&st).await {
                 tracing::warn!(%error, "repository push queue tick failed");
@@ -451,7 +451,15 @@ pub fn start(
                 _ = tokio::time::sleep(std::time::Duration::from_millis(500)) => {}
             }
         }
-    })
+    };
+    #[cfg(test)]
+    let worker = git_sync::git_testing::CONFIG.scope(
+        git_sync::git_testing::CONFIG
+            .try_with(Clone::clone)
+            .unwrap_or_default(),
+        worker,
+    );
+    tokio::spawn(worker)
 }
 
 /// The checkout is already serialized and current. Take the same short

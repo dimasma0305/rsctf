@@ -84,6 +84,8 @@ pub(crate) use reviewed::prepare_checker as prepare_reviewed_checker;
 
 mod git;
 use git::run_git;
+#[cfg(test)]
+pub(crate) use git::testing as git_testing;
 pub use git::{
     abandoned_import_checkouts, cleanup_abandoned_checkouts, head_sha, lock_checkout,
     lock_checkout_distributed, remote_head_sha, sync_repo, validate_binding_repo_url,
