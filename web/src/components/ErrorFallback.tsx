@@ -1,5 +1,5 @@
 import { Button, Center, Text, Stack, Title, useMantineTheme, Group, Paper } from '@mantine/core'
-import { FC, useEffect, useState } from 'react'
+import { FC, useEffect, useMemo, useState } from 'react'
 import { FallbackProps } from 'react-error-boundary'
 import { useTranslation } from 'react-i18next'
 import { ReportProblem } from '@Components/ReportProblem'
@@ -15,12 +15,14 @@ export const ErrorFallback: FC<FallbackProps> = ({ error, resetErrorBoundary }: 
   const [reference, setReference] = useState<string>()
   const [reporting, setReporting] = useState(true)
   const [retries, setRetries] = useState(0)
+  // React can throw a primitive; keep one private identity for deduplication and retry.
+  const diagnosticKey = useMemo(() => (typeof error === 'object' && error !== null ? error : {}), [error])
   useEffect(() => {
     let active = true
     setReference(undefined)
     setReporting(true)
     setRetries(0)
-    void reportBrowserFailure('ReactFailure', error).then((id) => {
+    void reportBrowserFailure('ReactFailure', diagnosticKey).then((id) => {
       if (active) {
         setReference(id)
         setReporting(false)
@@ -29,12 +31,12 @@ export const ErrorFallback: FC<FallbackProps> = ({ error, resetErrorBoundary }: 
     return () => {
       active = false
     }
-  }, [error])
+  }, [diagnosticKey])
   const retryReport = () => {
-    if (reporting || retries >= 2 || typeof error !== 'object' || error === null) return
+    if (reporting || retries >= 2) return
     setRetries((value) => value + 1)
     setReporting(true)
-    void retryBrowserFailure('ReactFailure', error).then((id) => {
+    void retryBrowserFailure('ReactFailure', diagnosticKey).then((id) => {
       setReference(id)
       setReporting(false)
     })
