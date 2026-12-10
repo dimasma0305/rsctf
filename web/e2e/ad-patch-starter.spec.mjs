@@ -528,6 +528,13 @@ for (const outcome of ['ready', 'failed']) test(`player opens a hosted challenge
   const unavailable = page.waitForResponse(response => response.url().endsWith('/patch-unlock') && response.status() === 503)
   await flagInput.press('Enter')
   await unavailable
+  // The simulated 503 triggers the global automatic reporter. This fixture
+  // does not serve its reporting endpoint, so close the resulting failure
+  // notice before continuing with the hosted-patch controls beneath it.
+  const reportNotice = page.locator('[id="error-inbox-latest"]')
+  await expect(reportNotice.getByText('Automatic reporting failed.')).toBeVisible()
+  await reportNotice.getByRole('button', { name: 'Dismiss error report notice' }).click()
+  await expect(reportNotice).toBeHidden()
   await expect(flagInput).toBeEnabled()
   await expect(page.locator('[data-flag-verdict]')).toHaveCount(0)
 
@@ -568,6 +575,10 @@ for (const outcome of ['ready', 'failed']) test(`player opens a hosted challenge
   const downloaded = page.waitForEvent('download')
   await panel.getByRole('button', { name: 'Download starter ZIP' }).click()
   expect((await downloaded).suggestedFilename()).toBe('starter.zip')
+  // A compact-screen download toast can cover the lower action row. Move the
+  // pointer away so Mantine's hover-to-pause timer can dismiss it.
+  await page.mouse.move(0, 0)
+  await expect(page.locator('[id="blob-download:patch-starter:901:9001"]')).toBeHidden({ timeout: 15000 })
   const input = panel.locator('input[type=file]')
   await input.setInputFiles({ name: 'candidate.zip', mimeType: 'application/zip', buffer: candidate })
   await expect(panel.getByRole('button', { name: 'Clear selected patch ZIP' })).toBeVisible()

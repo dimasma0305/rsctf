@@ -49,6 +49,7 @@ export function ErrorReportNotice() {
       color: 'red',
       title: 'Something went wrong',
       autoClose: false,
+      closeButtonProps: { 'aria-label': 'Dismiss error report notice' },
       message: <NoticeContent notice={notice} />,
     })
   }, [notice])
