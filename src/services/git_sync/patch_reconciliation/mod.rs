@@ -80,7 +80,9 @@ pub(crate) async fn reconcile(
         Some(request) => Some(request.source_commit.clone()),
         None => super::remote_head_sha(&url, reference.as_deref()).await?,
     };
-    super::sync_repo(&url, target.as_deref().or(reference.as_deref()), &dest).await?;
+    checkout
+        .sync_repo(&url, target.as_deref().or(reference.as_deref()), &dest)
+        .await?;
     let commit = super::head_sha(&dest).await?;
     if target.as_ref().is_some_and(|expected| expected != &commit) {
         return Err(AppError::conflict(

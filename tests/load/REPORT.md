@@ -1,5 +1,40 @@
 # RSCTF load-test report
 
+## Repository checkout disk — 10 December 2026
+
+The bounded synchronization regression replaced a **50 MiB incompressible ZIP**
+100 times on one branch, using real shallow Git transfers for every update.
+Both implementations used the same source history and host. The existing
+persistent-fetch sequence exceeded its 512 MiB Git budget at update 11; fresh
+staging completed all 100 updates within 2 bytes of the first fresh clone.
+
+| Measurement | Git metadata bytes | MiB |
+| --- | ---: | ---: |
+| Persistent fetch at update 11 | 576,932,968 | 550.21 |
+| First fresh shallow clone | 52,462,770 | 50.03 |
+| Maximum across 100 staged updates | 52,462,772 | 50.03 |
+| After disconnected force-push and ref switch | 52,462,768 | 50.03 |
+
+The source ZIP contains 50 MiB from `/dev/urandom`, stored as a valid ZIP entry.
+The fixture retains the source branch history, disables baseline auto-GC, and
+stops the persistent-fetch baseline when it exceeds the configured bound. Both
+paths run on the same Linux tmpfs; the measured byte totals use the application's
+quota accounting. The 217.07-second duration covers fixture creation, transfers,
+validation, force-push/ref-switch assertions, and cleanup. This is a filesystem
+storage regression, with no HTTP throughput or latency claim.
+
+Evidence: [all 100 measurements](results/repository-sync-disk.json) and the
+[regression source](../../src/services/git_sync/git_large_archive_tests.rs).
+CI repeats the test and uploads its own `repository-disk-evidence` artifact.
+
+Compatibility: repository budgets and HTTP APIs are unchanged; no database
+migration is required. Changed refs re-download one shallow generation. The
+filesystem must support Linux atomic directory exchange and satisfy the staging
+preflight (2.75 GiB free at default budgets, plus other reservations). Invalid
+manifests and absolute/escaping symbolic links fail before publication. Use
+**Scan** to retry an existing quota-blocked revision. All repository-writing
+replicas must use the new release to consistently avoid persistent fetches.
+
 ## Operational readiness — 4 November 2026
 
 The v0.1.165 release candidate passed a fixed one-iteration/second, 30-second

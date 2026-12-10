@@ -15,14 +15,12 @@
 //! ticking [`BackgroundService`] — walks every binding whose `NextScanUtc` has
 //! elapsed and, for each, performs:
 //!
-//! 1. **Sync** — [`sync_repo`] shallow-clones the repo into a persistent
-//!    per-binding checkout under a repo-cache root (`/app/repos/{kind}/{id}` in
-//!    the original), or, when the checkout already exists, does a
-//!    `fetch --depth 1` + `reset --hard FETCH_HEAD` so the steady-state poll is a
-//!    small delta instead of a full re-download. Stale `*.lock` files left by a
-//!    git process that was killed mid-operation (timeout, container restart) are
-//!    swept first, since nothing legitimately holds them once the caller owns the
-//!    per-binding lock.
+//! 1. **Sync** — [`sync_repo`] probes the requested remote head. Changed heads
+//!    get a fresh, bounded shallow clone in an owned sibling workspace. Manifest,
+//!    snapshot, origin and quota validation precede atomic publication under the
+//!    per-binding fence. Readers hold that fence or an immutable snapshot; old
+//!    Git objects never accumulate in the live checkout. Startup and subsequent
+//!    synchronization reclaim only marked, inactive workspaces for that binding.
 //! 2. **Discover** — [`discover_challenges`] walks the checked-out tree for
 //!    `challenge.yml` / `challenge.yaml` manifests. Each manifest is one
 //!    challenge definition.
@@ -87,9 +85,9 @@ pub(crate) use reviewed::prepare_checker as prepare_reviewed_checker;
 mod git;
 use git::run_git;
 pub use git::{
-    head_sha, lock_checkout, lock_checkout_distributed, remote_head_sha, sync_repo,
-    validate_binding_repo_url, validate_git_ref, validate_github_repo_url, CheckoutLockGuard,
-    GitCredentials,
+    abandoned_import_checkouts, cleanup_abandoned_checkouts, head_sha, lock_checkout,
+    lock_checkout_distributed, remote_head_sha, sync_repo, validate_binding_repo_url,
+    validate_git_ref, validate_github_repo_url, CheckoutLockGuard, GitCredentials,
 };
 #[cfg(test)]
 use git::{url_without_credentials, validate_sync_repo_url};

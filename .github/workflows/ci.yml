@@ -232,6 +232,20 @@ jobs:
       - name: Run tests
         run: cargo test --all-targets --all-features --locked
 
+      - name: Verify bounded repository disk across 100 large archive updates
+        timeout-minutes: 15
+        env:
+          RSCTF_REPO_SYNC_EVIDENCE: ${{ runner.temp }}/repository-disk-evidence.json
+        run: cargo test --lib --all-features --locked one_hundred_large_zip_updates_remain_bounded -- --ignored --nocapture
+
+      - name: Retain repository disk evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: repository-disk-evidence
+          path: ${{ runner.temp }}/repository-disk-evidence.json
+          if-no-files-found: ignore
+
       - name: Stage same-run integration binaries
         run: |
           cargo test --all-targets --all-features --locked --no-run --message-format=json > "$RUNNER_TEMP/rsctf-test-artifacts.jsonl"

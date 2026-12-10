@@ -1,57 +1,84 @@
 //! Restore branch identity when moving between immutable scans and push-on-edit.
 use super::*;
 
-pub(super) async fn fetch_and_checkout(
-    dest: &Path,
+pub(super) struct Target {
+    pub commit: String,
+    pub branch: Option<String>,
+    pub clone_ref: Option<String>,
+}
+
+pub(super) async fn resolve_target(
     url: &str,
     transport: &GitTransportPolicy,
     reference: Option<&str>,
-    pinned_commit: bool,
-) -> AppResult<()> {
-    let branch = if pinned_commit || reference.is_some_and(|value| value.starts_with("refs/tags/"))
-    {
-        None
-    } else if let Some(reference) = reference.filter(|value| *value != "HEAD") {
-        let name = reference.strip_prefix("refs/heads/").unwrap_or(reference);
-        let exact = format!("refs/heads/{name}");
-        // Resolve and fetch with the same checkout configuration, including
-        // administrator-owned transport policy and exact remote URL rewrites.
-        let advertised = run_git_with_transport(
-            Some(dest),
-            transport,
-            &["ls-remote", "--heads", "--", url, &exact],
-        )
-        .await?;
-        advertised
-            .lines()
-            .any(|line| line.split_whitespace().nth(1) == Some(exact.as_str()))
-            .then(|| name.to_owned())
+) -> AppResult<Target> {
+    let reference = reference.unwrap_or("HEAD");
+    if reference.len() == 40 && reference.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Ok(Target {
+            commit: reference.to_ascii_lowercase(),
+            branch: None,
+            clone_ref: None,
+        });
+    }
+    let branch_ref = if reference == "HEAD" || reference.starts_with("refs/") {
+        reference.to_owned()
     } else {
-        let advertised = run_git_with_transport(
-            Some(dest),
-            transport,
-            &["ls-remote", "--symref", "--", url, "HEAD"],
-        )
-        .await?;
-        advertised.lines().find_map(|line| {
-            let (name, target) = line.strip_prefix("ref: refs/heads/")?.split_once('\t')?;
-            (target == "HEAD").then(|| name.to_owned())
-        })
+        format!("refs/heads/{reference}")
     };
-    // Resolve the default branch before fetching so a remote HEAD change cannot
-    // attach files fetched from the old default to the new push destination.
-    let branch_ref = branch.as_ref().map(|name| format!("refs/heads/{name}"));
-    let refspec = branch_ref.as_deref().unwrap_or(reference.unwrap_or("HEAD"));
-    run_git_with_transport(
-        Some(dest),
+    let tag_ref = if reference.starts_with("refs/tags/") {
+        reference.to_owned()
+    } else {
+        format!("refs/tags/{reference}")
+    };
+    let peeled = format!("{tag_ref}^{{}}");
+    let output = run_git_with_transport(
+        None,
         transport,
-        &["fetch", "--depth", "1", "--no-tags", "--", url, refspec],
+        &[
+            "ls-remote",
+            "--symref",
+            "--",
+            url,
+            &branch_ref,
+            &tag_ref,
+            &peeled,
+        ],
     )
     .await?;
-    if let Some(branch) = branch {
-        run_git(dest, &["checkout", "--force", "-B", &branch, "FETCH_HEAD"]).await?;
-    } else {
-        run_git(dest, &["checkout", "--detach", "--force", "FETCH_HEAD"]).await?;
+    let entries = output
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .collect::<Vec<_>>();
+    let hash = |name: &str| {
+        entries
+            .iter()
+            .filter(|(_, key)| *key == name)
+            .map(|(value, _)| *value)
+            .find(|value| value.len() == 40 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    };
+    if let Some(commit) = hash(&branch_ref).filter(|_| !reference.starts_with("refs/tags/")) {
+        let branch = if reference == "HEAD" {
+            entries
+                .iter()
+                .find(|(value, key)| *key == "HEAD" && value.starts_with("ref: refs/heads/"))
+                .map(|(value, _)| value.trim_start_matches("ref: refs/heads/").to_owned())
+        } else {
+            branch_ref.strip_prefix("refs/heads/").map(str::to_owned)
+        };
+        return Ok(Target {
+            commit: commit.to_ascii_lowercase(),
+            clone_ref: branch.clone(),
+            branch,
+        });
     }
-    Ok(())
+    hash(&peeled)
+        .or_else(|| hash(&tag_ref))
+        .map(|commit| Target {
+            commit: commit.to_ascii_lowercase(),
+            branch: None,
+            clone_ref: tag_ref.strip_prefix("refs/tags/").map(str::to_owned),
+        })
+        .ok_or_else(|| {
+            AppError::bad_request("requested repository ref is not advertised by the remote")
+        })
 }

@@ -1,23 +1,30 @@
 //! Git transport policy, checkout locking, and subprocess-backed synchronization.
 
 use std::collections::{BTreeSet, HashMap};
-use std::ffi::OsStr;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
-use tokio::process::Command;
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 use tokio::time::timeout;
 
 use super::limits::validate_checkout_tree;
 use crate::utils::error::{AppError, AppResult};
 
+#[path = "git_process.rs"]
+mod process;
 #[path = "git_refs.rs"]
 mod refs;
+#[path = "git_staging.rs"]
+mod staged;
+#[cfg(test)]
+#[path = "git_test_support.rs"]
+pub(super) mod testing;
+#[cfg(test)]
+use process::monitored_git_workspace;
+use process::run_git_opt_cwd;
 
 /// Hard wall-clock cap on a single `git` invocation. Two minutes is generous for
 /// a shallow clone of any real-world CTF repo; past that we assume the connection
@@ -276,9 +283,15 @@ static CHECKOUT_LOCKS: LazyLock<Mutex<HashMap<PathBuf, Weak<CheckoutMutex>>>> =
 /// sync and every path-based read/write that follows, preventing a concurrent
 /// scan or push-back from replacing files between containment checks and reads.
 pub struct CheckoutLockGuard {
-    _guard: OwnedMutexGuard<()>,
+    inner: Arc<CheckoutLease>,
+}
+
+struct CheckoutLease {
+    key: PathBuf,
+    _guard: Option<OwnedMutexGuard<()>>,
     _distributed: Option<CheckoutSessionLock>,
     _checkout_permit: Option<tokio::sync::OwnedSemaphorePermit>,
+    reservation: Mutex<Option<staged::workspace::Workspace>>,
 }
 
 /// Repository checkouts legitimately span Git and filesystem I/O. Use a
@@ -286,6 +299,37 @@ pub struct CheckoutLockGuard {
 /// transaction for that whole lifecycle.
 struct CheckoutSessionLock {
     _connection: sqlx::pool::PoolConnection<sqlx::Postgres>,
+}
+
+impl Drop for CheckoutLease {
+    fn drop(&mut self) {
+        let stage = self
+            .reservation
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(stage) = stage {
+            let fences = (
+                self._guard.take(),
+                self._distributed.take(),
+                self._checkout_permit.take(),
+            );
+            if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+                runtime.spawn(async move {
+                    let _fences = fences;
+                    if stage.cleanup().await.is_err() {
+                        tracing::warn!(
+                            cleanup = "deferred",
+                            "repository reservation cleanup will retry on recovery"
+                        );
+                    }
+                });
+            } else {
+                drop(stage);
+                drop(fences);
+            }
+        }
+    }
 }
 
 impl CheckoutSessionLock {
@@ -298,11 +342,9 @@ impl CheckoutSessionLock {
         // Match PgAdvisoryLock's established key exactly so a rolling deploy
         // remains mutually exclusive with the previous transaction guard.
         let digest = Sha256::digest(key.as_bytes());
-        let lock_key = i64::from_be_bytes(
-            digest[..8]
-                .try_into()
-                .expect("SHA-256 prefix is exactly eight bytes"),
-        );
+        let mut prefix = [0u8; 8];
+        prefix.copy_from_slice(&digest[..8]);
+        let lock_key = i64::from_be_bytes(prefix);
         sqlx::query("SELECT pg_advisory_lock($1)")
             .bind(lock_key)
             .execute(&mut *connection)
@@ -327,14 +369,18 @@ pub async fn lock_checkout(path: &Path) -> CheckoutLockGuard {
             lock
         } else {
             let lock = Arc::new(CheckoutMutex::new(()));
-            locks.insert(key, Arc::downgrade(&lock));
+            locks.insert(key.clone(), Arc::downgrade(&lock));
             lock
         }
     };
     CheckoutLockGuard {
-        _guard: checkout_lock.lock_owned().await,
-        _distributed: None,
-        _checkout_permit: None,
+        inner: Arc::new(CheckoutLease {
+            key,
+            _guard: Some(checkout_lock.lock_owned().await),
+            _distributed: None,
+            _checkout_permit: None,
+            reservation: Mutex::new(None),
+        }),
     }
 }
 
@@ -381,11 +427,17 @@ pub async fn lock_checkout_distributed(
         .map_err(|error| AppError::internal(error.to_string()))?;
     let distributed =
         CheckoutSessionLock::acquire(pool, &format!("git-checkout:{}", key.display())).await?;
-    Ok(CheckoutLockGuard {
-        _guard: local,
-        _distributed: Some(distributed),
-        _checkout_permit: Some(checkout_permit),
-    })
+    let guard = CheckoutLockGuard {
+        inner: Arc::new(CheckoutLease {
+            key,
+            _guard: Some(local),
+            _distributed: Some(distributed),
+            _checkout_permit: Some(checkout_permit),
+            reservation: Mutex::new(None),
+        }),
+    };
+    guard.cleanup_stale().await?;
+    Ok(guard)
 }
 
 fn checkout_lock_key(path: &Path) -> PathBuf {
@@ -408,6 +460,50 @@ fn checkout_lock_key(path: &Path) -> PathBuf {
         };
         current = parent;
     }
+}
+
+/// Startup recovery only visits service-owned sibling markers with a numeric
+/// binding identity. Acquiring the normal fence reclaims them without touching
+/// any live checkout, including bindings that are paused or policy-blocked.
+pub async fn cleanup_abandoned_checkouts(pool: &sqlx::PgPool, root: &Path) -> AppResult<()> {
+    for checkout in staged::workspace::abandoned_checkouts(root).await? {
+        if !checkout
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.parse::<i32>().ok())
+            .is_some_and(|id| id > 0)
+        {
+            continue;
+        }
+        match timeout(
+            Duration::from_secs(10),
+            lock_checkout_distributed(pool, &checkout),
+        )
+        .await
+        {
+            Ok(Ok(_guard)) => {}
+            _ => {
+                tracing::warn!(binding = ?checkout.file_name(), cleanup = "deferred", "repository startup cleanup is busy; retry on next synchronization")
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Job imports use the same owned staging protocol in their temporary root.
+/// The import sweeper must check the job lease before reclaiming these paths.
+pub async fn abandoned_import_checkouts(root: &Path) -> AppResult<Vec<PathBuf>> {
+    Ok(staged::workspace::abandoned_checkouts(root)
+        .await?
+        .into_iter()
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .and_then(|name| name.strip_prefix("rsctf-import-"))
+                .and_then(|id| uuid::Uuid::parse_str(id).ok())
+                .is_some()
+        })
+        .collect())
 }
 
 /// A GitHub personal access token used to authenticate `git` against a private
@@ -461,109 +557,87 @@ impl GitCredentials {
     }
 }
 
-/// Shallow-clone the repo at `url` into `dest`, or fast-forward it if `dest`
-/// already holds a checkout.
-///
-/// On first sync (`dest/.git` absent) this runs
-/// `git clone --depth 1 --single-branch [--branch <branch>] <url> <dest>`. On a
-/// subsequent sync it refreshes the remote URL (an operator may have edited it),
-/// clears any stale `*.lock` left by an interrupted prior run, then does
-/// `fetch --depth 1` + `reset --hard FETCH_HEAD` + `clean -fdx` so the working
-/// tree exactly matches the requested ref with no history accumulation and no
-/// leftover untracked files from a previous import.
-///
-/// `branch` is the branch or tag to check out; `None` tracks the upstream default
-/// branch. Pass an authenticated URL (see [`GitCredentials::apply`]) for private
-/// repos.
-///
-/// Any non-zero `git` exit or a timeout maps to [`AppError::internal`] carrying
-/// the (credential-scrubbed) stderr.
+/// Synchronize an isolated checkout. Persistent binding callers use the method
+/// on their distributed guard instead, retaining that fence through cancellation.
 pub async fn sync_repo(url: &str, branch: Option<&str>, dest: &Path) -> AppResult<()> {
-    let result = sync_repo_inner(url, branch, dest).await;
-    if matches!(&result, Err(AppError::PayloadTooLarge(_))) {
-        // This also covers an in-flight download stopped by the budget monitor.
-        let _ = tokio::fs::remove_dir_all(dest).await;
-    }
-    result
+    lock_checkout(dest).await.sync_repo(url, branch, dest).await
 }
 
-async fn sync_repo_inner(url: &str, branch: Option<&str>, dest: &Path) -> AppResult<()> {
-    let url = validate_sync_repo_url(url)?;
-    let transport = resolve_git_transport(&url).await?;
-    let clean_url = url_without_credentials(&url)?;
-    let branch = validate_git_ref(branch)?;
-    let branch = branch.as_deref();
-    let git_dir = dest.join(".git");
-
-    let pinned_commit = branch.is_some_and(|reference| {
-        reference.len() == 40 && reference.bytes().all(|byte| byte.is_ascii_hexdigit())
-    });
-    if git_dir.exists() || pinned_commit {
-        if !git_dir.exists() {
-            tokio::fs::create_dir_all(dest).await.map_err(|error| {
-                AppError::internal(format!("git_sync: create checkout: {error}"))
-            })?;
-            run_git(dest, &["init", "--quiet"]).await?;
-        }
-        let cleared = clear_stale_git_locks(&git_dir).await;
-        if cleared > 0 {
-            tracing::warn!(
-                dir = %dest.display(),
-                count = cleared,
-                "git_sync: cleared stale git lock(s) left by an interrupted prior sync"
-            );
-        }
-
-        tracing::debug!(url = %redact_url(&url), dir = %dest.display(), "git_sync: fetching");
-        // Keep the remote URL current in case the binding's URL/token changed.
-        run_git(dest, &["config", "remote.origin.url", &clean_url]).await?;
-        // Restore the requested branch after an immutable scan. Push-on-edit
-        // must never inherit git-init's default branch or a prior binding ref.
-        refs::fetch_and_checkout(dest, &url, &transport, branch, pinned_commit).await?;
-        // Drop untracked files a previous import may have written (e.g. build
-        // artifacts). Safe: the checkout dir is internal, nothing else touches it.
-        run_git(dest, &["clean", "-fdx"]).await?;
-    } else {
-        if let Some(parent) = dest.parent() {
-            if !parent.as_os_str().is_empty() {
-                tokio::fs::create_dir_all(parent).await.map_err(|e| {
-                    AppError::internal(format!(
-                        "git_sync: create parent dir {}: {e}",
-                        parent.display()
-                    ))
-                })?;
-            }
-        }
-
-        let dest_str = dest
-            .to_str()
-            .ok_or_else(|| AppError::internal("git_sync: destination path is not valid UTF-8"))?;
-
-        tracing::info!(url = %redact_url(&url), dir = %dest.display(), "git_sync: cloning");
-        let mut args: Vec<&str> = vec!["clone", "--depth", "1", "--single-branch", "--no-tags"];
-        if let Some(b) = branch {
-            args.push("--branch");
-            args.push(b);
-        }
-        args.push("--");
-        args.push(&url);
-        args.push(dest_str);
-
-        // Clone runs from the parent dir; git creates `dest` itself.
-        let cwd = dest.parent().filter(|p| !p.as_os_str().is_empty());
-        run_git_with_transport(cwd, &transport, &args).await?;
-        // Clone records its authenticated URL as origin; scrub credentials as
-        // soon as the checkout exists so a PAT never persists in `.git/config`.
-        run_git(dest, &["remote", "set-url", "origin", &clean_url]).await?;
+impl CheckoutLockGuard {
+    pub(crate) async fn cleanup_stale(&self) -> AppResult<()> {
+        let lease = self.inner.clone();
+        tokio::spawn(async move { staged::workspace::cleanup(&lease.key).await })
+            .await
+            .map_err(|_| AppError::internal("repository cleanup task failed"))?
+    }
+    pub async fn sync_repo(&self, url: &str, branch: Option<&str>, dest: &Path) -> AppResult<()> {
+        self.sync_repo_at(url, branch, dest, None).await
     }
 
-    if let Err(e) = validate_checkout_tree(dest).await {
-        // Do not retain an oversized attacker-controlled checkout on disk. The
-        // checkout lock held by persistent callers makes this removal race-free.
-        let _ = tokio::fs::remove_dir_all(dest).await;
-        return Err(e);
+    pub async fn sync_repo_at(
+        &self,
+        url: &str,
+        branch: Option<&str>,
+        dest: &Path,
+        expected: Option<&str>,
+    ) -> AppResult<()> {
+        if self.inner.key != checkout_lock_key(dest) {
+            return Err(AppError::internal(
+                "repository synchronization requires its checkout fence",
+            ));
+        }
+        let url = validate_sync_repo_url(url)?;
+        let branch = validate_git_ref(branch)?;
+        let expected = expected.map(str::to_owned);
+        let lease = self.inner.clone();
+        supervised(async move {
+            staged::synchronize(&url, branch.as_deref(), expected.as_deref(), lease).await
+        })
+        .await
     }
-    Ok(())
+
+    /// Retain the fence until a cancelled push has stopped all Git writers.
+    pub async fn push_files(
+        &self,
+        paths: &[String],
+        url: &str,
+        token: &str,
+        message: &str,
+    ) -> AppResult<()> {
+        let lease = self.inner.clone();
+        let (paths, url, token, message) = (
+            paths.to_vec(),
+            url.to_owned(),
+            token.to_owned(),
+            message.to_owned(),
+        );
+        supervised(async move {
+            super::push_back::push_files(&lease.key, &paths, &url, &token, &message).await
+        })
+        .await
+    }
+}
+
+async fn supervised(
+    operation: impl std::future::Future<Output = AppResult<()>> + Send + 'static,
+) -> AppResult<()> {
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let _cancel_on_drop = cancel.clone().drop_guard();
+    #[cfg(test)]
+    let test_config = testing::CONFIG.try_with(Clone::clone).unwrap_or_default();
+    tokio::spawn(async move {
+        let operation = staged::CANCEL.scope(cancel, operation);
+        #[cfg(test)]
+        {
+            testing::CONFIG.scope(test_config, operation).await
+        }
+        #[cfg(not(test))]
+        {
+            operation.await
+        }
+    })
+    .await
+    .map_err(|_| AppError::internal("repository operation task failed"))?
 }
 
 /// Return the SHA the checkout at `dest` currently points at (`git rev-parse
@@ -584,47 +658,9 @@ pub async fn remote_head_sha(url: &str, branch: Option<&str>) -> AppResult<Optio
         return Ok(Some(reference.to_ascii_lowercase()));
     }
     let transport = resolve_git_transport(&url).await?;
-    let output =
-        run_git_with_transport(None, &transport, &["ls-remote", "--", &url, reference]).await?;
-    let mut lines = output.lines();
-    let sha = lines.next().and_then(|line| line.split_whitespace().next());
-    Ok(sha
-        .filter(|sha| {
-            lines.next().is_none() && sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit())
-        })
-        .map(str::to_owned))
-}
-
-/// Remove stale `*.lock` files under a `.git` directory left by a git process
-/// that was killed mid-operation. Sweeps recursively so nested ref locks
-/// (`refs/heads/<branch>.lock`, `logs/…`) are cleared too, not just top-level
-/// ones. Best-effort: callers hold the per-binding lock, so nothing legitimately
-/// owns these. Returns the number removed.
-async fn clear_stale_git_locks(git_dir: &Path) -> usize {
-    let mut cleared = 0usize;
-    let mut stack = vec![git_dir.to_path_buf()];
-
-    while let Some(current) = stack.pop() {
-        let Ok(mut entries) = tokio::fs::read_dir(&current).await else {
-            continue;
-        };
-        while let Ok(Some(entry)) = entries.next_entry().await {
-            let path = entry.path();
-            match entry.file_type().await {
-                Ok(ft) if ft.is_dir() => stack.push(path),
-                Ok(ft)
-                    if ft.is_file()
-                        && path.extension().and_then(OsStr::to_str) == Some("lock")
-                        && tokio::fs::remove_file(&path).await.is_ok() =>
-                {
-                    cleared += 1;
-                }
-                _ => {}
-            }
-        }
-    }
-
-    cleared
+    refs::resolve_target(&url, &transport, Some(reference))
+        .await
+        .map(|target| Some(target.commit))
 }
 
 /// Run `git <args>` in `cwd`, returning captured stdout on success.
@@ -649,109 +685,6 @@ async fn run_git_with_transport(
     let configured = transport.command_args(args);
     let configured = configured.iter().map(String::as_str).collect::<Vec<_>>();
     run_git_opt_cwd(cwd, &configured).await
-}
-
-/// Run `git <args>`, optionally in `cwd` (else the process's current dir).
-///
-/// stdout is captured and returned; stderr is captured only for error messages.
-/// A non-zero exit or a [`GIT_COMMAND_TIMEOUT`] overrun maps to
-/// [`AppError::internal`] with credential-scrubbed stderr. Interactive credential
-/// prompts are disabled (`GIT_TERMINAL_PROMPT=0`) so a misconfigured private repo
-/// fails fast instead of hanging the worker.
-async fn run_git_opt_cwd(cwd: Option<&Path>, args: &[&str]) -> AppResult<String> {
-    let mut cmd = Command::new("git");
-    if let Some(dir) = cwd {
-        cmd.current_dir(dir);
-    }
-    cmd.args(args)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        // A repository-controlled .lfsconfig must not create a second network
-        // request outside the pinned smart-HTTP transport.
-        .env("GIT_LFS_SKIP_SMUDGE", "1")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        // On a timeout the `cmd.output()` future is dropped; without this tokio
-        // leaves the wedged git running (orphaned, still holding its *.lock).
-        // Kill-on-drop restores RSCTF's kill-on-timeout so the next sync's stale-
-        // lock sweep never races a live process.
-        .kill_on_drop(true);
-
-    #[cfg(unix)]
-    cmd.process_group(0);
-
-    let child = cmd.spawn().map_err(|e| {
-        AppError::internal(format!(
-            "git {}: failed to run (is git installed?): {e}",
-            sanitize(&args.join(" "))
-        ))
-    })?;
-    let mut process_group = GitProcessGroupGuard::new(child.id());
-    let monitored_root = monitored_git_workspace(cwd, args);
-    let output = child.wait_with_output();
-    tokio::pin!(output);
-    let deadline = tokio::time::sleep(GIT_COMMAND_TIMEOUT);
-    tokio::pin!(deadline);
-    let mut quota_tick = tokio::time::interval(Duration::from_millis(500));
-    quota_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-
-    let output = loop {
-        tokio::select! {
-            output = &mut output => {
-                let output = output.map_err(|e| AppError::internal(format!(
-                    "git {}: failed to run (is git installed?): {e}",
-                    sanitize(&args.join(" "))
-                )))?;
-                // `wait_with_output` observed complete process exit. Only now
-                // may the cancellation guard stop owning the process group.
-                process_group.disarm();
-                break output;
-            }
-            _ = &mut deadline => {
-                return Err(AppError::internal(format!(
-                    "git {} timed out after {}s",
-                    sanitize(&args.join(" ")),
-                    GIT_COMMAND_TIMEOUT.as_secs()
-                )));
-            }
-            _ = quota_tick.tick(), if monitored_root.is_some() => {
-                let root = monitored_root.as_deref().expect("guarded monitored workspace");
-                if tokio::fs::try_exists(root).await.unwrap_or(false) {
-                    validate_checkout_tree(root).await?;
-                }
-            }
-        }
-    };
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let code = output
-            .status
-            .code()
-            .map(|c| c.to_string())
-            .unwrap_or_else(|| "signal".to_string());
-        return Err(AppError::internal(format!(
-            "git {} exited {}: {}",
-            sanitize(&args.join(" ")),
-            code,
-            sanitize(stderr.trim())
-        )));
-    }
-
-    Ok(String::from_utf8_lossy(&output.stdout).to_string())
-}
-
-fn monitored_git_workspace(cwd: Option<&Path>, mut args: &[&str]) -> Option<PathBuf> {
-    // Network policy prepends `-c key=value` pairs before the subcommand.
-    // Account for them so hardened clone/fetch calls still enforce disk budgets.
-    while args.len() >= 2 && args[0] == "-c" {
-        args = &args[2..];
-    }
-    match args.first().copied() {
-        Some("clone") => args.last().map(PathBuf::from),
-        Some("fetch" | "reset" | "checkout") => cwd.map(Path::to_path_buf),
-        _ => None,
-    }
 }
 
 #[cfg(test)]
@@ -830,44 +763,6 @@ mod monitoring_tests {
     }
 }
 
-/// Killing only the direct `git` process can leave credential helpers, hooks,
-/// or transport children writing after cancellation. Every invocation owns a
-/// fresh process group and this guard terminates the complete tree whenever the
-/// command future is dropped or reaches its deadline.
-struct GitProcessGroupGuard {
-    #[cfg(unix)]
-    process_group: Option<i32>,
-}
-
-impl GitProcessGroupGuard {
-    fn new(pid: Option<u32>) -> Self {
-        Self {
-            #[cfg(unix)]
-            process_group: pid.and_then(|pid| i32::try_from(pid).ok()),
-        }
-    }
-
-    fn disarm(&mut self) {
-        #[cfg(unix)]
-        {
-            self.process_group = None;
-        }
-    }
-}
-
-impl Drop for GitProcessGroupGuard {
-    fn drop(&mut self) {
-        #[cfg(unix)]
-        if let Some(process_group) = self.process_group.take() {
-            // SAFETY: the child was created in a fresh process group whose ID
-            // equals its PID; negative kill targets only that owned group.
-            unsafe {
-                libc::kill(-process_group, libc::SIGKILL);
-            }
-        }
-    }
-}
-
 /// Redact an embedded `x-access-token:<pat>@` Basic-auth credential from a string
 /// so a PAT never lands in an error message or log line, even if git echoes the
 /// URL it was handed.
@@ -894,11 +789,6 @@ fn sanitize(s: &str) -> String {
     }
     out.push_str(rest);
     out
-}
-
-/// Convenience wrapper to scrub a URL for logging.
-fn redact_url(url: &str) -> String {
-    sanitize(url)
 }
 
 #[cfg(test)]

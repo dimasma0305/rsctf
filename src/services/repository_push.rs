@@ -346,7 +346,9 @@ async fn process_batch(st: &SharedState, batch: &[ClaimedPush]) -> AppResult<()>
     };
     let git_ref = git_sync::validate_git_ref(binding.git_ref.as_deref())?;
     let auth_url = git_sync::GitCredentials::new(token).apply(&repo_url);
-    git_sync::sync_repo(&auth_url, git_ref.as_deref(), &dest).await?;
+    checkout
+        .sync_repo(&auth_url, git_ref.as_deref(), &dest)
+        .await?;
 
     let mut payloads = Vec::with_capacity(batch.len());
     let mut skipped = Vec::new();
@@ -403,7 +405,9 @@ async fn process_batch(st: &SharedState, batch: &[ClaimedPush]) -> AppResult<()>
                 payloads.len()
             )
         };
-        git_sync::push_files(&dest, &paths, &repo_url, &payloads[0].1.token, &message).await?;
+        checkout
+            .push_files(&paths, &repo_url, &payloads[0].1.token, &message)
+            .await?;
     }
     for (claim, payload) in payloads {
         complete_push(st.pg(), claim, payload.revision).await?;
@@ -732,7 +736,7 @@ mod queue_contract_tests {
         assert!(production.contains("FOR UPDATE OF binding SKIP LOCKED"));
         assert!(production.contains("lease_expires_at_utc <= clock_timestamp()"));
         assert!(production.contains("LIMIT $1"));
-        assert!(production.contains("git_sync::push_files"));
+        assert!(production.contains(".push_files("));
         assert!(production.contains("target_revision <= $4"));
         assert!(production.contains("acquire_transaction_advisory_lock"));
         assert!(production.contains("fetch_all(&mut **game_lock.transaction_mut())"));

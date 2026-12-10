@@ -1,0 +1,512 @@
+{
+  "archivePayloadBytes": 52428800,
+  "forcePushAndRefSwitchGitBytes": 52462768,
+  "freshCloneGitBytes": 52462770,
+  "generations": [
+    {
+      "contentBytes": 52428932,
+      "generation": 1,
+      "gitBytes": 52462770
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 2,
+      "gitBytes": 52462770
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 3,
+      "gitBytes": 52462770
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 4,
+      "gitBytes": 52462770
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 5,
+      "gitBytes": 52462770
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 6,
+      "gitBytes": 52462770
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 7,
+      "gitBytes": 52462770
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 8,
+      "gitBytes": 52462770
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 9,
+      "gitBytes": 52462770
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 10,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 11,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 12,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 13,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 14,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 15,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 16,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 17,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 18,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 19,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 20,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 21,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 22,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 23,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 24,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 25,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 26,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 27,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 28,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 29,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 30,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 31,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 32,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 33,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 34,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 35,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 36,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 37,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 38,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 39,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 40,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 41,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 42,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 43,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 44,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 45,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 46,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 47,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 48,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 49,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 50,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 51,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 52,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 53,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 54,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 55,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 56,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 57,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 58,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 59,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 60,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 61,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 62,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 63,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 64,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 65,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 66,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 67,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 68,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 69,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 70,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 71,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 72,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 73,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 74,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 75,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 76,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 77,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 78,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 79,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 80,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 81,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 82,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 83,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 84,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 85,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 86,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 87,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 88,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 89,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 90,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 91,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 92,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 93,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 94,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 95,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 96,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 97,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 98,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 99,
+      "gitBytes": 52462771
+    },
+    {
+      "contentBytes": 52428932,
+      "generation": 100,
+      "gitBytes": 52462772
+    }
+  ],
+  "gitLimitBytes": 536870912,
+  "persistentFetchExceededAt": 11,
+  "persistentFetchGitBytes": 576932968,
+  "stagedPeakGitBytes": 52462772,
+  "successiveSyncs": 100
+}
