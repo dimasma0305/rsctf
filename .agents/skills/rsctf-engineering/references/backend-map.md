@@ -32,6 +32,10 @@ It does not yet cover the whole legacy client.
 
 ## Domain services
 
+For the complete cheat-rule capability inventory and evidence pipeline, use the
+[cheat-detection map](cheat-detection-map.md). Operational metrics and global
+honeypot telemetry have separate owners and do not establish cheating.
+
 | Responsibility | Owning implementation |
 | --- | --- |
 | Competition engine, flags, checker sandbox | [src/services/ad/engine/](../../../../src/services/ad/engine/); compatibility aliases `services::ad_engine` resolve through [src/services/mod.rs](../../../../src/services/mod.rs) |

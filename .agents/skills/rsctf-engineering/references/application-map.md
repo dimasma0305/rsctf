@@ -46,6 +46,28 @@ from the router: browser `/games/:id` usually calls singular `/api/game/{id}`.
 For every row, continue to [frontend-map.md](frontend-map.md),
 [backend-map.md](backend-map.md), [runtime-map.md](runtime-map.md), or
 [checks-map.md](checks-map.md) for shared dependencies and verification.
+For all cheat-rule statuses, evidence producers, review, and prevention controls,
+use the [cheat-detection map](cheat-detection-map.md).
+
+## Configuration and operator guides
+
+Use these guides for supported behavior; confirm defaults and validation in the
+linked implementation before changing a setting. Repository YAML, live database
+settings, environment configuration, and deployed image identity are separate
+authorities. A merged manifest does not prove a live setting was applied.
+
+| Topic | Guide / implementation navigation |
+| --- | --- |
+| Local development and test setup | [Source development](../../../../docs/reference/source-development.md), [test environments](../../../../docs/reference/testing.md), [checks map](checks-map.md) |
+| Install, bootstrap admin, upgrade, backup/restore | [Installer](../../../../docs/reference/installer.md), [operations](../../../../docs/deploy/operations.md), [runtime map](runtime-map.md) |
+| Environment, secrets, role and backend selection | [Configuration reference](../../../../docs/reference/configuration.md), [runtime profiles](../../../../docs/deploy/runtime-profiles.md), [runtime map](runtime-map.md) |
+| Event rules, teams, divisions, monitoring | [Organizer game guide](../../../../docs/organizers/games.md), [live-event operations](../../../../docs/organizers/live-event.md), [cheat-detection map](cheat-detection-map.md) |
+| Challenge YAML, repository sync, checker/build contracts | [Challenge schema](../../../../docs/organizers/challenges.md), [sample repository](../../../../docs/organizers/sample-repository.md), [backend owners](backend-map.md) |
+| A&D ZIP/SSH policy, unlocks, activation/rollback, BYOC | [Patch map](ad-patch-map.md), [A&D handbook](../../../../docs/players/attack-defense.md), [BYOC SSH](../../../../docs/reference/byoc-ssh.md) |
+| Jeopardy, A&D, KotH, and Overall scoring | [Jeopardy](../../../../docs/players/jeopardy.md), [A&D](../../../../docs/players/attack-defense.md), [KotH](../../../../docs/players/koth-scoring-handbook.md), [Overall](../../../../docs/players/overall-scoreboard.md); backend owners in the feature table |
+| Live scoring lock and authorized maintenance | [Maintenance guide](../../../../docs/organizers/live-maintenance.md), [patch-only reconciliation](../../../../src/services/git_sync/patch_reconciliation/mod.rs); preserve services/history and use the supported admin API |
+| Metrics, health, scaling, incident diagnosis | [Monitoring](../../../../docs/deploy/monitoring.md), [scaling](../../../../docs/deploy/scaling.md), [troubleshooting](../../../../docs/reference/troubleshooting.md), [runtime map](runtime-map.md) |
+| UI/theme/accessibility and release workflow | [Frontend quality](frontend-quality.md), [checks](checks-map.md), [verification/release](verification-release.md) |
 
 ## Start from a symptom
 
@@ -62,6 +84,7 @@ end-to-end evidence are explicit.
 | Container exists but UI says failed | Operation ID → stored backend ID → adapter lookup/retry → response/cache invalidation | Real Docker retry/adoption test, not a mock-only status test |
 | BYOC connects intermittently | Reverse-proxy stateful route → singleton owner → tunnel registry → revocation lease | BYOC lifecycle harness and role/readiness checks |
 | UI works but API returns 401/403 | Authentication extractor → game/team membership and division/freeze policy | Real PostgreSQL negative-authorization test |
+| Cheat report empty, stale, or unexpectedly scored | Capability status → immutable evidence → outbox/consumer → reconciliation watermark → report/fusion | [Detection owners and regressions](cheat-detection-map.md); distinguish telemetry-only and unimplemented codes |
 | UI blank or controls unusable on mobile | Route → shared layout → error boundary → locale/theme/layout | Strict type/lint, focused browser fixture and Axe/overflow audit |
 | Memory or disk grows | Active vs inactive client cache; L1/L2; retained blobs vs working captures/images/logs | Resource scenario in load README; measure before claiming savings |
 | CI or release fails | Failing job + exact source SHA → local equivalent → CI planner/publication gate | Checks map; reproduce exact failing phase locally |
