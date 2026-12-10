@@ -511,6 +511,8 @@ function sampleBody(kind, status) {
         systemStats: { userCount: 0, teamCount: 0, activeContainerCount: 0 },
         topGames: [],
       };
+    case "docker-bridge":
+      return { warning: false };
     case "ai-chat-providers":
       return {
         providers: [builtinAiChatProvider, customAiChatProvider],
@@ -720,15 +722,15 @@ function sampleResponse(operation) {
   return { status, body: sampleBody(operation.responseKind, status), headers };
 }
 
-test("catalog covers all 97 HTTP operations and keeps SignalR as separate surfaces", () => {
-  assert.equal(ADMIN_OPERATIONS.length, 97);
-  assert.equal(new Set(ADMIN_OPERATION_IDS).size, 97);
+test("catalog covers all 98 HTTP operations and keeps SignalR as separate surfaces", () => {
+  assert.equal(ADMIN_OPERATIONS.length, 98);
+  assert.equal(new Set(ADMIN_OPERATION_IDS).size, 98);
   assert.deepEqual(
     ADMIN_OPERATIONS.reduce((counts, operation) => {
       counts[operation.method] = (counts[operation.method] || 0) + 1;
       return counts;
     }, {}),
-    { GET: 44, PUT: 9, POST: 31, DELETE: 12, PATCH: 1 },
+    { GET: 45, PUT: 9, POST: 31, DELETE: 12, PATCH: 1 },
   );
   const enroll = ADMIN_OPERATIONS.find(({ id }) => id === "worker_enroll");
   assert.deepEqual(
@@ -755,7 +757,7 @@ test("catalog covers all 97 HTTP operations and keeps SignalR as separate surfac
 });
 
 test("read-load subset is GET-only, non-destructive, and includes web and control surfaces", () => {
-  assert.equal(ADMIN_READ_OPERATIONS.length, 27);
+  assert.equal(ADMIN_READ_OPERATIONS.length, 28);
   assert.ok(
     ADMIN_READ_OPERATIONS.every(
       ({ method, poll, mutation }) => method === "GET" && poll && !mutation,
@@ -797,7 +799,7 @@ test("fixed-rate admin load uses one bounded instance batch and never a per-row 
 test("authorization classes keep Admin, manager, and enrollment-token surfaces explicit", () => {
   assert.equal(
     ADMIN_OPERATIONS.filter(({ auth }) => auth === "admin").length,
-    95,
+    96,
   );
   assert.deepEqual(
     ADMIN_OPERATIONS.filter(({ auth }) => auth !== "admin").map(
@@ -1001,7 +1003,7 @@ test("read-origin matrix covers every live read on every eligible replica exactl
     controlOrigins,
   );
 
-  assert.equal(matrix.length, 80);
+  assert.equal(matrix.length, 83);
   assert.equal(
     new Set(
       matrix.map(
@@ -1029,11 +1031,11 @@ test("read-origin matrix covers every live read on every eligible replica exactl
 test("repository router source and lifecycle catalog have exact bidirectional coverage", () => {
   const sources = repositoryRouterSources();
   assert.deepEqual(assertRouterCoverage(sources), {
-    operations: 97,
+    operations: 98,
     signalR: 2,
   });
   const parsed = parseAdminRouterOperations(sources);
-  assert.equal(parsed.operations.length, 97);
+  assert.equal(parsed.operations.length, 98);
   assert.equal(parsed.signalR.length, 2);
 });
 
@@ -1078,8 +1080,8 @@ test("router parser ignores route-like text in Rust comments and strings", () =>
 
 test("coverage accounting rejects omissions, duplicates, and unknown operations", () => {
   assert.deepEqual(assertCompleteCoverage(ADMIN_OPERATION_IDS), {
-    covered: 97,
-    required: 97,
+    covered: 98,
+    required: 98,
     missing: [],
     extra: [],
   });
@@ -1104,8 +1106,8 @@ test("coverage accounting rejects omissions, duplicates, and unknown operations"
   assert.deepEqual(
     assertCompleteCoverage(allSurfaces, { includeSignalR: true }),
     {
-      covered: 99,
-      required: 99,
+      covered: 100,
+      required: 100,
       missing: [],
       extra: [],
     },

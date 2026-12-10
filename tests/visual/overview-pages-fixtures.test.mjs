@@ -29,6 +29,8 @@ test('overview fixtures block writes and do not expose admin data to guests or p
     for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) assert.equal(fixture(path, method).status, 405)
   }
   for (const role of ['Guest', 'User']) assert.equal(fixture('/api/admin/dashboard', 'GET', 'normal', role).status, 403)
+  for (const role of ['Guest', 'User']) assert.equal(fixture('/api/admin/runtime/docker-bridge', 'GET', 'normal', role).status, 403)
+  assert.deepEqual(fixture('/api/admin/runtime/docker-bridge').body, { warning: false })
   assert.equal(fixture('/hub/game').status, 404)
 })
 

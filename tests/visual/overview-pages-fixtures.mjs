@@ -49,6 +49,7 @@ export function fixture(path, method = 'GET', scenario = 'normal', role = 'Admin
     return { body: { data: rows.slice(skip, skip + count), total: rows.length, length: rows.length } }
   }
   if (p === '/api/admin/dashboard') return { body: { systemStats: { userCount: 24, teamCount: 8, activeContainerCount: 6 }, topGames: scenario === 'empty' ? [] : events } }
+  if (p === '/api/admin/runtime/docker-bridge') return { body: { warning: false } }
   if (p === '/api/admin/submissiontrend') return { body: scenario === 'trend' ? [0, 1, 2, 3].map(i => ({ time: now - (3 - i) * 3600000, count: i * 4 })) : [] }
   return commonFixture(path, method, role)
 }
