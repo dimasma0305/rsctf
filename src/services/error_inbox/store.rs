@@ -170,14 +170,15 @@ pub async fn detail(pool: &PgPool, id: Uuid) -> AppResult<Detail> {
         .bind(id).fetch_all(pool).await?;
     let feedback=sqlx::query_as(r#"SELECT reference,seen,trying,expected,contact_user FROM "ErrorFeedback" WHERE issue_id=$1 ORDER BY seen DESC LIMIT 50"#)
         .bind(id).fetch_all(pool).await?;
-    let trend = sqlx::query_as(
+    let mut trend: Vec<Trend> = sqlx::query_as(
         r#"SELECT seen/3600000*3600000 AS hour,count(*)::bigint AS count FROM "ErrorOccurrences"
-        WHERE issue_id=$1 AND seen>$2 GROUP BY hour ORDER BY hour LIMIT 24"#,
+        WHERE issue_id=$1 AND seen>$2 GROUP BY hour ORDER BY hour DESC LIMIT 24"#,
     )
     .bind(id)
     .bind(chrono::Utc::now().timestamp_millis() - DAY)
     .fetch_all(pool)
     .await?;
+    trend.reverse();
     Ok(Detail {
         occurrences,
         feedback,

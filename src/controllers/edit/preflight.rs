@@ -288,6 +288,7 @@ mod tests {
             crate::migrations::m0261_control_plane_jobs::UP_SQL,
             crate::migrations::m0263_control_job_cancellation::UP_SQL,
             crate::migrations::m0349_image_preflight_results::UP_SQL,
+            crate::migrations::m0393_error_inbox::UP_SQL,
         ] {
             sqlx::raw_sql(&migration.replace(
                 "CREATE TABLE IF NOT EXISTS",

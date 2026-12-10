@@ -125,6 +125,32 @@ async fn grouping_recurrence_feedback_ownership_and_retention() {
             .occurrences,
         8
     );
+    let now = chrono::Utc::now().timestamp_millis();
+    let hour = now / 3_600_000 * 3_600_000;
+    for age in 0..=24_i64 {
+        sqlx::query(
+            r#"INSERT INTO "ErrorOccurrences"(id,issue_id,seen,release,git_sha,context)
+            VALUES($1,$2,$3,'test','test','{}'::jsonb)"#,
+        )
+        .bind(Uuid::new_v4())
+        .bind(issue)
+        .bind(if age == 24 {
+            hour - 23 * 3_600_000 - 1
+        } else {
+            now - age * 3_600_000
+        })
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    }
+    let trend = store::detail(&db.pool, issue).await.unwrap().trend;
+    assert_eq!(trend.len(), 24);
+    assert_eq!(
+        trend.last().unwrap().hour,
+        hour,
+        "current hour remains visible"
+    );
+    assert_eq!(trend.first().unwrap().hour, hour - 23 * 3_600_000);
     sqlx::query(r#"UPDATE "ErrorOccurrences" SET seen=0"#)
         .execute(&db.pool)
         .await

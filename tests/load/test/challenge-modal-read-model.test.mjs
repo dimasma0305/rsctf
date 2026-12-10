@@ -71,8 +71,9 @@ test("fixed-rate modal load keeps one two-request batch for every roster size", 
     scenario,
     /challenge_modal_request_identity_failure: \["rate==0"\]/,
   );
+  assert.match(scenario, /\^ERR-\[0-9a-f\]/);
   assert.equal(
     [...scenario.matchAll(/headers\["X-Rsctf-Request-Id"\]/g)].length,
-    2,
+    4,
   );
 });

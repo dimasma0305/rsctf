@@ -94,12 +94,15 @@ pub async fn build(
             .as_ref()
             .ok_or_else(|| AppError::unavailable("Patch builder is offline"))?;
         let new = Uuid::new_v4();
-        sqlx::query(r#"INSERT INTO "AdPatchBuilds"(service_id,revision,attempt,status,profile)
-          VALUES($1,$2,$3,'Queued',$4) ON CONFLICT(service_id,revision) DO UPDATE
+        sqlx::query(r#"INSERT INTO "AdPatchBuilds"(service_id,revision,attempt,status,profile,error_request_id,error_session_hash)
+          VALUES($1,$2,$3,'Queued',$4,$6,$7) ON CONFLICT(service_id,revision) DO UPDATE
           SET attempt=excluded.attempt,status='Queued',profile=excluded.profile,claim=NULL,claimed_by=NULL,
-              phase='Queued',failure_code=NULL,elapsed_ms=NULL,queued_at=clock_timestamp()
+              phase='Queued',failure_code=NULL,elapsed_ms=NULL,queued_at=clock_timestamp(),
+              error_request_id=excluded.error_request_id,error_session_hash=excluded.error_session_hash
           WHERE "AdPatchBuilds".status IN ('Failed','Replaced') AND "AdPatchBuilds".attempt=$5"#)
           .bind(service).bind(revision).bind(new).bind(profile).bind(build.attempt)
+          .bind(crate::services::error_inbox::capture::request_id())
+          .bind(crate::services::error_inbox::capture::request_session())
           .execute(&mut *db).await.map_err(|e| if crate::utils::error::is_unique_violation(&e) {
               AppError::conflict("Another revision is building for this service")
           } else { super::revisions::db_error(e) })?;

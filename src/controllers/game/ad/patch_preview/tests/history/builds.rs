@@ -81,7 +81,8 @@ pub(super) async fn check(
     let route = path(&second);
     let queued = json(request(router, "GET", 10, &route, Some(owner), Body::empty()).await).await;
     assert_eq!(queued["status"], "Queued");
-    sqlx::query(r#"UPDATE "AdPatchBuilds" SET status='Failed',phase=NULL,failure_code='CompilationFailed',elapsed_ms=123
+    sqlx::query(r#"UPDATE "AdPatchBuilds" SET status='Failed',phase=NULL,failure_code='CompilationFailed',elapsed_ms=123,
+        error_request_id='018f47d2-0c9a-4b31-8d1f-a1976639466f',error_session_hash='retired-session'
         WHERE service_id=30 AND revision=7"#).execute(pool).await.unwrap();
     let failed = json(request(router, "GET", 10, &route, Some(owner), Body::empty()).await).await;
     assert_eq!(failed["failureCode"], "CompilationFailed");
@@ -96,6 +97,17 @@ pub(super) async fn check(
     assert_eq!(retried["status"], "Queued");
     assert!(retried["failureCode"].is_null());
     assert_ne!(retried["attempt"], queued["attempt"]);
+    let origin: (Option<uuid::Uuid>, Option<String>) = sqlx::query_as(
+        r#"SELECT error_request_id,error_session_hash FROM "AdPatchBuilds" WHERE service_id=30 AND revision=7"#,
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        origin,
+        (None, None),
+        "retry must retire the previous diagnostic owner"
+    );
     let before: i64 =
         sqlx::query_scalar(r#"SELECT count(*) FROM "AdPatchBuilds" WHERE service_id=30"#)
             .fetch_one(pool)
