@@ -45,6 +45,39 @@ test('leaf PRs select their checks without skipping cross-component Rust contrac
   assert.equal(planChecks(['agents/byoc-agent/Cargo.lock'], 'pull_request').server, true)
 })
 
+test('engineering skill prose skips component builds but scripts and mixed changes retain their gates', () => {
+  const prefix = '.agents/skills/rsctf-engineering/'
+  const prose = [`${prefix}SKILL.md`, `${prefix}references/cheat-detection-map.md`]
+  const none = Object.fromEntries(components.map((name) => [name, false]))
+  assert.deepEqual(planChecks(prose, 'pull_request'), none)
+  for (const path of [
+    `${prefix}scripts/check-navigation.mjs`,
+    `${prefix}scripts/check-navigation.test.mjs`,
+    `${prefix}references/navigation-benchmark.json`,
+    `${prefix}references/guide.md.js`,
+    `${prefix}scripts/README.md`,
+    '.agents/skills/unreviewed/SKILL.md',
+    'scripts/ci-plan.mjs',
+    '.github/workflows/ci.yml',
+    'src/main.rs',
+  ]) {
+    assert.deepEqual(planChecks([...prose, path], 'pull_request'), all, path)
+    assert.deepEqual(planChecks([path, ...prose], 'pull_request'), all, path)
+  }
+  for (const [path, component] of [['web/src/App.tsx', 'web'], ['docs/index.md', 'docs']]) {
+    const plan = planChecks([...prose, path], 'pull_request')
+    assert.deepEqual(Object.keys(plan).filter((name) => plan[name]), [component])
+  }
+  for (const event of ['workflow_call', 'workflow_dispatch', 'push', undefined]) {
+    assert.deepEqual(planChecks(prose, event), all)
+  }
+  const plan = Object.fromEntries(components.map((name) => [name, 'false']))
+  assert.doesNotThrow(() => verifyChecks(plan, results(plan)))
+  for (const job of ['plan', 'repository-conventions', 'load-harness-contracts']) {
+    assert.throws(() => verifyChecks(plan, { ...results(plan), [job]: { result: 'skipped' } }))
+  }
+})
+
 test('deleted/moved paths and mixed changes are cumulative, not just the final path', () => {
   assert.deepEqual(planChecks(['web/new.json', 'Cargo.toml'], 'pull_request'), all)
   assert.deepEqual(planChecks(['web/a; echo ignored', '.github/actions/setup/action.yml'], 'pull_request'), all)
@@ -141,6 +174,17 @@ test('the CLI handles complete git diffs, path moves, hostile filenames and unav
     git('add', '.')
     git('commit', '-m', 'report plus workflow')
     assert.ok(Object.values(run(beforeReport, git('rev-parse', 'HEAD'))).every((selected) => selected === 'true'))
+    const beforeSkill = git('rev-parse', 'HEAD')
+    const skill = join(root, '.agents', 'skills', 'rsctf-engineering')
+    mkdirSync(join(skill, 'references'), { recursive: true })
+    writeFileSync(join(skill, 'SKILL.md'), 'Engineering guide.\n')
+    writeFileSync(join(skill, 'references', 'cheat-detection-map.md'), 'Evidence owners.\n')
+    git('add', '.')
+    git('commit', '-m', 'skill prose only')
+    assert.ok(Object.values(run(beforeSkill, git('rev-parse', 'HEAD'))).every((selected) => selected === 'false'))
+    git('mv', '.github/workflows/ci.yml', '.agents/skills/rsctf-engineering/references/moved.md')
+    git('commit', '-m', 'move workflow into prose path')
+    assert.ok(Object.values(run(beforeSkill, git('rev-parse', 'HEAD'))).every((selected) => selected === 'true'))
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

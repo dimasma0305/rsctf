@@ -259,3 +259,9 @@ cover failed logins and missing live-event identity evidence; a synthetic JWT al
 does not satisfy an active event's admission boundary.
 
 Follow the [publication and production checklist](verification-release.md) for the verified commit, image digest, and rollout evidence.
+
+Engineering skill `SKILL.md` and `references/*.md` changes alone use the PR's
+planner, repository conventions (including navigation), harness contracts, and
+aggregate gate. They do not select application builds. Skill scripts/data, CI
+selector changes, unknown paths, and manual/publication runs retain full checks;
+mixed changes retain each affected component's checks.
