@@ -27,6 +27,11 @@ promotion, and immutable release publication remain mandatory.
   `tests/load/REPORT.md`, none of which is a build input. It is not a blanket
   Markdown exemption: workflows, test code, licensing, unknown paths and mixed
   changes still select their required checks. Manual/publication runs remain full.
+- Engineering skill prose (`.agents/skills/rsctf-engineering/SKILL.md` and
+  `references/*.md`) uses the same lightweight PR checks, including navigation
+  link and coverage validation in repository conventions. Skill scripts, JSON
+  data, other skill directories, and CI selector changes retain the full gate.
+  Mixed changes accumulate their component requirements; moves retain both paths.
 - Every manual or reusable publication run executes the full suite. The final
   `Required CI checks` job runs even after failures and rejects missing,
   cancelled, failed, or unexpectedly skipped jobs. It is suitable as a stable

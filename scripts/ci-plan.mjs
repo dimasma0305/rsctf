@@ -9,6 +9,9 @@ const reportPaths = new Set([
   'tests/load/README.md',
   'tests/load/REPORT.md',
 ])
+// This skill's prose is not a build input. Its scripts/data remain unknown paths,
+// and repository-conventions always validates the navigation links and coverage.
+const engineeringProse = /^\.agents\/skills\/rsctf-engineering\/(?:SKILL\.md|references\/[a-z0-9-]+\.md)$/
 
 // Only known, isolated PR paths can opt out of a gate. Unknown paths, deleted
 // shared files, workflow changes, and every publication/manual run fail closed.
@@ -22,7 +25,7 @@ export function planChecks(paths, eventName) {
       for (const name of ['byoc', 'server', 'deployment', 'security']) plan[name] = true
     } else if (path.startsWith('agents/worker-agent/') || path.startsWith('lib/worker-protocol/')) {
       for (const name of ['worker', 'server', 'deployment', 'security']) plan[name] = true
-    } else if (reportPaths.has(path) || /^(README(?:\.[a-z-]+)?\.md|CHANGELOG\.md)$/.test(path)) {
+    } else if (reportPaths.has(path) || engineeringProse.test(path) || /^(README(?:\.[a-z-]+)?\.md|CHANGELOG\.md)$/.test(path)) {
       // Repository conventions and harness contracts still run for prose-only PRs.
     } else return fullPlan()
   }

@@ -2,6 +2,9 @@
 
 This is a reviewed starting set, not an exhaustive authorization inventory.
 Follow the backend policy even when a frontend control is hidden.
+Cheat detection, evidence review, VPN gates, and identity admission are mapped in
+the [cheat-detection guide](cheat-detection-map.md); detection coverage is separate
+from authorization coverage.
 Tests named below must actually run; a source link does not establish a passing test.
 The OAuth integration module also contains
 `discord_browser_accepts_session_and_removes_only_state_cookie`, using

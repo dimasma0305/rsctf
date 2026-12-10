@@ -17,7 +17,7 @@ not prove every queue has a consumer: inspect startup and test the topology.
 | `development` | API/SPA preview | API-focused development; no production network/round engine |
 | `web` | Public API and SPA | Scalable requests/feeds; no process-local tunnel owner |
 | `control` | Narrow stateful API | Singleton combined maintenance, rounds, network |
-| `engine` | Health only | Scalable maintenance and managed rounds |
+| `engine` | Health and authenticated metrics | Scalable maintenance and managed rounds |
 | `network` | Narrow stateful API | Singleton VPN/SSH/tunnels/capture and network-bound BYOC rounds |
 | `migrate` | None; exits after migration | One-shot schema/bootstrap work |
 
@@ -34,6 +34,10 @@ read the actual compatibility routes before changing proxy rules.
 routing/probes. `/livez` is process liveness; `/healthz` is readiness, including
 dependencies/topology/drain. Inspect role/capability headers and
 [src/services/runtime_topology.rs](../../../../src/services/runtime_topology.rs) when a healthy process is not ready.
+All serving roles also expose authenticated `GET /metrics` for operational
+monitoring; see the [handler](../../../../src/controllers/metrics.rs) and
+[monitoring guide](../../../../docs/deploy/monitoring.md). For honeypots, suspicion,
+and security telemetry, use the separate [cheat-detection map](cheat-detection-map.md).
 
 ## Background work
 
