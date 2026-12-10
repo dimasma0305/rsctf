@@ -535,6 +535,17 @@ impl Drop for Workspace {
         let Some(path) = self.path.take() else {
             return;
         };
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move {
+                // A cancelled clone retains this fence until its subprocesses
+                // are reaped. Never remove a workspace below an active writer.
+                let _checkout = crate::services::git_sync::lock_checkout(&path).await;
+                if let Err(error) = tokio::fs::remove_dir_all(&path).await {
+                    tracing::warn!(%error, "import workspace cleanup failed");
+                }
+            });
+            return;
+        }
         let cleanup_path = path.clone();
         if std::thread::Builder::new()
             .name("rsctf-import-cleanup".to_string())
@@ -859,13 +870,20 @@ async fn sweep_abandoned_workspaces(st: &SharedState) -> AppResult<usize> {
     let mut entries = tokio::fs::read_dir(std::env::temp_dir())
         .await
         .map_err(|error| AppError::internal(format!("scan import workspaces: {error}")))?;
-    let mut removed = 0usize;
+    let mut paths =
+        crate::services::git_sync::abandoned_import_checkouts(&std::env::temp_dir()).await?;
     while let Some(entry) = entries
         .next_entry()
         .await
         .map_err(|error| AppError::internal(format!("read import workspace: {error}")))?
     {
-        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+        paths.push(entry.path());
+    }
+    paths.sort();
+    paths.dedup();
+    let mut removed = 0usize;
+    for path in paths {
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
             continue;
         };
         let Some(raw_id) = name.strip_prefix("rsctf-import-") else {
@@ -886,11 +904,15 @@ async fn sweep_abandoned_workspaces(st: &SharedState) -> AppResult<usize> {
         .await
         .map_err(|error| AppError::internal(error.to_string()))?;
         if !active {
-            tokio::fs::remove_dir_all(entry.path())
-                .await
-                .map_err(|error| {
-                    AppError::internal(format!("remove abandoned workspace: {error}"))
-                })?;
+            let guard = crate::services::git_sync::lock_checkout(&path).await;
+            guard.cleanup_stale().await?;
+            if let Err(error) = tokio::fs::remove_dir_all(&path).await {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    return Err(AppError::internal(format!(
+                        "remove abandoned workspace: {error}"
+                    )));
+                }
+            }
             removed += 1;
         }
     }

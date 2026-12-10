@@ -206,6 +206,33 @@ per-challenge build archive expansion limits (256 MiB total, 64 MiB per entry).
 Changing a repository budget does not disable archive validation. After raising
 a checkout budget, use **Scan** on the binding to retry a previously rejected revision.
 
+Each changed ref uses a fresh depth-one checkout on the same filesystem. RSCTF
+validates its commit, manifests, snapshot paths, clean working tree, and quotas
+before atomically publishing it. Failed downloads or validation leave the last
+usable checkout available. Unchanged, clean checkouts need only a remote-head
+probe and local validation. Push-on-edit retains the selected branch; tags and
+pinned commits remain detached.
+
+Before cloning, the filesystem must have room for the Git budget plus twice the
+content budget (staging and an immutable scan snapshot), active reservations,
+and a 256 MiB safety reserve. With defaults, this requires **2.75 GiB free** beyond
+the existing checkout and other reservations. Low-space errors stop before
+cloning. Download monitoring continues to enforce Git/content quotas and the
+free-space reserve. These checks do not reserve disk against unrelated host
+processes, so keep operational free-space alerts enabled.
+
+The shared repository filesystem must support Linux atomic directory exchange
+(`renameat2`, `RENAME_EXCHANGE`). RSCTF fails closed when it cannot replace a
+checkout atomically. It reclaims retired and interrupted staging directories
+only when private ownership markers identify the binding and no writer holds
+their lease. Startup recovery also covers paused bindings. Do not manually move
+or modify managed workspace markers while RSCTF is running.
+
+Repository tracing records live/staged Git and content bytes, available filesystem
+space, failure stage, and cleanup outcome. Quota errors distinguish the inspected
+file's size from cumulative usage. Credentials are excluded from persisted origin
+URLs and diagnostics.
+
 Repository scans distinguish competition-policy blocks from transient failures.
 An unchanged blocked revision is checked with a metadata-only ref probe rather
 than cloned and imported again. A new revision, an unlocked/detached affected

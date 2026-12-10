@@ -11,6 +11,13 @@ and `postgres_claims_are_cross_replica_host_bounded_and_lease_recoverable` requi
 `transport_options_do_not_disable_download_budget_monitoring` cover checkout budgets.
 `advertised_revision_can_be_fetched_into_new_and_existing_checkouts` uses public GitHub
 to verify pinned imports and restoration of the branch used by push-on-edit.
+Checkout lifecycle, crash ownership, cancellation, and PostgreSQL fences are in
+`services::git_sync::git::`; include ignored PostgreSQL tests against a disposable
+database. Run `one_hundred_large_zip_updates_remain_bounded -- --ignored --nocapture`
+explicitly for the real 100 × 50 MiB archive regression. It compares persistent
+fetch against staged replacement and writes `RSCTF_REPO_SYNC_EVIDENCE` (default:
+the temporary directory's `rsctf-repository-disk-evidence.json`). Allow 7 GiB of
+temporary free space; the fixture removes its source history and checkouts afterward.
 The existing `ad-operations.mjs` and `admin-operations.mjs` visual fixtures include frozen hill exclusions
 and policy-blocked/permanently failed repository scans.
 `docker_isolated_publication_fails_before_daemon_access_without_relaxing_isolation`

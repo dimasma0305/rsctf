@@ -218,12 +218,17 @@ pub(crate) async fn execute_repo_binding_scan(
         crate::services::git_sync::remote_head_sha(&url, git_ref.as_deref()).await?;
     // Fetch the advertised immutable revision, so a moving branch cannot make
     // an oversized old download suppress a newer, never-inspected commit.
-    match crate::services::git_sync::sync_repo(
-        &url,
-        advertised_before.as_deref().or(git_ref.as_deref()),
-        &dest,
-    )
-    .await
+    let checkout = checkout_lock
+        .as_ref()
+        .ok_or_else(|| AppError::internal("repository checkout fence missing"))?;
+    match checkout
+        .sync_repo_at(
+            &url,
+            git_ref.as_deref(),
+            &dest,
+            advertised_before.as_deref(),
+        )
+        .await
     {
         Ok(()) => {
             commit_sha = crate::services::git_sync::head_sha(&dest).await.ok();

@@ -1,7 +1,8 @@
 //! Run the registered push queue against an owned bare repository. Exact URL
-//! rewrites live only in this fixture's checkout; HTTPS transport is disabled
-//! there so a broken rewrite cannot send test data or credentials to a server.
+//! rewrites live only in this fixture's test-scoped Git configuration; HTTPS is
+//! disabled so a broken rewrite cannot send test data or credentials to a server.
 use super::*;
+use crate::services::git_sync::git_testing::{Config, CONFIG};
 
 async fn git(root: &Path, args: &[&str]) -> String {
     let output = tokio::time::timeout(
@@ -33,13 +34,13 @@ async fn enqueue(pool: &sqlx::PgPool, binding: i32, game: i32, challenge: i32, r
         .execute(pool).await.unwrap();
 }
 
-async fn drain(state: &SharedState, binding: i32) {
+async fn drain(state: &SharedState, binding: i32, config: &Config) {
     let worker = *for_role(state.config.runtime_role)
         .iter()
         .find(|worker| **worker == DurableWorker::RepositoryPush)
         .unwrap();
     let (stop, signal) = watch::channel(false);
-    let handle = worker.start(state.clone(), signal);
+    let handle = CONFIG.sync_scope(config.clone(), || worker.start(state.clone(), signal));
     let result = tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             let pending: Option<Option<String>> = sqlx::query_scalar(
@@ -112,20 +113,19 @@ pub(super) async fn assert_registered_push_replay(
     )
     .await;
     git(&checkout, &["push", "-u", "origin", "main"]).await;
-    let rewrite = format!("url.file://{}.insteadOf", remote.display());
+    let mut config = Config::default();
+    config.git_args.extend([
+        "-c".into(),
+        "protocol.https.allow=never".into(),
+        "-c".into(),
+        "protocol.file.allow=always".into(),
+    ]);
     for from in [&url, &authenticated] {
-        git(&checkout, &["config", "--local", "--add", &rewrite, from]).await;
+        config.git_args.extend([
+            "-c".into(),
+            format!("url.file://{}.insteadOf={from}", remote.display()),
+        ]);
     }
-    git(
-        &checkout,
-        &["config", "--local", "protocol.https.allow", "never"],
-    )
-    .await;
-    git(
-        &checkout,
-        &["config", "--local", "protocol.file.allow", "always"],
-    )
-    .await;
     sqlx::query(r#"UPDATE "Games" SET repo_binding_id = $2, event_manifest_path = 'event/.gzevent' WHERE id = $1"#)
         .bind(game).bind(binding).execute(state.pg()).await.unwrap();
     let revision: i64 = sqlx::query_scalar(
@@ -138,7 +138,7 @@ pub(super) async fn assert_registered_push_replay(
     .await
     .unwrap();
     enqueue(state.pg(), binding, game, challenge, revision).await;
-    drain(state, binding).await;
+    drain(state, binding, &config).await;
     let manifest = git(
         root,
         &[
@@ -169,7 +169,7 @@ pub(super) async fn assert_registered_push_replay(
     // registered consumer must acknowledge the same revision without another
     // remote commit or a duplicate queue row.
     // A preceding immutable scan can leave a detached checkout. Resolve the
-    // same remote's default branch using its local transport configuration.
+    // same remote's default branch using its test-scoped transport configuration.
     git(&checkout, &["checkout", "--detach"]).await;
     sqlx::query(r#"UPDATE "RepoBindings" SET git_ref = NULL WHERE id = $1"#)
         .bind(binding)
@@ -177,7 +177,7 @@ pub(super) async fn assert_registered_push_replay(
         .await
         .unwrap();
     enqueue(state.pg(), binding, game, challenge, revision).await;
-    drain(state, binding).await;
+    drain(state, binding, &config).await;
     assert_eq!(
         git(
             root,

@@ -1,5 +1,9 @@
 //! Offline repository preflight shared by the CLI and repository importer.
 
+#[path = "checkout_validation.rs"]
+mod checkout;
+pub(super) use checkout::validate_checkout_manifests;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 

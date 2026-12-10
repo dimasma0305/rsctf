@@ -490,6 +490,12 @@ pub fn start(
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut workers = tokio::task::JoinSet::new();
+        let root = std::path::PathBuf::from(&st.config.storage_root).join("repos");
+        if let Err(error) =
+            crate::services::git_sync::cleanup_abandoned_checkouts(st.pg(), &root).await
+        {
+            tracing::warn!(%error, "repository startup cleanup deferred");
+        }
         let mut ticker = tokio::time::interval(Duration::from_secs(SCAN_TICK_SECONDS));
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
