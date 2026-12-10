@@ -55,6 +55,13 @@ const wait = async (expression) => {
   }
   throw new Error(`Timed out: ${expression}`);
 };
+const waitWrites = async (count) => {
+  for (let n = 0; n < 100; n++) {
+    if (writes.length >= count) return;
+    await pause(100);
+  }
+  throw new Error(`Timed out waiting for ${count} diagnostic writes`);
+};
 const click = async (label) => {
   const q = `Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()===${JSON.stringify(label)}&&b.getBoundingClientRect().height>0)`;
   await wait(q);
@@ -316,9 +323,14 @@ try {
     before + 1,
     "report transport failures do not recurse",
   );
+  const retryReady =
+    'Array.from(document.querySelectorAll("button")).some(b=>b.textContent.trim()==="Try reporting again"&&!b.disabled)';
+  await wait(retryReady);
   await click("Try reporting again");
-  await wait('document.body.innerText.includes("Automatic reporting failed")');
+  await waitWrites(before + 2);
+  await wait(retryReady);
   await click("Try reporting again");
+  await waitWrites(before + 3);
   await wait(
     '!Array.from(document.querySelectorAll("button")).some(b=>b.textContent.trim()==="Try reporting again")',
   );
