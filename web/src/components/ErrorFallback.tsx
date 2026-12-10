@@ -4,7 +4,7 @@ import { FallbackProps } from 'react-error-boundary'
 import { useTranslation } from 'react-i18next'
 import { ReportProblem } from '@Components/ReportProblem'
 import { clearLocalCache } from '@Utils/Cache'
-import { reportBrowserFailure } from '@Utils/ErrorTelemetry'
+import { reportBrowserFailure, retryBrowserFailure } from '@Utils/ErrorTelemetry'
 import { useIsMobile } from '@Utils/ThemeOverride'
 import classes from '@Styles/ErrorFallback.module.css'
 
@@ -13,15 +13,32 @@ export const ErrorFallback: FC<FallbackProps> = ({ error, resetErrorBoundary }: 
   const { t } = useTranslation()
   const isMobile = useIsMobile()
   const [reference, setReference] = useState<string>()
+  const [reporting, setReporting] = useState(true)
+  const [retries, setRetries] = useState(0)
   useEffect(() => {
     let active = true
+    setReference(undefined)
+    setReporting(true)
+    setRetries(0)
     void reportBrowserFailure('ReactFailure', error).then((id) => {
-      if (active) setReference(id)
+      if (active) {
+        setReference(id)
+        setReporting(false)
+      }
     })
     return () => {
       active = false
     }
   }, [error])
+  const retryReport = () => {
+    if (reporting || retries >= 2 || typeof error !== 'object' || error === null) return
+    setRetries((value) => value + 1)
+    setReporting(true)
+    void retryBrowserFailure('ReactFailure', error).then((id) => {
+      setReference(id)
+      setReporting(false)
+    })
+  }
 
   return (
     <Center
@@ -56,12 +73,29 @@ export const ErrorFallback: FC<FallbackProps> = ({ error, resetErrorBoundary }: 
               {t('common.button.browse_events', 'Browse events')}
             </Button>
           </Group>
-          {reference && (
-            <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
-              Reference: {reference}
+          {reporting && (
+            <Text size="sm" role="status">
+              Reporting this error…
             </Text>
           )}
-          <ReportProblem reference={reference} />
+          {reference && (
+            <Text size="sm" role="status" style={{ overflowWrap: 'anywhere' }}>
+              This error was automatically reported. Reference: {reference}
+            </Text>
+          )}
+          {!reporting && !reference && (
+            <Stack gap="xs" align="flex-start">
+              <Text size="sm" role="alert">
+                Automatic reporting failed.
+              </Text>
+              {retries < 2 && (
+                <Button variant="default" onClick={retryReport}>
+                  Try reporting again
+                </Button>
+              )}
+            </Stack>
+          )}
+          {reference && <ReportProblem reference={reference} />}
           <Button variant="default" onClick={clearLocalCache}>
             {t('common.tab.account.clean_cache')}
           </Button>

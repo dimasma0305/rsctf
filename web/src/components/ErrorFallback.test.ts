@@ -60,14 +60,21 @@ test('error recovery keeps actions reachable and reports only a safe reference',
     assert.equal(retries, 1)
     assert.equal(browser.document.querySelector('textarea'), null)
     assert.ok(browser.document.body.textContent.includes(reference))
+    assert.ok(browser.document.body.textContent.includes('This error was automatically reported'))
     assert.ok(!browser.document.body.textContent.includes('diagnostic fixture'))
     assert.ok(
       Array.from(browser.document.querySelectorAll('button')).some(
-        (button) => button.textContent === 'Report this problem'
+        (button) => button.textContent === 'Add more details'
       )
     )
     assert.equal(payloads.length, 1)
     assert.ok(!payloads[0].includes('diagnostic fixture'))
+    const details = Array.from(browser.document.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Add more details'
+    )
+    await act(async () => details?.click())
+    assert.ok(browser.document.querySelector('[role="dialog"] textarea'))
+    assert.equal(payloads.length, 1, 'opening optional feedback does not resend the automatic report')
   } finally {
     api.instance.defaults.adapter = originalAdapter
     await act(async () => root.unmount())

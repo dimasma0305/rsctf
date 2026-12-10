@@ -10,6 +10,8 @@ Every HTTP response carries a server-generated `x-rsctf-request-id` beginning
 with `ERR-`. Internal JSON errors also include `reference`. Supplied request IDs
 are replaced. Share the reference with administrators instead of copying error
 diagnostics. Control jobs and ZIP builds retain the originating request UUID.
+For API `5xx`, `x-rsctf-error-reported: 1` means the diagnostic queue accepted
+the occurrence. The request reference alone does not prove that it was queued.
 
 Capture covers API `5xx`, browser network/gateway failures, React boundaries,
 uncaught script errors and promise rejections, application error tracing,
@@ -35,8 +37,11 @@ are not unique-account counts. Session digests are never returned by admin APIs.
 Originating request IDs and session digests on durable jobs/builds follow those
 records' existing retention; they do not retain browser or account details.
 
-**Report this problem** opens separate feedback. Sending requires the matching
-diagnostic session; a reference alone does not authorize reading or feedback.
+When reporting is accepted, the client shows “This error was automatically reported”
+with its reference. If reporting fails, it offers up to two manual retries.
+**Add more details** opens optional feedback only for an existing report; opening
+or submitting it does not send the automatic event again. Sending requires the
+matching diagnostic session; a reference alone does not authorize reading or feedback.
 Descriptions are visible only to platform administrators. Account identity is
 attached only when signed in and with permission to contact. The form warns against
 private content and the server removes recognizable URL, credential and

@@ -10,6 +10,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use tracing_subscriber::{layer::Context as LayerContext, registry::LookupSpan, Layer};
 
 pub const HEADER: &str = "x-rsctf-request-id";
+pub const REPORTED_HEADER: &str = "x-rsctf-error-reported";
 #[derive(Clone)]
 pub(crate) struct RequestContext {
     pub id: Uuid,
@@ -120,7 +121,11 @@ pub async fn middleware(
                 event.context.request_id = Some(context.id);
                 event.route = context.route;
                 event.session_hash = context.session;
-                state.error_inbox.send(event);
+                if state.error_inbox.send(event) {
+                    response
+                        .headers_mut()
+                        .insert(REPORTED_HEADER, HeaderValue::from_static("1"));
+                }
             }
             if let Some(value) = header {
                 response.headers_mut().insert(HEADER, value);

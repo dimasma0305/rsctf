@@ -101,6 +101,10 @@ async fn http_references_privacy_feedback_and_admin_authorization() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(
+        response.headers().get(capture::REPORTED_HEADER).unwrap(),
+        "1"
+    );
     let reference = response
         .headers()
         .get(capture::HEADER)
@@ -152,6 +156,7 @@ async fn http_references_privacy_feedback_and_admin_authorization() {
             .await
             .unwrap();
         assert!(response.headers().contains_key(capture::HEADER));
+        assert!(!response.headers().contains_key(capture::REPORTED_HEADER));
     }
     assert!(receiver.try_recv().is_err());
     for (token, status) in [
@@ -205,6 +210,27 @@ async fn http_references_privacy_feedback_and_admin_authorization() {
             .unwrap();
         assert_eq!(response.status(), status);
     }
+    let detail = app
+        .clone()
+        .oneshot(request(
+            "GET",
+            &format!("/api/admin/errors/{issue}"),
+            Some(&admin),
+            session,
+            serde_json::Value::Null,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(detail.status(), StatusCode::OK);
+    let detail: serde_json::Value =
+        serde_json::from_slice(&to_bytes(detail.into_body(), 16_384).await.unwrap()).unwrap();
+    assert_eq!(detail["feedback"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        detail["feedback"][0]["reference"],
+        reference.trim_start_matches("ERR-")
+    );
+    assert_eq!(detail["feedback"][0]["trying"], "view challenge");
+    assert_eq!(detail["occurrences"].as_array().unwrap().len(), 1);
     let valid =
         serde_json::json!({"code":"ReactFailure","route":"Game","browser":"Firefox","os":"Linux"});
     let response = app

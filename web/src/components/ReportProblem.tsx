@@ -3,65 +3,57 @@ import { useState } from 'react'
 import { AccessibleModal } from '@Components/AccessibleModal'
 import { hasAuthSession } from '@Utils/AuthState'
 import { scrubFeedback } from '@Utils/ErrorFeedback'
-import { reportBrowserFailure, validErrorReference } from '@Utils/ErrorTelemetry'
+import { validErrorReference } from '@Utils/ErrorTelemetry'
 import api from '@Api'
 
-export function ReportProblem({ reference }: { reference?: string }) {
+export function ReportProblem({ reference }: { reference: string }) {
   const [opened, setOpened] = useState(false)
-  const [capturedReference, setCapturedReference] = useState<string>()
   const [trying, setTrying] = useState('')
   const [expected, setExpected] = useState('')
   const [contact, setContact] = useState(false)
   const [pending, setPending] = useState(false)
   const [message, setMessage] = useState('')
-  const [creating, setCreating] = useState(false)
-  const open = async () => {
-    if (creating) return
-    setCreating(true)
-    setMessage('')
-    const selected = validErrorReference(reference) ? reference : await reportBrowserFailure('UserReportedFailure')
-    setCreating(false)
-    if (!selected) {
-      setMessage('Reporting is temporarily unavailable. Try again shortly.')
-      return
-    }
-    setCapturedReference(selected)
-    setOpened(true)
-  }
+  if (!validErrorReference(reference)) return null
   const submit = async () => {
-    if (pending || !capturedReference || !trying.trim()) return
+    if (pending || !trying.trim()) return
     setPending(true)
     setMessage('')
     try {
       await api.errorInbox.feedback({
-        reference: capturedReference.slice(4),
+        reference: reference.slice(4),
         trying: scrubFeedback(trying),
         expected: scrubFeedback(expected),
-        contact,
+        contact: contact && hasAuthSession(),
       })
-      setMessage('Report sent. Thank you.')
+      setMessage('Details added. Thank you.')
       setTrying('')
       setExpected('')
     } catch {
-      setMessage('Could not send the report. Try again shortly.')
+      setMessage('Could not add details. Try again shortly.')
     } finally {
       setPending(false)
     }
   }
   return (
     <>
-      <Button variant="subtle" loading={creating} onClick={() => void open()}>
-        Report this problem
+      <Button
+        variant="subtle"
+        onClick={() => {
+          setMessage('')
+          setOpened(true)
+        }}
+      >
+        Add more details
       </Button>
       {!opened && message && (
         <Text size="sm" role="status">
           {message}
         </Text>
       )}
-      <AccessibleModal opened={opened} onClose={() => setOpened(false)} title="Report this problem">
+      <AccessibleModal opened={opened} onClose={() => setOpened(false)} title="Add more details">
         <Stack>
           <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
-            Reference: {capturedReference}
+            Reference: {reference}
           </Text>
           <Text size="sm" c="dimmed">
             Do not paste flags, credentials, challenge solutions, or private source. Your description is shared with
@@ -105,7 +97,7 @@ export function ReportProblem({ reference }: { reference?: string }) {
               Close
             </Button>
             <Button loading={pending} disabled={!trying.trim()} onClick={() => void submit()}>
-              Send report
+              Send details
             </Button>
           </Group>
         </Stack>

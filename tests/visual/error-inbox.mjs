@@ -31,6 +31,7 @@ const issue = {
 const errors = [],
   writes = [],
   reports = [];
+const feedbackRecords = [];
 const pending = new Set();
 let empty = false,
   unavailable = false;
@@ -116,7 +117,7 @@ cdp.on("Fetch.requestPaused", (event) => {
                 },
               },
             ],
-            feedback: [],
+            feedback: feedbackRecords,
             trend: [
               { hour: Math.floor(Date.now() / 3600000) * 3600000, count: 4 },
             ],
@@ -145,9 +146,16 @@ cdp.on("Fetch.requestPaused", (event) => {
         ? { status: 503, body: { title: "unavailable" } }
         : { status: 202, body: { accepted: true, reference } };
     } else if (url.pathname === "/api/errors/feedback") {
+      const input = JSON.parse(event.request.postData);
       writes.push({
         path: url.pathname,
-        input: JSON.parse(event.request.postData),
+        input,
+      });
+      feedbackRecords.push({
+        reference: input.reference,
+        seen: Date.now(),
+        trying: input.trying,
+        expected: input.expected,
       });
       response = { status: 204 };
     } else
@@ -222,18 +230,76 @@ try {
     await evaluate(
       `window.dispatchEvent(new ErrorEvent('error',{error:new Error('flag{do-not-send} https://private.invalid/?token=do-not-send')}))`,
     );
-    await click("Report this problem");
+    await wait(
+      `document.body.innerText.includes("This error was automatically reported")`,
+    );
+    assert.equal(
+      writes.filter((write) => write.path === "/api/errors/report").length,
+      width === 1440 ? 1 : 2,
+    );
+    const beforeDetails = writes.length;
+    if (width === 320) {
+      await evaluate(
+        'Array.from(document.querySelectorAll("button")).find(b=>b.textContent.trim()==="Add more details").focus()',
+      );
+      await wait(
+        'document.activeElement?.textContent.trim()==="Add more details"',
+      );
+      await cdp.send("Page.bringToFront");
+      await cdp.send("Input.dispatchKeyEvent", {
+        type: "keyDown",
+        key: " ",
+        code: "Space",
+        windowsVirtualKeyCode: 32,
+      });
+      await cdp.send("Input.dispatchKeyEvent", {
+        type: "keyUp",
+        key: " ",
+        code: "Space",
+        windowsVirtualKeyCode: 32,
+      });
+    } else await click("Add more details");
     await wait('document.querySelector("[role=dialog] textarea")');
+    assert.equal(
+      writes.length,
+      beforeDetails,
+      "opening details does not resend the error",
+    );
+    assert.equal(
+      await evaluate(
+        'document.querySelector("[role=dialog]").contains(document.activeElement)',
+      ),
+      true,
+    );
     await audit(`feedback-${width}`);
     await evaluate('document.querySelector("[role=dialog] textarea").focus()');
     await cdp.send("Input.insertText", {
       text: "I opened the challenge card.",
     });
-    await click("Send report");
-    await wait('document.body.innerText.includes("Report sent")');
+    await click("Send details");
+    await wait('document.body.innerText.includes("Details added")');
     assert.equal(writes.at(-1).input.reference, id);
     assert.equal(writes.at(-1).input.contact, false);
+    assert.equal(
+      writes.filter((write) => write.path === "/api/errors/report").length,
+      width === 1440 ? 1 : 2,
+    );
     await click("Close");
+    await wait('!document.querySelector("[role=dialog]")');
+    if (width === 320)
+      assert.equal(
+        await evaluate("document.activeElement?.textContent.trim()"),
+        "Add more details",
+      );
+    await click("View issue");
+    await wait(
+      'document.querySelector("[role=dialog]")?.innerText.includes("I opened the challenge card")',
+    );
+    await audit(`feedback-in-issue-${width}`);
+    await evaluate(
+      'document.querySelector("[role=dialog] button[aria-label=Close]").click()',
+    );
+    await wait('!document.querySelector("[role=dialog]")');
   }
   empty = true;
   await click("Refresh");
@@ -244,12 +310,24 @@ try {
   await evaluate(
     "window.dispatchEvent(new ErrorEvent('error',{error:new Error('report transport fails')}))",
   );
-  await pause(600);
+  await wait('document.body.innerText.includes("Automatic reporting failed")');
   assert.equal(
     writes.length,
     before + 1,
     "report transport failures do not recurse",
   );
+  await click("Try reporting again");
+  await wait('document.body.innerText.includes("Automatic reporting failed")');
+  await click("Try reporting again");
+  await wait(
+    '!Array.from(document.querySelectorAll("button")).some(b=>b.textContent.trim()==="Try reporting again")',
+  );
+  assert.equal(
+    writes.length,
+    before + 3,
+    "manual retry is bounded and does not recurse",
+  );
+  await audit("failed-report-320");
   assert.deepEqual(errors, []);
   writeFileSync(
     resolve(output, "report.json"),

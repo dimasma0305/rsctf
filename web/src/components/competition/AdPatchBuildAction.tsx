@@ -242,7 +242,7 @@ export function AdPatchBuildAction({
                   'Retry the build. If it fails again, ask an organizer to check the builder.'
                 )}
           </Text>
-          <ReportProblem reference={data.attempt ? `ERR-${data.attempt}` : undefined} />
+          {data.attempt && <ReportProblem reference={`ERR-${data.attempt}`} />}
         </>
       )}
       {data.status === 'Ready' && !data.active && !data.canActivate && (

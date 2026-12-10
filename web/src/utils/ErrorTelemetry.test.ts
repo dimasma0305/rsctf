@@ -1,6 +1,8 @@
 import axios, { AxiosError, AxiosHeaders } from 'axios'
+import { Window } from 'happy-dom'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { installTestDom } from '../test/installDom'
 import { scrubFeedback } from './ErrorFeedback'
 import { parseIssues, parseDetail } from './ErrorInbox'
 import {
@@ -11,6 +13,8 @@ import {
   resetErrorSession,
   safeStackFrames,
   subscribeErrors,
+  reportBrowserFailure,
+  installBrowserErrorListeners,
 } from './ErrorTelemetry'
 
 test('diagnostic setup and subscribers cannot interrupt API requests', async () => {
@@ -50,7 +54,7 @@ test('diagnostic setup and subscribers cannot interrupt API requests', async () 
         status: 500,
         statusText: 'Internal error',
         config,
-        headers: new AxiosHeaders({ 'x-rsctf-request-id': reference }),
+        headers: new AxiosHeaders({ 'x-rsctf-request-id': reference, 'x-rsctf-error-reported': '1' }),
       })
     }
     await assert.rejects(
@@ -101,20 +105,23 @@ test('API 5xx keeps only the server reference; expected errors and cancellations
   const client = axios.create()
   installErrorTelemetry(client)
   const reference = 'ERR-018f47d2-0c9a-4b31-8d1f-a1976639466f'
+  let browserReports = 0
   client.defaults.adapter = async (config) => {
+    if (config.url === '/api/errors/report') browserReports++
     throw new AxiosError('secret database path', 'ERR_BAD_RESPONSE', config, undefined, {
       data: { private: 'secret' },
       status: 500,
       statusText: 'Internal error',
       config,
-      headers: new AxiosHeaders({ 'x-rsctf-request-id': reference }),
+      headers: new AxiosHeaders({ 'x-rsctf-request-id': reference, 'x-rsctf-error-reported': '1' }),
     })
   }
   await assert.rejects(
     client.get('/api/account/profile'),
     (error: unknown) => error instanceof Error && error.message.includes(reference) && !error.message.includes('secret')
   )
-  assert.equal(currentError()?.reference, reference)
+  assert.deepEqual(currentError(), { state: 'reported', reference })
+  assert.equal(browserReports, 0)
   resetErrorSession()
   for (const status of [400, 401, 403, 404, 409, 429]) {
     client.defaults.adapter = async (config) => {
@@ -134,6 +141,7 @@ test('API 5xx keeps only the server reference; expected errors and cancellations
   }
   await assert.rejects(client.get('/api/game/1'))
   assert.equal(currentError(), undefined)
+  assert.equal(browserReports, 0)
 })
 
 test('admin parsers reject malformed or unbounded responses before rendering', () => {
@@ -145,4 +153,151 @@ test('admin parsers reject malformed or unbounded responses before rendering', (
     feedback: [],
     trend: [],
   })
+})
+
+test('script and rejection listeners automatically report each failure once without private details', async () => {
+  const browser = new Window({ url: 'https://rsctf.test/games/flag{private}?token=secret' })
+  const restore = installTestDom(browser)
+  resetErrorSession()
+  const client = axios.create()
+  installErrorTelemetry(client)
+  const payloads: string[] = []
+  const reference = 'ERR-018f47d2-0c9a-4b31-8d1f-a1976639466f'
+  client.defaults.adapter = async (config) => {
+    payloads.push(String(config.data))
+    return { data: { accepted: true, reference }, status: 202, statusText: 'Accepted', config, headers: {} }
+  }
+  const remove = installBrowserErrorListeners()
+  try {
+    const script = new Error('flag{private} https://private.invalid/source.ts')
+    script.stack = 'Error: flag{private}\n at privateFunction (https://private.invalid/source.ts:12:3)'
+    browser.dispatchEvent(new browser.ErrorEvent('error', { error: script }))
+    browser.dispatchEvent(new browser.ErrorEvent('error', { error: script }))
+    const rejection = new Error('password=secret')
+    const rejected = (reason: unknown) => {
+      const event = new browser.Event('unhandledrejection')
+      Object.defineProperty(event, 'reason', { value: reason })
+      return event
+    }
+    browser.dispatchEvent(rejected(rejection))
+    browser.dispatchEvent(rejected(rejection))
+    const external = new AxiosError('private external request', 'ERR_NETWORK')
+    browser.dispatchEvent(rejected(external))
+    browser.dispatchEvent(rejected(external))
+    const expected = new AxiosError('expected client response')
+    expected.response = { status: 404 } as AxiosError['response']
+    browser.dispatchEvent(rejected(expected))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    assert.equal(payloads.length, 3)
+    assert.deepEqual(
+      payloads.map((body) => JSON.parse(body).code),
+      ['ScriptFailure', 'UnhandledRejection', 'UnhandledRejection']
+    )
+    for (const body of payloads) {
+      assert.ok(!/private|secret|source\.ts|privateFunction|flag\{/.test(body))
+      assert.deepEqual(
+        Object.keys(JSON.parse(body)).filter(
+          (key) => !['code', 'route', 'browser', 'os', 'frames', 'release', 'gitSha'].includes(key)
+        ),
+        []
+      )
+    }
+  } finally {
+    remove()
+    resetErrorSession()
+    await browser.happyDOM.close()
+    restore()
+  }
+})
+
+test('failed diagnostic requests never recurse and manual retry is bounded', async () => {
+  const browser = new Window({ url: 'https://rsctf.test/games' })
+  const restore = installTestDom(browser)
+  resetErrorSession()
+  const client = axios.create()
+  installErrorTelemetry(client)
+  let requests = 0
+  client.defaults.adapter = async (config) => {
+    requests++
+    throw new AxiosError('private diagnostic transport', 'ERR_NETWORK', config)
+  }
+  try {
+    const error = new Error('private browser failure')
+    assert.equal(await reportBrowserFailure('ScriptFailure', error), undefined)
+    assert.equal(currentError()?.state, 'failed')
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const notice = currentError()
+      if (notice?.state !== 'failed') throw new Error('Expected retry notice')
+      await notice.retry?.()
+    }
+    assert.equal(requests, 3)
+    const notice = currentError()
+    if (notice?.state !== 'failed') throw new Error('Expected failed notice')
+    assert.equal(notice.retry, undefined)
+    assert.equal(await reportBrowserFailure('ScriptFailure', error), undefined)
+    assert.equal(requests, 3)
+  } finally {
+    resetErrorSession()
+    await browser.happyDOM.close()
+    restore()
+  }
+})
+
+test('network and gateway failures automatically report once; a server reference never duplicates', async () => {
+  const browser = new Window({ url: 'https://rsctf.test/games' })
+  const restore = installTestDom(browser)
+  resetErrorSession()
+  const client = axios.create()
+  installErrorTelemetry(client)
+  const remove = installBrowserErrorListeners()
+  const reference = 'ERR-018f47d2-0c9a-4b31-8d1f-a1976639466f'
+  const reports: string[] = []
+  client.defaults.adapter = async (config) => {
+    if (config.url === '/api/errors/report') {
+      reports.push(String(config.data))
+      return { data: { accepted: true, reference }, status: 202, statusText: 'Accepted', config, headers: {} }
+    }
+    if (config.url === '/api/network') throw new AxiosError('private network detail', 'ERR_NETWORK', config)
+    if (config.url === '/api/gateway')
+      throw new AxiosError('private gateway detail', 'ERR_BAD_RESPONSE', config, undefined, {
+        data: { private: 'flag{secret}' },
+        status: 502,
+        statusText: 'Bad Gateway',
+        config,
+        headers: {},
+      })
+    throw new AxiosError('private server detail', 'ERR_BAD_RESPONSE', config, undefined, {
+      data: {},
+      status: 500,
+      statusText: 'Internal error',
+      config,
+      headers: new AxiosHeaders({ 'x-rsctf-request-id': reference }),
+    })
+  }
+  try {
+    await assert.rejects(client.get('/api/network'))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    assert.equal(reports.length, 1)
+    assert.equal(JSON.parse(reports[0]).code, 'NetworkFailure')
+    await assert.rejects(client.get('/api/gateway'))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    assert.equal(reports.length, 2)
+    assert.equal(JSON.parse(reports[1]).code, 'GatewayFailure')
+    const serverError = await client.get('/api/server').then(
+      () => undefined,
+      (error: unknown) => error
+    )
+    const rejection = new browser.Event('unhandledrejection')
+    Object.defineProperty(rejection, 'reason', { value: serverError })
+    browser.dispatchEvent(rejection)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    assert.equal(reports.length, 2)
+    assert.equal(currentError()?.state, 'failed')
+    assert.ok(reports.every((body) => !/private|secret|flag\{/.test(body)))
+  } finally {
+    remove()
+    resetErrorSession()
+    await browser.happyDOM.close()
+    restore()
+  }
 })
