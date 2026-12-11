@@ -1,4 +1,6 @@
 use super::super::*;
+use super::runtime_failure;
+use crate::utils::error::ContainerRuntimePhase;
 
 impl DockerContainerManager {
     pub(in crate::services::container) async fn create_with_donor(
@@ -177,15 +179,11 @@ impl DockerContainerManager {
                             ),
                         )
                         .await?
-                        .map_err(|e| {
-                            AppError::internal(format!("failed to create container: {e}"))
-                        })?;
+                        .map_err(|e| runtime_failure(&e, ContainerRuntimePhase::Create))?;
                     (created.id, false)
                 }
                 Err(e) => {
-                    return Err(AppError::internal(format!(
-                        "failed to create container: {e}"
-                    )));
+                    return Err(runtime_failure(&e, ContainerRuntimePhase::Create));
                 }
             }
         };

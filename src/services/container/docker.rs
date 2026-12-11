@@ -16,6 +16,7 @@ use super::{
     ContainerLiveness, ContainerSpec, DockerContainerManager, MAX_EXEC_OUTPUT_BYTES,
 };
 use crate::services::docker_admission::docker_admission;
+use crate::utils::error::ContainerRuntimePhase;
 use crate::utils::error::{AppError, AppResult};
 
 mod construct;
@@ -57,6 +58,30 @@ pub(super) const SNAPSHOT_EXPORT_ADMISSION_TIMEOUT: std::time::Duration =
     std::time::Duration::from_secs(5);
 pub(super) const MAX_FILE_ARCHIVE_METADATA_BYTES: usize = 512 * 1024;
 const ABSOLUTE_MAX_FILE_PREVIEW_BYTES: usize = 256 * 1024;
+
+pub(in crate::services::container) fn runtime_failure(
+    error: &bollard::errors::Error,
+    phase: ContainerRuntimePhase,
+) -> AppError {
+    let phase = match error {
+        bollard::errors::Error::DockerResponseServerError { message, .. }
+            if message.contains("failed to set up container networking")
+                || message.contains("adding interface")
+                || message.contains("network connect") =>
+        {
+            ContainerRuntimePhase::NetworkAttach
+        }
+        _ => phase,
+    };
+    match error {
+        bollard::errors::Error::DockerResponseServerError { status_code, .. }
+            if *status_code < 500 =>
+        {
+            AppError::internal("Docker rejected the managed container lifecycle request")
+        }
+        _ => AppError::container_runtime_unavailable(phase),
+    }
+}
 
 /// Retain a deterministic prefix of Docker's TAR stream. Returning true asks
 /// the caller to drop the stream immediately, which cancels the daemon body
@@ -773,36 +798,49 @@ impl DockerContainerManager {
         if already_running {
             return Ok(());
         }
-        let Err(error) = docker_admission()
-            .lifecycle(
-                "start_container",
-                docker.start_container(id, None::<StartContainerOptions<String>>),
-            )
-            .await?
-        else {
+        #[cfg(test)]
+        let simulated_failure = self
+            .simulated_start_failure
+            .swap(false, std::sync::atomic::Ordering::AcqRel)
+            .then(|| bollard::errors::Error::DockerResponseServerError {
+                status_code: 500,
+                message: "failed to set up container networking: adding interface to bridge docker0 failed: Device does not exist; secret=/private".into(),
+            });
+        #[cfg(not(test))]
+        let simulated_failure: Option<bollard::errors::Error> = None;
+        let started = if let Some(error) = simulated_failure {
+            Err(error)
+        } else {
+            docker_admission()
+                .lifecycle(
+                    "start_container",
+                    docker.start_container(id, None::<StartContainerOptions<String>>),
+                )
+                .await?
+        };
+        let Err(error) = started else {
             return Ok(());
         };
         let inspected = match self.inspect_scoped_container(docker, id).await {
             Ok(info) => info,
-            Err(reinspect_error) => {
-                tracing::warn!(%id, %reinspect_error,
-                    "failed-start container ownership reinspection failed; retaining it for retry");
+            Err(_) => {
+                tracing::warn!(
+                    "failed-start container ownership reinspection failed; retaining it for retry"
+                );
                 None
             }
         };
         match failed_start_action(stable_operation, inspected.as_ref()) {
             FailedStartAction::TreatAsStarted => Ok(()),
-            FailedStartAction::RetainForRetry => Err(AppError::internal(format!(
-                "failed to start container: {error}"
-            ))),
+            FailedStartAction::RetainForRetry => {
+                Err(runtime_failure(&error, ContainerRuntimePhase::Start))
+            }
             FailedStartAction::RemoveOwned => {
                 let canonical_id = inspected
                     .as_ref()
                     .and_then(|info| info.id.as_deref())
                     .ok_or_else(|| {
-                        AppError::internal(format!(
-                            "failed to start container and cleanup identity was unavailable: {error}"
-                        ))
+                        AppError::container_runtime_unavailable(ContainerRuntimePhase::Start)
                     })?;
                 match docker_admission()
                     .lifecycle(
@@ -823,10 +861,10 @@ impl DockerContainerManager {
                         status_code: 404,
                         ..
                     }) => {}
-                    Err(cleanup_error) => {
-                        return Err(AppError::internal(format!(
-                            "failed to start container ({error}) and cleanup failed: {cleanup_error}"
-                        )));
+                    Err(_) => {
+                        return Err(AppError::container_runtime_unavailable(
+                            ContainerRuntimePhase::Start,
+                        ));
                     }
                 }
                 if stable_operation {
@@ -834,9 +872,7 @@ impl DockerContainerManager {
                         "Docker retry reached a terminal container; retry with a new operation identity",
                     ))
                 } else {
-                    Err(AppError::internal(format!(
-                        "failed to start container: {error}"
-                    )))
+                    Err(runtime_failure(&error, ContainerRuntimePhase::Start))
                 }
             }
         }

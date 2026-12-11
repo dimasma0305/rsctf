@@ -144,6 +144,10 @@ export const ADMIN_OPERATIONS = Object.freeze([
     poll: true,
     responseKind: "dashboard",
   }),
+  operation("admin_docker_bridge_get", "GET", "/api/admin/runtime/docker-bridge", {
+    poll: true,
+    responseKind: "docker-bridge",
+  }),
   operation(
     "admin_realtime_metrics_get",
     "GET",
@@ -1657,6 +1661,8 @@ export function validateAdminResponse(operationId, response) {
       );
     case "realtime-metrics":
       return validRealtimeMetrics(body);
+    case "docker-bridge":
+      return object(body) && typeof body.warning === "boolean";
     case "ai-chat-providers":
       return (
         object(body) &&

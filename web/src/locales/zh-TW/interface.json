@@ -68,6 +68,9 @@
     "filter_options": "篩選與檢視"
   },
   "dashboard": {
+    "docker_bridge_warning_title": "容器網橋無法使用",
+    "docker_bridge_warning": "Docker 無法將容器連接到網橋。請檢查主機網橋和 Docker，再重試相同操作。RSCTF 不會修改主機網路介面。",
+    "docker_bridge_check_failed": "無法檢查容器網橋狀態。",
     "users": "使用者",
     "teams": "隊伍",
     "containers": "容器",

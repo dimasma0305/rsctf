@@ -68,6 +68,9 @@
     "filter_options": "絞り込みと表示"
   },
   "dashboard": {
+    "docker_bridge_warning_title": "コンテナーのブリッジが利用できません",
+    "docker_bridge_warning": "Docker がコンテナーをブリッジに接続できませんでした。ホストのブリッジと Docker を確認して、同じ操作を再試行してください。RSCTF はホストのネットワークインターフェースを変更しません。",
+    "docker_bridge_check_failed": "ブリッジの状態を確認できませんでした。",
     "users": "ユーザー",
     "teams": "チーム",
     "containers": "コンテナ",

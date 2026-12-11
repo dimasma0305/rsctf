@@ -125,6 +125,8 @@ function IssueDetails({
                         Operation: {occurrence.context.operationId}
                       </Text>
                     )}
+                    {occurrence.context.challengeId && <Text size="xs">Challenge #{occurrence.context.challengeId}</Text>}
+                    {occurrence.context.lifecyclePhase && <Text size="xs">Phase: {occurrence.context.lifecyclePhase}</Text>}
                     {occurrence.context.browser && (
                       <Text size="xs">
                         {occurrence.context.browser} · {occurrence.context.os}

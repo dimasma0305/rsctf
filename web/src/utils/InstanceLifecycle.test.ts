@@ -7,6 +7,7 @@ import {
   destroyReconciledInstance,
   extendReconciledInstance,
   instanceCreateRetryDelay,
+  isContainerRuntimeUnavailable,
   isInstanceExtensionWindowOpen,
   mergeExtendedInstanceContext,
   mergeInstanceContext,
@@ -16,6 +17,27 @@ import {
 const ORIGINAL_ID = '11111111-1111-4111-8111-111111111111'
 const REPLACEMENT_ID = '22222222-2222-4222-8222-222222222222'
 const REUSED_DIRECT_ENTRY = '203.0.113.17:31337'
+test('runtime outages require the typed 503 marker and retain the error for retry messaging', async () => {
+  const outage = { response: { status: 503, headers: { 'x-rsctf-runtime-unavailable': 'container', 'retry-after': '5' } } }
+  assert.equal(isContainerRuntimeUnavailable(outage), true)
+  assert.equal(isContainerRuntimeUnavailable({ response: { status: 500, headers: outage.response.headers } }), false)
+  assert.equal(isContainerRuntimeUnavailable(httpFailure(503)), false)
+  const harness = createHarness([absent, published])
+  let attempts = 0
+  let notices = 0
+  const result = await createReconciledInstance<ChallengeSnapshot>({
+    create: async () => { if (attempts++ === 0) throw outage; return { id: ORIGINAL_ID } },
+    refresh: () => harness.refresh(),
+    shouldContinue: () => true,
+    sleep: harness.sleep,
+    now: harness.now,
+    onRetryScheduled: (_delay, error) => { assert.equal(error, outage); notices++ },
+  })
+  assert.equal(result, 'created')
+  assert.equal(attempts, 2)
+  assert.equal(notices, 1)
+  assert.deepEqual(harness.slept, [5_000])
+})
 type ChallengeSnapshot = {
   attempts: number
   context: {

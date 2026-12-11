@@ -26,6 +26,7 @@ export interface ErrorOccurrence {
     bindingId?: number
     gameId?: number
     challengeId?: number
+    lifecyclePhase?: 'Create' | 'Start' | 'NetworkAttach'
     browser?: string
     os?: string
     frames?: { line: number; column: number }[]
@@ -64,6 +65,7 @@ export function parseIssues(value: unknown): ErrorIssue[] {
 }
 export function parseDetail(value: unknown): ErrorDetail {
   const contextField = ([key, value]: [string, unknown]): boolean => {
+    if (key === 'lifecyclePhase') return value === null || ['Create', 'Start', 'NetworkAttach'].includes(value as string)
     if (key === 'frames')
       return (
         Array.isArray(value) &&

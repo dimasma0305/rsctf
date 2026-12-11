@@ -118,6 +118,10 @@ pub async fn middleware(
                     .map_or("HttpServerFailure", |code| code.0);
                 let mut event = Event::new("Api", code);
                 event.id = context.id;
+                event.context = response
+                    .extensions()
+                    .get::<FailureContext>()
+                    .map_or_else(super::Context::default, |failure| failure.0.clone());
                 event.context.request_id = Some(context.id);
                 event.route = context.route;
                 event.session_hash = context.session;
@@ -136,6 +140,8 @@ pub async fn middleware(
 }
 #[derive(Clone)]
 pub(crate) struct FailureCode(pub &'static str);
+#[derive(Clone)]
+pub(crate) struct FailureContext(pub super::Context);
 
 /// Only code-authored metadata and explicitly typed identifiers are captured.
 /// The visitor deliberately ignores messages, errors, paths, URLs and debug fields.

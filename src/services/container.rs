@@ -45,6 +45,7 @@ use crate::services::docker_admission::docker_admission;
 use crate::utils::enums::NetworkMode;
 use crate::utils::error::{AppError, AppResult};
 mod backend;
+pub mod bridge_readiness;
 pub mod capacity;
 mod docker;
 mod docker_change_api;
@@ -312,6 +313,8 @@ pub struct DockerContainerManager {
     pull_settings: Option<sqlx::PgPool>,
     /// Live Docker client handle populated by [`Self::connect`].
     docker: Option<Docker>,
+    #[cfg(test)]
+    simulated_start_failure: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl DockerContainerManager {
@@ -334,6 +337,8 @@ impl DockerContainerManager {
                 std::env::var("RSCTF_DOCKER_ALLOW_UNBOUNDED_STORAGE").as_deref(),
             )?,
             docker: Some(docker),
+            #[cfg(test)]
+            simulated_start_failure: Default::default(),
             pull_settings: None,
         })
     }

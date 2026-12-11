@@ -3,7 +3,6 @@
 //! Route prefix `/api/admin`, every endpoint requires `AdminUser`. Paths mirror
 //! the documented frontend contract exactly — all lowercase except the `MyIp`
 //! diagnostic, which the client requests with capitalised casing.
-//!
 //! Core and operational endpoints are grouped into focused sibling modules;
 //! the router below preserves the existing React client paths and wire models.
 
@@ -91,6 +90,10 @@ pub fn router() -> Router<SharedState> {
         .route(
             "/api/admin/realtime/metrics",
             limited(Policy::Query, get(realtime::realtime_metrics)),
+        )
+        .route(
+            "/api/admin/runtime/docker-bridge",
+            limited(Policy::Query, get(realtime::docker_bridge_readiness)),
         )
         // --- Config ---
         .route(

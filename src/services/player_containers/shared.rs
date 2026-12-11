@@ -202,6 +202,7 @@ pub(crate) async fn get_or_create_shared_container_locked(
                 .await?
         }
     };
+    crate::services::container::bridge_readiness::launched(st).await;
     if let Some(operation) = player_operation.as_ref() {
         operations::record_backend(st.pg(), operation, &info.id).await?;
     }

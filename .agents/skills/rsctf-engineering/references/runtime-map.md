@@ -5,6 +5,12 @@ Read [architecture-data.md](architecture-data.md) for ownership/security rules a
 
 ## Roles and startup
 
+Container launch outages: [Docker lifecycle](../../../../src/services/container/docker.rs)
+classifies retryable failures; [bridge readiness](../../../../src/services/container/bridge_readiness.rs)
+records the shared observed warning exposed by `/api/admin/runtime/docker-bridge`.
+The [real Docker regressions](../../../../src/services/container/real_docker_tests.rs)
+exercise retained CREATED-container adoption after a simulated network failure.
+
 The same binary supports these roles. The exact source of truth is
 [src/models/internal/configs.rs](../../../../src/models/internal/configs.rs) for capabilities and validation,
 [src/main.rs](../../../../src/main.rs) for actual worker registration, and

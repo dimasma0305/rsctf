@@ -182,6 +182,11 @@
       "starting": {
         "message": "The container host is still preparing this instance. This can take a few minutes.",
         "title": "Instance is still starting"
+      },
+      "runtime_unavailable": {
+        "title": "Platform runtime temporarily unavailable",
+        "retrying": "The platform is retrying this container start with the same operation ID.",
+        "retry_later": "The container could not start yet. Choose Start again to retry operation {{operationId}} safely."
       }
     }
   },

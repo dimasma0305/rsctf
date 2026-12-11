@@ -24,6 +24,36 @@ use super::{
 };
 
 #[test]
+fn docker_start_network_failure_has_one_safe_classification() {
+    use crate::utils::error::{AppError, ContainerRuntimePhase};
+    let error = bollard::errors::Error::DockerResponseServerError {
+        status_code: 500,
+        message: "failed to set up container networking: adding interface to bridge docker0 failed: Device does not exist; secret=/private".into(),
+    };
+    let classified = super::docker::runtime_failure(&error, ContainerRuntimePhase::Start);
+    assert!(matches!(
+        classified,
+        AppError::ContainerRuntimeUnavailable {
+            phase: ContainerRuntimePhase::NetworkAttach,
+            ..
+        }
+    ));
+    assert!(!classified.to_string().contains("docker0"));
+    assert!(!classified.to_string().contains("/private"));
+    let ordinary_start = bollard::errors::Error::DockerResponseServerError {
+        status_code: 500,
+        message: "daemon temporarily unavailable".into(),
+    };
+    assert!(matches!(
+        super::docker::runtime_failure(&ordinary_start, ContainerRuntimePhase::Start),
+        AppError::ContainerRuntimeUnavailable {
+            phase: ContainerRuntimePhase::Start,
+            ..
+        }
+    ));
+}
+
+#[test]
 fn storage_quotas_are_automatic_unless_strict_mode_is_explicit() {
     use super::docker::allow_unbounded_storage;
     assert!(allow_unbounded_storage(Err(&std::env::VarError::NotPresent)).unwrap());

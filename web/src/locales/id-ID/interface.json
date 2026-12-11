@@ -68,6 +68,9 @@
     "filter_options": "Filter dan tampilan"
   },
   "dashboard": {
+    "docker_bridge_warning_title": "Bridge runtime kontainer tidak tersedia",
+    "docker_bridge_warning": "Docker gagal menghubungkan kontainer tantangan ke bridge. Periksa bridge host dan daemon Docker, lalu ulangi operasi yang sama. RSCTF tidak mengubah antarmuka jaringan host.",
+    "docker_bridge_check_failed": "Kesiapan bridge runtime kontainer tidak dapat diperiksa.",
     "users": "Pengguna",
     "teams": "Tim",
     "containers": "Container",

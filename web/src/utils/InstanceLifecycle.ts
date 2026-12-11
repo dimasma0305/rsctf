@@ -1,4 +1,4 @@
-import { isRetryableHttpError } from './HttpError'
+import { httpErrorStatus, isRetryableHttpError } from './HttpError'
 import { retryAfterMilliseconds } from './ProfileRetry'
 
 export const runInstanceExtension = async (extend: () => void | Promise<void>, onSuccess: () => void) => {
@@ -63,6 +63,11 @@ export const confirmCreatedInstance = async <T extends { context?: InstanceConte
 }
 
 export const INSTANCE_CREATE_RETRY_BUDGET_MS = 10 * 60_000
+export const isContainerRuntimeUnavailable = (error: unknown): boolean => {
+  if (httpErrorStatus(error) !== 503 || !error || typeof error !== 'object') return false
+  const headers = (error as { response?: { headers?: Record<string, unknown> } }).response?.headers
+  return headers?.['x-rsctf-runtime-unavailable'] === 'container'
+}
 const INSTANCE_CREATE_MIN_RETRY_MS = 2_000
 const INSTANCE_CREATE_MAX_BACKOFF_MS = 15_000
 
@@ -74,7 +79,7 @@ interface CreateReconciliation<T> {
   refresh: () => Promise<T | undefined>
   /** False once the surface that owns this start has closed or moved on. */
   shouldContinue: () => boolean
-  onRetryScheduled?: (delayMs: number) => void
+  onRetryScheduled?: (delayMs: number, error: unknown) => void
   sleep?: (milliseconds: number) => Promise<void>
   now?: () => number
   budgetMs?: number
@@ -113,7 +118,7 @@ export const createReconciledInstance = async <T extends { context?: InstanceCon
       if (!isRetryableHttpError(error)) throw error
       const delay = instanceCreateRetryDelay(error, attempt, now())
       if (now() - startedAt + delay > budgetMs) throw error
-      onRetryScheduled?.(delay)
+      onRetryScheduled?.(delay, error)
       await sleep(delay)
       if (!shouldContinue()) return 'abandoned'
       // The owner may have finished while this attempt failed in transit.

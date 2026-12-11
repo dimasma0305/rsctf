@@ -68,6 +68,9 @@
     "filter_options": "Bộ lọc và cách xem"
   },
   "dashboard": {
+    "docker_bridge_warning_title": "Cầu mạng vùng chứa không khả dụng",
+    "docker_bridge_warning": "Docker không thể kết nối vùng chứa với cầu mạng. Kiểm tra cầu mạng máy chủ và Docker, rồi thử lại cùng thao tác. RSCTF không thay đổi giao diện mạng máy chủ.",
+    "docker_bridge_check_failed": "Không thể kiểm tra trạng thái cầu mạng.",
     "users": "Người dùng",
     "teams": "Đội",
     "containers": "Container",

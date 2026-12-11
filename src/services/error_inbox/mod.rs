@@ -31,6 +31,7 @@ pub struct Context {
     pub binding_id: Option<i32>,
     pub game_id: Option<i32>,
     pub challenge_id: Option<i32>,
+    pub lifecycle_phase: Option<crate::utils::error::ContainerRuntimePhase>,
     pub browser: Option<Browser>,
     pub os: Option<Os>,
     #[serde(default)]

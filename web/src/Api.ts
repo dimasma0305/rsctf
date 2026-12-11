@@ -3376,6 +3376,10 @@ export interface AdminDashboardModel {
   topGames: BasicGameInfoModel[];
 }
 
+export interface DockerBridgeReadinessModel {
+  warning: boolean;
+}
+
 export interface BasicGameInfoModel {
   /** @format int32 */
   id: number;
@@ -5801,6 +5805,13 @@ export class Api<
       }),
   };
   admin = {
+    adminGetDockerBridgeReadiness: (params: RequestParams = {}) =>
+      this.request<DockerBridgeReadinessModel, RequestResponse>({
+        path: `/api/admin/runtime/docker-bridge`, method: "GET", format: "json", ...params,
+      }).then((response) => {
+        if (typeof response.data?.warning !== "boolean") throw new Error("Invalid runtime readiness response");
+        return response;
+      }),
     byocSourceHistory: (game: number, service: number, before?: number, params: RequestParams = {}) =>
       this.request<ByocSourceHistoryPage, RequestResponse>({
         path: `/api/ad/admin/${game}/Services/${service}/ByocSource`, method: "GET", query: { before }, format: "json", ...params,

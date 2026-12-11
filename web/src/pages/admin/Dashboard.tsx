@@ -33,6 +33,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import useSWR from 'swr'
 import { RequestError } from '@Components/RequestError'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { ScrollingText } from '@Components/ScrollingText'
 import { AdminPage } from '@Components/admin/AdminPage'
 import { EchartsContainer } from '@Components/charts/EchartsContainer'
@@ -40,6 +41,7 @@ import { startAdminDashboardRefresh } from '@Utils/AdminDashboardRefresh'
 import { useUrlTab } from '@Hooks/useUrlTab'
 import api, {
   AdminDashboardModel,
+  DockerBridgeReadinessModel,
   ChallengeReviewDetailModel,
   CheatInfoModel,
   WriteupInfo,
@@ -95,6 +97,12 @@ const Dashboard: FC = () => {
     '/api/admin/dashboard',
     () => api.admin.adminGetDashboard().then((r) => r.data),
     DASHBOARD_SWR_CONFIG
+  )
+
+  const { data: bridgeReadiness, error: bridgeError, mutate: refreshBridge } = useSWR<DockerBridgeReadinessModel>(
+    '/api/admin/runtime/docker-bridge',
+    () => api.admin.adminGetDockerBridgeReadiness().then((response) => response.data),
+    { refreshInterval: 30_000, revalidateOnFocus: true }
   )
 
   const {
@@ -199,8 +207,8 @@ const Dashboard: FC = () => {
   const refreshVisibleDashboard = useCallback(async () => {
     const refreshActivity =
       activityTab === 'reviews' ? refreshReviews : activityTab === 'writeups' ? refreshWriteups : refreshCheats
-    await Promise.all([refreshDashboard(), refreshTrend(), refreshActivity()])
-  }, [activityTab, refreshCheats, refreshDashboard, refreshReviews, refreshTrend, refreshWriteups])
+    await Promise.all([refreshDashboard(), refreshTrend(), refreshActivity(), refreshBridge()])
+  }, [activityTab, refreshBridge, refreshCheats, refreshDashboard, refreshReviews, refreshTrend, refreshWriteups])
 
   useEffect(
     () =>
@@ -271,6 +279,16 @@ const Dashboard: FC = () => {
       }
     >
       <Stack gap="lg" data-admin-overview>
+        {bridgeReadiness?.warning && (
+          <StatusAlert tone="warning" title={t('interface.dashboard.docker_bridge_warning_title', 'Container runtime bridge unavailable')}>
+            {t('interface.dashboard.docker_bridge_warning', 'Docker could not attach a challenge container to its bridge. Check the host bridge and Docker daemon, then retry the same operation. RSCTF will not change host network interfaces.')}
+          </StatusAlert>
+        )}
+        {bridgeError && !bridgeReadiness && (
+          <StatusAlert tone="info">
+            {t('interface.dashboard.docker_bridge_check_failed', 'Container runtime bridge readiness could not be checked.')}
+          </StatusAlert>
+        )}
         {error && (
           <RequestError
             name={t('common.workspace.dashboard', 'Dashboard')}

@@ -1,6 +1,71 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::*;
 
+#[tokio::test]
+#[ignore = "requires RSCTF_TEST_DATABASE_URL"]
+async fn runtime_failure_groups_safe_typed_context_once() {
+    use axum::response::IntoResponse;
+    let db = crate::utils::test_database::TestDatabase::new("runtime_inbox").await;
+    sqlx::raw_sql(crate::migrations::m0393_error_inbox::UP_SQL)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let operation = Uuid::new_v4();
+    let response = crate::utils::error::AppError::container_runtime_unavailable(
+        crate::utils::error::ContainerRuntimePhase::NetworkAttach,
+    )
+    .with_container_operation(58, 953, operation)
+    .into_response();
+    assert_eq!(
+        response.status(),
+        axum::http::StatusCode::SERVICE_UNAVAILABLE
+    );
+    let mut event = Event::new(
+        "Api",
+        response
+            .extensions()
+            .get::<capture::FailureCode>()
+            .unwrap()
+            .0,
+    );
+    event.route = "/api/game/{id}/container/{challengeId}".into();
+    event.context = response
+        .extensions()
+        .get::<capture::FailureContext>()
+        .unwrap()
+        .0
+        .clone();
+    store::write_batch(&db.pool, &[event.clone(), event])
+        .await
+        .unwrap();
+    let issues = store::list(
+        &db.pool,
+        store::ListQuery {
+            status: None,
+            before: None,
+            before_id: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].code, "ContainerRuntimeUnavailable");
+    assert_eq!(issues[0].occurrences, 1);
+    let context: serde_json::Value =
+        sqlx::query_scalar(r#"SELECT context FROM "ErrorOccurrences""#)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(context["gameId"], 58);
+    assert_eq!(context["challengeId"], 953);
+    assert_eq!(context["operationId"], operation.to_string());
+    assert_eq!(context["lifecyclePhase"], "NetworkAttach");
+    for forbidden in ["message", "error", "path", "env", "flag", "credentials"] {
+        assert!(context.get(forbidden).is_none());
+    }
+    db.close().await;
+}
+
 #[test]
 fn automatic_browser_payload_is_closed_and_typed() {
     use super::BrowserReport as Report;

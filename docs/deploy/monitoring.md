@@ -3,6 +3,21 @@
 Use the [error inbox](error-inbox.md) for individual application failures and
 participant feedback. Metrics remain aggregate operational counters.
 
+The admin dashboard displays a container bridge warning after a managed launch
+reports a network attachment failure. `/api/admin/runtime/docker-bridge` requires
+an administrator session and reads the shared last observed outcome. This is
+lifecycle evidence, not a probe of the host kernel: valid Docker network metadata
+does not prove the bridge interface exists. A successful container request clears
+the warning; an idle runtime does not establish recovery. RSCTF does not repair
+host interfaces. Administrators should check the configured bridge and Docker
+daemon on the affected host.
+
+Create/start infrastructure outages return HTTP 503 with `Retry-After: 5` and
+classification `ContainerRuntimeUnavailable`. The error inbox records typed game,
+challenge and operation IDs and phase `Create`, `Start`, or `NetworkAttach` without
+daemon error text. Participants can retry their existing operation after recovery;
+a retained CREATED container is adopted instead of creating a second workload.
+
 Every serving role exposes `GET /metrics` in Prometheus text format alongside
 its health endpoints. Set `RSCTF_METRICS_TOKEN` to a randomly generated token of
 at least 32 characters and configure the scraper's Bearer authorization header.
