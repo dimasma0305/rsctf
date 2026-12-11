@@ -793,10 +793,10 @@ demo-package==1!2.0rc1.post2+local.1
         let root = temp.0.join("checker");
         let source = root.join("src");
         tokio::fs::create_dir_all(&source).await.unwrap();
-        tokio::fs::write(root.join("requirements.txt"), "requests==2.32.3\n")
+        tokio::fs::write(root.join("requirements.txt"), "requests==2.32.03\n")
             .await
             .unwrap();
-        tokio::fs::write(source.join("run.py"), "import requests\n")
+        tokio::fs::write(source.join("run.py"), "import os.path\nimport requests\n")
             .await
             .unwrap();
         let destination = checker_dest_dir(&temp.0, 1, "pinned");

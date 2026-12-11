@@ -33,6 +33,9 @@ pub(super) async fn check(revision: &Path, pins: &[String]) -> AppResult<()> {
         Ok(Ok(status)) if status.code() == Some(4) => Err(AppError::bad_request(
             "Checker preparation found a missing or incompatible pinned dependency",
         )),
+        Ok(Ok(status)) if status.code() == Some(5) => Err(AppError::internal(
+            "Checker preparation requires the platform Python packaging library",
+        )),
         Ok(_) => Err(AppError::bad_request(
             "Checker preparation found an invalid entry point or unresolved startup import",
         )),

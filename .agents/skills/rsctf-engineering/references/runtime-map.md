@@ -17,7 +17,8 @@ for automatic retries. The Error Inbox links organizers to the affected challeng
 Repository [checker preparation](../../../../src/services/git_sync/checker.rs) installs
 pins from either supported checker layout and [validates the staged environment](../../../../src/services/git_sync/checker/preflight.rs)
 before publication. A manual scan can repair an incomplete environment from the
-same checker source during a permitted editing window.
+same checker source during a permitted editing window. [Game cloning](../../../../src/services/game_config/clone_checkers.rs)
+revalidates inherited environments before locking the observed source revisions.
 
 The same binary supports these roles. The exact source of truth is
 [src/models/internal/configs.rs](../../../../src/models/internal/configs.rs) for capabilities and validation,
