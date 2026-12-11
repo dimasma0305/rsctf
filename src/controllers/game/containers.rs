@@ -363,6 +363,7 @@ async fn perform_create_container(
                 .await?
         }
     };
+    crate::services::container::bridge_readiness::launched(&st).await;
     operations::record_backend(st.pg(), &operation, &info.id).await?;
 
     let backend_id = info.id.clone();

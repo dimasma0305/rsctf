@@ -15,19 +15,26 @@ pub async fn observe_result<T>(
     operation: uuid::Uuid,
 ) -> AppResult<T> {
     let result = result.map_err(|error| error.with_container_operation(game, challenge, operation));
-    observe(st, result.as_ref().err()).await;
+    if let Some(error) = result.as_ref().err() {
+        observe_failure(st, error).await;
+    }
     result
 }
 
-pub async fn observe(st: &SharedState, error: Option<&AppError>) {
+pub async fn observe_failure(st: &SharedState, error: &AppError) {
     match error {
-        Some(AppError::ContainerRuntimeUnavailable {
+        AppError::ContainerRuntimeUnavailable {
             phase: ContainerRuntimePhase::NetworkAttach,
             ..
-        }) => st.cache.set_authoritative(KEY, b"unavailable", None).await,
-        None => st.cache.set_authoritative(KEY, b"ready", None).await,
+        } => st.cache.set_authoritative(KEY, b"unavailable", None).await,
         _ => {}
     }
+}
+
+/// A successful request may merely reuse an already-running shared container.
+/// Only a runtime launch provides evidence that the bridge recovered.
+pub async fn launched(st: &SharedState) {
+    st.cache.set_authoritative(KEY, b"ready", None).await;
 }
 
 pub async fn warning(st: &SharedState) -> bool {
