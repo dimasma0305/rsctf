@@ -113,25 +113,18 @@ pub(crate) async fn repair_missing_legacy_image(
     }
     let image_present = st
         .containers
-        .profile_image_exists(challenge.runtime_profile.as_deref(), immutable_image)
-        .await;
+        .profile_local_image_available(challenge.runtime_profile.as_deref(), immutable_image)
+        .await?;
     let archive_available = challenge
         .original_archive_blob_path
         .as_deref()
         .is_some_and(|path| !path.trim().is_empty());
     match runtime_image_repair_plan(immutable_image, image_present, archive_available) {
         RuntimeImageRepairPlan::BackendManaged | RuntimeImageRepairPlan::Ready => Ok(false),
-        RuntimeImageRepairPlan::Unavailable => {
-            tracing::error!(
-                game = challenge.game_id,
-                challenge = challenge.id,
-                image = immutable_image,
-                "daemon-local challenge image is missing and has no trusted repair archive"
-            );
-            Err(AppError::unavailable(
-                "The challenge image is unavailable on this container host. Ask an administrator to rebuild the challenge.",
-            ))
-        }
+        RuntimeImageRepairPlan::Unavailable => Err(AppError::ChallengeAssetUnavailable {
+            game_id: challenge.game_id,
+            challenge_id: challenge.id,
+        }),
         RuntimeImageRepairPlan::RebuildFromArchive => {
             // Collapse a same-replica start burst before it reaches the
             // cross-replica build lock. The leader is detached so a browser or
@@ -243,8 +236,8 @@ pub(crate) async fn prepare_image_before_admission(
         if crate::services::challenge_images::is_local_image_id(image)
             && !st
                 .containers
-                .profile_image_exists(challenge.runtime_profile.as_deref(), image)
-                .await
+                .profile_local_image_available(challenge.runtime_profile.as_deref(), image)
+                .await?
         {
             missing_local_image = Some(image);
         }

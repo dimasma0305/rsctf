@@ -243,10 +243,11 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
   // One bounded read of the shared board (deduped with the scoreboard page) so the
   // panel can show this service's current field-best scoring multiplier.
   const { data: adScoreboard } = useSWR<AdScoreboardModel>(
-    active && gameId > 0 ? `/api/game/${gameId}/ad/scoreboard` : null,
+    active && gameId > 0 ? `/api/Game/${gameId}/Ad/Scoreboard` : null,
+    () => api.game.gameAdScoreboard(gameId).then((response) => response.data),
     { revalidateOnFocus: false, dedupingInterval: 60_000 }
   )
-  const serviceNormalization = adScoreboard?.challenges.find((c) => c.challengeId === challengeId)
+  const serviceNormalization = adScoreboard?.challenges?.find((c) => c.challengeId === challengeId)
   const isSelfHosted = selfHosted || service?.selfHosted === true
 
   // The team's post-game service backup (the defended container, as a loadable
@@ -473,8 +474,8 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
   return (
     <Stack gap={4}>
       {stateFailure}
-      <Group justify="space-between" wrap="nowrap" align="center">
-        <Group gap="xs" wrap="nowrap">
+      <Group justify="space-between" gap="xs" wrap="wrap" align="center">
+        <Group gap="xs" wrap="wrap">
           <Text fw="bold" size="sm">
             {t('game.content.ad.defend_target', 'Your service')}
           </Text>
@@ -482,8 +483,11 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
             size="sm"
             color={statusColor(service.lastCheckStatus)}
             variant={service.lastCheckStatus ? 'filled' : 'light'}
+            style={{ flexShrink: 0 }}
           >
-            {service.lastCheckStatus ?? t('game.content.ad.no_checks_yet', 'no checks yet')}
+            {service.lastCheckStatus === 'InternalError'
+              ? t('game.content.ad.checker_error', 'Checker error')
+              : service.lastCheckStatus ?? t('game.content.ad.no_checks_yet', 'no checks yet')}
           </Badge>
           {serviceNormalization && (
             <Tooltip
@@ -503,7 +507,7 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
                 size="sm"
                 color="grape"
                 variant={(serviceNormalization.settledMultiplier ?? 1) > 1.005 ? 'filled' : 'light'}
-                style={{ fontFamily: 'var(--mantine-font-family-monospace)' }}
+                style={{ fontFamily: 'var(--mantine-font-family-monospace)', flexShrink: 0 }}
               >
                 {t('game.content.ad.multiplier_badge', {
                   defaultValue: 'Score ×{{multiplier}}',
@@ -517,6 +521,7 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
           <Button
             size="xs"
             variant="default"
+            style={{ flexShrink: 0 }}
             loading={resetting === 'previous'}
             disabled={!service.canReset || resetting !== null}
             onClick={() => void onReset('previous')}
@@ -541,6 +546,8 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
             <Button
               size="xs"
               variant="default"
+              style={{ flexShrink: 0 }}
+              aria-label={t('game.button.ad.reset', 'Reset')}
               leftSection={<Icon path={mdiRestart} size={0.7} />}
               loading={resetting === 'starter'}
               disabled={!service.canReset || resetting !== null}

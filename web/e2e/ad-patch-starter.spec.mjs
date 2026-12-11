@@ -11,6 +11,40 @@ let server
 test.beforeAll(async () => { server = await serveAccountBuild(resolve(repositoryRoot, 'web/build')) })
 test.afterAll(async () => { await server?.close() })
 
+test('clone dialog reads missing source revisions and explains the hosted defaults', async ({ page }) => {
+  let detailReads = 0
+  let allowDetail
+  const detailReady = new Promise(resolveDetail => { allowDetail = resolveDetail })
+  await page.route('**/api/**', async route => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const data = fixture(url.pathname + url.search, request.method())
+    if (url.pathname === '/api/edit/games') {
+      return route.fulfill({ json: { ...data.body, data: data.body.data.map(game => ({
+        ...game, configurationRevision: 7, challengeConfigurationRevision: null,
+      })) } })
+    }
+    if (url.pathname === '/api/edit/games/19') {
+      detailReads++
+      await detailReady
+      return route.fulfill({ json: { ...data.body, configurationRevision: 7, challengeConfigurationRevision: 11 } })
+    }
+    return route.fulfill({ status: data.status ?? 200, json: data.body ?? null })
+  })
+  await page.goto(server.origin + '/admin/games')
+  await page.getByRole('button', { name: /Clone/ }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByText('Checking the source event revision…')).toBeVisible()
+  expect(detailReads).toBe(1)
+  await expect(dialog.getByText('A&D services use RSCTF hosting. Self-hosting is disabled.')).toBeVisible()
+  await expect(dialog.getByText('Player self-reset and SSH flag proof are disabled.')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Clone Game' })).toBeDisabled()
+  allowDetail()
+  await expect(dialog.getByText('Checking the source event revision…')).toHaveCount(0)
+  await dialog.getByRole('switch', { name: 'Clone challenges & flags' }).click()
+  await expect(dialog.getByText('Settings after cloning')).toHaveCount(0)
+})
+
 test('closed hosted challenge shows paged file statuses on a narrow screen', async ({ page }) => {
   const game = createCompetitionFixture()
   game.responses['/api/game/901'].end = Date.now() - 60000
@@ -64,7 +98,11 @@ test('team resets its hosted service and sees the completed result without crypt
     if (!path.startsWith('/api/') && !path.startsWith('/hub')) return route.continue()
     if (path === '/api/game/901/ad/state') return route.fulfill({ json: {
       flagsReady: true, currentRound: 1, services: [{ adTeamServiceId: 91, challengeId: 9001,
-        canReset: true, selfHosted: false, containerIp: '127.0.0.1', containerPort: 8080 }],
+        canReset: true, selfHosted: false, containerIp: '127.0.0.1', containerPort: 8080,
+        lastCheckStatus: 'InternalError', previousImageAvailable: true }],
+    } })
+    if (path === '/api/game/901/ad/scoreboard') return route.fulfill({ json: {
+      challenges: [{ challengeId: 9001, settledMultiplier: 2.15 }],
     } })
     if (path === '/api/game/901/ad/services/91/reset' && req.method() === 'POST') {
       sent.push(req.headers()['idempotency-key'])
@@ -77,8 +115,21 @@ test('team resets its hosted service and sees the completed result without crypt
     const result = game.fixture(url.pathname + url.search, req.method())
     return route.fulfill({ status: result.status ?? 200, json: result.body ?? null })
   })
-  await page.goto(server.origin + '/games/901/challenges#9001')
   const reset = page.getByRole('button', { name: 'Reset', exact: true })
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    if (width === 1440) await page.goto(server.origin + '/games/901/challenges#9001')
+    else await page.reload()
+    for (const control of [page.getByText('Checker error', { exact: true }), page.getByText('Score ×2.15'),
+      reset, page.getByRole('button', { name: 'Restore previous image' })]) {
+      await expect(control).toBeVisible()
+      expect(await control.evaluate(element => {
+        const box = element.getBoundingClientRect()
+        const label = element.querySelector('[class*="-label"]') ?? element
+        return box.left >= 0 && box.right <= window.innerWidth && label.scrollWidth <= label.clientWidth + 1
+      })).toBe(true)
+    }
+  }
   await reset.click()
   await expect(page.getByText('Your service has been rebuilt.')).toBeVisible()
   // The second request belongs to a fresh visit after a different operation.

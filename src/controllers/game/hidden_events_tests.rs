@@ -9,20 +9,138 @@ use super::ai_chats::tests::{body, fixture, Fixture};
 use super::*;
 
 async fn request(f: &Fixture, path: &str, viewer: Option<&CurrentUser>) -> Response {
+    request_on(&f.st, path, viewer).await
+}
+
+async fn request_on(st: &SharedState, path: &str, viewer: Option<&CurrentUser>) -> Response {
     let mut request = Request::builder().uri(path);
     if let Some(viewer) = viewer {
-        let token =
-            f.st.token
-                .issue(viewer.id, viewer.role, &viewer.name, &viewer.security_stamp)
-                .unwrap();
+        let token = st
+            .token
+            .issue(viewer.id, viewer.role, &viewer.name, &viewer.security_stamp)
+            .unwrap();
         request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
     }
     router()
         .merge(crate::controllers::edit::router())
-        .with_state(f.st.clone())
+        .with_state(st.clone())
         .oneshot(request.body(Body::empty()).unwrap())
         .await
         .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn rapid_hidden_joins_and_landing_repair_work_across_replica_caches() {
+    use crate::app_state::AppState;
+    use crate::services::{
+        cache::{InMemoryCache, TieredCache},
+        token::TokenService,
+    };
+
+    let f = fixture().await;
+    let shared = std::sync::Arc::new(InMemoryCache::new());
+    let replica = || {
+        AppState::new(
+            f.st.db.clone(),
+            f.st.config.clone(),
+            std::sync::Arc::new(TieredCache::new(
+                shared.clone(),
+                std::time::Duration::from_secs(5),
+            )),
+            f.st.storage.clone(),
+            TokenService::new("0123456789abcdef0123456789abcdef", 60),
+            f.st.containers.clone(),
+        )
+    };
+    let writer = replica();
+    let reader = replica();
+    let games = [f.open_game, f.off_game];
+    sqlx::query(
+        r#"UPDATE "Games" SET hidden = TRUE, end_time_utc = now() + interval '1 day',
+          accept_without_review = TRUE WHERE id = ANY($1)"#,
+    )
+    .bind(&games[..])
+    .execute(&f.pool)
+    .await
+    .unwrap();
+    let team_id: i32 = sqlx::query_scalar(
+        r#"INSERT INTO "Teams" (name, locked, invite_token, captain_id)
+          VALUES ('Replica team', FALSE, 'replica-invite', $1) RETURNING id"#,
+    )
+    .bind(f.outsider.id)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+
+    for game in games {
+        let path = format!("/api/game/{game}");
+        assert_eq!(
+            body(request_on(&reader, &path, Some(&f.outsider)).await).await["status"],
+            "Unsubmitted"
+        );
+        assert_eq!(
+            play::join_game(
+                State(writer.clone()),
+                ConnectInfo("127.0.0.1:12345".parse().unwrap()),
+                HeaderMap::new(),
+                f.outsider.clone(),
+                Path(game),
+                axum::Json(GameJoinModel {
+                    team_id,
+                    division_id: None,
+                    invite_code: None,
+                    fingerprint: None,
+                    fingerprint_proof: None,
+                })
+            )
+            .await
+            .unwrap(),
+            StatusCode::OK
+        );
+        let response = request_on(&reader, &path, Some(&f.outsider)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(body(response).await["status"], "Accepted");
+    }
+
+    // Model legacy accepted membership with only a qualifying global login
+    // observation. A landing read repairs its exact missing scope once.
+    let legacy_game = f.closed_game;
+    sqlx::query(r#"UPDATE "Games" SET hidden = TRUE, end_time_utc = now() + interval '1 day' WHERE id = $1"#)
+        .bind(legacy_game)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        r#"WITH part AS (
+         INSERT INTO "Participations" (status, token, game_id, team_id, suspicion_score)
+         VALUES ($1, 'legacy-membership', $2, $3, 0) RETURNING id
+       ) INSERT INTO "UserParticipations" (user_id, game_id, team_id, participation_id)
+         SELECT $4, $2, $3, id FROM part"#,
+    )
+    .bind(ParticipationStatus::Accepted as i16)
+    .bind(legacy_game)
+    .bind(team_id)
+    .bind(f.outsider.id)
+    .execute(&f.pool)
+    .await
+    .unwrap();
+    let path = format!("/api/game/{legacy_game}");
+    assert!(matches!(
+        ad::find_live_participation(&reader, &f.outsider, legacy_game).await,
+        Err(AppError::Unauthorized)
+    ));
+    let response = request_on(&reader, &path, Some(&f.outsider)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(body(response).await["status"], "Accepted");
+    assert!(
+        ad::find_live_participation(&writer, &f.outsider, legacy_game)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    drop((writer, reader));
+    f.teardown().await;
 }
 
 #[tokio::test]

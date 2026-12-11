@@ -1,6 +1,9 @@
 //! Aggregate-safe game cloning and writeup cleanup.
 
 use super::*;
+
+mod checkers;
+use checkers::validate_clone_checkers;
 use sha2::{Digest, Sha256};
 
 const MAX_CLONE_CHALLENGES: i64 = 500;
@@ -255,6 +258,10 @@ pub async fn clone_game(
         {
             return Ok(RequestResponse::ok(destination));
         }
+    }
+
+    if model.include_challenges {
+        validate_clone_checkers(&st, id, &model).await?;
     }
 
     let mut source_control = crate::services::ad_engine::acquire_ad_game_lock(&st.db, id).await?;

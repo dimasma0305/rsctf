@@ -72,7 +72,10 @@ async fn local_build_source_matches(
     }
 }
 
-async fn checker_source_matches(challenge: &game_challenge::Model, current: Option<&Path>) -> bool {
+pub(super) async fn checker_source_matches(
+    challenge: &game_challenge::Model,
+    current: Option<&Path>,
+) -> bool {
     match (current, challenge.ad_checker_image.as_deref()) {
         (Some(current), Some(retained)) => {
             let current = context_fingerprint(current).await;

@@ -48,6 +48,9 @@ pub enum AppError {
     #[error("{0}")]
     ServiceUnavailable(String),
 
+    #[error("The challenge image is missing. Ask an organizer to restore the approved image or rebuild the challenge, then retry.")]
+    ChallengeAssetUnavailable { game_id: i32, challenge_id: i32 },
+
     #[error("{title}")]
     RetryableUnavailable { title: String, retry_after: u64 },
 
@@ -179,6 +182,7 @@ impl AppError {
             AppError::PayloadTooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
             AppError::ServiceUnavailable(_)
             | AppError::RetryableUnavailable { .. }
+            | AppError::ChallengeAssetUnavailable { .. }
             | AppError::ContainerRuntimeUnavailable { .. } => StatusCode::SERVICE_UNAVAILABLE,
             AppError::Coded { http, .. } => *http,
             AppError::Database(_) | AppError::SqlDatabase(_) | AppError::Internal(_) => {
@@ -234,12 +238,35 @@ impl IntoResponse for AppError {
             let code = match self {
                 Self::Database(_) | Self::SqlDatabase(_) => "DatabaseFailure",
                 Self::Internal(_) => "InternalFailure",
+                Self::ChallengeAssetUnavailable {
+                    game_id,
+                    challenge_id,
+                } => {
+                    response.headers_mut().insert(
+                        "x-rsctf-asset-unavailable",
+                        HeaderValue::from_static("challenge-image"),
+                    );
+                    response.extensions_mut().insert(
+                        crate::services::error_inbox::capture::FailureContext(
+                            crate::services::error_inbox::Context {
+                                game_id: Some(game_id),
+                                challenge_id: Some(challenge_id),
+                                ..Default::default()
+                            },
+                        ),
+                    );
+                    "ChallengeAssetUnavailable"
+                }
                 Self::ContainerRuntimeUnavailable {
                     phase,
                     game_id,
                     challenge_id,
                     operation_id,
                 } => {
+                    response.headers_mut().insert(
+                        "x-rsctf-runtime-unavailable",
+                        HeaderValue::from_static("container"),
+                    );
                     response.extensions_mut().insert(
                         crate::services::error_inbox::capture::FailureContext(
                             crate::services::error_inbox::Context {
@@ -264,17 +291,6 @@ impl IntoResponse for AppError {
                 response.headers_mut().insert(header::RETRY_AFTER, value);
             }
         }
-        if response.status() == StatusCode::SERVICE_UNAVAILABLE
-            && response
-                .extensions()
-                .get::<crate::services::error_inbox::capture::FailureContext>()
-                .is_some()
-        {
-            response.headers_mut().insert(
-                "x-rsctf-runtime-unavailable",
-                HeaderValue::from_static("container"),
-            );
-        }
         response
     }
 }
@@ -288,6 +304,31 @@ mod tests {
 
     use super::{AppError, ContainerRuntimePhase};
     use uuid::Uuid;
+
+    #[test]
+    fn missing_challenge_image_is_a_terminal_503_with_safe_context() {
+        let response = AppError::ChallengeAssetUnavailable {
+            game_id: 61,
+            challenge_id: 42,
+        }
+        .into_response();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            response.headers()["x-rsctf-asset-unavailable"],
+            "challenge-image"
+        );
+        assert!(!response.headers().contains_key(header::RETRY_AFTER));
+        assert!(!response
+            .headers()
+            .contains_key("x-rsctf-runtime-unavailable"));
+        let context = &response
+            .extensions()
+            .get::<crate::services::error_inbox::capture::FailureContext>()
+            .unwrap()
+            .0;
+        assert_eq!(context.game_id, Some(61));
+        assert_eq!(context.challenge_id, Some(42));
+    }
 
     #[test]
     fn container_runtime_failure_is_retryable_and_has_only_typed_diagnostics() {

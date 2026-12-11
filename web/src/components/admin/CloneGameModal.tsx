@@ -1,4 +1,4 @@
-import { Button, Group, Modal, ModalProps, Stack, Switch, Text, TextInput } from '@mantine/core'
+import { Button, Group, List, Modal, ModalProps, Stack, Switch, Text, TextInput } from '@mantine/core'
 import { DateTimePicker } from '@mantine/dates'
 import { showNotification } from '@mantine/notifications'
 import { mdiCheck, mdiContentDuplicate } from '@mdi/js'
@@ -7,6 +7,7 @@ import { FC, type MutableRefObject, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { showErrorMsg } from '@Utils/Shared'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import api, { GameInfoModel } from '@Api'
 
 interface CloneGameModalProps extends ModalProps {
@@ -19,6 +20,14 @@ interface CloneOperationOwner {
 }
 
 const CLONE_OPERATION_KEY = 'rsctf:clone-game-operation'
+
+const observedRevisions = (game?: GameInfoModel | null) => {
+  const source = game?.configurationRevision
+  const challenges = game?.challengeConfigurationRevision
+  if (typeof source !== 'number' || !Number.isSafeInteger(source) || source < 1 ||
+      typeof challenges !== 'number' || !Number.isSafeInteger(challenges) || challenges < 1) return null
+  return { source, challenges }
+}
 
 const retainCloneOperation = (ownerRef: MutableRefObject<CloneOperationOwner | null>, scope: string) => {
   if (ownerRef.current?.scope === scope) return ownerRef.current.operationId
@@ -68,7 +77,12 @@ export const CloneGameModal: FC<CloneGameModalProps> = ({ game, ...props }) => {
     if (!inFlight.current) operationOwner.current = null
   }, [game?.id])
 
-  const canSubmit = title.trim().length >= 3 && start && end && end > start
+  const listRevisions = observedRevisions(game)
+  const gameId = game?.id ?? 0
+  const needsDetail = props.opened && gameId > 0 && listRevisions === null
+  const detail = api.edit.useEditGetGame(gameId, { keepPreviousData: false }, needsDetail)
+  const revisions = listRevisions ?? (detail.data?.id === gameId ? observedRevisions(detail.data) : null)
+  const canSubmit = Boolean(revisions && title.trim().length >= 3 && start && end && end > start)
 
   const onClose = () => {
     if (inFlight.current) return
@@ -80,27 +94,27 @@ export const CloneGameModal: FC<CloneGameModalProps> = ({ game, ...props }) => {
   }
 
   const onClone = async () => {
-    if (!game?.id || !canSubmit || inFlight.current) return
+    if (!gameId || !revisions || !start || !end || !canSubmit || inFlight.current) return
     inFlight.current = true
     setLoading(true)
     const scope = JSON.stringify({
-      gameId: game.id,
-      sourceRevision: game.configurationRevision,
-      challengeRevision: game.challengeConfigurationRevision,
+      gameId,
+      sourceRevision: revisions.source,
+      challengeRevision: revisions.challenges,
       title: title.trim(),
-      start: start!.getTime(),
-      end: end!.getTime(),
+      start: start.getTime(),
+      end: end.getTime(),
       includeChallenges,
     })
     const operationId = retainCloneOperation(operationOwner, scope)
     try {
-      const response = await api.edit.editCloneGame(game.id, {
+      const response = await api.edit.editCloneGame(gameId, {
         operationId,
-        expectedSourceRevision: game.configurationRevision ?? 0,
-        expectedChallengeRevision: game.challengeConfigurationRevision ?? 0,
+        expectedSourceRevision: revisions.source,
+        expectedChallengeRevision: revisions.challenges,
         title: title.trim(),
-        startTimeUtc: start!.getTime(),
-        endTimeUtc: end!.getTime(),
+        startTimeUtc: start.getTime(),
+        endTimeUtc: end.getTime(),
         includeChallenges,
       })
       const newId = response.data
@@ -140,8 +154,8 @@ export const CloneGameModal: FC<CloneGameModalProps> = ({ game, ...props }) => {
       <Stack gap="sm">
         <Text size="sm" c="dimmed">
           {t(
-            'admin.content.games.clone_hint',
-            'Creates a new hidden game with the same settings. Attachments are not copied.'
+            'admin.content.games.clone_summary',
+            'Creates a new hidden event. Participants and scores are not copied.'
           )}
         </Text>
         <TextInput
@@ -190,6 +204,30 @@ export const CloneGameModal: FC<CloneGameModalProps> = ({ game, ...props }) => {
             setIncludeChallenges(e.currentTarget.checked)
           }}
         />
+        {includeChallenges && (
+          <StatusAlert tone="info" title={t('admin.content.games.clone_runtime_title', 'Settings after cloning')}>
+            <List size="sm">
+              <List.Item>{t('admin.content.games.clone_hosting', 'A&D services use RSCTF hosting. Self-hosting is disabled.')}</List.Item>
+              <List.Item>{t('admin.content.games.clone_access', 'Player self-reset and SSH flag proof are disabled.')}</List.Item>
+              <List.Item>{t('admin.content.games.clone_network', 'A&D outbound access is disabled. The challenge network mode resets to Open.')}</List.Item>
+              <List.Item>{t('admin.content.games.clone_scoring', 'Shared containers are disabled and the score curve resets to Standard.')}</List.Item>
+            </List>
+          </StatusAlert>
+        )}
+        {needsDetail && !revisions && (
+          detail.isLoading ? (
+            <Text size="sm" role="status">{t('admin.content.games.clone_loading_revisions', 'Checking the source event revision…')}</Text>
+          ) : (
+            <StatusAlert tone="error">
+              <Stack gap="xs" align="start">
+                <Text size="sm">{t('admin.content.games.clone_revision_unavailable', 'The source event revision could not be verified.')}</Text>
+                <Button size="xs" variant="default" onClick={() => void detail.mutate()}>
+                  {t('common.button.retry', 'Retry')}
+                </Button>
+              </Stack>
+            </StatusAlert>
+          )
+        )}
         <Button
           fullWidth
           leftSection={<Icon path={mdiContentDuplicate} size={0.9} />}

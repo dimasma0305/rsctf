@@ -2,6 +2,33 @@
 
 use super::*;
 
+pub(super) async fn validate_checker_activation(
+    st: &SharedState,
+    model: &ChallengeUpdateModel,
+    observed: &game_challenge::Model,
+) -> AppResult<()> {
+    // The update already checks expected_revision again under its write fence.
+    if model.expected_revision != observed.revision {
+        return Err(AppError::conflict(
+            "Challenge revision changed; reload and retry the edit",
+        ));
+    }
+    let current = observed.ad_checker_image.as_deref();
+    let requested = model.ad_checker_image.as_deref().or(current).map(str::trim);
+    if model.is_enabled.unwrap_or(observed.is_enabled)
+        && (!observed.is_enabled || (model.ad_checker_image.is_some() && requested != current))
+    {
+        if let Some(path) = requested.filter(|path| !path.is_empty()) {
+            crate::services::git_sync::validate_checker_environment(
+                std::path::Path::new(&st.config.storage_root),
+                path,
+            )
+            .await?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn operational_fields_changed(
     model: &ChallengeUpdateModel,
     challenge: &game_challenge::Model,

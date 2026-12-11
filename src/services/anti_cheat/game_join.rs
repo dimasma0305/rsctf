@@ -142,6 +142,11 @@ pub(crate) async fn snapshot_recent_global_observations_for_game(
                    ON participation.id = $4
                   AND participation.game_id = game.id
                   AND participation.team_id = $3
+                 JOIN "UserParticipations" membership
+                   ON membership.user_id = $1
+                  AND membership.game_id = game.id
+                  AND membership.team_id = $3
+                  AND membership.participation_id = participation.id
                  JOIN "Teams" team
                    ON team.id = participation.team_id
                   AND team.deletion_pending = FALSE
@@ -208,4 +213,34 @@ pub(crate) async fn snapshot_recent_global_observations_for_game(
     .await
     .map_err(database_error)?;
     Ok(inserted.rows_affected())
+}
+
+/// Complete scoped evidence for an accepted membership when authentication was
+/// recorded before the participation became visible. This can recover only a
+/// real, already admitted observation inside the same event window.
+pub(crate) async fn reconcile_join_observation(
+    pool: &sqlx::PgPool,
+    user_id: Uuid,
+    security_stamp: &str,
+    game_id: i32,
+    team_id: i32,
+    participation_id: i32,
+) -> AppResult<()> {
+    let mut transaction = crate::utils::database::begin_sqlx_transaction(pool)
+        .await
+        .map_err(database_error)?;
+    lock_identity_user_scope(&mut transaction, user_id).await?;
+    let locked = lock_observation_games(&mut transaction, user_id, Some(game_id)).await?;
+    if locked.binary_search(&game_id).is_ok() {
+        lock_live_request_account(&mut transaction, user_id, security_stamp).await?;
+        snapshot_recent_global_observations_for_game(
+            &mut transaction,
+            user_id,
+            game_id,
+            team_id,
+            participation_id,
+        )
+        .await?;
+    }
+    transaction.commit().await.map_err(database_error)
 }

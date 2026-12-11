@@ -68,6 +68,12 @@ export const isContainerRuntimeUnavailable = (error: unknown): boolean => {
   const headers = (error as { response?: { headers?: Record<string, unknown> } }).response?.headers
   return headers?.['x-rsctf-runtime-unavailable'] === 'container'
 }
+
+const isChallengeAssetUnavailable = (error: unknown): boolean => {
+  if (httpErrorStatus(error) !== 503 || !error || typeof error !== 'object') return false
+  const headers = (error as { response?: { headers?: Record<string, unknown> } }).response?.headers
+  return headers?.['x-rsctf-asset-unavailable'] === 'challenge-image'
+}
 const INSTANCE_CREATE_MIN_RETRY_MS = 2_000
 const INSTANCE_CREATE_MAX_BACKOFF_MS = 15_000
 
@@ -115,7 +121,7 @@ export const createReconciledInstance = async <T extends { context?: InstanceCon
     try {
       created = await create()
     } catch (error) {
-      if (!isRetryableHttpError(error)) throw error
+      if (isChallengeAssetUnavailable(error) || !isRetryableHttpError(error)) throw error
       const delay = instanceCreateRetryDelay(error, attempt, now())
       if (now() - startedAt + delay > budgetMs) throw error
       onRetryScheduled?.(delay, error)

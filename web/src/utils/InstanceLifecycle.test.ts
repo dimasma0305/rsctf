@@ -38,6 +38,27 @@ test('runtime outages require the typed 503 marker and retain the error for retr
   assert.equal(notices, 1)
   assert.deepEqual(harness.slept, [5_000])
 })
+
+test('an unavailable challenge image stops automatic retries and permits a later explicit start', async () => {
+  const unavailable = { response: { status: 503, headers: { 'x-rsctf-asset-unavailable': 'challenge-image' } } }
+  const harness = createHarness([published])
+  let attempts = 0
+  const start = () => createReconciledInstance<ChallengeSnapshot>({
+    create: async () => {
+      if (++attempts === 1) throw unavailable
+      return { id: ORIGINAL_ID }
+    },
+    refresh: () => harness.refresh(),
+    shouldContinue: () => true,
+    sleep: harness.sleep,
+    now: harness.now,
+  })
+  await assert.rejects(start(), (error) => error === unavailable)
+  assert.equal(attempts, 1)
+  assert.deepEqual(harness.slept, [])
+  assert.equal(await start(), 'created')
+  assert.equal(attempts, 2)
+})
 type ChallengeSnapshot = {
   attempts: number
   context: {

@@ -722,12 +722,20 @@ Hints saved in the challenge editor or imported from `challenge.yaml` are privat
 
 Private repositories use a PAT stored in PostgreSQL, so database backups are sensitive. Push-on-edit needs a writable branch and write-capable token. Automatic interval scans are not currently scheduled; use **Scan now** after repository changes.
 
-A checker may include `requirements.txt` beside `run.py`, but every entry must
-be a simple, exact PyPI pin. rsctf installs accepted packages wheel-only and
+A checker may put `requirements.txt` beside `run.py` or at `checker/requirements.txt`
+when the entry point is `checker/src/run.py`. Every entry must be a simple,
+exact PyPI pin. RSCTF installs accepted packages wheel-only and
 rejects URLs, local paths, pip options, editable installs, version ranges, and
 source builds. Review the repository commit and dependency pins before scanning:
 checker preparation is a trusted administrator action and needs outbound PyPI
-access from the rsctf process performing it.
+access from the RSCTF process performing it. Before publication, the new virtual
+environment is checked for its pinned distributions, valid entry point syntax,
+and resolvable startup imports. Check failures appear as preparation errors.
+
+If an existing checker environment is incomplete, use **Scan now** on the
+trusted repository binding to prepare a new revision from the same checker
+source. Once A&D or KotH has started scoring, run the scan during a live
+maintenance editing window and apply the window when preparation succeeds.
 
 See [GitHub integration](../deploy/github#challenge-repository-bindings) for the operational model.
 

@@ -18,13 +18,17 @@ pub(crate) async fn prepare_checker(
         .as_deref()
         .filter(|value| !value.trim().is_empty())
     {
-        super::checker::validate_prepared_checker_revision(
+        if super::checker::validate_prepared_checker_revision(
             Path::new(&st.config.storage_root),
-            challenge.game_id,
             path,
         )
-        .await?;
-        return Ok(Some(path.to_string()));
+        .await
+        .is_ok()
+        {
+            return Ok(Some(path.to_string()));
+        }
+        // Retry approval from the immutable source instead of reusing the
+        // failed environment or changing it in place.
     }
     let hash = challenge
         .original_archive_blob_path

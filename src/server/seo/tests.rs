@@ -40,16 +40,24 @@ fn head_replacement_escapes_values_and_keeps_the_application_assets() {
 }
 
 async fn read(router: &Router, path: &str) -> (StatusCode, axum::http::HeaderMap, String) {
+    read_as(router, path, None).await
+}
+
+async fn read_as(
+    router: &Router,
+    path: &str,
+    token: Option<&str>,
+) -> (StatusCode, axum::http::HeaderMap, String) {
+    let mut request = Request::builder()
+        .uri(path)
+        .header("host", "attacker.example")
+        .header("x-forwarded-host", "attacker.example");
+    if let Some(token) = token {
+        request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+    }
     let response = router
         .clone()
-        .oneshot(
-            Request::builder()
-                .uri(path)
-                .header("host", "attacker.example")
-                .header("x-forwarded-host", "attacker.example")
-                .body(Body::empty())
-                .unwrap(),
-        )
+        .oneshot(request.body(Body::empty()).unwrap())
         .await
         .unwrap();
     let status = response.status();
@@ -123,8 +131,8 @@ async fn seo_http_public_metadata_crawl_policy_and_sitemap_visibility() {
     let router = Router::new()
         .route("/robots.txt", get(robots))
         .route("/sitemap.xml", get(sitemap))
-        .fallback(get(move |uri: Uri| {
-            page(page_state.clone(), template.clone(), uri)
+        .fallback(get(move |request: Request<Body>| {
+            page(page_state.clone(), template.clone(), request)
         }))
         .with_state(state.clone());
 
@@ -183,6 +191,53 @@ async fn seo_http_public_metadata_crawl_policy_and_sitemap_visibility() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(headers["x-robots-tag"], "noindex, nofollow");
     assert!(!hidden.contains("Open CTF"));
+    use crate::utils::enums::Role;
+    let viewer = uuid::Uuid::new_v4();
+    sqlx::query(
+        r#"INSERT INTO "AspNetUsers" (id, user_name, normalized_user_name, email_confirmed,
+         security_stamp, phone_number_confirmed, two_factor_enabled, lockout_enabled,
+         access_failed_count, role, ip, last_signed_in_utc, last_visited_utc, register_time_utc,
+         bio, real_name, std_number, exercise_visible)
+         VALUES ($1, 'participant', 'PARTICIPANT', true, 'stamp', false, false, false, 0, $2,
+             '', now(), now(), now(), '', '', '', true)"#,
+    )
+    .bind(viewer)
+    .bind(Role::User as i16)
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+    let token = state
+        .token
+        .issue(viewer, Role::User, "participant", "stamp")
+        .unwrap();
+    assert_eq!(
+        read_as(&router, &format!("/games/{game}"), Some(&token))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    sqlx::query(
+        r#"WITH team AS (
+         INSERT INTO "Teams" (name, locked, invite_token, captain_id)
+         VALUES ('Participant team', false, 'test-invite', $1) RETURNING id
+       ), participation AS (
+         INSERT INTO "Participations" (status, token, game_id, team_id, suspicion_score)
+         SELECT $3, 'test-participation', $2, id, 0 FROM team RETURNING id, team_id
+       ) INSERT INTO "UserParticipations" (user_id, game_id, team_id, participation_id)
+         SELECT $1, $2, team_id, id FROM participation"#,
+    )
+    .bind(viewer)
+    .bind(game)
+    .bind(ParticipationStatus::Accepted as i16)
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+    let (status, headers, accepted) =
+        read_as(&router, &format!("/games/{game}"), Some(&token)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(headers["x-robots-tag"], "noindex, nofollow");
+    assert_eq!(hidden, accepted);
     assert!(!read(&router, "/sitemap.xml")
         .await
         .2

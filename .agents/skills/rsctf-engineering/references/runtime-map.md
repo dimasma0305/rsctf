@@ -10,6 +10,14 @@ classifies retryable failures; [bridge readiness](../../../../src/services/conta
 records the shared observed warning exposed by `/api/admin/runtime/docker-bridge`.
 The [real Docker regressions](../../../../src/services/container/real_docker_tests.rs)
 exercise retained CREATED-container adoption after a simulated network failure.
+The [player image admission path](../../../../src/services/player_containers/image_repair.rs)
+classifies a confirmed missing local image without a repair archive as terminal
+for automatic retries. The Error Inbox links organizers to the affected challenge.
+
+Repository [checker preparation](../../../../src/services/git_sync/checker.rs) installs
+pins from either supported checker layout and [validates the staged environment](../../../../src/services/git_sync/checker/preflight.rs)
+before publication. A manual scan can repair an incomplete environment from the
+same checker source during a permitted editing window.
 
 The same binary supports these roles. The exact source of truth is
 [src/models/internal/configs.rs](../../../../src/models/internal/configs.rs) for capabilities and validation,

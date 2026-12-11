@@ -447,6 +447,16 @@ impl ContainerManager for DockerContainerManager {
         }
     }
 
+    async fn local_image_available(&self, image: &str) -> AppResult<bool> {
+        match self.inspect_image(image).await {
+            Ok(Ok(_)) => Ok(true),
+            Ok(Err(error)) if is_not_found(&error) => Ok(false),
+            _ => Err(AppError::container_runtime_unavailable(
+                crate::utils::error::ContainerRuntimePhase::Create,
+            )),
+        }
+    }
+
     async fn pull_image(&self, image: &str) -> AppResult<()> {
         docker::pull_immutable_image(self, image).await
     }

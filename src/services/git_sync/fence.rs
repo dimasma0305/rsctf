@@ -53,6 +53,42 @@ impl ImportMutationFence {
             .map_err(|error| AppError::internal(error.to_string()))
     }
 
+    pub(super) async fn replace_checker(
+        &mut self,
+        challenge: &game_challenge::Model,
+        revision: &str,
+    ) -> AppResult<()> {
+        use sqlx::Acquire;
+        let mut tx = self
+            .game
+            .transaction_mut()
+            .begin()
+            .await
+            .map_err(AppError::from)?;
+        ensure_epoch_is_open(&mut tx, challenge.game_id).await?;
+        sqlx::query("SET LOCAL rsctf.maintenance_writer = 'on'")
+            .execute(&mut *tx)
+            .await?;
+        let updated = sqlx::query(
+            r#"UPDATE "GameChallenges" SET ad_checker_image = $3
+              WHERE game_id = $1 AND id = $2 AND NOT deletion_pending
+                AND ad_checker_image IS NOT DISTINCT FROM $4"#,
+        )
+        .bind(challenge.game_id)
+        .bind(challenge.id)
+        .bind(revision)
+        .bind(challenge.ad_checker_image.as_deref())
+        .execute(&mut *tx)
+        .await?;
+        if updated.rows_affected() != 1 {
+            return Err(AppError::conflict(
+                "The checker changed during repository reconciliation",
+            ));
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
     pub(super) async fn sync_patch_starter(
         &mut self,
         challenge: &game_challenge::Model,

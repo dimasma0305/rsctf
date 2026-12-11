@@ -81,6 +81,7 @@ pub(crate) struct RepoScanClaim {
     pub owner: Uuid,
     pub attempt: i64,
     pub claimed_at: DateTime<Utc>,
+    pub manual: bool,
 }
 
 fn database_error(error: sqlx::Error) -> AppError {
@@ -103,6 +104,7 @@ fn claim_from_row(owner: Uuid, row: (i32, String, i64, DateTime<Utc>)) -> RepoSc
         attempt: row.2,
         claimed_at: row.3,
         owner,
+        manual: false,
     }
 }
 
@@ -145,7 +147,10 @@ async fn claim_manual(pool: &sqlx::PgPool, id: i32) -> AppResult<RepoScanClaim> 
     .await
     .map_err(database_error)?;
     if let Some(row) = row {
-        return Ok(claim_from_row(owner, row));
+        return Ok(RepoScanClaim {
+            manual: true,
+            ..claim_from_row(owner, row)
+        });
     }
     let exists = sqlx::query_scalar::<_, bool>(
         r#"SELECT EXISTS(SELECT 1 FROM "RepoBindings" WHERE id = $1)"#,
