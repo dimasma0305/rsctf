@@ -265,6 +265,10 @@ pub async fn update_challenge(
             ChallengeEditDetailModel::from_challenge(&st, &challenge, flags).await?,
         ));
     }
+    if model.ad_checker_image.is_some() || model.is_enabled == Some(true) {
+        let observed = load_challenge(&st, id, c_id).await?;
+        update_policy::validate_checker_activation(&st, &model, &observed).await?;
+    }
     // Every runtime eligibility/topology mutation and its possible cleanup
     // shares this outer challenge fence. Cleanup may take per-runtime
     // provisioning locks, so this gate deliberately sits outside that bounded

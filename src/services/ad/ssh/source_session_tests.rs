@@ -105,6 +105,16 @@ impl LocalBastion {
         key: &Path,
         script: &str,
     ) -> std::process::Output {
+        self.connect(st, key, Some(script), None).await
+    }
+
+    async fn connect(
+        &self,
+        st: &SharedState,
+        key: &Path,
+        script: Option<&str>,
+        command: Option<&str>,
+    ) -> std::process::Output {
         let (_shutdown, stop) = watch::channel(false);
         let listener = &self.listener;
         let port = listener.local_addr().unwrap().port();
@@ -115,7 +125,7 @@ impl LocalBastion {
             .args([
                 "-F",
                 "/dev/null",
-                "-tt",
+                if command.is_some() { "-T" } else { "-tt" },
                 "-oBatchMode=yes",
                 "-oIdentitiesOnly=yes",
                 "-oStrictHostKeyChecking=yes",
@@ -128,7 +138,12 @@ impl LocalBastion {
             .arg("-i")
             .arg(key)
             .arg("900031@127.0.0.1")
-            .stdin(Stdio::piped())
+            .args(command)
+            .stdin(if script.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
@@ -143,8 +158,10 @@ impl LocalBastion {
             acquire_connection_slot(peer.ip()).unwrap(),
         );
         let session = tokio::spawn(serve_connection(config.clone(), socket, handler, stop));
-        let mut input = client.stdin.take().unwrap();
-        input.write_all(script.as_bytes()).await.unwrap();
+        let mut input = client.stdin.take();
+        if let (Some(input), Some(script)) = (&mut input, script) {
+            input.write_all(script.as_bytes()).await.unwrap();
+        }
         // Keep the stream open until the remote shell exits.
         let output = tokio::time::timeout(Duration::from_secs(15), client.wait_with_output())
             .await
@@ -216,6 +233,11 @@ async fn hosted_team_ssh_disconnect_records_only_its_registered_source() {
         services.push((service, key, container));
     }
     let bastion = LocalBastion::new(&st, &tmp.0).await;
+    let exec = bastion
+        .connect(&st, &services[0].1, None, Some("printf ssh-session-ok"))
+        .await;
+    assert!(!exec.status.success());
+    assert!(String::from_utf8_lossy(&exec.stderr).contains("exec request failed"));
     for (team, value) in [(0, "first"), (1, "peer"), (0, "second")] {
         let (service, key, _) = &services[team];
         let output = bastion

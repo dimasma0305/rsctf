@@ -465,6 +465,42 @@ pub(crate) async fn find_live_participation(
     }
 }
 
+/// An accepted team can reach the landing page immediately after admission.
+/// Recover an observation whose global login committed before the game link,
+/// then run the same authoritative roster predicate again.
+pub(crate) async fn find_landing_participation(
+    st: &SharedState,
+    user: &CurrentUser,
+    game_id: i32,
+) -> AppResult<Option<participation::Model>> {
+    match find_live_participation(st, user, game_id).await {
+        Err(AppError::Unauthorized) => {
+            let Some(row) = load_resolved_participation_row(st.pg(), user.id, game_id).await?
+            else {
+                return Ok(None);
+            };
+            let part = hydrate_resolved_participation(row)?;
+            if part.status != ParticipationStatus::Accepted {
+                return Err(AppError::Unauthorized);
+            }
+            crate::services::anti_cheat::reconcile_join_observation(
+                st.pg(),
+                user.id,
+                &user.security_stamp,
+                game_id,
+                part.team_id,
+                part.id,
+            )
+            .await?;
+            st.cache
+                .remove(&participation_cache_key(user.id, game_id))
+                .await;
+            find_live_participation(st, user, game_id).await
+        }
+        result => result,
+    }
+}
+
 /// Resolve (and gate on `Accepted`) the caller's participation. This ran two DB queries
 /// (`user_participation` → `participation`) on EVERY authenticated A&D/KotH poll — the
 /// dominant per-request DB cost across the whole polled surface. Cached per (user, game)

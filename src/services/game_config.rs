@@ -11,6 +11,11 @@ use sea_orm::EntityTrait;
 use crate::services::ad_engine::koth_cycle::CrownShapeError;
 use crate::utils::error::{AppError, AppResult};
 
+mod clone_checkers;
+pub(crate) use clone_checkers::{
+    validate_clone_source_revisions, verify_clone_checkers, MAX_CLONE_CHALLENGES,
+};
+
 #[derive(Debug, Clone)]
 pub(crate) struct GameConfiguration {
     pub start_time_utc: DateTime<Utc>,

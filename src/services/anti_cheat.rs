@@ -36,7 +36,8 @@ pub use fingerprint::{
 mod game_join;
 pub(crate) use game_join::{
     evaluate_game_join_identity, lock_game_join_identity_scope, lock_game_join_observation_games,
-    record_game_join_identity_decision, snapshot_recent_global_observations_for_game,
+    reconcile_join_observation, record_game_join_identity_decision,
+    snapshot_recent_global_observations_for_game,
 };
 mod network;
 pub use network::{

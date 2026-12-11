@@ -146,7 +146,7 @@ jobs:
 
       - name: Test native offline patch builder and registry transfer
         run: |
-          sudo apt-get install --yes --no-install-recommends python3-venv skopeo docker-registry apache2-utils apparmor-utils
+          sudo apt-get install --yes --no-install-recommends python3-venv python3-packaging skopeo docker-registry apache2-utils apparmor-utils
           sudo install -m 0644 deploy/apparmor/rsctf-patch-builder /etc/apparmor.d/rsctf-patch-builder
           sudo apparmor_parser -r /etc/apparmor.d/rsctf-patch-builder
           mkdir "$RUNNER_TEMP/native-patch-base"
@@ -192,6 +192,9 @@ jobs:
 
       - name: Build test targets
         run: cargo build --all-targets --all-features --locked
+
+      - name: Verify the published checker venv imports its pinned dependency
+        run: cargo test --lib --all-features --locked nested_checker_publishes_a_venv_that_imports_pinned_requests -- --ignored
 
       - name: Test source history in the downloaded BYOC bundle
         run: |
@@ -363,7 +366,7 @@ jobs:
 
       - name: Prepare real Docker snapshot recovery fixture
         run: |
-          sudo apt-get update && sudo apt-get install --yes --no-install-recommends python3-venv
+          sudo apt-get update && sudo apt-get install --yes --no-install-recommends python3-venv python3-packaging
           docker build --tag rsctf-coverage-smoke:ci \
             examples/challenge-repository/challenges/Jeopardy/Web/static-flag-service/src
           image_id="$(docker image inspect rsctf-coverage-smoke:ci --format '{{.Id}}')"
@@ -1357,7 +1360,7 @@ jobs:
           submodules: recursive
 
       - name: Install runtime test dependencies
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libpcap-dev iptables ipset iproute2 python3-venv postgresql-client
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libpcap-dev iptables ipset iproute2 python3-venv python3-packaging postgresql-client
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:

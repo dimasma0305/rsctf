@@ -176,6 +176,20 @@ pub trait ContainerManager: Send + Sync {
         self.profile_backend_kind(profile).is_ok() && self.image_exists(image).await
     }
 
+    /// Distinguish a missing immutable image from a failed runtime probe.
+    async fn local_image_available(&self, image: &str) -> AppResult<bool> {
+        Ok(self.image_exists(image).await)
+    }
+
+    async fn profile_local_image_available(
+        &self,
+        profile: Option<&str>,
+        image: &str,
+    ) -> AppResult<bool> {
+        self.profile_backend_kind(profile)?;
+        self.local_image_available(image).await
+    }
+
     async fn profile_pull_image(&self, profile: Option<&str>, image: &str) -> AppResult<()> {
         self.profile_backend_kind(profile)?;
         self.pull_image(image).await

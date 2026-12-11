@@ -1,9 +1,12 @@
 //! Aggregate-safe game cloning and writeup cleanup.
 
 use super::*;
+
+use crate::services::game_config::{
+    validate_clone_source_revisions, verify_clone_checkers, MAX_CLONE_CHALLENGES,
+};
 use sha2::{Digest, Sha256};
 
-const MAX_CLONE_CHALLENGES: i64 = 500;
 const MAX_CLONE_FLAGS: i64 = 5_000;
 const MAX_CLONE_TITLE_BYTES: usize = 128;
 const MAX_CLONE_DURATION_DAYS: i64 = 366;
@@ -145,21 +148,6 @@ fn clone_request_digest(source_id: i32, model: &GameCloneModel, title: &str) -> 
     hex::encode(digest.finalize())
 }
 
-fn validate_source_revisions(
-    model: &GameCloneModel,
-    source_revision: i64,
-    challenge_revision: i64,
-) -> AppResult<()> {
-    if model.expected_source_revision != source_revision
-        || model.expected_challenge_revision != challenge_revision
-    {
-        return Err(AppError::conflict(format!(
-            "Source game changed before cloning (current revisions: {source_revision}/{challenge_revision})"
-        )));
-    }
-    Ok(())
-}
-
 fn validate_clone_request(model: &GameCloneModel) -> AppResult<String> {
     if model.operation_id.is_nil()
         || model.expected_source_revision < 1
@@ -257,6 +245,14 @@ pub async fn clone_game(
         }
     }
 
+    let expected_revisions = (
+        model.expected_source_revision,
+        model.expected_challenge_revision,
+    );
+    if model.include_challenges {
+        verify_clone_checkers(&st, id, expected_revisions).await?;
+    }
+
     let mut source_control = crate::services::ad_engine::acquire_ad_game_lock(&st.db, id).await?;
     sqlx::query("SET LOCAL statement_timeout = '20s'")
         .execute(&mut **source_control.transaction_mut())
@@ -269,10 +265,12 @@ pub async fn clone_game(
         .fetch_one(&mut **source_control.transaction_mut())
         .await
         .map_err(|error| AppError::internal(error.to_string()))?;
-    validate_source_revisions(
-        &model,
-        source.configuration_revision,
-        source.challenge_configuration_revision,
+    validate_clone_source_revisions(
+        expected_revisions,
+        (
+            source.configuration_revision,
+            source.challenge_configuration_revision,
+        ),
     )?;
     let mut clone_configuration = GameInfoModel::from_game(&source).configuration();
     clone_configuration.start_time_utc = model.start_time_utc;
@@ -843,12 +841,10 @@ mod clone_contract_tests {
 
     #[test]
     fn clone_intent_is_fenced_by_both_observed_source_revisions() {
-        let mut model = clone_model();
-        model.expected_source_revision = 7;
-        model.expected_challenge_revision = 11;
-        assert!(validate_source_revisions(&model, 7, 11).is_ok());
-        assert!(validate_source_revisions(&model, 8, 11).is_err());
-        assert!(validate_source_revisions(&model, 7, 12).is_err());
+        let revisions = (7, 11);
+        assert!(validate_clone_source_revisions(revisions, (7, 11)).is_ok());
+        assert!(validate_clone_source_revisions(revisions, (8, 11)).is_err());
+        assert!(validate_clone_source_revisions(revisions, (7, 12)).is_err());
     }
 
     #[test]

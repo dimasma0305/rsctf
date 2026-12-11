@@ -240,6 +240,10 @@ impl ContainerManager for CapacityGatedDockerManager {
         self.inner.image_exists(image).await
     }
 
+    async fn local_image_available(&self, image: &str) -> AppResult<bool> {
+        self.inner.local_image_available(image).await
+    }
+
     async fn pull_image(&self, image: &str) -> AppResult<()> {
         self.inner.pull_image(image).await
     }

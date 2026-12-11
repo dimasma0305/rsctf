@@ -163,8 +163,8 @@ fn finish_router(app: Router<SharedState>, state: SharedState, serve_frontend: b
             Some(html) => {
                 let html = std::sync::Arc::new(html);
                 let state = state.clone();
-                axum::routing::get(move |uri: axum::http::Uri| {
-                    seo::page(state.clone(), html.clone(), uri)
+                axum::routing::get(move |request: axum::extract::Request| {
+                    seo::page(state.clone(), html.clone(), request)
                 })
             }
             None => axum::routing::get_service(ServeFile::new(index.clone())),

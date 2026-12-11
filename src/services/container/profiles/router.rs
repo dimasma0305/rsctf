@@ -201,6 +201,13 @@ impl ContainerManager for ProfileRouter {
             Err(_) => false,
         }
     }
+    async fn profile_local_image_available(
+        &self,
+        profile: Option<&str>,
+        image: &str,
+    ) -> AppResult<bool> {
+        self.selected(profile)?.local_image_available(image).await
+    }
     async fn pull_image(&self, image: &str) -> AppResult<()> {
         self.default.pull_image(image).await
     }

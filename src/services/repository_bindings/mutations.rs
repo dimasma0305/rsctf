@@ -4,6 +4,7 @@ pub(crate) async fn commit_already_applied(
     st: &SharedState,
     binding: &repo_binding::Model,
     commit_sha: Option<&str>,
+    manual: bool,
 ) -> AppResult<bool> {
     let Some(commit_sha) = commit_sha else {
         return Ok(false);
@@ -44,6 +45,36 @@ pub(crate) async fn commit_already_applied(
     .map_err(|error| AppError::internal(error.to_string()))?;
     for image in generators {
         if !st.containers.image_exists(&image).await {
+            return Ok(false);
+        }
+    }
+    if manual {
+        let paths = sqlx::query_scalar::<_, String>(
+            r#"SELECT DISTINCT challenge.ad_checker_image
+             FROM "GameChallenges" challenge JOIN "Games" game ON game.id = challenge.game_id
+             WHERE game.repo_binding_id = $1 AND NOT game.deletion_pending
+               AND NOT challenge.deletion_pending
+               AND NULLIF(BTRIM(challenge.ad_checker_image), '') IS NOT NULL LIMIT 257"#,
+        )
+        .bind(binding.id)
+        .fetch_all(st.pg())
+        .await?;
+        let check = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            for path in paths {
+                if crate::services::git_sync::validate_checker_environment(
+                    std::path::Path::new(&st.config.storage_root),
+                    &path,
+                )
+                .await
+                .is_err()
+                {
+                    return false;
+                }
+            }
+            true
+        })
+        .await;
+        if !matches!(check, Ok(true)) {
             return Ok(false);
         }
     }

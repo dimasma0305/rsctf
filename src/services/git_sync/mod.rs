@@ -1,45 +1,6 @@
-//! services/git_sync.rs — git challenge-repo sync.
-//!
-//! Ported from RSCTF `Services/Transfer/GitRepoSyncService.cs` and its
-//! background driver `RepoBindingScanService.cs`, but implemented WITHOUT a git
-//! library — we shell out to the system `git` binary via
-//! [`tokio::process::Command`]. This keeps the dependency surface small (git is
-//! already present in the runtime image) and matches upstream, which also drives
-//! git as a subprocess rather than linking libgit2.
-//!
-//! # RSCTF repo-binding scan flow
-//!
-//! An operator registers a *repo binding*: a GitHub repository (owner/repo, plus
-//! an optional branch/tag/commit ref) whose tree contains one or more challenge
-//! manifests. A background poller — RSCTF's `RepoBindingScanService`, a 30-second
-//! ticking [`BackgroundService`] — walks every binding whose `NextScanUtc` has
-//! elapsed and, for each, performs:
-//!
-//! 1. **Sync** — [`sync_repo`] probes the requested remote head. Changed heads
-//!    get a fresh, bounded shallow clone in an owned sibling workspace. Manifest,
-//!    snapshot, origin and quota validation precede atomic publication under the
-//!    per-binding fence. Readers hold that fence or an immutable snapshot; old
-//!    Git objects never accumulate in the live checkout. Startup and subsequent
-//!    synchronization reclaim only marked, inactive workspaces for that binding.
-//! 2. **Discover** — [`discover_challenges`] walks the checked-out tree for
-//!    `challenge.yml` / `challenge.yaml` manifests. Each manifest is one
-//!    challenge definition.
-//! 3. **Import** — each manifest is deserialized and upserted into a
-//!    `GameChallenge`, keyed by `(BindingId, manifest path)` so re-scanning an
-//!    unchanged repo is idempotent and preserves its challenge identity.
-//!
-//! Faults are isolated per binding and `NextScanUtc` is always advanced (even on
-//! failure) so a broken target can't hot-loop the poller. That scheduling policy
-//! belongs to the background service; this module provides the pure sync +
-//! discovery primitives it calls.
-//!
-//! # Auth
-//!
-//! Private repos need a GitHub PAT. [`GitCredentials`] rewrites an `https://` URL
-//! to embed `x-access-token:<pat>` as HTTP Basic userinfo — GitHub's smart-HTTP
-//! transport expects Basic auth with user `x-access-token` and the PAT as password.
-//! Bearer auth makes git prompt. Any embedded credential is scrubbed from
-//! error messages before they reach a caller or log.
+//! Repository sync, discovery, and fenced manifest imports. Changed refs use a
+//! validated shallow checkout published under the binding fence. Imports keep
+//! challenge identities stable by binding and manifest path.
 
 use std::path::Path;
 #[cfg(test)]
@@ -61,6 +22,7 @@ use sea_orm::{
 };
 
 mod checker;
+pub(crate) use checker::validate_checker_environment;
 pub(crate) mod patch_reconciliation;
 use checker::{
     checker_dest_dir, checker_source_dir, cleanup_unpublished_checker, stage_checker_venv,
@@ -629,7 +591,26 @@ pub(super) async fn import_manifest_inner(
         }
         None => false,
     };
-    let checker_prep = if policy.may_execute() && !preserve_live_runtime {
+    // A trusted rescan may replace an incomplete environment for unchanged
+    // checker source. The import fence still requires the normal maintenance
+    // editing window after scoring starts.
+    let repair_checker = if preserve_live_runtime && policy.may_execute() {
+        match (existing.as_ref(), checker_source.as_deref()) {
+            (Some(challenge), Some(source))
+                if runtime::checker_source_matches(challenge, Some(source)).await =>
+            {
+                if let Some(revision) = challenge.ad_checker_image.as_deref() {
+                    !checker::matches_requested_environment(Path::new(revision), source).await?
+                } else {
+                    false
+                }
+            }
+            _ => false,
+        }
+    } else {
+        false
+    };
+    let checker_prep = if policy.may_execute() && (!preserve_live_runtime || repair_checker) {
         checker_source.map(|source| {
             (
                 checker_dest_dir(Path::new(&st.config.storage_root), game_id, &name),
@@ -771,7 +752,7 @@ pub(super) async fn import_manifest_inner(
         am.enable_traffic_capture = Set(enable_traffic_capture);
         am.enable_shared_container = Set(enable_shared_container);
         am.network_mode = Set(network_mode);
-        am.ad_checker_image = Set(ad_checker_image);
+        am.ad_checker_image = Set(ad_checker_image.clone());
         am.ad_allow_egress = Set(ad_allow_egress);
         am.ad_allow_self_reset = Set(ad_allow_self_reset);
         am.ad_ssh_requires_flag = Set(ad_ssh_requires_flag);
@@ -958,6 +939,12 @@ pub(super) async fn import_manifest_inner(
     let starter_publication = mutation_fence
         .sync_patch_starter(&challenge, starter_access, starter)
         .await;
+    let checker_publication = match ad_checker_image.as_deref().filter(|_| repair_checker) {
+        Some(path) if starter_publication.is_ok() => {
+            mutation_fence.replace_checker(&challenge, path).await
+        }
+        _ => Ok(()),
+    };
     let fence_release = mutation_fence.release().await;
     if let Some(guard) = checker_artifact_guard.take() {
         if let Err(error) = guard.release().await {
@@ -971,6 +958,7 @@ pub(super) async fn import_manifest_inner(
     }
     fence_release?;
     starter_publication?;
+    checker_publication?;
 
     Ok(ManifestImportResult {
         challenge_id: challenge.id,

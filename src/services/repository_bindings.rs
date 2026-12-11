@@ -232,7 +232,7 @@ pub(crate) async fn execute_repo_binding_scan(
     {
         Ok(()) => {
             commit_sha = crate::services::git_sync::head_sha(&dest).await.ok();
-            if commit_already_applied(st, &binding, commit_sha.as_deref()).await? {
+            if commit_already_applied(st, &binding, commit_sha.as_deref(), claim.manual).await? {
                 outcome = RepoScanOutcome::NoChange;
                 drop(checkout_lock.take());
                 messages.push(format!(

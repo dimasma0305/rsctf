@@ -1,9 +1,9 @@
-//! Anonymous-only metadata: never project private event or player information.
+//! Anonymous metadata with viewer-aware document status for unlisted events.
 use std::sync::Arc;
 
 use axum::{
     body::Body,
-    extract::State,
+    extract::{FromRequestParts, State},
     http::{header, Request, StatusCode, Uri},
     middleware::Next,
     response::{Html, IntoResponse, Response},
@@ -12,6 +12,8 @@ use percent_encoding::percent_decode_str;
 use url::Url;
 
 use crate::app_state::SharedState;
+use crate::middlewares::privilege_authentication::MaybeUser;
+use crate::utils::enums::ParticipationStatus;
 
 const DEFAULT_DESCRIPTION: &str =
     "Practice cybersecurity, join capture-the-flag competitions, and learn with your team.";
@@ -139,7 +141,7 @@ async fn metadata(state: &SharedState, uri: &Uri) -> Result<Metadata, sqlx::Erro
     let detail = match segments.as_slice() {
         ["", "games", id] => {
             if let Ok(id) = id.parse::<i32>() {
-                sqlx::query_as::<_, (String, String, Option<String>)>(r#"SELECT LEFT(title, 120), LEFT(summary, 320), poster_hash FROM "Games" WHERE id = $1 AND hidden = FALSE"#)
+                sqlx::query_as::<_, (String, String, Option<String>)>(r#"SELECT LEFT(title, 120), LEFT(summary, 320), poster_hash FROM "Games" WHERE id = $1 AND hidden = FALSE AND deletion_pending = FALSE"#)
                     .bind(id).fetch_optional(state.pg()).await?
                     .map(|(title, summary, poster)| (title, summary, poster.map(|hash| format!("/assets/{hash}/poster")), format!("/games/{id}")))
             } else {
@@ -224,8 +226,13 @@ fn render(template: &str, meta: &Metadata) -> String {
     html
 }
 
-pub(super) async fn page(state: SharedState, template: Arc<String>, uri: Uri) -> Response {
-    let meta = match metadata(&state, &uri).await {
+pub(super) async fn page(
+    state: SharedState,
+    template: Arc<String>,
+    request: Request<Body>,
+) -> Response {
+    let (mut parts, _) = request.into_parts();
+    let mut meta = match metadata(&state, &parts.uri).await {
         Ok(meta) => meta,
         Err(error) => {
             tracing::warn!(%error, "SEO metadata unavailable");
@@ -239,6 +246,31 @@ pub(super) async fn page(state: SharedState, template: Arc<String>, uri: Uri) ->
             }
         }
     };
+    // A private event's metadata stays generic even when the current viewer
+    // has access. Only the document status changes, and it is never cached.
+    let game_id = parts
+        .uri
+        .path()
+        .trim_end_matches('/')
+        .strip_prefix("/games/")
+        .and_then(|id| id.parse::<i32>().ok())
+        .filter(|id| *id > 0);
+    if let Some(game_id) = game_id.filter(|_| meta.status == StatusCode::NOT_FOUND) {
+        if let Ok(MaybeUser(Some(viewer))) = MaybeUser::from_request_parts(&mut parts, &state).await
+        {
+            match crate::controllers::game::ad::find_landing_participation(&state, &viewer, game_id)
+                .await
+            {
+                Ok(Some(participation))
+                    if participation.status == ParticipationStatus::Accepted =>
+                {
+                    meta.status = StatusCode::OK;
+                }
+                Err(error) => meta.status = error.status(),
+                _ => {}
+            }
+        }
+    }
     let mut response = (meta.status, Html(render(&template, &meta))).into_response();
     // Hidden-event changes must not leave stale public previews in shared caches.
     response
@@ -310,7 +342,7 @@ pub(super) async fn sitemap(State(state): State<SharedState>) -> Response {
 
 async fn sitemap_xml(pool: &sqlx::PgPool, base: Url) -> Result<String, sqlx::Error> {
     let games = sqlx::query_scalar::<_, i32>(
-        r#"SELECT id FROM "Games" WHERE hidden = FALSE ORDER BY id DESC LIMIT $1"#,
+        r#"SELECT id FROM "Games" WHERE hidden = FALSE AND deletion_pending = FALSE ORDER BY id DESC LIMIT $1"#,
     )
     .bind(SITEMAP_LIMIT)
     .fetch_all(pool)

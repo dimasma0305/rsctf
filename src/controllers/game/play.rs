@@ -240,7 +240,7 @@ pub async fn game_details(
 
     // Caller's participation (if logged in).
     let part = match &maybe {
-        Some(u) => find_participation(&st, u, id).await?,
+        Some(u) => ad::find_landing_participation(&st, u, id).await?,
         None => None,
     };
     let (status, division, team_name) = match &part {

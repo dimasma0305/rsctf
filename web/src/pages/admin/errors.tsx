@@ -125,7 +125,13 @@ function IssueDetails({
                         Operation: {occurrence.context.operationId}
                       </Text>
                     )}
-                    {occurrence.context.challengeId && <Text size="xs">Challenge #{occurrence.context.challengeId}</Text>}
+                    {occurrence.context.challengeId && (
+                      issue.code === 'ChallengeAssetUnavailable' && occurrence.context.gameId ? (
+                        <Anchor size="sm" href={`/admin/games/${occurrence.context.gameId}/challenges/${occurrence.context.challengeId}`}>
+                          Open challenge #{occurrence.context.challengeId} to rebuild or reconcile its image
+                        </Anchor>
+                      ) : <Text size="xs">Challenge #{occurrence.context.challengeId}</Text>
+                    )}
                     {occurrence.context.lifecyclePhase && <Text size="xs">Phase: {occurrence.context.lifecyclePhase}</Text>}
                     {occurrence.context.browser && (
                       <Text size="xs">

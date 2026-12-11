@@ -13,6 +13,19 @@ use crate::utils::error::{AppError, AppResult};
 
 use super::package::slugify;
 
+mod preflight;
+pub(crate) use preflight::{validate_checker_environment, validate_prepared_checker_revision};
+
+/// Compare the published interpreter with the validated repository pins. Old
+/// layouts can have a complete source tree and a venv with no dependencies.
+pub(super) async fn matches_requested_environment(
+    revision: &Path,
+    source: &Path,
+) -> AppResult<bool> {
+    let pins = read_checker_requirements(source).await?;
+    Ok(preflight::check(revision, &pins).await.is_ok())
+}
+
 const REQUIREMENTS_MAX_BYTES: usize = 16 * 1024;
 const REQUIREMENTS_MAX_COUNT: usize = 32;
 const REQUIREMENT_NAME_MAX_BYTES: usize = 128;
@@ -158,11 +171,10 @@ fn validate_checker_requirements(contents: &[u8]) -> AppResult<Vec<String>> {
     Ok(requirements)
 }
 
-async fn read_checker_requirements(src_dir: &Path) -> AppResult<Vec<String>> {
+async fn read_requirements_file(path: &Path) -> AppResult<Vec<String>> {
     use tokio::io::AsyncReadExt;
 
-    let path = src_dir.join("requirements.txt");
-    let metadata = match tokio::fs::symlink_metadata(&path).await {
+    let metadata = match tokio::fs::symlink_metadata(path).await {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => {
@@ -182,7 +194,7 @@ async fn read_checker_requirements(src_dir: &Path) -> AppResult<Vec<String>> {
         )));
     }
 
-    let file = tokio::fs::File::open(&path)
+    let file = tokio::fs::File::open(path)
         .await
         .map_err(|error| AppError::internal(format!("checker requirements open: {error}")))?;
     let mut contents = Vec::with_capacity(metadata.len() as usize);
@@ -191,6 +203,23 @@ async fn read_checker_requirements(src_dir: &Path) -> AppResult<Vec<String>> {
         .await
         .map_err(|error| AppError::internal(format!("checker requirements read: {error}")))?;
     validate_checker_requirements(&contents)
+}
+
+async fn read_checker_requirements(src_dir: &Path) -> AppResult<Vec<String>> {
+    let nested = read_requirements_file(&src_dir.join("requirements.txt")).await?;
+    if src_dir.file_name().is_some_and(|name| name == "src") {
+        if let Some(parent) = src_dir.parent().filter(|path| path.ends_with("checker")) {
+            let root = read_requirements_file(&parent.join("requirements.txt")).await?;
+            let mut pins = root;
+            for pin in nested {
+                if !pins.contains(&pin) {
+                    pins.push(pin);
+                }
+            }
+            return validate_checker_requirements(pins.join("\n").as_bytes());
+        }
+    }
+    Ok(nested)
 }
 
 /// Validate the inert checker tree before an enabled challenge is considered
@@ -248,6 +277,7 @@ pub(super) async fn prepare_checker_venv(dest: &str, src_dir: &Path) -> AppResul
 }
 
 pub(super) async fn stage_checker_venv(dest: &str, src_dir: &Path) -> AppResult<PreparedChecker> {
+    validate_checker_source(src_dir).await?;
     let requirements = read_checker_requirements(src_dir).await?;
     let dest = std::path::Path::new(dest);
     let parent = dest
@@ -338,42 +368,6 @@ pub(super) async fn prepare_checker_from_archive(
     let result = prepare_checker_venv(&dest, &source).await;
     remove_staging(&source_root).await;
     result.map(|()| Some(dest))
-}
-
-/// Validate and reuse a checker revision that a previous approval attempt
-/// published while the challenge remained inert (for example, because its image
-/// build failed). Only platform-managed immutable revision paths are accepted.
-pub(super) async fn validate_prepared_checker_revision(
-    storage_root: &Path,
-    game_id: i32,
-    revision: &str,
-) -> AppResult<()> {
-    let managed_root =
-        tokio::fs::canonicalize(storage_root.join("checkers").join(game_id.to_string()))
-            .await
-            .map_err(|error| AppError::internal(format!("checker root unavailable: {error}")))?;
-    let revision = tokio::fs::canonicalize(revision)
-        .await
-        .map_err(|error| AppError::bad_request(format!("prepared checker unavailable: {error}")))?;
-    let relative = revision.strip_prefix(&managed_root).map_err(|_| {
-        AppError::bad_request("prepared checker is outside managed checker storage")
-    })?;
-    let components: Vec<_> = relative.components().collect();
-    let valid_shape = components.len() == 3
-        && matches!(components[0], std::path::Component::Normal(_))
-        && components[1].as_os_str() == "revisions"
-        && components[2].as_os_str().to_str().is_some_and(|value| {
-            value.len() == 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
-        });
-    if !valid_shape
-        || !revision.join("src/run.py").is_file()
-        || !revision.join("venv/bin/python3").is_file()
-    {
-        return Err(AppError::bad_request(
-            "prepared checker revision is incomplete or invalid",
-        ));
-    }
-    Ok(())
 }
 
 const ARCHIVE_MAX_ENTRIES: usize = 2_048;
@@ -482,6 +476,9 @@ async fn install_checker_requirements(venv: &Path, requirements: &[String]) -> A
         return Ok(());
     }
 
+    let venv = tokio::fs::canonicalize(venv).await.map_err(|_| {
+        AppError::bad_request("Checker preparation could not locate the virtual environment")
+    })?;
     let mut command = tokio::process::Command::new(venv.join("bin/python3"));
     command
         .arg("-m")
@@ -500,7 +497,7 @@ async fn install_checker_requirements(venv: &Path, requirements: &[String]) -> A
         .arg("--progress-bar=off")
         .arg("--")
         .args(requirements)
-        .current_dir(venv)
+        .current_dir(&venv)
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("PYTHONNOUSERSITE", "1")
@@ -573,6 +570,10 @@ async fn prepare_staging(staging: &Path, src_dir: &Path, requirements: &[String]
         )));
     }
     install_checker_requirements(&venv, requirements).await?;
+    preflight::check(staging, requirements).await?;
+    tokio::fs::write(staging.join("requirements.pins"), requirements.join("\n"))
+        .await
+        .map_err(|_| AppError::internal("Checker preparation could not store validated pins"))?;
 
     // Pinned dependencies are now installed, before the tree becomes immutable.
     // World-traversable/readable so the dropped checker uid can reach it, while
@@ -674,6 +675,20 @@ mod tests {
     use super::*;
     use std::io::Write;
 
+    struct TestDirectory(PathBuf);
+
+    impl TestDirectory {
+        fn new() -> Self {
+            Self(std::env::temp_dir().join(format!("rsctf-checker-{}", uuid::Uuid::new_v4())))
+        }
+    }
+
+    impl Drop for TestDirectory {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     fn archive(entries: &[(&str, &[u8])]) -> Vec<u8> {
         let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         let options = zip::write::SimpleFileOptions::default()
@@ -746,6 +761,66 @@ demo-package==1!2.0rc1.post2+local.1
         assert!(validate_checker_requirements(too_many.as_bytes()).is_err());
 
         assert!(validate_checker_requirements(b"some_package==1\nSome.Package==1\n").is_err());
+    }
+
+    #[tokio::test]
+    async fn nested_checker_uses_root_requirements() {
+        let temp = TestDirectory::new();
+        let root = temp.0.join("checker");
+        let source = root.join("src");
+        tokio::fs::create_dir_all(&source).await.unwrap();
+        tokio::fs::write(root.join("requirements.txt"), "requests==2.32.3\n")
+            .await
+            .unwrap();
+        tokio::fs::write(source.join("run.py"), "import requests\n")
+            .await
+            .unwrap();
+        assert_eq!(checker_source_dir(&root).unwrap(), source);
+        assert_eq!(
+            read_checker_requirements(&source).await.unwrap(),
+            ["requests==2.32.3"]
+        );
+        tokio::fs::write(source.join("requirements.txt"), "requests==2.32.4\n")
+            .await
+            .unwrap();
+        assert!(read_checker_requirements(&source).await.is_err());
+    }
+
+    #[tokio::test]
+    #[ignore = "requires Python venv/ensurepip and access to the pinned binary wheels"]
+    async fn nested_checker_publishes_a_venv_that_imports_pinned_requests() {
+        let temp = TestDirectory::new();
+        let root = temp.0.join("checker");
+        let source = root.join("src");
+        tokio::fs::create_dir_all(&source).await.unwrap();
+        tokio::fs::write(
+            root.join("requirements.txt"),
+            "requests==2.32.03\nsix==1.17.0\n",
+        )
+        .await
+        .unwrap();
+        tokio::fs::write(
+            source.join("run.py"),
+            "import os.path\nimport requests\nfrom six.moves import urllib\n",
+        )
+        .await
+        .unwrap();
+        let destination = checker_dest_dir(&temp.0, 1, "pinned");
+        prepare_checker_venv(&destination, &source).await.unwrap();
+        validate_prepared_checker_revision(&temp.0, &destination)
+            .await
+            .unwrap();
+        let status = tokio::process::Command::new(Path::new(&destination).join("venv/bin/python3"))
+            .args([
+                "-I",
+                "-c",
+                "import os.path\nimport requests\nfrom six.moves import urllib\nassert requests.__version__ == '2.32.3'",
+            ])
+            .env_clear()
+            .status()
+            .await
+            .unwrap();
+        assert!(status.success());
     }
 
     #[test]

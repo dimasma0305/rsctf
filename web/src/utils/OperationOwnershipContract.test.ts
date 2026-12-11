@@ -20,5 +20,5 @@ test('credential and clone mutations have synchronous owners and stable operatio
   assert.match(importer, /retainAdminImportOperation\(sessionStorage, signature, importOperation\.current\)/)
   assert.match(importer, /adminRecoverUserImport\(retained\.operationId\)/)
   assert.match(clone, /api\.edit\.editCloneGame/)
-  assert.match(clone, /if \(!game\?\.id \|\| !canSubmit \|\| inFlight\.current\) return/)
+  assert.match(clone, /if \([^\n]*!revisions[^\n]*inFlight\.current\) return\s+inFlight\.current = true/)
 })
