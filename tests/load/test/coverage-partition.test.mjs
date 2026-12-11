@@ -108,7 +108,9 @@ test('coverage keeps the established environment-only exclusions and complete in
   const worker = workflow.split('  worker-plane-linux:\n')[1].split('\n  worker-plane-windows:\n')[0]
   assert.match(worker, /live_remote_agent_publishes_two_team_round_receipts[\s\S]*rsctf-tests --ignored --exact "\$name" --nocapture/)
   assert.match(workflow, /sudo unshare --net \.\/ci-artifacts\/rsctf-tests byoc_listener_recovers_after_services_route_appears --ignored/)
+  assert.match(workflow, /Verify pinned repository import on Docker 28[\s\S]*cargo test --lib --all-features --locked docker28_imports_pinned_example_and_runs_deterministic_generator -- --ignored/)
   assert.deepEqual(databaseExclusions, [
+    'docker28_imports_pinned_example_and_runs_deterministic_generator',
     'live_remote_agent_publishes_two_team_round_receipts',
     'downloaded_byoc_bundle_observes_in_container_patches',
     'cold_docker_pull_uses_only_the_configured_registry_credential',
