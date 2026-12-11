@@ -14,6 +14,127 @@ use sqlx::postgres::PgPoolOptions;
 use std::sync::Arc;
 
 #[tokio::test]
+#[ignore = "requires a dedicated Docker 28 daemon, GitHub, and disposable PostgreSQL"]
+async fn docker28_imports_pinned_example_and_runs_deterministic_generator() {
+    use crate::services::challenge_images::inspect_matches_immutable_reference;
+    use crate::services::container::DockerContainerManager;
+    use crate::services::repository_bindings::RepoScanOutcome;
+    use crate::utils::test_database::TestDatabase;
+
+    const REPO: &str = "https://github.com/dimasma0305/rsctf-challenges.git";
+    const COMMIT: &str = "c74d785f6887b7a59adc462b6276213c2cf3b063";
+    assert_eq!(
+        std::env::var("RSCTF_TEST_VARIANT_DOCKER28").as_deref(),
+        Ok("1")
+    );
+    assert!(std::env::var("DOCKER_HOST").is_ok_and(|host| host.starts_with("unix://")));
+    let docker = bollard::Docker::connect_with_local_defaults().unwrap();
+    let version = docker.version().await.unwrap().version.unwrap();
+    assert!(
+        version.starts_with("28."),
+        "expected Docker 28, got {version}"
+    );
+
+    // The environment supplies one persisted key for the isolated installation.
+    let mut config = AppConfig::default();
+    assert_eq!(config.event_vpn_credential_key.len(), 32);
+    let test_db = TestDatabase::new("variant_docker").await;
+    let database = SqlxPostgresConnector::from_sqlx_postgres_pool(test_db.pool.clone());
+    crate::migrations::Migrator::up(&database, None)
+        .await
+        .unwrap();
+    let root =
+        std::env::temp_dir().join(format!("rsctf-variant-docker28-{}", uuid::Uuid::new_v4()));
+    config.storage_root = root.to_string_lossy().into_owned();
+    let state = AppState::new(
+        database,
+        Arc::new(config),
+        Arc::new(InMemoryCache::new()),
+        Arc::new(LocalBlobStorage::new(root.join("blobs"))),
+        TokenService::new("disposable-variant-import-test-key", 60),
+        Arc::new(DockerContainerManager::connect().unwrap()),
+    );
+    let binding_id: i32 = sqlx::query_scalar(
+        r#"INSERT INTO "RepoBindings" (repo_url, git_ref, interval_seconds, status, created_at_utc, push_on_edit)
+           VALUES ($1, $2, 60, $3, clock_timestamp(), FALSE) RETURNING id"#,
+    )
+    .bind(REPO)
+    .bind(COMMIT)
+    .bind(RepoWatchStatus::Active as i16)
+    .fetch_one(state.pg())
+    .await
+    .unwrap();
+    let scan = crate::services::repo_binding_scheduler::run_manual(state.clone(), binding_id)
+        .await
+        .unwrap();
+    assert_eq!(scan.outcome, RepoScanOutcome::Success, "{scan:?}");
+    assert_eq!(scan.failures, 0);
+    assert_eq!(scan.games_created, 1);
+    assert_eq!(scan.challenges_imported, 9);
+    let commit: Option<String> =
+        sqlx::query_scalar(r#"SELECT last_commit_sha FROM "RepoBindings" WHERE id = $1"#)
+            .bind(binding_id)
+            .fetch_one(state.pg())
+            .await
+            .unwrap();
+    assert_eq!(commit.as_deref(), Some(COMMIT));
+    let games: Vec<(i32, bool)> =
+        sqlx::query_as(r#"SELECT id, hidden FROM "Games" WHERE repo_binding_id = $1"#)
+            .bind(binding_id)
+            .fetch_all(state.pg())
+            .await
+            .unwrap();
+    let [(game_id, true)] = games.as_slice() else {
+        panic!("expected exactly one hidden event");
+    };
+    let challenge_counts: (i64, i64) = sqlx::query_as(
+        r#"SELECT COUNT(*), COUNT(*) FILTER (WHERE NOT is_enabled) FROM "GameChallenges" WHERE game_id = $1"#,
+    )
+    .bind(game_id)
+    .fetch_one(state.pg())
+    .await
+    .unwrap();
+    assert_eq!(challenge_counts, (9, 9));
+
+    let services: Vec<(i16, Option<String>)> = sqlx::query_as(
+        r#"SELECT build_status, build_image_digest FROM "GameChallenges"
+            WHERE game_id = $1 AND build_context_subdir IS NOT NULL"#,
+    )
+    .bind(game_id)
+    .fetch_all(state.pg())
+    .await
+    .unwrap();
+    assert_eq!(services.len(), 6);
+    for (status, digest) in services {
+        assert_eq!(status, ChallengeBuildStatus::Success as i16);
+        let digest = digest.unwrap();
+        let image = docker.inspect_image(&digest).await.unwrap();
+        assert!(inspect_matches_immutable_reference(&image, &digest));
+    }
+    // A successful generator digest requires two successful starts with matching output.
+    let generators: Vec<(i16, Option<String>, Option<String>)> = sqlx::query_as(
+        r#"SELECT variant_generator_build_status, variant_generator_image, variant_generator_digest
+             FROM "GameChallenges" WHERE game_id = $1 AND variant_generator_build_context_subdir IS NOT NULL"#,
+    )
+    .bind(game_id)
+    .fetch_all(state.pg())
+    .await
+    .unwrap();
+    let [(status, Some(image), Some(digest))] = generators.as_slice() else {
+        panic!("expected exactly one generator with an immutable digest");
+    };
+    assert_eq!(*status, ChallengeBuildStatus::Success as i16);
+    assert_eq!(image, digest);
+    let inspected = docker.inspect_image(digest).await.unwrap();
+    assert!(inspect_matches_immutable_reference(&inspected, digest));
+
+    drop(state);
+    test_db.close().await;
+    tokio::fs::remove_dir_all(root).await.unwrap();
+    println!("Docker {version}: 9 disabled challenges, 6 immutable service builds, 1 deterministic generator, 0 scan failures");
+}
+
+#[tokio::test]
 #[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
 async fn repository_generator_source_queues_once_and_freezes_at_event_start() {
     let database_url = std::env::var("RSCTF_TEST_DATABASE_URL")

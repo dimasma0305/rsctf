@@ -196,6 +196,37 @@ jobs:
       - name: Verify the published checker venv imports its pinned dependency
         run: cargo test --lib --all-features --locked nested_checker_publishes_a_venv_that_imports_pinned_requests -- --ignored
 
+      - name: Verify pinned repository import on Docker 28
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture="$(mktemp -d "$RUNNER_TEMP/variant-docker28.XXXXXX")"
+          daemon="rsctf-variant-docker28-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          cleanup() {
+            docker rm --force --volumes "$daemon" >/dev/null 2>&1 || true
+            rm -rf "$fixture"
+          }
+          trap cleanup EXIT
+          mkdir "$fixture/socket"
+          (umask 077; openssl rand -base64 24 > "$fixture/event-key")
+          docker run --detach --privileged --memory 3g --cpus 2 --name "$daemon" \
+            --mount "type=bind,src=$fixture/socket,dst=/socket" \
+            docker.io/library/docker@sha256:2a232a42256f70d78e3cc5d2b5d6b3276710a0de0596c145f627ecfae90282ac \
+            dockerd --host=unix:///socket/docker.sock --storage-driver=vfs
+          socket="unix://$fixture/socket/docker.sock"
+          for _ in {1..30}; do
+            if [[ -S "$fixture/socket/docker.sock" ]]; then
+              docker exec "$daemon" chown "$(id -u):$(id -g)" /socket/docker.sock
+              if docker --host "$socket" version --format '{{.Server.Version}}'; then break; fi
+            fi
+            sleep 1
+          done
+          DOCKER_HOST="$socket" RSCTF_TEST_VARIANT_DOCKER28=1 \
+            RSCTF_DOCKER_SCOPE="variant-docker28-${GITHUB_RUN_ID}" \
+            RSCTF_EVENT_VPN_CREDENTIAL_KEY="$(cat "$fixture/event-key")" \
+            cargo test --lib --all-features --locked docker28_imports_pinned_example_and_runs_deterministic_generator -- --ignored --nocapture
+
       - name: Test source history in the downloaded BYOC bundle
         run: |
           cargo build --locked --manifest-path agents/byoc-agent/Cargo.toml --target-dir target
