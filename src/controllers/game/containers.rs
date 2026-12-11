@@ -31,8 +31,7 @@ pub(crate) use reaping::destroy_managed_container_row;
 pub(crate) use shared::get_or_create_shared_container_locked;
 use workload_fence::{ensure_publication_definition_current, load_playable_definition_snapshot};
 
-/// `POST /api/game/{id}/container/{challengeId}` — provision a per-team dynamic
-/// container (mirrors RSCTF `GameInstanceRepository.CreateContainer`).
+/// `POST /api/game/{id}/container/{challengeId}` — provision a dynamic container.
 pub async fn create_container(
     State(st): State<SharedState>,
     user: CurrentUser,
