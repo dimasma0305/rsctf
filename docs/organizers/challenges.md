@@ -730,7 +730,9 @@ source builds. Review the repository commit and dependency pins before scanning:
 checker preparation is a trusted administrator action and needs outbound PyPI
 access from the RSCTF process performing it. Before publication, the new virtual
 environment is checked for its pinned distributions, valid entry point syntax,
-and resolvable startup imports. Check failures appear as preparation errors.
+and the top-level modules named by startup imports. Python resolves dynamic
+submodules and import hooks during sandboxed execution. Preflight failures
+appear as preparation errors.
 
 If an existing checker environment is incomplete, use **Scan now** on the
 trusted repository binding to prepare a new revision from the same checker

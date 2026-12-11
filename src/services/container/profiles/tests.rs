@@ -2,7 +2,7 @@ use super::{config, ProfileRouter};
 use crate::services::container::{
     ContainerBackendKind, ContainerInfo, ContainerManager, ContainerResourceLimits, ContainerSpec,
 };
-use crate::utils::error::AppResult;
+use crate::utils::error::{AppError, AppResult, ContainerRuntimePhase};
 use async_trait::async_trait;
 use std::sync::{Arc, Mutex};
 
@@ -20,6 +20,14 @@ impl ContainerManager for Runtime {
     }
     async fn image_exists(&self, image: &str) -> bool {
         image == "present-on-selected-daemon"
+    }
+    async fn local_image_available(&self, image: &str) -> AppResult<bool> {
+        if image == "unavailable-daemon" {
+            return Err(AppError::container_runtime_unavailable(
+                ContainerRuntimePhase::Create,
+            ));
+        }
+        Ok(self.image_exists(image).await)
     }
     async fn create(&self, spec: ContainerSpec) -> AppResult<ContainerInfo> {
         self.created.lock().unwrap().push(spec);
@@ -62,6 +70,30 @@ async fn worker_handles_on_a_hybrid_keep_their_backend_identity_for_patching() {
     );
     assert!(!router.supports_ad_patch_activation(None, Some(&remote)));
     assert!(router.supports_ad_patch_activation(None, Some("local-container")));
+}
+
+#[tokio::test]
+async fn hybrid_routes_local_image_inspection_failures_as_retryable() {
+    use crate::services::worker::{HybridWorkerContainerManager, WorkerContainerManager};
+    use crate::services::worker_store::WorkerStore;
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy_with(sqlx::postgres::PgConnectOptions::new());
+    let worker = WorkerContainerManager::new(WorkerStore::new(pool));
+    let hybrid = HybridWorkerContainerManager::new(Arc::new(Runtime::default()), worker).unwrap();
+    let router = ProfileRouter::new(Arc::new(hybrid), vec![]).unwrap();
+    assert!(matches!(
+        router
+            .profile_local_image_available(None, "unavailable-daemon")
+            .await,
+        Err(AppError::ContainerRuntimeUnavailable {
+            phase: ContainerRuntimePhase::Create,
+            ..
+        })
+    ));
+    assert!(!router
+        .profile_local_image_available(None, "missing-image")
+        .await
+        .unwrap());
 }
 
 #[tokio::test]

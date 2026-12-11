@@ -9,22 +9,14 @@ import sys
 
 
 def resolvable(name, search_path):
-    pieces = name.split(".")
-    # Some standard-library modules register aliases without a package path.
-    if pieces[0] in sys.stdlib_module_names and sys.modules.get(name) is not None:
-        return True
-    spec = machinery.BuiltinImporter.find_spec(pieces[0])
-    if spec is None:
-        spec = machinery.FrozenImporter.find_spec(pieces[0])
-    if spec is None:
-        spec = machinery.PathFinder.find_spec(pieces[0], search_path)
-    for index in range(1, len(pieces)):
-        if spec is None or spec.submodule_search_locations is None:
-            return False
-        spec = machinery.PathFinder.find_spec(
-            ".".join(pieces[: index + 1]), spec.submodule_search_locations
-        )
-    return spec is not None
+    # An import hook or an initializer can supply a submodule dynamically.
+    # Checking past the root would require executing code from the checker venv.
+    root = name.partition(".")[0]
+    return (
+        machinery.BuiltinImporter.find_spec(root)
+        or machinery.FrozenImporter.find_spec(root)
+        or machinery.PathFinder.find_spec(root, search_path)
+    ) is not None
 
 
 def validate_pins(pins, packages):

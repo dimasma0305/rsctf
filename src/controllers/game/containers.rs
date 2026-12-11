@@ -71,7 +71,9 @@ pub async fn create_container(
         team_id: ctx.participation.team_id,
         participation_id: ctx.participation.id,
     };
-    let challenge = image_repair::prepare_image_before_admission(&st, caller, challenge).await?;
+    let prepared = image_repair::prepare_image_before_admission(&st, caller, challenge).await;
+    let challenge =
+        observe_result(&st, prepared, id, cid, requested_operation.operation_id).await?;
     let shared = uses_shared_container(&challenge);
     let operation_scope = if shared {
         format!("shared-challenge:{cid}")

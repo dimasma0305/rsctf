@@ -208,6 +208,10 @@ impl ContainerManager for HybridWorkerContainerManager {
         self.local.image_exists(image).await
     }
 
+    async fn local_image_available(&self, image: &str) -> AppResult<bool> {
+        self.local.local_image_available(image).await
+    }
+
     async fn pull_image(&self, image: &str) -> AppResult<()> {
         self.local.pull_image(image).await
     }

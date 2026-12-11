@@ -793,12 +793,18 @@ demo-package==1!2.0rc1.post2+local.1
         let root = temp.0.join("checker");
         let source = root.join("src");
         tokio::fs::create_dir_all(&source).await.unwrap();
-        tokio::fs::write(root.join("requirements.txt"), "requests==2.32.03\n")
-            .await
-            .unwrap();
-        tokio::fs::write(source.join("run.py"), "import os.path\nimport requests\n")
-            .await
-            .unwrap();
+        tokio::fs::write(
+            root.join("requirements.txt"),
+            "requests==2.32.03\nsix==1.17.0\n",
+        )
+        .await
+        .unwrap();
+        tokio::fs::write(
+            source.join("run.py"),
+            "import os.path\nimport requests\nfrom six.moves import urllib\n",
+        )
+        .await
+        .unwrap();
         let destination = checker_dest_dir(&temp.0, 1, "pinned");
         prepare_checker_venv(&destination, &source).await.unwrap();
         validate_prepared_checker_revision(&temp.0, &destination)
@@ -808,7 +814,7 @@ demo-package==1!2.0rc1.post2+local.1
             .args([
                 "-I",
                 "-c",
-                "import requests; assert requests.__version__ == '2.32.3'",
+                "import os.path\nimport requests\nfrom six.moves import urllib\nassert requests.__version__ == '2.32.3'",
             ])
             .env_clear()
             .status()
