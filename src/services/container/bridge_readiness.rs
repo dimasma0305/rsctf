@@ -22,12 +22,12 @@ pub async fn observe_result<T>(
 }
 
 pub async fn observe_failure(st: &SharedState, error: &AppError) {
-    match error {
-        AppError::ContainerRuntimeUnavailable {
-            phase: ContainerRuntimePhase::NetworkAttach,
-            ..
-        } => st.cache.set_authoritative(KEY, b"unavailable", None).await,
-        _ => {}
+    if let AppError::ContainerRuntimeUnavailable {
+        phase: ContainerRuntimePhase::NetworkAttach,
+        ..
+    } = error
+    {
+        st.cache.set_authoritative(KEY, b"unavailable", None).await;
     }
 }
 
