@@ -27,6 +27,18 @@ const TARGET_PAGE_SIZE: i64 = 128;
 static GENERATOR_SLOTS: LazyLock<tokio::sync::Semaphore> =
     LazyLock::new(|| tokio::sync::Semaphore::new(2));
 
+fn generator_log_config() -> HostConfigLogConfig {
+    HostConfigLogConfig {
+        typ: Some("local".to_string()),
+        config: Some(HashMap::from([
+            ("max-size".to_string(), GENERATOR_LOG_MAX_SIZE.to_string()),
+            ("max-file".to_string(), "1".to_string()),
+            // Docker 28 rejects compression when there is only one log file.
+            ("compress".to_string(), "false".to_string()),
+        ])),
+    }
+}
+
 pub(crate) fn generator_labels(id: String) -> HashMap<String, String> {
     let scope = crate::services::container::docker_installation_scope();
     let mut labels = crate::services::container::scoped_managed_labels(&scope);
@@ -210,13 +222,7 @@ async fn run_generator_once(
             readonly_rootfs: Some(true),
             cap_drop: Some(vec!["ALL".to_string()]),
             security_opt: Some(vec!["no-new-privileges:true".to_string()]),
-            log_config: Some(HostConfigLogConfig {
-                typ: Some("local".to_string()),
-                config: Some(HashMap::from([
-                    ("max-size".to_string(), GENERATOR_LOG_MAX_SIZE.to_string()),
-                    ("max-file".to_string(), "1".to_string()),
-                ])),
-            }),
+            log_config: Some(generator_log_config()),
             tmpfs: Some(HashMap::from([(
                 "/tmp".to_string(),
                 "rw,noexec,nosuid,nodev,size=16m".to_string(),
@@ -683,7 +689,16 @@ mod tests {
         assert_eq!(GENERATOR_PIDS, 64);
         assert_eq!(GENERATOR_TIMEOUT, Duration::from_secs(30));
         assert_eq!(MAX_GENERATOR_OUTPUT, 1024 * 1024);
-        assert_eq!(GENERATOR_LOG_MAX_SIZE, "1m");
+    }
+
+    #[test]
+    fn generator_uses_one_bounded_uncompressed_local_log() {
+        let logging = generator_log_config();
+        assert_eq!(logging.typ.as_deref(), Some("local"));
+        let options = logging.config.unwrap();
+        assert_eq!(options.get("max-size").map(String::as_str), Some("1m"));
+        assert_eq!(options.get("max-file").map(String::as_str), Some("1"));
+        assert_eq!(options.get("compress").map(String::as_str), Some("false"));
     }
 
     #[test]
