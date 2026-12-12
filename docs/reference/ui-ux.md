@@ -1,0 +1,137 @@
+# UI/UX standard
+
+This page is the **source of truth for RSCTF interface design** across player,
+organizer and administrator screens. Apply it to new work and to the controls
+you change. Existing screens may still differ. Update this page when a design
+decision changes and link to it from implementation guides.
+
+## Visual direction
+
+**Competition console** means players can recognize a challenge by category,
+find their next action and read scores quickly. Organizers can see the effect
+of an edit before saving.
+
+- Keep the RS mark, navy and slate surfaces in dark mode, and cool grays and
+  white panels in light mode. Separate tasks with spacing and thin borders.
+  Reserve shadows for overlays. Group related fields in one panel.
+- Keep the classic challenge cards. Put the category icon beside the title,
+  then a tinted divider, category, mode and status. Keep the faint category
+  watermark behind the content. Align points and solve counts along the bottom
+  for Jeopardy. Show live scoring information for continuous modes.
+- Give a featured event its poster or a single theme-aware illustration.
+  Keep tables, filters and dense lists free of decorative artwork.
+
+These design examples show the same controls with two different event accents.
+The player and organizer panels are separate tasks. The scores are sample data.
+
+![Dark example with teal controls, blue Web and violet Crypto cards, and a 30% minimum worth 150 points](./images/controls-dark.png)
+
+![Light example with a violet accent and the same category icons, scoring controls and action hierarchy](./images/controls-light.png)
+
+## Color and typography
+
+Use the configured event accent for primary actions, selection and focus.
+Keep category colors recognizable when the accent changes. Pair state colors
+with text or an icon. Use the danger treatment and an explicit verb for
+destructive actions.
+
+Define colors once in the theme. Components consume semantic tokens for
+surfaces, text, borders, focus and status. Derive readable foregrounds from
+the active scheme and accent. Avoid fixed brand colors in individual controls,
+illustrations and focus rings.
+
+| Element | Standard |
+| --- | --- |
+| Titles | Lexend with a sans-serif fallback. Page 28–40 px, section 20–24 px, card 17–18 px. |
+| Labels and body | System sans-serif at 14–16 px. Use 12–13 px for supporting details and 16 px for editable text on small touch screens. |
+| Scores, IDs and timers | JetBrains Mono with a monospace fallback. Use tabular numbers and reserve room for changing values. |
+| Spacing | Use a 4 px grid. Allow 8 px between related controls, 12–16 px within groups, 16–24 px inside panels and 24–32 px between sections. |
+| Corners | 7 px for small elements, 10 px for controls and challenge cards, 14 px for panels. Use fully rounded shapes for switches and small indicators. |
+| Controls | Align desktop rows at 40 px, or 36 px in dense toolbars. On touch screens provide at least 44 × 44 px per target, including clear buttons. An icon can stay 16–20 px inside that area. |
+| Motion | Use 120–150 ms for control changes and up to 180 ms for panel entry. Respect reduced motion. Keep layout and focus stable during transitions. |
+
+Choose density by task and input method. Map these values to shared theme
+tokens and named sizes. A compact visual treatment still needs a full touch
+target without overlapping neighboring controls.
+
+## Interaction standards
+
+### Actions and feedback
+
+- Give each task at most one filled primary action. Use a bordered button for
+  secondary actions and a subtle button for lower-priority actions. Give every
+  icon button an accessible name. Add a tooltip for unfamiliar icons and
+  visible text for high-impact actions.
+- Show hover, keyboard focus, pressed, disabled and pending states where
+  applicable. Explain a blocked action near the control. While saving, prevent
+  repeat submissions, preserve button width and announce the outcome.
+- Distinguish loading, empty, failure and success. Match skeletons to the
+  loaded layout. Explain how to recover, offer retry when safe and preserve
+  the user's input after a failure. Put validation messages by the field.
+
+### Search, filters and navigation
+
+- Give search a visible label and a short hint. Reserve space for **Clear**.
+  When the field contains text, Escape or Clear removes the query, keeps
+  other filters and returns focus to the field. When empty, let the parent
+  dialog handle Escape.
+- Filter local lists immediately. Keep the Events catalog's 300 ms delay.
+  Directory searches that require submission must work with Enter and a
+  labeled submit control. Reset pagination when the query changes, announce
+  the result count and offer **Reset filters** when nothing matches.
+- Use a labeled switch for one independent on/off setting, checkboxes for
+  multiple selections and a segmented control for mutually exclusive views.
+  Make the entire switch label clickable. Distinguish immediate filters from
+  changes that require saving.
+- Show the active tab with a visible marker as well as color. Align numeric
+  columns and retain row identity on small screens. Keep keyboard focus and
+  the last reachable item clear of the mobile dock.
+
+### Sliders and numeric inputs
+
+Keep the label, unit, current value and outcome visible. Provide exact numeric
+entry alongside the slider. Synchronize both inputs, label the limits and
+support arrow keys, Home and End. Describe invalid values beside the input.
+
+For example, a minimum score of 30% on a 500-point challenge yields **150 pts**.
+Use the scoring rule and rounding behavior for the selected challenge.
+Adjusting the value updates the draft. **Reset** restores the default,
+**Cancel** restores the last saved value and **Save changes** commits the edit.
+
+For chart zoom, show the selected interval, provide keyboard controls and
+offer a way to reset the view.
+
+## Implementation and review
+
+Build controls with Mantine and the shared primitives in
+`web/src/components/ui/`. Extend the existing button scale and `SearchInput`
+before adding variants. Put shared theme decisions in
+`web/src/utils/ThemeOverride.ts` and `web/src/styles/App.css`. Compose
+repeated patterns in shared components. Pages own layout and task flow.
+
+Use this checklist when reviewing a change.
+
+1. **Accessibility.** Meet WCAG 2.1 AA. Check contrast of at least 4.5:1 for
+   ordinary text and 3:1 for large text, essential control boundaries and
+   focus indicators. Use a visible 3 px focus ring with separation. Verify
+   light and dark modes with a custom accent as well as the default.
+2. **Keyboard and screen readers.** Check names, reading order, Tab,
+   Shift+Tab, Enter, Space, Escape and arrow keys as applicable. Verify
+   focus trapping and return, status announcements and error associations.
+   Use semantic landmarks, one visible `h1` and sequential headings. Give
+   dialogs a programmatic title, lock background scrolling and keep page
+   landmarks out of dialogs. Label keyboard-scrollable regions. Hide decorative
+   icons from assistive technology and give informative images concise alt text.
+   Test reduced motion and a screen reader alongside Axe.
+3. **Responsive layout.** Check 320 × 568, 390 × 844, tablet, desktop and
+   wide screens. Test zoom, long translations and the on-screen keyboard.
+   Avoid clipped labels and horizontal page scroll. On the compact challenge
+   list, keep the first challenge visible above the dock.
+4. **Regression evidence.** Compare before and after screenshots using
+   matching data and viewports. Exercise keyboard and touch interactions,
+   loading, empty, disabled, error, retry and saved states. For shared controls,
+   check representative player and administrator screens. Preserve access
+   rules, scoring, submission behavior and request limits.
+
+See [Source development](./source-development) for local setup and
+[Testing and coverage](./testing) for verification.

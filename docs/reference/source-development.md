@@ -4,6 +4,9 @@ The source-development stack provides a fast feedback loop without publishing a
 Git branch or building a release image. It is deliberately separate from every
 installed or production RSCTF instance.
 
+For frontend work, follow the [UI/UX standard](./ui-ux) for shared controls,
+theme tokens, interaction behavior and accessibility checks.
+
 ## Start the development stack
 
 Install Docker, Rust, Node.js 22 or later, and pnpm. From the repository root,

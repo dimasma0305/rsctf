@@ -12,7 +12,7 @@ Use its configuration index for YAML, installation, scoring, and operator guides
 
 | Task | Read |
 | --- | --- |
-| React pages, components, hooks, identity, or browser cache | [Frontend owners](references/frontend-map.md) and [UI quality](references/frontend-quality.md) |
+| React pages, components, hooks, identity, or browser cache | [UI/UX standard](../../../docs/reference/ui-ux.md), [frontend owners](references/frontend-map.md) and [UI quality](references/frontend-quality.md) |
 | Axum routes, services, SQL, migrations, or wire contracts | [Backend owners](references/backend-map.md) and [architecture and data](references/architecture-data.md) |
 | Authorization, sessions, or cross-team visibility | [Backend owners](references/backend-map.md), [architecture and data](references/architecture-data.md), and [policy and regression index](references/security-boundaries.md) |
 | Cheat detection, identity, honeypots, evidence, AI disclosures, or event security | [Cheat-detection map](references/cheat-detection-map.md) and [policy boundaries](references/security-boundaries.md) |

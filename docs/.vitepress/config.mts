@@ -146,6 +146,7 @@ export default defineConfig({
           items: [
             { text: 'Configuration', link: '/reference/configuration' },
             { text: 'Source development', link: '/reference/source-development' },
+            { text: 'UI/UX standard', link: '/reference/ui-ux' },
             { text: 'Installer options', link: '/reference/installer' },
             { text: 'Health and troubleshooting', link: '/reference/troubleshooting' },
             { text: 'Testing and coverage', link: '/reference/testing' },
