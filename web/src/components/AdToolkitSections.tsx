@@ -6,6 +6,7 @@ import dayjs from 'dayjs'
 import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AccessibleModal } from '@Components/AccessibleModal'
+import { VpnAvailability } from '@Components/VpnAvailability'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import {
   claimPlayerCredentialOperation,
@@ -403,22 +404,24 @@ export const AdVpnSection: FC<AdVpnSectionProps> = ({ gameId, title, intro, linu
         <Text fw={600}>{title}</Text>
       </Accordion.Control>
       <Accordion.Panel>
-        <Stack gap="sm">
-          <Text size="sm">{intro}</Text>
-          <Group gap="sm">
-            <Button
-              leftSection={<Icon path={mdiDownload} size={0.9} />}
-              component="a"
-              href={`/api/Game/${gameId}/Ad/Vpn/Config`}
-              download
-            >
-              {t('game.button.ad.download_vpn', 'Download .conf')}
-            </Button>
-          </Group>
-          <Text size="xs" c="dimmed">
-            {linuxHint}
-          </Text>
-        </Stack>
+        <VpnAvailability>
+          <Stack gap="sm">
+            <Text size="sm">{intro}</Text>
+            <Group gap="sm">
+              <Button
+                leftSection={<Icon path={mdiDownload} size={0.9} />}
+                component="a"
+                href={`/api/Game/${gameId}/Ad/Vpn/Config`}
+                download
+              >
+                {t('game.button.ad.download_vpn', 'Download .conf')}
+              </Button>
+            </Group>
+            <Text size="xs" c="dimmed">
+              {linuxHint}
+            </Text>
+          </Stack>
+        </VpnAvailability>
       </Accordion.Panel>
     </Accordion.Item>
   )

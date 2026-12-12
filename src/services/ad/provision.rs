@@ -291,12 +291,14 @@ pub(crate) async fn run_ad_reconcile_job(
         crate::services::ad_vpn::reconcile_for_deployment(&st.db).await?;
     }
     if ensure_koth {
-        crate::services::ad::koth_provisioning::ensure_koth_hills_with_operation(
-            st,
-            game.id,
-            Some(claimed.model.operation_id),
-        )
-        .await?;
+        let (_, blocked) =
+            crate::services::ad::koth_provisioning::ensure_koth_hills_with_operation(
+                st,
+                game.id,
+                Some(claimed.model.operation_id),
+            )
+            .await?;
+        failures = failures.saturating_add(blocked);
     }
     Ok((launched, failures))
 }
@@ -533,6 +535,12 @@ pub(crate) async fn ensure_ad_containers(
                 distributed.release().await?;
                 continue;
             };
+            if let Some(reason) = super::runtime_readiness::challenge_block(st, &c) {
+                reason.report(st, game.id, c.id);
+                failures += 1;
+                distributed.release().await?;
+                continue;
+            }
             let existing = ad_team_service::Entity::find()
                 .filter(ad_team_service::Column::ParticipationId.eq(p.id))
                 .filter(ad_team_service::Column::ChallengeId.eq(c.id))
@@ -881,12 +889,14 @@ pub(crate) async fn ensure_ad_containers(
     }
 
     if ensure_koth && finalize_topology {
-        crate::services::ad::koth_provisioning::ensure_koth_hills_with_operation(
-            st,
-            game.id,
-            reconcile_operation_id,
-        )
-        .await?;
+        let (_, blocked) =
+            crate::services::ad::koth_provisioning::ensure_koth_hills_with_operation(
+                st,
+                game.id,
+                reconcile_operation_id,
+            )
+            .await?;
+        failures += blocked;
     }
 
     Ok((launched, failures))

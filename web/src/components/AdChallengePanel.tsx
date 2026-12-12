@@ -6,6 +6,7 @@ import { FC, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useSWR, { type KeyedMutator } from 'swr'
 import { SnapshotDownloadButton } from '@Components/SnapshotDownloadButton'
+import { VpnAvailability } from '@Components/VpnAvailability'
 import { AdPatchPreviewPanel, type PatchUnlockResult } from '@Components/competition/AdPatchPreviewPanel'
 import { ByocSourceHistory } from '@Components/competition/ByocSourceHistory'
 import { FlagDeliveryNotice } from '@Components/competition/FlagDeliveryNotice'
@@ -17,6 +18,7 @@ import { createOperationId, waitForControlJob } from '@Utils/ControlJobs'
 import { httpErrorStatus } from '@Utils/ProfileRetry'
 import { showErrorMsg } from '@Utils/Shared'
 import { useChallengePolling } from '@Hooks/useChallengePolling'
+import { useConfig } from '@Hooks/useConfig'
 import api, {
   AdScoreboardModel,
   AdServiceDeliveryState,
@@ -99,6 +101,7 @@ export const adServicePresentationState = (
 
 const ByocEnrollment: FC<ByocEnrollmentProps> = ({ gameId, challengeId, state }) => {
   const { t } = useTranslation()
+  const unavailable = useConfig().config.adVpnEnabled === false
   const [downloadBusy, setDownloadBusy] = useState(false)
   const setupFilename = `setup-${gameId}-${challengeId}.sh`
   const download = (kind: 'Setup' | 'Compose') => {
@@ -152,36 +155,44 @@ const ByocEnrollment: FC<ByocEnrollmentProps> = ({ gameId, challengeId, state })
   return (
     <StatusAlert
       iconPath={mdiServerNetwork}
-      tone={content.tone}
+      tone={unavailable ? 'warning' : content.tone}
       variant="light"
       p="xs"
-      title={content.title}
+      title={unavailable ? 'BYOC' : content.title}
       role="status"
     >
       <Stack gap={6}>
-        <Text size="xs">{content.description}</Text>
-        <Group gap="xs" wrap="wrap">
-          <Button
-            onClick={() => download('Setup')}
-            disabled={downloadBusy}
-            size="xs"
-            variant="default"
-            leftSection={<Icon path={mdiDownload} size={0.7} aria-hidden="true" />}
-          >
-            {t('game.button.ad.byoc.download', 'Download setup script')}
-          </Button>
-          <Tooltip
-            label={t(
-              'game.tooltip.ad.byoc.byo',
-              'Save compose.yaml in a folder for this challenge. Run docker compose up -d in that folder to start your service and agent.'
-            )}
-          >
-            <Button onClick={() => download('Compose')} disabled={downloadBusy} size="xs" variant="subtle" color="gray">
-              {t('game.button.ad.byoc.byo', 'Bring your own service')}
+        <VpnAvailability>
+          <Text size="xs">{content.description}</Text>
+          <Group gap="xs" wrap="wrap">
+            <Button
+              onClick={() => download('Setup')}
+              disabled={downloadBusy}
+              size="xs"
+              variant="default"
+              leftSection={<Icon path={mdiDownload} size={0.7} aria-hidden="true" />}
+            >
+              {t('game.button.ad.byoc.download', 'Download setup script')}
             </Button>
-          </Tooltip>
-          <ByocSourceHistory gameId={gameId} challengeId={challengeId} />
-        </Group>
+            <Tooltip
+              label={t(
+                'game.tooltip.ad.byoc.byo',
+                'Save compose.yaml in a folder for this challenge. Run docker compose up -d in that folder to start your service and agent.'
+              )}
+            >
+              <Button
+                onClick={() => download('Compose')}
+                disabled={downloadBusy}
+                size="xs"
+                variant="subtle"
+                color="gray"
+              >
+                {t('game.button.ad.byoc.byo', 'Bring your own service')}
+              </Button>
+            </Tooltip>
+          </Group>
+        </VpnAvailability>
+        <ByocSourceHistory gameId={gameId} challengeId={challengeId} />
       </Stack>
     </StatusAlert>
   )

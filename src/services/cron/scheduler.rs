@@ -21,8 +21,8 @@ use crate::utils::error::AppResult;
 const DEFAULT_WARMUP_SECONDS: i64 = 1_800;
 const DEFAULT_GAME_CONCURRENCY: usize = 4;
 const KOTH_START_NEEDED_SQL: &str = r#"
-SELECT EXISTS(
-    SELECT 1
+    SELECT challenge.id, challenge.runtime_profile, challenge.ad_allow_egress,
+           NULLIF(BTRIM(challenge.container_image), '') IS NOT NULL
       FROM "GameChallenges" challenge
       JOIN "Games" game
         ON game.id = challenge.game_id
@@ -45,7 +45,6 @@ SELECT EXISTS(
                 AND target.container_id IS NULL
             )
        )
-)
 "#;
 
 #[derive(Clone, Copy, Debug, sqlx::FromRow)]
@@ -213,28 +212,6 @@ async fn advance_game(
         return Ok(false);
     }
 
-    // Managed hills belong to the application, not to an operator button.
-    // Start them as soon as the event is active, including during the scoring
-    // warmup. The predicate excludes failed/queued builds and becomes false
-    // after successful publication, so the five-second discovery scan does not
-    // enqueue an idle reconcile job forever.
-    if koth_start_needed(state.pg(), schedule.id).await? {
-        let job = crate::services::ad::provision::request_ad_reconcile_job(
-            state,
-            schedule.id,
-            false,
-            true,
-        )
-        .await?;
-        let job = crate::services::control_jobs::wait_for_terminal(
-            state.pg(),
-            job.id,
-            std::time::Duration::from_secs(90),
-        )
-        .await?;
-        crate::services::control_jobs::result_count(&job, "failures")?;
-    }
-
     let latest = sqlx::query_as::<_, LatestRound>(
         r#"SELECT id, number, end_time_utc,
                   pipeline_completed_at IS NOT NULL AS pipeline_complete,
@@ -281,6 +258,29 @@ async fn advance_game(
         |round| round.end_time_utc <= now,
     );
     if !due {
+        // Warmup discovery must never delay recovery of an unfinished round.
+        // A due round already reconciles both modes below. Leave completion
+        // to the durable job instead of waiting on one hill in this scan.
+        if koth_start_needed_with(state.pg(), schedule.id, |id, profile, egress| {
+            if let Some(reason) =
+                crate::services::ad::runtime_readiness::managed_block(state, profile, egress)
+            {
+                reason.report(state, schedule.id, id);
+                false
+            } else {
+                true
+            }
+        })
+        .await?
+        {
+            crate::services::ad::provision::request_ad_reconcile_job(
+                state,
+                schedule.id,
+                false,
+                true,
+            )
+            .await?;
+        }
         return Ok(false);
     }
     if !has_minimum_round_runway(
@@ -372,22 +372,27 @@ async fn advance_game(
     Ok(true)
 }
 
-async fn koth_start_needed(pool: &sqlx::PgPool, game_id: i32) -> AppResult<bool> {
-    koth_start_needed_with(pool, game_id).await
-}
-
-async fn koth_start_needed_with<'e, E>(executor: E, game_id: i32) -> AppResult<bool>
+async fn koth_start_needed_with<'e, E>(
+    executor: E,
+    game_id: i32,
+    mut eligible: impl FnMut(i32, Option<&str>, bool) -> bool,
+) -> AppResult<bool>
 where
     E: sqlx::Executor<'e, Database = sqlx::Postgres>,
 {
-    sqlx::query_scalar(KOTH_START_NEEDED_SQL)
-        .bind(game_id)
-        .bind(ChallengeReviewStatus::Active as i16)
-        .bind(ChallengeType::KingOfTheHill as i16)
-        .bind(crate::utils::enums::ChallengeBuildStatus::Success as i16)
-        .fetch_one(executor)
-        .await
-        .map_err(|error| crate::utils::error::AppError::internal(error.to_string()))
+    let mut candidates =
+        sqlx::query_as::<_, (i32, Option<String>, bool, bool)>(KOTH_START_NEEDED_SQL)
+            .bind(game_id)
+            .bind(ChallengeReviewStatus::Active as i16)
+            .bind(ChallengeType::KingOfTheHill as i16)
+            .bind(crate::utils::enums::ChallengeBuildStatus::Success as i16)
+            .fetch(executor);
+    let mut needed = false;
+    while let Some(candidate) = candidates.next().await {
+        let (id, profile, egress, managed) = candidate?;
+        needed |= !managed || eligible(id, profile.as_deref(), egress);
+    }
+    Ok(needed)
 }
 
 /// Run one game's long-lived publication/checker pipeline independently of the
@@ -527,6 +532,8 @@ mod tests {
                    review_status SMALLINT NOT NULL,
                    "Type" SMALLINT NOT NULL,
                    container_image TEXT,
+                   ad_allow_egress BOOLEAN NOT NULL DEFAULT FALSE,
+                   runtime_profile TEXT,
                    build_status SMALLINT NOT NULL
                )"#,
         )
@@ -564,13 +571,31 @@ mod tests {
         .await
         .unwrap();
 
-        assert!(!koth_start_needed_with(&mut connection, 11).await.unwrap());
+        let docker = |_: i32, _: Option<&str>, egress: bool| !egress;
+        assert!(!koth_start_needed_with(&mut connection, 11, docker)
+            .await
+            .unwrap());
         sqlx::query(r#"UPDATE "GameChallenges" SET build_status = $1 WHERE id = 7"#)
             .bind(crate::utils::enums::ChallengeBuildStatus::Success as i16)
             .execute(&mut connection)
             .await
             .unwrap();
-        assert!(koth_start_needed_with(&mut connection, 11).await.unwrap());
+        assert!(koth_start_needed_with(&mut connection, 11, docker)
+            .await
+            .unwrap());
+
+        sqlx::query(
+            r#"INSERT INTO "GameChallenges"
+            SELECT 8, game_id, is_enabled, review_status, "Type", container_image,
+                   TRUE, 'docker', build_status FROM "GameChallenges" WHERE id=7"#,
+        )
+        .execute(&mut connection)
+        .await
+        .unwrap();
+        // A blocked sibling cannot suppress a ready hill.
+        assert!(koth_start_needed_with(&mut connection, 11, docker)
+            .await
+            .unwrap());
 
         sqlx::query(
             r#"INSERT INTO "KothTargets"
@@ -580,7 +605,20 @@ mod tests {
         .execute(&mut connection)
         .await
         .unwrap();
-        assert!(!koth_start_needed_with(&mut connection, 11).await.unwrap());
+        // The only missing target is incompatible. No new job until corrected.
+        assert!(!koth_start_needed_with(&mut connection, 11, docker)
+            .await
+            .unwrap());
+        assert!(koth_start_needed_with(&mut connection, 11, |_, _, _| true)
+            .await
+            .unwrap());
+        sqlx::query(r#"UPDATE "GameChallenges" SET ad_allow_egress=FALSE WHERE id=8"#)
+            .execute(&mut connection)
+            .await
+            .unwrap();
+        assert!(koth_start_needed_with(&mut connection, 11, docker)
+            .await
+            .unwrap());
 
         sqlx::query(r#"DELETE FROM "KothTargets" WHERE id = 9"#)
             .execute(&mut connection)
@@ -590,6 +628,8 @@ mod tests {
             .execute(&mut connection)
             .await
             .unwrap();
-        assert!(!koth_start_needed_with(&mut connection, 11).await.unwrap());
+        assert!(!koth_start_needed_with(&mut connection, 11, docker)
+            .await
+            .unwrap());
     }
 }

@@ -10,6 +10,7 @@ import { AiChatPendingNotice, useAiChatPendingChallenges } from '@Components/AiC
 import { ChallengeCard } from '@Components/ChallengeCard'
 import { Empty } from '@Components/Empty'
 import { GameChallengeModal } from '@Components/GameChallengeModal'
+import { VpnAvailability } from '@Components/VpnAvailability'
 import { WriteupSubmitModal } from '@Components/WriteupSubmitModal'
 import { ChallengeGlobe, type GlobeNode } from '@Components/competition/ChallengeGlobe'
 import { ChallengeList } from '@Components/competition/ChallengeList'
@@ -315,19 +316,14 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
           maw="32rem"
         >
           <Stack gap="sm">
-            <Text size="sm">
-              {eventVpnDisconnected
-                ? t(
+            {eventVpnDisconnected ? (
+              <VpnAvailability>
+                <Text size="sm">
+                  {t(
                     'game.vpn.challenge_list_description',
                     'This event protects its challenge APIs with WireGuard. Download and import your personal profile, connect it, then retry.'
-                  )
-                : t(
-                    'game.content.challenge_load_failed.description',
-                    'You may not have access to this event, or the request failed. Try again after checking your membership.'
                   )}
-            </Text>
-            <Stack gap="xs">
-              {eventVpnDisconnected && (
+                </Text>
                 <Button
                   fullWidth
                   onClick={() => void onDownloadEventVpn()}
@@ -336,7 +332,16 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
                 >
                   {t('game.button.event_vpn', 'Download event VPN')}
                 </Button>
-              )}
+              </VpnAvailability>
+            ) : (
+              <Text size="sm">
+                {t(
+                  'game.content.challenge_load_failed.description',
+                  'You may not have access to this event, or the request failed. Try again after checking your membership.'
+                )}
+              </Text>
+            )}
+            <Stack gap="xs">
               <Button fullWidth variant="default" onClick={retryTeamInfo}>
                 {eventVpnDisconnected
                   ? t('challenge.vpn.retry', 'I’m connected — retry')

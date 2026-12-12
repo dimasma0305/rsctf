@@ -1,4 +1,5 @@
 {
+  "vpn_unavailable": "WireGuard dan pengaturan BYOC belum tersedia. Minta penyelenggara mengaktifkan VPN A&D.",
   "ad": {
     "patch": {
       "preserve_executable_permissions": "Pertahankan izin eksekusi setiap file starter. File baru tidak boleh memiliki izin eksekusi.",

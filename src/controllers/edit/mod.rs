@@ -1,13 +1,5 @@
-//! Ported from RSCTF `Controllers/EditController.cs` — the organizer/admin
-//! data-modification API. Route prefix `/api/edit`; routes are gated on platform
-//! admin (`AdminUser`) except the manager-visible reads (e.g. get_games), which
-//!
-//! Core CRUD (games, challenges, flags, notices, divisions, posts, reviews) is
-//! fully implemented against the database. The genuinely-infrastructure
-//! endpoints (A&D live console, container test/rebuild, git/zip import/export,
-//! audit metadata, admin delegation) return a **valid, well-typed empty**
-//! success so the React ClientApp stays functional — never a 4xx. Those are
-//! marked with `// TODO`.
+//! Organizer and administrator API under `/api/edit`. Each handler checks
+//! platform privileges or the organizer's assignment to the requested event.
 
 use axum::extract::{DefaultBodyLimit, Multipart, Path, State};
 use axum::http::{header, HeaderMap};
@@ -261,6 +253,7 @@ impl AttachmentInfoModel {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChallengeSummaryModel {
+    pub(crate) runtime_block: Option<crate::services::ad::runtime_readiness::RuntimeBlock>,
     pub id: i32,
     pub revision: i64,
     pub title: String,
@@ -280,8 +273,13 @@ pub struct ChallengeSummaryModel {
 }
 
 impl ChallengeSummaryModel {
-    fn from_challenge(c: &game_challenge::Model, configuration_revision: i64) -> Self {
+    fn from_challenge(
+        st: &SharedState,
+        c: &game_challenge::Model,
+        configuration_revision: i64,
+    ) -> Self {
         Self {
+            runtime_block: crate::services::ad::runtime_readiness::challenge_block(st, c),
             id: c.id,
             revision: c.revision,
             title: c.title.clone(),

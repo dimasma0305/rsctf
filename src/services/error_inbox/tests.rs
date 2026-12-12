@@ -3,6 +3,55 @@ use super::*;
 
 #[tokio::test]
 #[ignore = "requires RSCTF_TEST_DATABASE_URL"]
+async fn configuration_failure_is_limited_per_challenge_across_replicas() {
+    let db = crate::utils::test_database::TestDatabase::new("config_inbox").await;
+    sqlx::raw_sql(crate::migrations::m0393_error_inbox::UP_SQL)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let code = "DockerEgressUnsupported";
+    for _ in 0..2 {
+        let replica = Queue::default();
+        let mut events = replica.test_receiver().unwrap();
+        for _ in 0..78 {
+            replica.configuration_failure(code, 9, 10);
+        }
+        replica.configuration_failure(code, 9, 11);
+        let pair = [events.try_recv().unwrap(), events.try_recv().unwrap()];
+        assert_eq!(pair[0].context.game_id, Some(9));
+        assert_eq!(pair[0].context.challenge_id, Some(10));
+        assert_eq!(pair[1].context.challenge_id, Some(11));
+        assert!(events.try_recv().is_err());
+        store::write_batch(&db.pool, &pair).await.unwrap();
+    }
+    let counts: Vec<i64> = sqlx::query_scalar(r#"SELECT occurrences FROM "ErrorIssues""#)
+        .fetch_all(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(counts, [1, 1]);
+    sqlx::query(r#"UPDATE "ErrorIssues" SET last_seen=last_seen-$1"#)
+        .bind(CONFIG_COOLDOWN_MS)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let next = Queue::default();
+    next.configuration_failure(code, 9, 10);
+    store::write_batch(
+        &db.pool,
+        &[next.test_receiver().unwrap().try_recv().unwrap()],
+    )
+    .await
+    .unwrap();
+    let total: i64 = sqlx::query_scalar(r#"SELECT count(*) FROM "ErrorOccurrences""#)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(total, 3);
+    db.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires RSCTF_TEST_DATABASE_URL"]
 async fn runtime_failure_groups_safe_typed_context_once() {
     use axum::response::IntoResponse;
     let db = crate::utils::test_database::TestDatabase::new("runtime_inbox").await;

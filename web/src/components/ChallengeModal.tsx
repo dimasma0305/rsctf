@@ -56,15 +56,16 @@ import {
 import { useTranslation } from 'react-i18next'
 import { AdChallengePanel } from '@Components/AdChallengePanel'
 import type { AdStateOwner } from '@Components/AdChallengePanel'
-import type { PatchUnlockResult } from '@Components/competition/AdPatchPreviewPanel'
 import { ChallengeDeadlineNotice } from '@Components/ChallengeDeadlineNotice'
-import { ReportProblem } from '@Components/ReportProblem'
 import { FlagInput } from '@Components/FlagInput'
 import { FlagVerdictDialog } from '@Components/FlagVerdictOverlay'
 import { InstanceEntry } from '@Components/InstanceEntry'
 import { KothChallengePanel } from '@Components/KothChallengePanel'
 import { ContentPlaceholder, InlineMarkdown, Markdown } from '@Components/MarkdownRenderer'
+import { ReportProblem } from '@Components/ReportProblem'
 import { ScrollingText } from '@Components/ScrollingText'
+import { VpnAvailability } from '@Components/VpnAvailability'
+import type { PatchUnlockResult } from '@Components/competition/AdPatchPreviewPanel'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { abbreviatedSha256, attachmentDownloadInfo, attachmentDownloadMode } from '@Utils/AttachmentDownload'
 import { attachmentGrantErrorMessage, downloadGrantedAttachment } from '@Utils/AttachmentGrant'
@@ -415,24 +416,26 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
           <Stack gap="sm">
             <Text size="sm">{loadError}</Text>
             {eventVpnDisconnected && (
-              <Text size="sm">
-                {t(
-                  'challenge.vpn.required.instructions',
-                  'Download and import your personal WireGuard profile, connect it, then retry. Challenge targets stay hidden until the VPN connection is verified.'
+              <VpnAvailability>
+                <Text size="sm">
+                  {t(
+                    'challenge.vpn.required.instructions',
+                    'Download and import your personal WireGuard profile, connect it, then retry. Challenge targets stay hidden until the VPN connection is verified.'
+                  )}
+                </Text>
+                {onDownloadEventVpn && (
+                  <Button
+                    onClick={() => void onDownloadEventVpn()}
+                    loading={eventVpnDownloading}
+                    leftSection={<Icon path={mdiVpn} size={0.8} aria-hidden="true" />}
+                    data-guide="event-vpn-download"
+                  >
+                    {t('game.button.event_vpn', 'Download event VPN')}
+                  </Button>
                 )}
-              </Text>
+              </VpnAvailability>
             )}
             <Group gap="sm" wrap="wrap">
-              {eventVpnDisconnected && onDownloadEventVpn && (
-                <Button
-                  onClick={() => void onDownloadEventVpn()}
-                  loading={eventVpnDownloading}
-                  leftSection={<Icon path={mdiVpn} size={0.8} aria-hidden="true" />}
-                  data-guide="event-vpn-download"
-                >
-                  {t('game.button.event_vpn', 'Download event VPN')}
-                </Button>
-              )}
               {onRetryLoad && (
                 <Button variant="default" onClick={onRetryLoad}>
                   {eventVpnDisconnected

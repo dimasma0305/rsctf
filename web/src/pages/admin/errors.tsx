@@ -10,8 +10,12 @@ import { SectionCard } from '@Components/ui/SectionCard'
 import { ISSUE_STATUSES, type IssueStatus, type ErrorIssue } from '@Utils/ErrorInbox'
 import api from '@Api'
 
-const issueTitle = (issue: ErrorIssue) =>
-  issue.code === 'ChallengeReport' ? 'Player challenge report' : `${issue.source}: ${issue.code}`
+const issueTitle = (issue: ErrorIssue) => {
+  if (issue.code === 'ChallengeReport') return 'Player challenge report'
+  if (issue.code === 'DockerEgressUnsupported') return 'Docker blocks allowEgress=true for A&D and KotH'
+  if (issue.code === 'RuntimeProfileUnavailable') return 'Challenge runtime profile unavailable'
+  return `${issue.source}: ${issue.code}`
+}
 
 function IssueDetails({
   issue,
@@ -29,6 +33,7 @@ function IssueDetails({
   )
   const [pending, setPending] = useState(false)
   const [failure, setFailure] = useState(false)
+  const configuration = issue.source === 'Configuration' ? data?.occurrences[0]?.context : undefined
   const changeStatus = async (status: string | null) => {
     if (!status || pending) return
     setPending(true)
@@ -44,8 +49,14 @@ function IssueDetails({
     }
   }
   return (
-    <AccessibleModal opened onClose={close} title={issueTitle(issue)} size="lg">
+    <AccessibleModal opened onClose={close} title={issueTitle(issue)} size="lg" styles={{ header: { gap: 'var(--mantine-spacing-sm)' } }}>
       <Stack>
+        {configuration?.gameId && configuration.challengeId && (
+          <Anchor size="sm" href={`/admin/games/${configuration.gameId}/challenges/${configuration.challengeId}`}>
+            Open challenge #{configuration.challengeId}
+            {issue.code === 'DockerEgressUnsupported' && ' and set ad.allowEgress to false for Docker.'}
+          </Anchor>
+        )}
         <Select
           label="Issue status"
           data={ISSUE_STATUSES}

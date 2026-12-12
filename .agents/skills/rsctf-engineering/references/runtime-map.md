@@ -5,6 +5,12 @@ Read [architecture-data.md](architecture-data.md) for ownership/security rules a
 
 ## Roles and startup
 
+[Competition readiness](../../../../src/services/ad/runtime_readiness.rs) checks
+the selected runtime for Docker egress conflicts. The
+[scheduler](../../../../src/services/cron/scheduler.rs) skips blocked warmup launches.
+Provisioning rechecks each challenge before replacement. Configuration issues
+have a separate 15-minute inbox cooldown per game, challenge and reason.
+
 Container launch outages: [Docker lifecycle](../../../../src/services/container/docker.rs)
 classifies retryable failures; [bridge readiness](../../../../src/services/container/bridge_readiness.rs)
 records the shared observed warning exposed by `/api/admin/runtime/docker-bridge`.

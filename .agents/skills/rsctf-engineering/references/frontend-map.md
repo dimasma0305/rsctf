@@ -9,6 +9,9 @@ Connection tools uses [EventConnections.ts](../../../../web/src/utils/EventConne
 and the existing participant-visible game challenge catalog to identify A&D/KotH
 target networking independently of the API tunnel-proof setting. Both navigation
 entry points share [WsrxManager.tsx](../../../../web/src/components/WsrxManager.tsx).
+[VpnAvailability](../../../../web/src/components/VpnAvailability.tsx) checks
+`adVpnEnabled` from client config. [Event readiness](../../../../web/src/utils/EventReadiness.ts)
+combines it with organizer-only challenge runtime diagnostics.
 
 The A&D Toolkit's example request/response live in
 [AdSubmissionExamples.ts](../../../../web/src/utils/AdSubmissionExamples.ts), with

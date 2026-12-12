@@ -1616,12 +1616,12 @@ const GameChallengeEdit: FC = () => {
                 <Grid.Col span={{ base: 12, sm: 6 }} display="flex" className={misc.alignCenter}>
                   <Switch
                     disabled={disabled || operationalLocked}
-                    checked={challengeInfo.adAllowEgress ?? true}
+                    checked={challengeInfo.adAllowEgress ?? false}
                     label={SwitchLabel(
                       t('admin.content.games.challenges.ad.allow_egress.label', 'Allow egress'),
                       t(
                         'admin.content.games.challenges.ad.allow_egress.description',
-                        'Permit the challenge container to make outbound network connections.'
+                        'Keep this off for Docker. Only enable outbound access on a compatible runtime.'
                       )
                     )}
                     onChange={(e) => setChallengeInfo({ ...challengeInfo, adAllowEgress: e.target.checked })}

@@ -98,6 +98,9 @@
       "info": "Information"
     },
     "checks": {
+      "vpn": "A&D VPN",
+      "egress": "Docker outbound access",
+      "profile": "Runtime profile",
       "schedule": "Event schedule",
       "freeze": "Scoreboard freeze",
       "writeup": "Writeup deadline",
@@ -105,6 +108,9 @@
       "builds": "Latest build results"
     },
     "reasons": {
+      "vpn_disabled": "The A&D VPN is disabled. WireGuard downloads and BYOC setup are unavailable. Check RSCTF_AD_VPN_ENABLED with the platform administrator before play.",
+      "DockerEgressUnsupported": "Docker blocks allowEgress=true for A&D and KotH. Set ad.allowEgress to false before play. Affected challenges ({{count}})",
+      "RuntimeProfileUnavailable": "Select an available runtime profile. Affected challenges ({{count}})",
       "schedule_ok": "The saved start time is before the end time. Confirm the intended date and timezone in Information.",
       "schedule_invalid": "Set a valid start time and an end time after it.",
       "freeze_off": "No scoreboard freeze is configured.",
@@ -695,7 +701,7 @@
           },
           "allow_egress": {
             "label": "Allow external internet",
-            "description": "Default on — the service can reach the public internet (private and link-local ranges, incl. cloud metadata, stay blocked). Turn off to fully sandbox a service that needs no outbound access."
+            "description": "Keep this off for Docker. Only enable outbound access on a compatible runtime."
           },
           "allow_self_reset": {
             "label": "Allow self-reset",

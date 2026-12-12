@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { act, createElement, Profiler, type FC, useState } from 'react'
 import { I18nextProvider } from 'react-i18next'
+import { SWRConfig } from 'swr'
 import api, { ChallengeCategory, ChallengeType, SolveReceiptMode, type ChallengeDetailModel } from '../Api'
 import { installTestDom } from '../test/installDom'
 import { EventVpnAccessError } from '../utils/EventVpnProof'
@@ -164,6 +165,7 @@ test('a disconnected event VPN presents setup before challenge material', async 
             createElement(
               LanguageProvider,
               null,
+              createElement(SWRConfig, { value: { fallback: { '/api/config': { adVpnEnabled: true } } } },
               createElement(ChallengeModal, {
                 opened: true,
                 onClose: () => undefined,
@@ -185,7 +187,7 @@ test('a disconnected event VPN presents setup before challenge material', async 
                 onCreate: () => undefined,
                 onDestroy: () => undefined,
                 onSubmitFlag: () => undefined,
-              })
+              }))
             )
           )
         )

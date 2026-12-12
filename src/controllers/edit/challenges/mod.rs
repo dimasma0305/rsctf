@@ -80,7 +80,7 @@ pub async fn get_challenges(
     let data = challenges
         .iter()
         .map(|c| {
-            let mut m = ChallengeSummaryModel::from_challenge(c, configuration_revision);
+            let mut m = ChallengeSummaryModel::from_challenge(&st, c, configuration_revision);
             // Mirror the scoreboard cell exactly (RSCTF `GenScoreboard`): A&D /
             // KotH are live-scored (0), every other challenge shows the current
             // dynamic-decayed score at its distinct-solve count.

@@ -2384,6 +2384,7 @@ export interface FlagPageModel {
 
 /** Basic challenge information (Edit) */
 export interface ChallengeInfoModel {
+  runtimeBlock?: 'DockerEgressUnsupported' | 'RuntimeProfileUnavailable' | null;
   /** Optional simple-editor fields saved atomically on creation. */
   content?: string;
   initialFlag?: string;
@@ -5186,6 +5187,7 @@ export interface DonationFeed {
 
 /** Client configuration */
 export interface ClientConfig {
+  adVpnEnabled?: boolean;
   /** Public site description configured by the administrator. */
   description?: string | null;
   /** Canonical deployment URL, when configured. */

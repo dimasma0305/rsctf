@@ -43,12 +43,18 @@ async fn write_events(tx: &mut sqlx::PgConnection, events: &[Event]) -> Result<(
         .execute(&mut *tx)
         .await?;
     for event in events.iter().take(32) {
-        let issue:Uuid=sqlx::query_scalar(r#"INSERT INTO "ErrorIssues"
+        // Enforce the same sliding window across control replicas and restarts.
+        let issue:Option<Uuid>=sqlx::query_scalar(r#"INSERT INTO "ErrorIssues"
             (id,fingerprint,source,code,route,location,first_seen,last_seen,first_release,last_release,occurrences)
             VALUES($1,$2,$3,$4,$5,$6,$7,$7,$8,$8,0)
-            ON CONFLICT(fingerprint) DO UPDATE SET fingerprint=excluded.fingerprint RETURNING id"#)
+            ON CONFLICT(fingerprint) DO UPDATE SET fingerprint=excluded.fingerprint
+            WHERE excluded.source <> 'Configuration'
+               OR "ErrorIssues".last_seen <= excluded.last_seen - $9
+            RETURNING id"#)
             .bind(Uuid::new_v4()).bind(event.fingerprint()).bind(event.source).bind(event.code)
-            .bind(&event.route).bind(&event.location).bind(now).bind(&event.release).fetch_one(&mut *tx).await?;
+            .bind(&event.route).bind(&event.location).bind(now).bind(&event.release)
+            .bind(super::CONFIG_COOLDOWN_MS).fetch_optional(&mut *tx).await?;
+        let Some(issue) = issue else { continue };
         let inserted = sqlx::query(
             r#"INSERT INTO "ErrorOccurrences"(id,issue_id,seen,release,git_sha,session_hash,context)
             VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(id) DO NOTHING"#,

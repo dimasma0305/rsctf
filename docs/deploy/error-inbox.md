@@ -25,6 +25,19 @@ pull, the API returns `503` with `ChallengeAssetUnavailable`. Open the linked
 challenge and check **Administration → Builds**. The client stops automatic
 retries for this error.
 
+## Competition configuration
+
+**Docker blocks allowEgress=true for A&D and KotH** identifies the game
+and challenge. Check **Readiness** for all affected challenges. Docker requires
+`ad.allowEgress: false`. **Challenge runtime profile unavailable** means the
+selected profile could not be resolved on the responsible deployment.
+Use the approved maintenance workflow for runtime edits once scoring starts.
+
+RSCTF skips incompatible launches and records at most one occurrence per
+configuration reason, game and challenge in 15 minutes across replicas.
+The cooldown applies only to reporting. A corrected challenge can qualify at
+the next applicable reconciliation. Existing scoring boundaries still apply.
+
 ## Player challenge reports
 
 Accepted participants can select **Report challenge** below the description
