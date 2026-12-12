@@ -1,10 +1,11 @@
-import { Badge, Box, Card, Group, Progress, Stack, Text, Title, Tooltip, useMantineTheme } from '@mantine/core'
-import { mdiFlagOutline } from '@mdi/js'
+import { Card, Group, Image, Progress, Text, Title } from '@mantine/core'
+import { mdiArrowRight, mdiCalendarBlankOutline, mdiChevronRight } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import { GameColorMap, GameStatus, getGameStatusLabel } from '@Components/GameCard'
+import { EventSummit } from '@Components/EventSummit'
+import { GameStatus, getGameStatusLabel } from '@Components/GameCard'
 import { useLanguage } from '@Utils/I18n'
 import { toLimitTag, useGameStatus } from '@Hooks/useGame'
 import { BasicGameInfoModel } from '@Api'
@@ -12,75 +13,81 @@ import classes from '@Styles/RecentGame.module.css'
 
 export interface RecentGameProps {
   game: BasicGameInfoModel
+  featured?: boolean
+  accepted?: boolean
 }
 
-export const RecentGame: FC<RecentGameProps> = ({ game, ...others }) => {
+export const RecentGame: FC<RecentGameProps> = ({ game, featured = false, accepted = false }) => {
   const { t } = useTranslation()
   const { locale } = useLanguage()
-  const theme = useMantineTheme()
-  const { title, poster, limit } = game
-  const { startTime, endTime, status, progress } = useGameStatus(game)
-  const color = GameColorMap.get(status)
-  const referenceTime = status === GameStatus.Coming ? startTime : endTime
-  const statusText = getGameStatusLabel(t, status)
+  const { startTime, endTime, status, progress, total } = useGameStatus(game)
+  const live = status === GameStatus.OnGoing
+  const play = live && accepted
+  const date = (status === GameStatus.Coming ? startTime : endTime).locale(locale)
+  const time = date.format('MMM D · LT')
+  const schedule =
+    status === GameStatus.Coming
+      ? t('game.content.starts_compact', 'Starts {{time}}', { time })
+      : status === GameStatus.Ended
+        ? t('game.content.ended_compact', 'Ended {{time}}', { time })
+        : t('game.content.ends_compact', 'Ends {{time}}', { time })
 
   return (
-    <Card {...others} component={Link} to={`/games/${game.id}`} withBorder padding="sm" className={classes.card}>
-      <Group wrap="nowrap" align="stretch" gap="sm">
-        <Box
-          className={classes.visual}
-          data-image={poster || undefined}
-          style={poster ? { backgroundImage: `url(${poster})` } : undefined}
-          aria-hidden="true"
-        >
-          {!poster && <Icon path={mdiFlagOutline} size={1.8} color={theme.colors.gray[5]} />}
-        </Box>
-
-        <Stack gap={5} className={classes.copy}>
-          <Group gap={5} wrap="nowrap" justify="space-between">
-            <Group gap={5} wrap="nowrap">
-              <Badge size="xs" color={color} variant="light">
-                {statusText}
-              </Badge>
-              <Badge size="xs" color="gray" variant="light">
-                {toLimitTag(t, limit)}
-              </Badge>
-            </Group>
-          </Group>
-
-          <Tooltip label={title} withArrow disabled={!title}>
-            <Title order={3} size="md" lineClamp={1} className={classes.title} title={title ?? undefined}>
-              {title ?? t('game.content.recent_games.untitled', 'Untitled game')}
-            </Title>
-          </Tooltip>
-
-          <Text size="xs" c="dimmed" className={classes.meta}>
-            {status === GameStatus.Coming
-              ? t('game.content.starts_compact', 'Starts {{time}}', {
-                  time: referenceTime.locale(locale).format('MMM D · LT'),
-                })
-              : t(
-                  status === GameStatus.Ended ? 'game.content.ended_compact' : 'game.content.ends_compact',
-                  status === GameStatus.Ended ? 'Ended {{time}}' : 'Ends {{time}}',
-                  {
-                    time: referenceTime.locale(locale).format('MMM D · LT'),
-                  }
-                )}
+    <Card
+      component={Link}
+      to={play ? `/games/${game.id}/challenges` : `/games/${game.id}`}
+      withBorder
+      className={classes.card}
+      data-featured={featured || undefined}
+      data-live={live || undefined}
+    >
+      <div className={classes.visual} aria-hidden="true">
+        {game.poster ? (
+          <Image src={game.poster} alt="" />
+        ) : featured ? (
+          <EventSummit />
+        ) : total > 0 ? (
+          <div className={classes.date}>
+            <span>{date.format('MMM')}</span>
+            <strong>{date.format('DD')}</strong>
+          </div>
+        ) : (
+          <Icon path={mdiCalendarBlankOutline} size={1} aria-hidden="true" />
+        )}
+      </div>
+      <div className={classes.copy}>
+        <Group gap="xs">
+          <span className={classes.status}>{getGameStatusLabel(t, status)}</span>
+          <Text size="xs" c="dimmed">
+            {toLimitTag(t, game.limit)}
           </Text>
-
-          {status === GameStatus.OnGoing && (
-            <Progress
-              value={progress}
-              color={color}
-              size={4}
-              radius="xl"
-              aria-label={t('game.content.event_progress', 'Event progress: {{value}}%', {
-                value: Math.round(progress),
-              })}
-            />
-          )}
-        </Stack>
-      </Group>
+        </Group>
+        <Title order={3} className={classes.title}>
+          {game.title || t('game.content.recent_games.untitled', 'Untitled game')}
+        </Title>
+        {total > 0 && (
+          <time className={classes.meta} dateTime={date.toISOString()}>
+            {featured && <Icon path={mdiCalendarBlankOutline} size={0.72} aria-hidden="true" />}
+            {schedule}
+          </time>
+        )}
+        {featured && (
+          <span className={classes.next}>
+            {play ? t('interface.home.open_challenges') : t('interface.home.open_event')}
+            <Icon path={mdiArrowRight} size={0.78} aria-hidden="true" />
+          </span>
+        )}
+      </div>
+      {!featured && <Icon path={mdiChevronRight} size={0.85} aria-hidden="true" className={classes.chevron} />}
+      {live && (
+        <Progress
+          className={classes.progress}
+          value={progress}
+          size={4}
+          radius={0}
+          aria-label={t('game.content.event_progress', 'Event progress: {{value}}%', { value: Math.round(progress) })}
+        />
+      )}
     </Card>
   )
 }

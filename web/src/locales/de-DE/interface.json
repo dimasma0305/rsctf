@@ -40,6 +40,8 @@
     "keep_draft": "Entwurf behalten"
   },
   "home": {
+    "open_event": "Event ansehen",
+    "open_challenges": "Aufgaben öffnen",
     "recent_events": "Aktuelle Wettbewerbe",
     "view_all": "Alle anzeigen",
     "player_guide": "Spieleranleitung",

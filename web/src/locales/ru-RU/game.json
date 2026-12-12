@@ -143,6 +143,7 @@
     "score": "Счёт",
     "score_formatter": "{value}",
     "score_table": {
+      "solved_progress": "Решено задач",
       "all_teams": "Все команды",
       "rank_division": "Место",
       "rank_total": "№",

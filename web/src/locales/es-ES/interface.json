@@ -40,6 +40,8 @@
     "keep_draft": "Conservar borrador"
   },
   "home": {
+    "open_event": "Ver evento",
+    "open_challenges": "Abrir retos",
     "recent_events": "Eventos recientes",
     "view_all": "Ver todos",
     "player_guide": "Guía del jugador",

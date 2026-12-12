@@ -143,6 +143,7 @@
     "score": "点数",
     "score_formatter": "{value} 点",
     "score_table": {
+      "solved_progress": "解いた問題",
       "all_teams": "すべてのチーム",
       "rank_division": "組順位",
       "rank_total": "総合順位",

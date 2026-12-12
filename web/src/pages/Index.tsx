@@ -16,9 +16,11 @@ import { StatusAlert } from '@Components/ui/StatusAlert'
 import { invalidatePostPageCaches, postFeedSWRConfig } from '@Utils/PostFeed'
 import { useServerNow } from '@Utils/ServerClock'
 import { showErrorMsg } from '@Utils/Shared'
+import { OnceSWRConfig } from '@Hooks/useConfig'
 import { getGameStatus, useRecentGames } from '@Hooks/useGame'
 import { usePageTitle } from '@Hooks/usePageTitle'
-import api, { PostInfoModel } from '@Api'
+import { useUser } from '@Hooks/useUser'
+import api, { GameMembershipFilter, ParticipationStatus, PostInfoModel } from '@Api'
 import classes from '@Styles/Index.module.css'
 
 const Home: FC = () => {
@@ -27,16 +29,30 @@ const Home: FC = () => {
   const { data: posts, error: postsError, isValidating, mutate } = api.info.useInfoGetLatestPosts(postFeedSWRConfig)
   const { recentGames, error: gamesError, mutate: retryGames } = useRecentGames()
   const now = useServerNow()
+  const { user } = useUser()
+  // Recent events are public. Resolve membership once for the visible live candidates,
+  // without starting a detail request or a new polling loop for each event.
+  const hasLive = recentGames?.some((game) => getGameStatus(game, now).status === GameStatus.OnGoing)
+  const { data: joined, error: membershipError } = api.game.useGameGames(
+    { count: 12, membership: GameMembershipFilter.Joined },
+    OnceSWRConfig,
+    Boolean(user && hasLive)
+  )
+  const accepted = (id: number) =>
+    Boolean(
+      user &&
+      !membershipError &&
+      Array.isArray(joined?.data) &&
+      joined.data.some((entry) => entry.id === id && entry.participationStatus === ParticipationStatus.Accepted)
+    )
   const eventPriority = (game: NonNullable<typeof recentGames>[number]) => {
     const status = getGameStatus(game, now).status
-    return (status === GameStatus.OnGoing ? 0 : status === GameStatus.Coming ? 2 : 4) + (game.joined ? 0 : 1)
+    return (status === GameStatus.OnGoing ? 0 : status === GameStatus.Coming ? 2 : 4) + (accepted(game.id) ? 0 : 1)
   }
   const showGames = recentGames
     ? [...recentGames].sort((a, b) => eventPriority(a) - eventPriority(b)).slice(0, 5)
     : undefined
   const pinnedPost = Array.isArray(posts) ? posts.find((post) => post.isPinned) : undefined
-  const liveCount = recentGames?.filter((game) => getGameStatus(game, now).status === GameStatus.OnGoing).length ?? 0
-  const upcomingCount = recentGames?.filter((game) => getGameStatus(game, now).status === GameStatus.Coming).length ?? 0
 
   const onTogglePinned = async (post: PostInfoModel, setDisabled: (value: boolean) => void) => {
     setDisabled(true)
@@ -84,22 +100,19 @@ const Home: FC = () => {
           }
         />
 
-        <aside className={classes.pinnedNotice} data-home-pinned aria-label={t('common.tab.post')}>
-          <Icon path={mdiPinOutline} size={0.9} aria-hidden="true" />
-          <div>
-            <Text size="xs" fw={650} c="dimmed">
-              {pinnedPost ? t('interface.home.pinned') : t('common.tab.post')}
-            </Text>
-            <Anchor
-              component={Link}
-              to={pinnedPost ? `/posts/${pinnedPost.id}` : '/posts'}
-              fw={650}
-              c="var(--app-accent-surface-text)"
-            >
-              {pinnedPost?.title ?? t('common.tab.post')}
-            </Anchor>
-          </div>
-        </aside>
+        {pinnedPost && (
+          <aside className={classes.pinnedNotice} data-home-pinned aria-label={t('interface.home.pinned')}>
+            <Icon path={mdiPinOutline} size={0.9} aria-hidden="true" />
+            <div>
+              <Text size="xs" fw={650} c="dimmed">
+                {t('interface.home.pinned')}
+              </Text>
+              <Anchor component={Link} to={`/posts/${pinnedPost.id}`} fw={650} c="var(--app-accent-surface-text)">
+                <span>{pinnedPost.title}</span>
+              </Anchor>
+            </div>
+          </aside>
+        )}
 
         <div className={classes.dashboard}>
           <aside
@@ -109,14 +122,6 @@ const Home: FC = () => {
             aria-busy={(!showGames && !gamesError) || undefined}
           >
             {gamesHeading}
-            <Group gap="md" py="sm">
-              <Text size="sm" c="dimmed">
-                {t('interface.home.live_count', { count: liveCount })}
-              </Text>
-              <Text size="sm" c="dimmed">
-                {t('interface.home.upcoming_count', { count: upcomingCount })}
-              </Text>
-            </Group>
             {gamesError && (
               <StatusAlert
                 mt="sm"
@@ -131,13 +136,18 @@ const Home: FC = () => {
             )}
             <Stack gap="sm" mt="sm" className={classes.recentList}>
               {showGames === undefined ? (
-                !gamesError && Array.from({ length: 3 }).map((_, index) => <Skeleton key={index} h={102} radius="md" />)
+                !gamesError &&
+                Array.from({ length: 3 }).map((_, index) => (
+                  <Skeleton key={index} h={index === 0 ? 232 : 96} radius="md" />
+                ))
               ) : showGames.length === 0 ? (
                 <Text size="sm" c="dimmed" py="md">
                   {t('common.content.home.no_recent_games', 'No recent games')}
                 </Text>
               ) : (
-                showGames.map((game) => <RecentGame key={game.id} game={game} />)
+                showGames.map((game, index) => (
+                  <RecentGame key={game.id} game={game} featured={index === 0} accepted={accepted(game.id)} />
+                ))
               )}
             </Stack>
           </aside>

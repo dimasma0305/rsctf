@@ -37,7 +37,10 @@ export function fixture(path, method = 'GET', scenario = 'normal', role = 'Admin
   if (owned.includes(p) && scenario === 'loading') return { hold: true }
   if (owned.includes(p) && scenario === 'error') return { status: 503, body: { title: 'Fixture unavailable' } }
   if (p === '/api/posts/latest') return { body: scenario === 'empty' ? [] : posts }
-  if (p === '/api/game/recent') return { body: scenario === 'empty' ? [] : events }
+  // This endpoint is public even for signed-in viewers. Only the catalog has membership.
+  if (p === '/api/game/recent') return {
+    body: scenario === 'empty' ? [] : events.map(event => ({ ...event, joined: false, participationStatus: null })),
+  }
   if (p === '/api/game') {
     const search = (url.searchParams.get('search') || '').toLowerCase()
     const membership = url.searchParams.get('membership')
@@ -46,7 +49,9 @@ export function fixture(path, method = 'GET', scenario = 'normal', role = 'Admin
       (membership === 'joined' ? event.joined : membership === 'notJoined' ? !event.joined : true))
     const skip = Math.max(0, Number(url.searchParams.get('skip') || 0))
     const count = Math.min(12, Math.max(0, Number(url.searchParams.get('count') || 12)))
-    return { body: { data: rows.slice(skip, skip + count), total: rows.length, length: rows.length } }
+    const data = rows.slice(skip, skip + count).map(event =>
+      scenario === 'pending' ? { ...event, participationStatus: 'Pending' } : event)
+    return { body: { data, total: rows.length, length: rows.length } }
   }
   if (p === '/api/admin/dashboard') return { body: { systemStats: { userCount: 24, teamCount: 8, activeContainerCount: 6 }, topGames: scenario === 'empty' ? [] : events } }
   if (p === '/api/admin/runtime/docker-bridge') return { body: { warning: false } }

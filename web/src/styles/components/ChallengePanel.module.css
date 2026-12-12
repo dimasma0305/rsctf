@@ -46,7 +46,7 @@
 }
 .search {
   flex: 1 1 12rem;
-  max-width: 28rem;
+  max-width: 42rem;
 }
 .desktopSort {
   flex: 0 1 10rem;
@@ -152,6 +152,9 @@
     max-width: none;
     min-width: 0;
   }
+  .search input {
+    font-size: var(--mantine-font-size-sm);
+  }
   .desktopView,
   .writeupButton {
     display: none;
@@ -183,5 +186,13 @@
     width: 100%;
     justify-content: space-between;
     min-height: 36px;
+  }
+}
+@container (max-width: 22rem) {
+  .filterButton :global(.mantine-Button-section) {
+    display: none;
+  }
+  .filterButton {
+    padding-inline: 0.65rem;
   }
 }

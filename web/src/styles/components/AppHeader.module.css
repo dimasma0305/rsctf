@@ -104,7 +104,8 @@
   left: 10px;
   z-index: var(--app-z-shell);
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   min-height: 62px;
   padding: 5px;
   border: 1px solid var(--app-surface-border);
@@ -162,6 +163,15 @@
   text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@media (max-width: 23rem) {
+  .dock[data-player-dock] {
+    grid-template-columns: 1fr 1fr 1.55fr 1fr 1fr;
+  }
+  .brandLink :global(.mantine-Title-root) {
+    font-size: var(--mantine-font-size-md);
+  }
 }
 
 @media (min-width: calc($mantine-breakpoint-sm + 0.01em)) {

@@ -7,10 +7,19 @@ interface PageHeaderProps {
   description?: ReactNode
   eyebrow?: ReactNode
   actions?: ReactNode
+  inlineActions?: boolean
 }
 
-export const PageHeader: FC<PageHeaderProps> = ({ title, description, eyebrow, actions }) => (
-  <Group component="header" justify="space-between" align="flex-end" gap="lg" wrap="wrap" className={classes.root}>
+export const PageHeader: FC<PageHeaderProps> = ({ title, description, eyebrow, actions, inlineActions }) => (
+  <Group
+    component="header"
+    justify="space-between"
+    align="flex-end"
+    gap="lg"
+    wrap="wrap"
+    className={classes.root}
+    data-inline-actions={inlineActions || undefined}
+  >
     <Stack gap={6} className={classes.copy}>
       {eyebrow && <Text className={classes.eyebrow}>{eyebrow}</Text>}
       <Title order={1} className={classes.title}>

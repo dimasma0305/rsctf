@@ -40,6 +40,8 @@
     "keep_draft": "保留草稿"
   },
   "home": {
+    "open_event": "查看比赛",
+    "open_challenges": "打开题目",
     "recent_events": "近期赛事",
     "view_all": "查看全部",
     "player_guide": "选手指南",

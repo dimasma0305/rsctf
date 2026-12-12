@@ -40,6 +40,8 @@
     "keep_draft": "下書きを保持"
   },
   "home": {
+    "open_event": "イベントを見る",
+    "open_challenges": "問題を開く",
     "recent_events": "最近のイベント",
     "view_all": "すべて表示",
     "player_guide": "プレイヤーガイド",

@@ -271,7 +271,7 @@ export const AppHeader: FC<AppControlProps> = ({ openColorModal }) => {
 
       <nav
         className={classes.dock}
-        style={{ gridTemplateColumns: `repeat(${dockItems.length + 1}, minmax(0, 1fr))` }}
+        data-player-dock={!adminWorkspace && dockItems.length === 4 ? true : undefined}
         aria-label={t('common.tab.mobile_navigation', 'Mobile navigation')}
         data-guide-boundary="mobile-dock"
       >

@@ -60,7 +60,16 @@ try {
     if (!['GET', 'HEAD'].includes(request.method)) mutations.push({ path: url.pathname, method: request.method })
     const result = fixture(url.pathname + url.search, request.method, scenario, role)
     if (result.hold) return
-    await cdp.send('Fetch.fulfillRequest', { requestId, responseCode: result.status || 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(JSON.stringify(result.body)).toString('base64') })
+    const responseHeaders = [{ name: 'Content-Type', value: 'application/json' }]
+    // Model an already-reported backend outage. A bare 503 would trigger a
+    // separate browser gateway report, violating this fixture's read-only contract.
+    if (scenario === 'error' && result.status === 503) {
+      responseHeaders.push(
+        { name: 'X-RSCTF-Request-Id', value: 'ERR-018f47d2-0c9a-4b31-8d1f-a1976639466f' },
+        { name: 'X-RSCTF-Error-Reported', value: '1' },
+      )
+    }
+    await cdp.send('Fetch.fulfillRequest', { requestId, responseCode: result.status || 200, responseHeaders, body: Buffer.from(JSON.stringify(result.body)).toString('base64') })
   })
   for (const [name, width, height, language, scheme] of [
     ['desktop', 1440, 1100, 'en-US', 'dark'],
@@ -74,12 +83,16 @@ try {
     await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: name === 'light-id' ? 'reduce' : 'no-preference' }] })
     await seedDocument(`localStorage.setItem('language', JSON.stringify('${language}')); localStorage.setItem('mantine-color-scheme-value', '${scheme}');`)
     await visit('/', `document.querySelectorAll('[data-post-card]').length === 2`)
+    await wait(`document.querySelector('[data-home-recent] a[data-featured][href="/games/901/challenges"]')`)
     await inspect(name + '-home')
     assert.equal(await evaluate(`document.querySelectorAll('[data-home-overview] [data-post-card][data-layout="feed"] h3').length`), 2)
     assert.equal(await evaluate(`document.querySelectorAll('[data-workspace-links] a').length`), 3)
     if (language === 'en-US' && width > 900) assert.ok(await evaluate(`document.querySelector('[data-home-recent] a[href="/games/903"]').textContent.includes('Ended ')`), 'Completed events must use past-tense dates')
     if (width >= 1440) assert.ok(await evaluate(`document.querySelector('#news-feed-title').getBoundingClientRect().top < 220`), 'Home must lead with real content')
     if (width <= 900) {
+      if (width === 320) {
+        assert.ok(await evaluate(`document.querySelector('[data-featured] h3').getBoundingClientRect().bottom < document.querySelector('[data-guide-boundary="mobile-dock"]').getBoundingClientRect().top`))
+      }
       assert.equal(await evaluate(`Array.from(document.querySelectorAll('[data-home-recent] a')).filter(a => a.getClientRects().length && /\\/games\\/\\d+/.test(a.getAttribute('href'))).length`), 1, 'Mobile home shows one active event summary')
       assert.ok(await evaluate(`document.querySelector('#news-feed-title').getBoundingClientRect().top < 670`), 'Mobile announcements must follow the compact event list without a large carousel')
       assert.equal(await evaluate(`document.querySelectorAll('[data-home-overview] [aria-roledescription="carousel"]').length`), 0)
@@ -202,7 +215,17 @@ try {
   scenario = 'trend'
   await visit('/admin/dashboard', `document.querySelector('[data-admin-overview] canvas, [data-admin-overview] svg[_echarts_instance_]') || document.querySelector('[_echarts_instance_]')`)
   await inspect('dashboard-trend')
+  scenario = 'pending'
+  const priorRequests = requests.length
+  await visit('/', `document.querySelector('[data-home-recent] a[data-featured][href="/games/901"]')`)
+  await inspect('pending-home')
+  assert.equal(requests.slice(priorRequests).filter(path => path.includes('membership=joined')).length, 1)
+  assert.equal(await evaluate(`document.querySelectorAll('[data-home-recent] a[href$="/challenges"]').length`), 0)
   scenario = 'normal'; role = 'Guest'
+  const guestStart = requests.length
+  await visit('/', `document.querySelector('[data-home-recent] a[data-featured][href="/games/901"]')`)
+  await inspect('guest-home')
+  assert.ok(requests.slice(guestStart).every(path => !path.includes('membership=joined')))
   await visit('/games', `document.querySelectorAll('#event-catalog-results [data-guide="event-card"]').length === 3`)
   assert.equal(await evaluate(`document.querySelectorAll('input[value="joined"]').length`), 0)
   await inspect('guest-games')

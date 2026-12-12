@@ -5,7 +5,6 @@ import {
   Group,
   Pagination,
   SegmentedControl,
-  SimpleGrid,
   Skeleton,
   Stack,
   Text,
@@ -133,6 +132,7 @@ const Games: FC = () => {
     <WithNavBar withFooter withHeader stickyHeader>
       <PageHeader
         title={t('interface.navigation.events')}
+        inlineActions
         actions={
           <Text size="sm" c="dimmed" aria-live="polite">
             {games ? t('game.content.events_total', '{{count}} events', { count: games.total }) : '\u00a0'}
@@ -271,11 +271,11 @@ const Games: FC = () => {
         >
           {games === undefined ? (
             !gamesError && (
-              <SimpleGrid cols={{ base: 1, md: 2, xl: 3, w24: 4 }} spacing="lg" verticalSpacing="lg">
+              <Stack gap="sm">
                 {Array.from({ length: ITEM_PER_PAGE }).map((_, index) => (
-                  <Skeleton key={index} h="13.25rem" radius="lg" />
+                  <Skeleton key={index} className={classes.loadingRow} radius="lg" />
                 ))}
-              </SimpleGrid>
+              </Stack>
             )
           ) : games.data.length === 0 ? (
             <Empty
@@ -310,7 +310,7 @@ const Games: FC = () => {
                     aria-labelledby={`lifecycle-${section.status}`}
                     className={classes.lifecycleSection}
                   >
-                    <Group justify="space-between" align="center" gap="md" className={classes.sectionHeader}>
+                    <Group align="center" gap="sm" className={classes.sectionHeader}>
                       <Title order={2} size="h4" id={`lifecycle-${section.status}`} className={classes.sectionTitle}>
                         {section.title}
                       </Title>

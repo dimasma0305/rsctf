@@ -30,6 +30,13 @@
   min-width: 0;
   justify-content: flex-end;
 }
+.root[data-inline-actions] .copy {
+  flex-basis: auto;
+}
+.root[data-inline-actions] .actions {
+  width: auto;
+  align-self: center;
+}
 .actions :global(.mantine-Button-root) {
   min-height: 42px;
 }

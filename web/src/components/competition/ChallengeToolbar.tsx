@@ -95,6 +95,8 @@ export function ChallengeToolbar(props: {
         <div className={classes.desktopSort}>{sortControl}</div>
         <div className={classes.desktopView}>
           <SegmentedControl
+            name="challenge-view"
+            role="radiogroup"
             aria-label={t('game.arena.view', 'Challenge view')}
             value={props.view}
             onChange={(value) => props.onView(value as ChallengeView)}
@@ -102,7 +104,7 @@ export function ChallengeToolbar(props: {
             data={viewChoices.map(([value, icon, label]) => ({
               value,
               label: (
-                <Group gap={4} wrap="nowrap">
+                <Group component="span" gap={4} wrap="nowrap">
                   <Icon path={icon} size={0.75} aria-hidden="true" />
                   {label}
                 </Group>

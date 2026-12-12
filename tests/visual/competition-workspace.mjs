@@ -282,6 +282,12 @@ try {
     await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
     await cdp.send('Page.navigate', { url: `${target}/games/901/challenges` })
     await waitFor(`document.querySelector('[data-event-archive]') && document.querySelector('[data-challenge-globe]')`)
+    if (width >= 400) {
+      await waitFor(`(() => {
+        const views = document.querySelectorAll('[data-challenge-toolbar] [role="radiogroup"] input[type="radio"]')
+        return views.length === 3 && [...views].every(view => view.labels?.[0]?.textContent.trim())
+      })()`)
+    }
     assert.equal(await evaluate(`!!document.querySelector('[data-event-workspace-header] [role="timer"]')`), false)
     if (width < 400) {
       assert.ok(await evaluate(`document.querySelector('[data-team-summary] dl').getBoundingClientRect().top >= document.querySelector('[data-team-summary] button').getBoundingClientRect().bottom - 1`), 'mixed-mode labels have a full-width row on narrow screens')

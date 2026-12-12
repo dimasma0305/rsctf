@@ -40,6 +40,8 @@
     "keep_draft": "Pertahankan draf"
   },
   "home": {
+    "open_event": "Lihat event",
+    "open_challenges": "Buka tantangan",
     "recent_events": "Event terbaru",
     "view_all": "Lihat semua",
     "player_guide": "Panduan pemain",

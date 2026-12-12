@@ -2,18 +2,16 @@
   min-width: 0;
 }
 .pinnedNotice {
-  min-height: 6.25rem;
   display: none;
-  align-items: flex-start;
+  align-items: center;
   gap: 0.65rem;
-  padding: 0.65rem 0.8rem;
+  padding: 0.25rem 0.8rem;
   border: 1px solid var(--app-accent-border);
   border-radius: var(--mantine-radius-md);
   background: var(--app-accent-surface);
 }
 .pinnedNotice > svg {
   flex-shrink: 0;
-  margin-top: 0.25rem;
   color: var(--app-accent-text);
 }
 .pinnedNotice a {
@@ -21,16 +19,20 @@
   min-height: 44px;
   align-items: center;
   overflow-wrap: anywhere;
-  max-height: 3.1rem;
+}
+.pinnedNotice a > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
 }
 
 .dashboard {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(300px, 370px);
-  grid-template-areas: 'feed games';
+  grid-template-columns: minmax(0, 1.55fr) minmax(19rem, 1fr);
+  grid-template-areas: 'games feed';
   align-items: start;
-  gap: clamp(1.25rem, 3vw, 3rem);
+  gap: clamp(1.25rem, 2.3vw, 2.5rem);
   padding-bottom: var(--mantine-spacing-xl);
 }
 
@@ -45,8 +47,7 @@
 
 .games {
   grid-area: games;
-  position: sticky;
-  top: 72px;
+  container-type: inline-size;
 }
 
 .sectionHeader {
@@ -59,6 +60,7 @@
   min-height: 44px;
   align-items: center;
   padding-inline: 0.25rem;
+  color: var(--app-accent-text);
 }
 
 @media (max-width: 900px) {
@@ -68,14 +70,13 @@
   .shortcuts {
     display: none;
   }
+  .home > header > :has(> .shortcuts) {
+    display: none;
+  }
   .dashboard {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: 'games' 'feed';
     gap: 1.5rem;
-  }
-
-  .games {
-    position: static;
   }
 
   .recentList > :nth-child(n + 2) {
@@ -89,7 +90,14 @@
 }
 
 @media (max-width: 36em) {
-  .recentList {
-    grid-template-columns: minmax(0, 1fr);
+  .home {
+    gap: var(--mantine-spacing-xs);
+  }
+  .pinnedNotice > div > p {
+    display: none;
+  }
+  .pinnedNotice a {
+    font-size: var(--mantine-font-size-sm);
+    line-height: 1.4;
   }
 }
