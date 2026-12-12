@@ -359,7 +359,24 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
     challenge?.type === ChallengeType.DynamicContainer ||
     isPracticeContainer
 
-  const title = (
+  const competitionTitle = (
+    <span className={classes.competitionTitle}>
+      <span className={classes.competitionMeta}>
+        {cateData && <Icon path={cateData.icon} size={0.85} aria-hidden="true" />}
+        <span>{cateData?.name ?? challenge?.category} · {isKoth ? 'KoTH' : 'A&D'}</span>
+        <span className={classes.scoringLabel}>
+          {readOnlyArchive
+            ? t('challenge.content.archived', 'ARCHIVED')
+            : isPracticeContainer
+              ? t('game.arena.practice', 'Practice')
+              : t('common.workspace.live_scoring', 'Live scoring')}
+        </span>
+      </span>
+      <span>{challenge?.title}</span>
+    </span>
+  )
+
+  const title = isAd ? competitionTitle : (
     <Stack gap="xs">
       <Group wrap="nowrap" w="100%" justify="space-between" gap="sm">
         <Group wrap="nowrap" gap="sm" w="calc(100% - 6.75rem)">
@@ -372,17 +389,13 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
           <Text miw="6rem" fw="bold" c="dimmed" ff="monospace" ta="right">
             {t('challenge.content.archived', 'ARCHIVED')}
           </Text>
-        ) : isAd ? (
-          <Text miw="6rem" fw="bold" c={isKoth ? 'violet' : 'red'} ff="monospace" ta="right">
-            {t('challenge.content.ad_live', 'LIVE')}
-          </Text>
         ) : (
           <Text miw="6rem" fw="bold" ff="monospace" ta="right">
             {challenge?.score ?? 0} pts
           </Text>
         )}
       </Group>
-      <Divider size="md" color={isKoth ? 'violet' : isAd ? 'red' : cateData?.color} />
+      <Divider size="md" color={cateData?.color} />
     </Stack>
   )
 
@@ -483,7 +496,7 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
           )}
 
           {gameId && challenge.id && !testInstance && !readOnlyArchive && modalProps.opened && (
-            <Group p="xs" justify="flex-end">
+            <Group p={isAd ? 0 : 'xs'} justify="flex-end">
               <ReportProblem
                 key={`${gameId}:${challenge.id}`}
                 challenge={{ gameId, challengeId: challenge.id, title: challenge.title ?? '', onOpenChange: setReportOpen }}
@@ -619,7 +632,7 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
   const attachment = withAttachment && (
     <Stack className={classes.attachment} gap={6} data-guide="challenge-attachment">
       <Group gap="sm" justify="space-between" align="flex-start" wrap="wrap">
-        <Stack gap={1} style={{ flex: '1 1 14rem', minWidth: 0 }}>
+        <Stack gap={1} className={classes.attachmentName}>
           <Text fw={700} size="sm">
             {t('challenge.button.download.attachment')}
           </Text>
@@ -893,8 +906,7 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
 
   const footer =
     loading || loadError ? null : isAd && gameId && !isPracticeContainer && !readOnlyArchive ? (
-      <Stack gap="xs" className={classes.footer}>
-        <Divider />
+      <Stack gap="sm" className={`${classes.footer} ${classes.competitionFooter}`}>
         {/* A&D/KotH challenges can ship a downloadable attachment (e.g. the
           service source to attack + patch) just like jeopardy challenges. */}
         {withAttachment && attachment}
@@ -1033,60 +1045,68 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
     presentation = modalProps.opened ? (
       <section
         className={classes.inlinePanel}
+        data-continuous={isAd || undefined}
         aria-labelledby="competition-challenge-title"
         data-challenge-detail
         data-motion="surface"
         inert={childDialogOpen}
       >
-        <header className={classes.inlineHeader}>
-          <div className={classes.orbitArt} aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </div>
-          <Group justify="space-between" wrap="nowrap" pos="relative">
-            <Group gap="xs" wrap="nowrap">
-              {cateData && <Icon path={cateData.icon} size={1.1} aria-hidden="true" />}
-              <Text size="sm">
-                {cateData?.name} · {isKoth ? 'KoTH' : isAd ? 'A&D' : 'Jeopardy'}
-              </Text>
-            </Group>
+        {isAd ? (
+          <header className={classes.competitionHeader}>
+            <h2 ref={panelHeadingRef} tabIndex={-1} id="competition-challenge-title" className={classes.inlineTitle}>
+              {competitionTitle}
+            </h2>
             <ActionIcon onClick={handleClose} ref={closeButtonRef} aria-label={t('common.button.close', 'Close')}>
-              <Icon path={mdiClose} size={1} />
+              <Icon path={mdiClose} size={1} aria-hidden="true" />
             </ActionIcon>
-          </Group>
-          <Title
-            ref={panelHeadingRef}
-            tabIndex={-1}
-            id="competition-challenge-title"
-            order={2}
-            className={classes.inlineTitle}
-          >
-            {challenge?.title ?? ''}
-          </Title>
-          <Group gap="lg" mt="sm" pos="relative">
-            <Text fw={650}>
-              {readOnlyArchive
-                ? t('challenge.content.archived', 'ARCHIVED')
-                : isAd
-                  ? t('common.workspace.live_scoring', 'Live scoring')
+          </header>
+        ) : (
+          <header className={classes.inlineHeader}>
+            <div className={classes.orbitArt} aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </div>
+            <Group justify="space-between" wrap="nowrap" pos="relative">
+              <Group gap="xs" wrap="nowrap">
+                {cateData && <Icon path={cateData.icon} size={1.1} aria-hidden="true" />}
+                <Text size="sm">
+                  {cateData?.name} · Jeopardy
+                </Text>
+              </Group>
+              <ActionIcon onClick={handleClose} ref={closeButtonRef} aria-label={t('common.button.close', 'Close')}>
+                <Icon path={mdiClose} size={1} />
+              </ActionIcon>
+            </Group>
+            <Title
+              ref={panelHeadingRef}
+              tabIndex={-1}
+              id="competition-challenge-title"
+              order={2}
+              className={classes.inlineTitle}
+            >
+              {challenge?.title ?? ''}
+            </Title>
+            <Group gap="lg" mt="sm" pos="relative">
+              <Text fw={650}>
+                {readOnlyArchive
+                  ? t('challenge.content.archived', 'ARCHIVED')
                   : t('game.arena.point_count', '{{count}} points', { count: challenge?.score ?? 0 })}
-            </Text>
-            {!isAd && typeof solverTotal === 'number' && (
-              <Text size="sm" c="dimmed">
-                {t('game.arena.solve_count', '{{count}} solves', { count: solverTotal })}
               </Text>
-            )}
-          </Group>
-          {!isAd && (
+              {typeof solverTotal === 'number' && (
+                <Text size="sm" c="dimmed">
+                  {t('game.arena.solve_count', '{{count}} solves', { count: solverTotal })}
+                </Text>
+              )}
+            </Group>
             <Group gap={5} mt="xs" pos="relative">
               <Icon path={solved ? mdiCheck : mdiCircleOutline} size={0.8} aria-hidden="true" />
               <Text size="sm">
                 {solved ? t('common.workspace.solved', 'Solved') : t('game.arena.unsolved', 'Unsolved')}
               </Text>
             </Group>
-          )}
-        </header>
+          </header>
+        )}
         <div className={classes.inlineBody}>{content}</div>
         {footer}
       </section>

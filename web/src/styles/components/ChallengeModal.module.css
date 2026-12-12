@@ -1,6 +1,7 @@
 .title {
   margin: 0;
   width: 100%;
+  min-width: 0;
 }
 
 .header {
@@ -129,8 +130,15 @@
   padding: 0.8rem;
   background: var(--app-shell-surface);
 }
-.inlinePanel .attachment > :global(.mantine-Group-root) > :global(.mantine-Stack-root) {
-  flex-basis: 9rem !important;
+.attachmentName {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.inlinePanel .attachmentName {
+  flex-basis: 9rem;
+}
+.competitionFooter .attachmentName {
+  flex-basis: 7.5rem;
 }
 .inlineSubmit {
   flex-direction: column;
@@ -141,4 +149,84 @@
 }
 .inlineSubmit > button {
   min-height: 44px;
+}
+
+/* The same compact heading works in the side panel, drawer and phone dialog. */
+.inlinePanel[data-continuous] {
+  border-top-color: var(--app-accent-border);
+}
+.competitionHeader {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--mantine-spacing-xs);
+  padding: var(--mantine-spacing-md);
+  background: var(--app-subtle-surface);
+  border-bottom: 1px solid var(--app-border);
+}
+.competitionHeader .inlineTitle {
+  margin: 0;
+  font-family: var(--mantine-font-family-headings);
+}
+/* A deep link focuses the heading for reading. Mark the edge of the panel
+   without framing the whole title as an interactive control. */
+@media (forced-colors: none) {
+  .competitionHeader .inlineTitle:focus-visible {
+    outline: none;
+  }
+  .competitionHeader:has(.inlineTitle:focus-visible) {
+    box-shadow: inset 3px 0 var(--app-focus-ring);
+  }
+}
+.competitionTitle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.375rem;
+  overflow-wrap: anywhere;
+  color: var(--app-text-primary);
+  font-size: clamp(1.125rem, 3vw, 1.5rem);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+.competitionMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  color: var(--app-text-secondary);
+  font: 550 0.8125rem / 1.45 var(--mantine-font-family);
+  letter-spacing: normal;
+}
+.scoringLabel {
+  padding: 0.125rem 0.5rem;
+  background: var(--app-accent-surface);
+  border-radius: var(--mantine-radius-sm);
+  color: var(--app-accent-surface-text);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 650;
+}
+.inlinePanel[data-continuous] .inlineBody {
+  padding: var(--mantine-spacing-md) var(--mantine-spacing-md) 0;
+}
+/* Live controls include whole forms and histories. Let them scroll with the description. */
+.footer.competitionFooter {
+  position: static;
+  z-index: auto;
+  min-width: 0;
+  background: transparent;
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-md) var(--mantine-spacing-md);
+}
+:global(.mantine-Drawer-body) .competitionFooter {
+  padding-inline: 0;
+}
+.competitionFooter .attachment {
+  padding: var(--mantine-spacing-sm);
+  border-color: var(--app-surface-border);
+  border-radius: var(--mantine-radius-md);
+  background: var(--app-subtle-surface);
+}
+.competitionFooter .attachment :global(.mantine-Text-root) {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }

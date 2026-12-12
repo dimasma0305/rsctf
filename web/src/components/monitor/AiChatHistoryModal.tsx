@@ -1,4 +1,4 @@
-import { Badge, Code, Group, Modal, Paper, Stack, Text, useComputedColorScheme } from '@mantine/core'
+import { Badge, Code, Group, Modal, Stack, Text } from '@mantine/core'
 import { mdiMinus, mdiPlus } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
@@ -6,11 +6,13 @@ import type { TFunction } from 'i18next'
 import { FC } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingState } from '@Components/ui/LoadingState'
-import { StatusAlert } from '@Components/ui/StatusAlert'
+import { RetryButton } from '@Components/ui/RetryButton'
+import { STATUS_TONES, StatusAlert } from '@Components/ui/StatusAlert'
 import { aiChatDelay } from '@Utils/AiChatLinks'
 import { useLanguage } from '@Utils/I18n'
 import { tryGetErrorMsg } from '@Utils/Shared'
 import api, { type AiChatLinkEvent, type AiChatLinkRecord } from '@Api'
+import classes from './MonitorRecords.module.css'
 
 /** "4 min after solve": whole units, count-neutral abbreviations. */
 export const aiChatDelayLabel = (t: TFunction, seconds: number) => {
@@ -37,16 +39,11 @@ export interface AiChatHistoryModalProps {
 export const AiChatHistoryModal: FC<AiChatHistoryModalProps> = ({ gameId, record, onClose }) => {
   const { t } = useTranslation()
   const { locale } = useLanguage()
-  const dark = useComputedColorScheme('dark') === 'dark'
-  // Orange stays below 4.5:1 on white at badge sizes; red.9 reaches 5.5:1.
-  const removedColor = dark ? 'orange' : 'red.9'
-  const addedColor = dark ? 'teal' : 'teal.9'
-
-  const { data, error, isLoading } = api.game.useGameGetAiChatLinkEvents(
+  const { data, error, isLoading, mutate } = api.game.useGameGetAiChatLinkEvents(
     gameId,
     record?.participationId ?? 0,
     record?.challengeId ?? 0,
-    { refreshInterval: 0, revalidateOnFocus: false, shouldRetryOnError: false },
+    { refreshInterval: 0, revalidateOnFocus: false, shouldRetryOnError: false, keepPreviousData: false },
     record !== null && gameId > 0
   )
 
@@ -62,54 +59,42 @@ export const AiChatHistoryModal: FC<AiChatHistoryModalProps> = ({ gameId, record
   )
 
   const linkChange = (url: string, kind: 'added' | 'removed') => (
-    <Group key={`${kind}:${url}`} component="li" gap={6} wrap="nowrap" align="flex-start">
+    <li key={`${kind}:${url}`} className={classes.change}>
       <Badge
         size="sm"
-        variant="outline"
-        color={kind === 'added' ? addedColor : removedColor}
+        variant="light"
+        color={kind === 'added' ? STATUS_TONES.success.color : STATUS_TONES.warning.color}
         tt="none"
-        style={{ flexShrink: 0 }}
         leftSection={<Icon path={kind === 'added' ? mdiPlus : mdiMinus} size={0.55} aria-hidden="true" />}
       >
         {kind === 'added' ? t('game.ai_chat.history.added', 'Added') : t('game.ai_chat.history.removed', 'Removed')}
       </Badge>
-      <Text
-        size="xs"
-        ff="monospace"
-        td={kind === 'removed' ? 'line-through' : undefined}
-        style={{ overflowWrap: 'anywhere', minWidth: 0 }}
-      >
+      <Text size="xs" ff="monospace" td={kind === 'removed' ? 'line-through' : undefined} className={classes.literal}>
         {url}
       </Text>
-    </Group>
+    </li>
   )
 
   const eventItem = (event: AiChatLinkEvent) => {
     const declarationChanged = event.previousDeclaredNoAi !== event.declaredNoAi
     return (
-      <Paper key={event.id} component="li" withBorder p="xs" radius="sm" data-ai-chat-event={event.action}>
-        <Stack gap={6}>
-          <Group gap="xs" wrap="wrap">
-            <Badge size="sm" variant="light" color="gray" tt="none">
+      <li key={event.id} className={classes.event} data-ai-chat-event={event.action}>
+        <Stack gap="xs">
+          <Group gap="xs">
+            <Badge size="sm" variant="light" tt="none">
               {actionLabel(event.action)}
             </Badge>
-            <Text size="xs" c="dimmed">
-              {time(event.occurredAt)}
-            </Text>
-            {event.secondsSinceSolve !== null && (
-              <Text size="xs" c="dimmed">
-                {aiChatDelayLabel(t, event.secondsSinceSolve)}
-              </Text>
-            )}
-            <Text size="xs" c="dimmed">
+            <Text size="sm" fw={600}>
               {event.userName
                 ? t('game.ai_chat.history.by', 'by {{user}}', { user: event.userName })
                 : t('game.ai_chat.history.unknown_user', 'by an unknown user')}
             </Text>
-            <Text size="xs" c="dimmed">
-              {t('game.ai_chat.history.revision', 'revision {{revision}}', { revision: event.revision })}
-            </Text>
           </Group>
+          <div className={classes.metadata}>
+            {time(event.occurredAt)}
+            {event.secondsSinceSolve !== null && <span>{aiChatDelayLabel(t, event.secondsSinceSolve)}</span>}
+            <span>{t('game.ai_chat.history.revision', 'revision {{revision}}', { revision: event.revision })}</span>
+          </div>
           {declarationChanged && (
             <Text size="sm" fw={600}>
               {event.declaredNoAi
@@ -118,10 +103,10 @@ export const AiChatHistoryModal: FC<AiChatHistoryModalProps> = ({ gameId, record
             </Text>
           )}
           {(event.added.length > 0 || event.removed.length > 0) && (
-            <Stack gap={4} component="ul" m={0} p={0} style={{ listStyle: 'none' }}>
+            <ul className={classes.changes}>
               {event.added.map((url) => linkChange(url, 'added'))}
               {event.removed.map((url) => linkChange(url, 'removed'))}
-            </Stack>
+            </ul>
           )}
           {event.networkHint && (
             <Text size="xs" c="dimmed">
@@ -129,7 +114,7 @@ export const AiChatHistoryModal: FC<AiChatHistoryModalProps> = ({ gameId, record
             </Text>
           )}
         </Stack>
-      </Paper>
+      </li>
     )
   }
 
@@ -144,22 +129,23 @@ export const AiChatHistoryModal: FC<AiChatHistoryModalProps> = ({ gameId, record
     >
       {record && (
         <Stack gap="sm">
-          <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
-            {record.teamName} · {record.challengeTitle}
+          <div className={classes.context}>
+            <Text size="sm" fw={650}>
+              {record.teamName} · {record.challengeTitle}
+            </Text>
             {record.solvedAt !== null && (
-              <Text span size="xs" c="dimmed">
-                {' · '}
+              <Text size="xs" c="var(--app-text-muted)">
                 {t('game.ai_chat.solved_at', 'Solved {{time}}', {
                   time: dayjs(record.solvedAt).locale(locale).format('SL LTS'),
                 })}
               </Text>
             )}
-          </Text>
+          </div>
           {isLoading && (
             <LoadingState variant="inline" showLabel label={t('game.ai_chat.history.loading', 'Loading history…')} />
           )}
           {error && (
-            <StatusAlert tone="error" p="xs">
+            <StatusAlert tone="error" p="xs" action={<RetryButton onRetry={() => mutate()} />}>
               <Text size="sm">{tryGetErrorMsg(error, t)}</Text>
             </StatusAlert>
           )}
@@ -169,16 +155,12 @@ export const AiChatHistoryModal: FC<AiChatHistoryModalProps> = ({ gameId, record
             </Text>
           )}
           {data && data.items.length > 0 && (
-            <Stack
-              gap="xs"
-              component="ol"
-              m={0}
-              p={0}
-              style={{ listStyle: 'none' }}
+            <ol
+              className={classes.history}
               aria-label={t('game.ai_chat.history.list_label', 'Disclosure changes, oldest first')}
             >
               {data.items.map(eventItem)}
-            </Stack>
+            </ol>
           )}
           {data?.truncated && (
             <Text size="xs" c="dimmed">

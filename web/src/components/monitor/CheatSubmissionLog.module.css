@@ -1,0 +1,158 @@
+.root {
+  container: submission-log / inline-size;
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(40%) auto;
+  align-items: end;
+  gap: var(--mantine-spacing-md);
+}
+
+.toolbar > *,
+.teamName,
+.incident > * {
+  min-width: 0;
+}
+
+.root :global(.mantine-Button-root) {
+  max-width: 100%;
+  min-height: var(--app-control-height);
+  height: auto;
+  padding-block: 0.5rem;
+}
+
+.root :global(.mantine-Button-label) {
+  white-space: normal;
+  line-height: 1.35;
+}
+
+.count,
+.time {
+  font-variant-numeric: tabular-nums;
+}
+
+.time {
+  color: var(--app-text-muted);
+  font-size: var(--mantine-font-size-xs);
+}
+
+.teamHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.teamControl {
+  flex: 1 1 22rem;
+}
+
+.teamActions {
+  flex-shrink: 0;
+}
+
+.identity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.25rem var(--mantine-spacing-sm);
+}
+
+.incident {
+  display: grid;
+  grid-template-columns: minmax(9rem, 1fr) 1fr 1fr 1.5fr;
+  gap: var(--mantine-spacing-sm);
+  align-items: center;
+  border-top: 1px solid var(--app-border-subtle);
+  padding-block: var(--mantine-spacing-sm);
+}
+
+.when {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+
+.root :global(.mantine-Badge-root) {
+  height: auto;
+  min-height: var(--badge-height);
+  max-width: 100%;
+}
+
+.root :global(.mantine-Badge-label) {
+  padding-block: 0.125rem;
+  white-space: normal;
+  line-height: 1.35;
+}
+
+.answer :global(.mantine-Input-input) {
+  color: var(--app-text-secondary);
+  background: transparent;
+}
+
+.table td {
+  max-width: 18rem;
+  overflow-wrap: anywhere;
+}
+
+.direction {
+  display: flex;
+  color: var(--app-text-muted);
+}
+
+@container submission-log (max-width: 46rem) {
+  .toolbar,
+  .incident {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--mantine-spacing-xs);
+  }
+
+  .toolbar > :first-child,
+  .when,
+  .incident .answer {
+    grid-column: 1 / -1;
+  }
+
+  .toolbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .when {
+    flex-flow: row wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+@container submission-log (max-width: 30rem) {
+  .teamControl {
+    flex-basis: 100%;
+  }
+
+  .teamActions {
+    width: 100%;
+    flex-shrink: 1;
+    padding-block-end: var(--mantine-spacing-xs);
+  }
+
+  .identity {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .identity > :global(.mantine-Badge-root) {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+
+@container submission-log (max-width: 21rem) {
+  .toolbar,
+  .incident {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

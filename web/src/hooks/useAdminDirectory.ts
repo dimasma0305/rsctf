@@ -24,7 +24,9 @@ export function useAdminDirectory<T>({ name, pageSize, list, search }: Directory
         : await list({ count: pageSize, skip: (pageNumber - 1) * pageSize })
       return requireApiCollection<T>(response.data, { label: name })
     },
-    { ...OnceSWRConfig, keepPreviousData: false }
+    // A quick return to page one must revalidate even if its last request
+    // completed while a different search was on screen.
+    { ...OnceSWRConfig, keepPreviousData: false, dedupingInterval: 0 }
   )
   const [rosterTotal, setRosterTotal] = useState(0)
   const total = data?.total ?? (term ? 0 : rosterTotal)

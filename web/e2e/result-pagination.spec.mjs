@@ -37,13 +37,15 @@ test('news pagination supports numbered pages and compact keyboard jumps', async
   await expect(previous).toBeDisabled()
   await nav.scrollIntoViewIfNeeded()
   await page.addScriptTag({ path: axePath })
-  const violations = await nav.evaluate(async el =>
-    (await window.axe.run(el, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa'] })).violations.map(v => v.id)
-  )
+  const violations = await nav.evaluate(async el => {
+    const wcag = await window.axe.run(el, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa'] })
+    const names = await window.axe.run(el, { runOnly: ['label-content-name-mismatch'] })
+    return [...wcag.violations, ...names.violations].map(v => v.id)
+  })
   expect(violations).toEqual([])
 
   if (page.viewportSize().width === 320) {
-    const jump = nav.getByRole('button', { name: /Page 1 of 30/ })
+    const jump = nav.getByRole('button', { name: '1 / 30, Go to page', exact: true })
     const input = page.locator('input').and(page.getByLabel('Go to page', { exact: true }))
     await expect(jump).toContainText(/1\s*\/\s*30/)
     await expect(nav.getByRole('button', { name: 'Page 2', exact: true })).toBeHidden()
@@ -74,7 +76,7 @@ test('news pagination supports numbered pages and compact keyboard jumps', async
     await input.fill('27')
     await input.press('Enter')
     await expect(firstPost).toHaveText('Update 261')
-    const current = nav.getByRole('button', { name: /Page 27 of 30/ })
+    const current = nav.getByRole('button', { name: '27 / 30, Go to page', exact: true })
     await expect(current).toBeVisible()
     await current.press('Enter')
     await input.fill('1')

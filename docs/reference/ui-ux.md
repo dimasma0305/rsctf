@@ -126,6 +126,10 @@ target without overlapping neighboring controls.
 - Keep wide tables inside a named, keyboard-focusable scroll region. Use
   **TableViewport** and show scrollbars when content overflows. Keep the
   header and focus ring visible without covering cell actions.
+- Use rounded scrollbar thumbs with a muted tint from the active accent.
+  Keep the track clear at rest. Emphasize the thumb on hover, keyboard
+  focus and drag without changing the scroll region's size. Use system
+  colors in high contrast mode.
 - In narrow review queues, show the record title, status and actions together.
   Reuse the same action labels and permissions as the desktop table.
 - Use **Metric** for values with short labels. Pair solve progress with the
@@ -135,6 +139,50 @@ target without overlapping neighboring controls.
   **Clear search** for an applied query and return focus to the field.
   If a page fails to load, keep navigation and retry available. Actions must
   refer only to records from the requested page.
+
+### Event monitoring
+
+- Keep **Events**, **Submissions** and **Cheat Detection** easy to find.
+  Use the same search, reset and page controls for both live feeds. Spell
+  out submission results so an organizer can identify the relevant filter.
+- Keep report freshness and any evaluation failures visible. Group detector
+  coverage in a disclosure. Show evidence categories with matching counts
+  in tabs on wide screens and one menu when space is limited.
+- In team review, show the team, latest matching signal and time, risk band,
+  score and participation status together. Keep the review action separate
+  from participation changes. Show the team name before confirming a change.
+- Treat signals as prompts for review. Keep context separate from scored
+  evidence and let reviewers inspect source records before taking action.
+  Use the selected participation to find flag incidents on either side of
+  a submission. Show how many records are loaded and keep older pages reachable.
+- Keep review searches and team selections in the current event workspace.
+  Leave participant details out of links. On phones, put extra filters behind
+  **Filters** and keep active selections visible when the controls are closed.
+- Offer **Review** from network and solve records only when the team ID
+  matches one entry in the current report. Keep the list filters intact
+  when the reviewer returns. Never infer a match from a display name.
+- In team review, let organizers switch between all, scored and unscored
+  events. Keep **Related findings** separate and preserve an unfinished
+  review while switching tabs. Let long evidence values expand in place.
+- Keep record labels, timestamps and actions readable at phone widths.
+  On a failed read, keep available rows visible and offer **Retry** beside
+  the failure. Show bulk file actions only for a populated selection.
+
+### A&D and KoTH challenges
+
+- Keep the category and mode visible when a challenge opens. Mark the
+  selected card and give live controls room beside the challenge list.
+  On small screens, let the description and controls scroll together.
+- Show the latest service or hill check beside its scoring multiplier.
+  Show the confirmed holder separately from a pending claim. Pair cycle
+  progress with the tick count and reset timing when available.
+- Mask flags and hill tokens by default. Let players copy a value without
+  revealing it and hide it again when the value changes.
+- Keep the challenge attachment distinct from the service starter ZIP.
+  Place edit restrictions next to the patch controls and keep historical
+  edits separate from current service actions.
+- In Live Arena, separate event metrics from spectator controls. Keep
+  search visible and show filters only when there are choices.
 
 ### Sliders and numeric inputs
 

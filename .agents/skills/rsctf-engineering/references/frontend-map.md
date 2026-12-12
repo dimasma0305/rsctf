@@ -68,6 +68,23 @@ route matching, follow Vite's configuration and React Router.
 
 ## Shared concerns
 
+The event [monitor toolbar](../../../../web/src/components/monitor/MonitorFeedToolbar.tsx)
+is shared by Events and Submissions. [CheatCheck](../../../../web/src/pages/games/%5Bid%5D/monitor/CheatCheck.tsx)
+owns the event's in-memory review filters and the handoff from
+[team review](../../../../web/src/components/monitor/CheatInfo.tsx) to the
+[flag incident log](../../../../web/src/components/monitor/CheatSubmissionLog.tsx).
+[reviewQueue.ts](../../../../web/src/components/monitor/reviewQueue.ts) filters the
+report and counts matching teams per band. Scoring, source records and access
+remain with the [detection owners](cheat-detection-map.md).
+
+[Review sources](../../../../web/src/components/monitor/SuspicionEvidenceReview.tsx)
+and [related findings](../../../../web/src/components/monitor/FusedEvidencePanel.tsx)
+share [expandable evidence fields](../../../../web/src/components/monitor/EvidenceFields.tsx).
+[MonitorRecords](../../../../web/src/components/monitor/MonitorRecords.tsx)
+owns filters and pagination for AI chat links and solver uploads.
+[Traffic](../../../../web/src/pages/games/%5Bid%5D/monitor/Traffic.tsx)
+coordinates the challenge, team and file lists.
+
 [ErrorTelemetry](../../../../web/src/utils/ErrorTelemetry.ts) owns sanitized
 browser capture and ephemeral sessions. [ReportProblem](../../../../web/src/components/ReportProblem.tsx)
 owns automatic-report feedback and the standalone **Report challenge** form
@@ -116,11 +133,22 @@ sources and every-frame shell/control positions, and checks Back/Forward. Its
 input-inclusive diagnostic catches shifts excluded by normal CLS after a click;
 a deliberate browser shift proves the detector is active.
 The arena shares the event content width and cached event DTO with the scoreboard.
+[ChallengePanel](../../../../web/src/components/ChallengePanel.tsx) sizes the competition
+workspace and [ChallengeModal](../../../../web/src/components/ChallengeModal.tsx) selects
+the [A&D](../../../../web/src/components/AdChallengePanel.tsx) or
+[KoTH](../../../../web/src/components/KothChallengePanel.tsx) panel. Both use
+[CompetitionPanelHeader](../../../../web/src/components/competition/CompetitionPanelHeader.tsx)
+for check and scoring status and [CompetitionValue](../../../../web/src/components/competition/CompetitionValue.tsx)
+for copy and reveal controls. [arenaTheme.css](../../../../web/src/pages/games/%5Bid%5D/arenaTheme.css)
+styles Live Arena inside its shadow root.
 For cold loads and popup opening/closing across all discovered routes, run
 [full-layout-scan.mjs](../../../../tests/visual/full-layout-scan.mjs). Its report
 lists rendered popup families and contract-generated empty reads. Scrollbar
 compensation belongs in [App.css](../../../../web/src/styles/App.css): root gutter
 reservation must not be counted again by the modal scroll-lock library.
+[App.css](../../../../web/src/styles/App.css) also owns scrollbar colors and Mantine
+ScrollArea styling. The app and Live Arena shadow root both import
+[NativeScrollbars.css](../../../../web/src/styles/NativeScrollbars.css).
 Date-time picker viewport bounds belong to the shared defaults in
 [ThemeOverride.ts](../../../../web/src/utils/ThemeOverride.ts); the full layout scan
 checks that calendars stay inside the screen without shifting the mobile dock.

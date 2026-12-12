@@ -20,7 +20,7 @@ export interface SelectableItemProps extends UnstyledButtonProps, ElementProps<'
 export type PropsWithItem<T = unknown, I = object> = T & { item: I }
 export type SelectableItemComponent<I = object> = FC<PropsWithItem<SelectableItemProps, I>>
 
-interface ScrollSelectProps extends ScrollAreaProps {
+export interface ScrollSelectProps extends ScrollAreaProps {
   itemComponent: React.FC<any>
   itemComponentProps?: any
   emptyPlaceholder?: React.ReactNode

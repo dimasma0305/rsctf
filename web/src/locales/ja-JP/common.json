@@ -1,5 +1,7 @@
 {
   "workspace": {
+    "team_service": "チームごとに1つのサービス",
+    "shared_hill": "全チームで1つの拠点を共有",
     "clear_search": "検索をクリア",
     "no_matches": "一致する結果がありません",
     "no_users": "登録済みのユーザーはまだいません",
@@ -13,6 +15,8 @@
     "uploading": "アイコンをアップロードしています"
   },
   "button": {
+    "show_value": "値を表示",
+    "hide_value": "値を非表示",
     "dismiss_notification": "通知を閉じる",
     "copy_reference": "参照番号をコピー",
     "reference_copied": "参照番号をコピーしました",

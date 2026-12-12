@@ -1,57 +1,56 @@
-import {
-  ActionIcon,
-  Avatar,
-  Badge,
-  Group,
-  rem,
-  Stack,
-  Text,
-  Tooltip,
-  UnstyledButton,
-  useMantineTheme,
-} from '@mantine/core'
-import { mdiDeleteOutline, mdiFileDownloadOutline, mdiMagnify, mdiMenuRight } from '@mdi/js'
+import { ActionIcon, Avatar, Badge, Group, ThemeIcon, Tooltip, UnstyledButton } from '@mantine/core'
+import { mdiCheck, mdiChevronRight, mdiDeleteOutline, mdiFileDownloadOutline, mdiMagnify } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
-import { FC } from 'react'
+import { FC, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PropsWithItem, SelectableItem, SelectableItemComponent, SelectableItemProps } from '@Components/ScrollSelect'
 import { useChallengeCategoryLabelMap, HunamizeSize } from '@Utils/Shared'
 import { ChallengeCategory, ChallengeTrafficModel, ChallengeType, FileRecord, TeamTrafficModel } from '@Api'
-import selectClasses from '@Styles/ScrollSelect.module.css'
+import classes from '@Styles/TrafficItems.module.css'
 import { ActionIconWithConfirm } from './ActionIconWithConfirm'
-import { ScrollingText } from './ScrollingText'
 
-const itemHeight = rem(60)
+interface InventoryChoiceProps extends SelectableItemProps {
+  leading: ReactNode
+  name: string
+  children: ReactNode
+}
+
+const InventoryChoice: FC<InventoryChoiceProps> = ({ leading, name, active, children, ...props }) => (
+  <SelectableItem {...props} active={active} aria-pressed={Boolean(active)}>
+    {leading}
+    <span className={classes.copy}>
+      <bdi className={classes.name}>{name}</bdi>
+      <span className={classes.meta}>{children}</span>
+    </span>
+    <Icon path={active ? mdiCheck : mdiChevronRight} size={0.85} className={classes.indicator} aria-hidden="true" />
+  </SelectableItem>
+)
 
 export const ChallengeItem: SelectableItemComponent<ChallengeTrafficModel> = (itemProps) => {
   const { item, ...props } = itemProps
   const challengeCategoryLabelMap = useChallengeCategoryLabelMap()
   const data = challengeCategoryLabelMap.get(item.category as ChallengeCategory)!
-  const theme = useMantineTheme()
   const type = item.type === ChallengeType.DynamicContainer ? 'dyn' : 'sta'
   const { t } = useTranslation()
 
   return (
-    <SelectableItem h={itemHeight} pr={5} {...props}>
-      <Group justify="space-between" gap="sm" w="100%" wrap="nowrap" maw="100%">
-        <Group justify="left" gap="xs" wrap="nowrap" miw={0} flex={1}>
-          <Icon path={data.icon} color={theme.colors[data.color ?? theme.primaryColor][5]} size={1} />
-          <Stack gap={0} align="flex-start" miw={0} flex={1}>
-            <ScrollingText text={item.title ?? ''} w="100%" />
-            <Badge color={data.color} size="xs" variant="dot">
-              {type}
-            </Badge>
-          </Stack>
-        </Group>
-        <Group justify="right" gap={2} wrap="nowrap" miw="fit-content" flex="0 0 auto">
-          <Text c="dimmed" size="xs">
-            {item.count}&nbsp;{t('common.label.team')}
-          </Text>
-          <Icon path={mdiMenuRight} size={1} />
-        </Group>
-      </Group>
-    </SelectableItem>
+    <InventoryChoice
+      {...props}
+      name={item.title || t('common.label.challenge')}
+      leading={
+        <ThemeIcon color={data.color} variant="light" size={32} radius="md" aria-hidden="true">
+          <Icon path={data.icon} size={0.85} />
+        </ThemeIcon>
+      }
+    >
+      <Badge component="span" color={data.color} size="xs" variant="dot">
+        {type}
+      </Badge>
+      <span>
+        {item.count} {t('common.label.team')}
+      </span>
+    </InventoryChoice>
   )
 }
 
@@ -61,29 +60,20 @@ export const TeamItem: SelectableItemComponent<TeamTrafficModel> = (itemProps) =
   const { t } = useTranslation()
 
   return (
-    <SelectableItem h={itemHeight} pr={5} {...props}>
-      <Group justify="space-between" gap="sm" w="100%" wrap="nowrap" maw="100%">
-        <Group justify="left" gap="xs" wrap="nowrap" miw={0} flex={1}>
-          <Avatar imageProps={{ loading: 'lazy' }} alt={item.name ?? ''} src={item.avatar} radius="xl" size={30}>
-            {item.name?.slice(0, 1) ?? 'T'}
-          </Avatar>
-          <Stack gap={0} align="flex-start" miw={0} flex={1}>
-            <ScrollingText text={item.name ?? ''} w="100%" />
-            {item.division && (
-              <Badge size="xs" variant="outline">
-                {item.division}
-              </Badge>
-            )}
-          </Stack>
-        </Group>
-        <Group justify="right" gap={2} wrap="nowrap" miw="fit-content" flex="0 0 auto">
-          <Text c="dimmed" size="xs">
-            {item.count}&nbsp;{t('game.label.traffic')}
-          </Text>
-          <Icon path={mdiMenuRight} size={1} />
-        </Group>
-      </Group>
-    </SelectableItem>
+    <InventoryChoice
+      {...props}
+      name={item.name || t('common.label.team')}
+      leading={
+        <Avatar imageProps={{ loading: 'lazy' }} aria-hidden="true" src={item.avatar} radius="xl" size={32}>
+          {item.name?.slice(0, 1) ?? 'T'}
+        </Avatar>
+      }
+    >
+      {item.division && <span className={classes.division}>{item.division}</span>}
+      <span>
+        {item.count} {t('game.label.traffic')}
+      </span>
+    </InventoryChoice>
   )
 }
 
@@ -100,42 +90,24 @@ export const FileItem: FC<PropsWithItem<FileItemProps, FileRecord>> = (itemProps
   const { item, onDownload, onDelete, onInspect, disabled, t, locale } = itemProps
 
   return (
-    <Group
-      h={itemHeight}
-      pr={5}
-      gap={0}
-      wrap="nowrap"
-      w="100%"
-      className={selectClasses.item}
-      data-disabled={disabled || undefined}
-    >
+    <div className={classes.file} data-disabled={disabled || undefined}>
       <UnstyledButton
-        h="100%"
-        w="calc(100% - 5rem)"
+        type="button"
+        className={classes.download}
         disabled={disabled}
         aria-label={`${t('common.label.download')}: ${item.fileName ?? ''}`}
         onClick={() => onDownload(item)}
       >
-        <Group justify="space-between" gap={0} wrap="nowrap" w="100%">
-          <Group justify="left" gap="sm" wrap="nowrap">
-            <Icon path={mdiFileDownloadOutline} size={1.2} />
-
-            <Stack gap={0} align="flex-start">
-              <Text truncate fw={500}>
-                {item.fileName}
-              </Text>
-              <Badge size="sm" color="indigo">
-                {dayjs(item.updateTime).locale(locale).format('SL LTS')}
-              </Badge>
-            </Stack>
-          </Group>
-
-          <Text fw={500} size="sm">
-            {HunamizeSize(item.size ?? 0)}
-          </Text>
-        </Group>
+        <Icon path={mdiFileDownloadOutline} size={0.95} className={classes.fileIcon} aria-hidden="true" />
+        <span className={classes.copy}>
+          <bdi className={classes.name}>{item.fileName}</bdi>
+          <span className={classes.meta}>
+            <span>{dayjs(item.updateTime).locale(locale).format('SL LTS')}</span>
+            <span className={classes.size}>{HunamizeSize(item.size ?? 0)}</span>
+          </span>
+        </span>
       </UnstyledButton>
-      <Group justify="right" gap="xs" wrap="nowrap" w="5rem">
+      <Group gap={4} wrap="nowrap" className={classes.fileActions}>
         {onInspect && (
           <Tooltip label={t('game.label.flow.inspect_action')}>
             <ActionIcon
@@ -143,7 +115,7 @@ export const FileItem: FC<PropsWithItem<FileItemProps, FileRecord>> = (itemProps
               disabled={disabled}
               onClick={() => onInspect(item)}
             >
-              <Icon path={mdiMagnify} size={1} />
+              <Icon path={mdiMagnify} size={0.9} aria-hidden="true" />
             </ActionIcon>
           </Tooltip>
         )}
@@ -155,6 +127,6 @@ export const FileItem: FC<PropsWithItem<FileItemProps, FileRecord>> = (itemProps
           onClick={() => onDelete(item)}
         />
       </Group>
-    </Group>
+    </div>
   )
 }

@@ -1,8 +1,103 @@
+.feed {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.feed .results {
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+}
+
+.results .row > td {
+  white-space: normal;
+  vertical-align: top;
+}
+
+.result svg {
+  flex: none;
+}
+
+.results .time {
+  color: var(--app-text-muted);
+  font: var(--mantine-font-size-xs) / 1.6 var(--mantine-font-family-monospace);
+  font-variant-numeric: tabular-nums;
+}
+
 .answer {
   display: block;
-  min-width: 12rem;
-  max-width: clamp(12rem, 36vw, 48rem);
+  font: var(--mantine-font-size-xs) / 1.6 var(--mantine-font-family-monospace);
+  color: var(--app-text-secondary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
+}
+
+.compactLabel {
+  display: none;
+}
+
+/* Keep a single copy of every submission, including its selectable answer. */
+@container (max-width: 54rem) {
+  .feed .results,
+  .results tbody {
+    display: block;
+  }
+
+  .results .header {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+    align-items: start;
+    gap: 6px 8px;
+    padding: var(--mantine-spacing-sm);
+  }
+
+  .results tbody > .row[data-with-row-border]:not(:last-child) > td {
+    border-bottom: 0;
+  }
+
+  .results .row > td {
+    display: block;
+    padding: 0;
+  }
+
+  .results .row > .identity {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(4.5rem, 26%) minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .compactLabel {
+    display: block;
+    color: var(--app-text-muted);
+    font-size: var(--mantine-font-size-xs);
+    line-height: 1.6;
+  }
+
+  .results .row > .flag {
+    grid-column: 1 / -1;
+    margin-top: 2px;
+    padding: 8px;
+    border-radius: var(--mantine-radius-sm);
+    background: var(--app-subtle-surface);
+  }
+}
+
+@container (max-width: 24rem) {
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 4px;
+  }
+
+  .results .row > .time {
+    margin-bottom: 4px;
+  }
 }

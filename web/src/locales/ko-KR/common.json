@@ -1,5 +1,7 @@
 {
   "workspace": {
+    "team_service": "팀당 서비스 한 개",
+    "shared_hill": "모든 팀이 공유하는 거점",
     "clear_search": "검색어 지우기",
     "no_matches": "일치하는 결과가 없습니다",
     "no_users": "아직 등록된 사용자가 없습니다",
@@ -13,6 +15,8 @@
     "uploading": "프로필 사진 업로드 중"
   },
   "button": {
+    "show_value": "값 표시",
+    "hide_value": "값 숨기기",
     "dismiss_notification": "알림 닫기",
     "copy_reference": "참조 번호 복사",
     "reference_copied": "참조 번호를 복사했습니다",

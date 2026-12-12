@@ -1,5 +1,7 @@
 {
   "workspace": {
+    "team_service": "Mỗi đội một dịch vụ",
+    "shared_hill": "Một đồi chung cho tất cả các đội",
     "clear_search": "Xóa nội dung tìm kiếm",
     "no_matches": "Không tìm thấy kết quả phù hợp",
     "no_users": "Chưa có người dùng nào đăng ký",
@@ -13,6 +15,8 @@
     "uploading": "Đang tải ảnh đại diện"
   },
   "button": {
+    "show_value": "Hiện giá trị",
+    "hide_value": "Ẩn giá trị",
     "dismiss_notification": "Đóng thông báo",
     "copy_reference": "Sao chép mã tham chiếu",
     "reference_copied": "Đã sao chép mã tham chiếu",

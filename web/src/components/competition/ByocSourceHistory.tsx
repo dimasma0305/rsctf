@@ -1,4 +1,6 @@
 import { Button, Group, Stack, Text } from '@mantine/core'
+import { mdiHistory } from '@mdi/js'
+import { Icon } from '@mdi/react'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SWRConfig } from 'swr'
@@ -21,7 +23,13 @@ export function ByocSourceHistory(props: Props) {
     : t('game.byoc.source.history', 'Source history')
   return (
     <>
-      <Button size="xs" variant="subtle" onClick={() => setOpened(true)}>
+      <Button
+        size="xs"
+        variant="subtle"
+        leftSection={<Icon path={mdiHistory} size={0.75} aria-hidden="true" />}
+        aria-haspopup="dialog"
+        onClick={() => setOpened(true)}
+      >
         {title}
       </Button>
       {opened && (

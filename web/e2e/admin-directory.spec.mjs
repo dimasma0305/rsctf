@@ -68,6 +68,8 @@ for (const directory of ['users', 'teams']) {
     await next.press('Enter')
     const retry = page.getByRole('button', { name: 'Retry' })
     await expect(retry).toBeVisible()
+    // Dismiss the persistent notice from the simulated 503 before using the compact layout.
+    await page.getByRole('button', { name: 'Dismiss error report notice' }).click()
     failPageTwo = false
     await retry.click()
     await expect(visibleName('Second page')).toBeVisible()
@@ -80,6 +82,10 @@ for (const directory of ['users', 'teams']) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await search.fill('absent')
     await page.getByRole('search').getByRole('button', { name: label, exact: true }).click()
-    await expect(page.locator('main [role="status"]').filter({ hasText: /no data/i })).toBeVisible()
+    await expect(page.getByRole('main').getByRole('status').filter({ hasText: 'No matches found' })).toBeVisible()
+    await page.getByRole('main').getByText('Clear search', { exact: true }).click()
+    await expect(search).toBeFocused()
+    await expect(search).toHaveValue('')
+    await expect(visibleName('Initial page')).toBeVisible()
   })
 }

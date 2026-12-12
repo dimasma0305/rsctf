@@ -1,0 +1,46 @@
+@media (forced-colors: none) {
+  /* Non-auto standard properties override the WebKit thumb, including in Chromium. */
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--app-scroll-thumb) transparent;
+    }
+
+    :focus-visible {
+      scrollbar-color: var(--app-accent-text) transparent;
+    }
+  }
+
+  /* The inset is part of the draggable thumb. Keep the gutter stable on both axes. */
+  ::-webkit-scrollbar {
+    width: 0.625rem;
+    height: 0.625rem;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    min-height: 2rem;
+    min-width: 2rem;
+    border: 2px solid transparent;
+    border-radius: var(--mantine-radius-xl);
+    background: var(--app-scroll-thumb) padding-box;
+  }
+
+  ::-webkit-scrollbar-track:hover {
+    border-radius: var(--mantine-radius-xl);
+    background: var(--app-scroll-track-hover);
+  }
+
+  :focus-visible::-webkit-scrollbar-thumb,
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--app-accent-text);
+  }
+
+  ::-webkit-scrollbar-thumb:active {
+    background-color: var(--app-action-hover);
+  }
+}

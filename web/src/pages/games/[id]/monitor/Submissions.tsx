@@ -1,10 +1,8 @@
 import {
   ActionIcon,
-  Badge,
   Group,
-  Input,
   Paper,
-  SegmentedControl,
+  Select,
   Table,
   Text,
   Tooltip,
@@ -15,8 +13,6 @@ import {
 import { useDebouncedValue } from '@mantine/hooks'
 import { showNotification } from '@mantine/notifications'
 import {
-  mdiArrowLeftBold,
-  mdiArrowRightBold,
   mdiCheck,
   mdiClose,
   mdiCrosshairsQuestion,
@@ -24,7 +20,6 @@ import {
   mdiDownload,
   mdiExclamationThick,
   mdiFlag,
-  mdiReplay,
 } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import cx from 'clsx'
@@ -32,11 +27,14 @@ import dayjs from 'dayjs'
 import { FC, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
-import { ScrollingText } from '@Components/ScrollingText'
+import { Empty } from '@Components/Empty'
 import { WithGameMonitor } from '@Components/WithGameMonitor'
-import { SearchInput } from '@Components/ui/SearchInput'
+import { MonitorFeedToolbar } from '@Components/monitor/MonitorFeedToolbar'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { RetryButton } from '@Components/ui/RetryButton'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { TableViewport } from '@Components/ui/TableViewport'
-import { downloadBlob, handleAxiosError } from '@Utils/ApiHelper'
+import { downloadBlob } from '@Utils/ApiHelper'
 import { useLanguage } from '@Utils/I18n'
 import { LatestRequest } from '@Utils/LatestRequest'
 import {
@@ -64,13 +62,6 @@ const ITEM_COUNT_PER_PAGE = 50
 const BACKFILL_PAGE_SIZE = 100
 const MAX_BACKFILL_PAGES = 10
 const MAX_BUFFERED_SUBMISSIONS = 500
-
-const AnswerResultMap = new Map([
-  [AnswerResult.Accepted, 'AC'],
-  [AnswerResult.WrongAnswer, 'WA'],
-  [AnswerResult.CheatDetected, 'CD'],
-  [AnswerResult.NotFound, 'NF'],
-])
 
 const AnswerResultIconMap = (size: number) => {
   const theme = useMantineTheme()
@@ -110,6 +101,8 @@ const Submissions: FC = () => {
   const activeSubmissionFilterScope = useRef(submissionFilterScope)
   const latestSnapshotRequest = useRef(0)
   const [submissionSnapshot, setSubmissionSnapshot] = useState<ScopedMonitorSnapshot<MonitorSubmission>>()
+  const [failure, setFailure] = useState<{ scope: string; message: string }>()
+  const snapshotError = failure?.scope === snapshotScope ? failure.message : null
   const submissions = currentMonitorSnapshotRows(snapshotScope, submissionSnapshot)
   const submissionRequest = useRef(new LatestRequest())
   const recoveryRequest = useRef(new LatestRequest())
@@ -132,7 +125,7 @@ const Submissions: FC = () => {
   }, [feedScope, snapshotScope, submissionFilterScope])
 
   useEffect(() => {
-    viewport.current?.scrollTo({ top: 0, behavior: 'smooth' })
+    viewport.current?.scrollTo({ top: 0, behavior: 'auto' })
   }, [activePage, viewport])
 
   const loadSnapshot = useCallback(async () => {
@@ -155,20 +148,21 @@ const Submissions: FC = () => {
     ) {
       return
     }
+    setFailure(undefined)
     setSubmissionSnapshot({ scope: snapshotScope, rows: res.data })
     return res.data
   }, [activePage, type, debouncedSearch, numId, snapshotScope])
 
   const fetchSubmissions = useCallback(async () => {
+    const scope = activeSnapshotScope.current
+    const pending = loadSnapshot()
+    const requestId = latestSnapshotRequest.current
     try {
-      return await loadSnapshot()
-    } catch (err) {
-      showNotification({
-        color: 'red',
-        title: t('game.notification.fetch_failed.submission'),
-        message: await handleAxiosError(err),
-        icon: <Icon path={mdiClose} size={1} />,
-      })
+      return await pending
+    } catch {
+      if (monitorSnapshotIsCurrent(activeSnapshotScope.current, scope, latestSnapshotRequest.current, requestId)) {
+        setFailure({ scope, message: t('game.notification.fetch_failed.submission') })
+      }
     }
   }, [loadSnapshot, t])
 
@@ -320,28 +314,59 @@ const Submissions: FC = () => {
       ? mergeSubmissionBuffer(bufferedSubmissions, submissions ?? [], ITEM_COUNT_PER_PAGE)
       : (submissions ?? [])
 
+  const resultLabels: Record<AnswerResult, string> = {
+    [AnswerResult.Accepted]: t('game.event.answer.accepted'),
+    [AnswerResult.WrongAnswer]: t('game.event.answer.wrong'),
+    [AnswerResult.CheatDetected]: t('game.tab.monitor.cheat'),
+    [AnswerResult.NotFound]: t('game.event.answer.not_found'),
+    [AnswerResult.FlagSubmitted]: t('game.event.answer.submitted'),
+  }
+  const resultOptions = Object.values(AnswerResult)
+    .filter((value) => value !== AnswerResult.FlagSubmitted)
+    .map((value) => ({ value, label: resultLabels[value] }))
+  const resultLabel = t('game.label.submissions.result_filter', 'Result')
+  const downloadLabel = [t('common.label.download'), t('game.button.download.submissionsheet')].join(' ')
+  const teamLabel = t('common.label.team')
+  const userLabel = t('common.label.user')
+  const challengeLabel = t('common.label.challenge')
+  const flagLabel = t('common.label.flag')
+
   const rows = visibleSubmissions.map((item, i) => (
-    <Table.Tr key={item.id} className={cx({ [tableClasses.fade]: i === 0 && bufferedSubmissions.length > 0 })}>
-      <Table.Td>
-        <Icon {...iconMap.get(item.status)!} />
-        <VisuallyHidden>{item.status}</VisuallyHidden>
+    <Table.Tr
+      key={item.id}
+      role="row"
+      className={cx(classes.row, i === 0 && bufferedSubmissions.length > 0 && tableClasses.fade)}
+    >
+      <Table.Td role="cell">
+        <Group gap={6} wrap="nowrap" className={classes.result}>
+          <Icon {...iconMap.get(item.status)!} aria-hidden="true" />
+          <Text component="span" size="sm" fw={600}>
+            {resultLabels[item.status]}
+          </Text>
+        </Group>
       </Table.Td>
-      <Table.Td ff="monospace">
-        <Badge size="sm" color="indigo" fullWidth>
-          {dayjs(item.time).locale(locale).format('SL HH:mm:ss')}
-        </Badge>
+      <Table.Td role="cell" className={classes.time}>
+        {dayjs(item.time).locale(locale).format('SL HH:mm:ss')}
       </Table.Td>
-      <Table.Td>
-        <ScrollingText text={item.team ?? 'Team'} size="sm" fw="bold" maw={150} />
-      </Table.Td>
-      <Table.Td>
-        <ScrollingText text={item.user ?? 'User'} ff="monospace" size="sm" fw="bold" maw={150} />
-      </Table.Td>
-      <Table.Td>{item.challenge ?? 'Challenge'}</Table.Td>
-      <Table.Td w="36vw">
-        <Text component="code" size="sm" ff="monospace" className={classes.answer}>
-          {item.answer}
-        </Text>
+      {[
+        { label: teamLabel, value: item.team, weight: 600 },
+        { label: userLabel, value: item.user },
+        { label: challengeLabel, value: item.challenge },
+      ].map(({ label, value, weight }) => (
+        <Table.Td key={label} role="cell" className={classes.identity}>
+          <span className={classes.compactLabel} aria-hidden="true">
+            {label}
+          </span>
+          <Text component="bdi" size="sm" fw={weight}>
+            {value ?? '—'}
+          </Text>
+        </Table.Td>
+      ))}
+      <Table.Td role="cell" className={classes.flag}>
+        <span className={classes.compactLabel} aria-hidden="true">
+          {flagLabel}
+        </span>
+        <code className={classes.answer}>{item.answer}</code>
       </Table.Td>
     </Table.Tr>
   ))
@@ -356,111 +381,80 @@ const Submissions: FC = () => {
     )
 
   return (
-    <WithGameMonitor isLoading={!submissions}>
-      <Group justify="space-between" w="100%" mb="sm" align="flex-end">
-        <Input.Wrapper label={t('game.label.submissions.result_filter', 'Result')}>
-          <SegmentedControl
-            aria-label={t('game.label.submissions.result_filter', 'Result')}
-            value={type}
-            onChange={(value) => {
-              setType(value as AnswerResult | 'All')
-              setPage(1)
-            }}
-            data={[
-              {
-                label: 'All',
-                value: 'All',
-              },
-              ...Object.entries(AnswerResult)
-                .map((role) => ({
-                  value: role[1],
-                  label: AnswerResultMap.get(role[1]),
-                }))
-                .filter((role) => role.value !== AnswerResult.FlagSubmitted),
-            ]}
-          />
-        </Input.Wrapper>
-        <SearchInput
-          visibleLabel
-          label={t('game.label.submissions.search', 'Search submissions')}
-          placeholder={t('game.label.submissions.search_placeholder', 'Search submissions...')}
-          value={search}
-          onChange={(value) => {
-            setSearch(value)
-            setPage(1)
-          }}
-          style={{ width: 250 }}
-        />
-        <Group justify="right">
-          <Tooltip label={t('game.button.download.submissionsheet')} position="left">
-            <ActionIcon
-              aria-label={t('game.button.download.submissionsheet', 'Download submissions')}
-              disabled={disabled}
-              onClick={onDownloadSubmissionSheet}
-            >
-              <Icon path={mdiDownload} size={1} />
+    <WithGameMonitor>
+      <MonitorFeedToolbar
+        searchLabel={t('game.label.submissions.search', 'Search submissions')}
+        search={search}
+        onSearchChange={setSearch}
+        filterActive={type !== 'All'}
+        onResetFilter={() => setType('All')}
+        page={activePage}
+        hasNext={!!submissions && submissions.length >= ITEM_COUNT_PER_PAGE}
+        onPageChange={setPage}
+        action={
+          <Tooltip label={downloadLabel}>
+            <ActionIcon aria-label={downloadLabel} loading={disabled} onClick={onDownloadSubmissionSheet}>
+              <Icon path={mdiDownload} size={0.9} aria-hidden="true" />
             </ActionIcon>
           </Tooltip>
-          <ActionIcon
-            aria-label={t('common.pagination.first', 'First page')}
-            disabled={activePage <= 1}
-            onClick={() => setPage(1)}
+        }
+      >
+        <Select
+          label={resultLabel}
+          allowDeselect={false}
+          value={type}
+          data={[{ value: 'All', label: t('game.label.notice_type.all') }, ...resultOptions]}
+          onChange={(value) => {
+            setType(resultOptions.find((option) => option.value === value)?.value ?? 'All')
+            setPage(1)
+          }}
+        />
+      </MonitorFeedToolbar>
+      {snapshotError && (
+        <StatusAlert tone="error" action={<RetryButton onRetry={fetchSubmissions} />}>
+          {snapshotError}
+        </StatusAlert>
+      )}
+      {snapshotError && visibleSubmissions.length === 0 ? null : !submissions && visibleSubmissions.length === 0 ? (
+        <Paper withBorder>
+          <LoadingState showLabel height="12rem" />
+        </Paper>
+      ) : visibleSubmissions.length === 0 ? (
+        <Empty
+          bordered
+          mdiPath={mdiFlag}
+          title={t('game.label.submissions.empty', 'No submissions on this page')}
+          description={type !== 'All' || debouncedSearch ? t('common.workspace.challenge_filter_hint') : undefined}
+        />
+      ) : (
+        <Paper withBorder className={classes.feed}>
+          <TableViewport
+            viewportRef={viewport}
+            h="clamp(14rem, 68dvh, 52rem)"
+            label={t('game.label.submissions.table_caption', 'Game submissions')}
           >
-            <Icon path={mdiReplay} size={1} />
-          </ActionIcon>
-          <ActionIcon
-            aria-label={t('common.pagination.previous', 'Previous page')}
-            disabled={activePage <= 1}
-            onClick={() => setPage(activePage - 1)}
-          >
-            <Icon path={mdiArrowLeftBold} size={1} />
-          </ActionIcon>
-          <ActionIcon
-            aria-label={t('common.pagination.next', 'Next page')}
-            disabled={submissions && submissions.length < ITEM_COUNT_PER_PAGE}
-            onClick={() => setPage(activePage + 1)}
-          >
-            <Icon path={mdiArrowRightBold} size={1} />
-          </ActionIcon>
-        </Group>
-      </Group>
-      <Paper withBorder p="md">
-        <TableViewport
-          viewportRef={viewport}
-          h="max(12rem, calc(100dvh - 200px))"
-          label={t('game.label.submissions.table_caption', 'Game submissions')}
-        >
-          <Table className={tableClasses.table}>
-            <Table.Caption>
-              <VisuallyHidden>{t('game.label.submissions.table_caption', 'Game submissions')}</VisuallyHidden>
-            </Table.Caption>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th scope="col" w="0.6rem">
-                  <Group align="center">
-                    <Icon path={mdiFlag} size={0.8} />
-                    <VisuallyHidden>{t('common.label.status')}</VisuallyHidden>
-                  </Group>
-                </Table.Th>
-                <Table.Th scope="col" w="7rem">
-                  {t('common.label.time')}
-                </Table.Th>
-                <Table.Th scope="col" miw="4.5rem">
-                  {t('common.label.team')}
-                </Table.Th>
-                <Table.Th scope="col" miw="4.5rem">
-                  {t('common.label.user')}
-                </Table.Th>
-                <Table.Th scope="col" miw="3rem">
-                  {t('common.label.challenge')}
-                </Table.Th>
-                <Table.Th scope="col">{t('common.label.flag')}</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>{rows}</Table.Tbody>
-          </Table>
-        </TableViewport>
-      </Paper>
+            {/* Explicit roles retain table navigation when compact rows use CSS grid. */}
+            <Table role="table" className={cx(tableClasses.table, classes.results)} verticalSpacing="sm">
+              <Table.Caption>
+                <VisuallyHidden>{t('game.label.submissions.table_caption', 'Game submissions')}</VisuallyHidden>
+              </Table.Caption>
+              <Table.Thead className={classes.header}>
+                <Table.Tr>
+                  <Table.Th scope="col">{resultLabel}</Table.Th>
+                  <Table.Th scope="col">{t('common.label.time')}</Table.Th>
+                  <Table.Th scope="col">{teamLabel}</Table.Th>
+                  <Table.Th scope="col">{userLabel}</Table.Th>
+                  <Table.Th scope="col">{challengeLabel}</Table.Th>
+                  <Table.Th scope="col" w="26%">
+                    {flagLabel}
+                  </Table.Th>
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody role="rowgroup">{rows}</Table.Tbody>
+            </Table>
+          </TableViewport>
+        </Paper>
+      )}
     </WithGameMonitor>
   )
 }

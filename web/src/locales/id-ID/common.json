@@ -4,6 +4,8 @@
     "solves": "penyelesaian"
   },
   "workspace": {
+    "team_service": "Satu layanan per tim",
+    "shared_hill": "Satu bukit untuk semua tim",
     "player": "Area pemain",
     "admin": "Administrasi",
     "dashboard": "Dasbor",
@@ -73,6 +75,8 @@
     "uploading": "Mengunggah avatar"
   },
   "button": {
+    "show_value": "Tampilkan nilai",
+    "hide_value": "Sembunyikan nilai",
     "dismiss_notification": "Tutup notifikasi",
     "copy_reference": "Salin nomor referensi",
     "reference_copied": "Nomor referensi disalin",

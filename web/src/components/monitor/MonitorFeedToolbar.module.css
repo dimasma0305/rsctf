@@ -1,0 +1,75 @@
+.toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
+  align-items: end;
+  gap: var(--mantine-spacing-sm);
+  min-width: 0;
+}
+
+.actions,
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--app-control-height);
+}
+
+.actions {
+  flex-wrap: wrap;
+}
+
+.actions :global(.mantine-Button-root) {
+  height: auto;
+  min-height: var(--app-control-height);
+  max-width: 100%;
+  padding-block: 6px;
+}
+
+.actions :global(.mantine-Button-label) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+.pager {
+  justify-self: end;
+  min-width: 0;
+  max-width: 100%;
+  padding-inline: 4px;
+  border: 1px solid var(--app-border-subtle);
+  border-radius: var(--mantine-radius-md);
+  background: var(--app-subtle-surface);
+}
+
+.page {
+  min-width: 0;
+  padding-inline: 8px;
+  color: var(--app-text-primary);
+  font-family: var(--mantine-font-family-monospace);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 56rem) {
+  .toolbar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 32rem) {
+  .toolbar {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .actions,
+  .pager {
+    justify-self: stretch;
+    justify-content: space-between;
+  }
+
+  .page {
+    padding-inline: 0;
+  }
+}

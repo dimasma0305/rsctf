@@ -2,6 +2,7 @@
 @import './DateTimePicker.css';
 @import './Dialogs.css';
 @import './Feedback.css';
+@import './NativeScrollbars.css';
 @import './Notifications.css';
 
 /*
@@ -392,7 +393,6 @@ body {
   max-height: min(13.75rem, 50dvh, var(--combobox-floating-options-max-height, 100dvh));
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
 }
 
 :is(.mantine-Menu-item, .mantine-Select-option, .mantine-MultiSelect-option) {
@@ -672,33 +672,54 @@ body {
   border-color: var(--app-border);
 }
 
-/* Scrollbars remain visible so horizontally scrollable scoreboards/tables are discoverable. */
-
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--app-text-muted) transparent;
+[data-mantine-color-scheme] {
+  --app-scroll-thumb: color-mix(in srgb, var(--app-control-border) 70%, var(--app-accent-text));
+  --app-scroll-track-hover: color-mix(in srgb, var(--app-accent-text) 7%, transparent);
 }
 
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+@media (forced-colors: none) {
+  /* Mantine owns visibility, offsets and drag geometry, including compact panels. */
+  .mantine-ScrollArea-corner {
+    background-color: transparent;
+  }
+
+  .mantine-ScrollArea-scrollbar {
+    border-radius: var(--mantine-radius-xl);
+  }
+
+  .mantine-ScrollArea-scrollbar > .mantine-ScrollArea-thumb {
+    /* Inset the paint on full-sized bars only. Keep the entire thumb draggable. */
+    border: clamp(0px, var(--scrollarea-scrollbar-size) - 0.625rem, 1px) solid transparent;
+    background-clip: padding-box;
+    background-color: var(--app-scroll-thumb);
+  }
+
+  .mantine-ScrollArea-scrollbar:is(:hover, :active) {
+    background-color: var(--app-scroll-track-hover);
+  }
+
+  :where(.mantine-ScrollArea-viewport):focus-visible ~ .mantine-ScrollArea-scrollbar > .mantine-ScrollArea-thumb,
+  .mantine-ScrollArea-scrollbar:hover > .mantine-ScrollArea-thumb {
+    background-clip: border-box;
+    background-color: var(--app-accent-text);
+  }
+
+  .mantine-ScrollArea-scrollbar:active > .mantine-ScrollArea-thumb {
+    background-clip: border-box;
+    background-color: var(--app-action-hover);
+  }
 }
 
-::-webkit-scrollbar-thumb {
-  min-height: 32px;
-  border: 3px solid transparent;
-  border-radius: 999px;
-  background: var(--app-text-muted);
-  background-clip: padding-box;
-}
+/* Native scrollbars use system defaults. Keep the custom thumb visible on Canvas. */
+@media (forced-colors: active) {
+  .mantine-ScrollArea-scrollbar > .mantine-ScrollArea-thumb {
+    forced-color-adjust: none;
+    background-color: ButtonText;
+  }
 
-::-webkit-scrollbar-thumb:hover {
-  border-width: 2px;
-}
-
-::-webkit-scrollbar-track,
-::-webkit-scrollbar-corner {
-  background: transparent;
+  .mantine-ScrollArea-scrollbar:is(:hover, :active) > .mantine-ScrollArea-thumb {
+    background-color: Highlight;
+  }
 }
 
 @media (max-width: 48em), (pointer: coarse) {

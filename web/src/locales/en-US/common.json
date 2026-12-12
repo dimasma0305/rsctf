@@ -4,6 +4,8 @@
     "solves": "solves"
   },
   "workspace": {
+    "team_service": "One service per team",
+    "shared_hill": "One hill for all teams",
     "player": "Player workspace",
     "admin": "Administration",
     "dashboard": "Dashboard",
@@ -73,6 +75,8 @@
     "uploading": "Uploading avatar"
   },
   "button": {
+    "show_value": "Show value",
+    "hide_value": "Hide value",
     "dismiss_notification": "Dismiss notification",
     "copy_reference": "Copy reference",
     "reference_copied": "Reference copied",

@@ -120,11 +120,14 @@ test('challenge cards show real metrics and use one named native action for ever
     assert.match(bloodLabels[0].textContent, /A long first-blood team name/)
     assert.match(bloodLabels[0].getAttribute('aria-label')!, /1\. A long first-blood team name/)
 
-    for (const type of [ChallengeType.AttackDefense, ChallengeType.KingOfTheHill]) {
+    for (const [type, scope] of [
+      [ChallengeType.AttackDefense, /One service per team/],
+      [ChallengeType.KingOfTheHill, /One hill for all teams/],
+    ] as const) {
       await view.render(card({ ...challenge, type }))
       assert.equal(view.container.querySelector('dl'), null, 'continuous scoring must not display Jeopardy totals')
       assert.match(view.container.textContent, /Live scoring/)
-      assert.match(view.container.textContent, /Scored during play/)
+      assert.match(view.container.textContent, scope)
       assert.doesNotMatch(view.container.textContent, /1,500/)
       assert.equal(view.container.querySelectorAll('a').length, 1)
     }

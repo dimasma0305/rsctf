@@ -20,6 +20,9 @@
 .workspace[data-detail-open] {
   grid-template-columns: minmax(0, 1fr) 26rem;
 }
+.workspace[data-detail-open][data-live-detail] {
+  grid-template-columns: minmax(0, 1fr) clamp(29rem, 38%, 35rem);
+}
 .panel {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -129,6 +132,18 @@
   grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr));
   width: 100%;
   gap: var(--mantine-spacing-md);
+}
+/* A mixed game with just one card per mode can share a row. */
+@container (min-width: 37rem) {
+  .panel .singletons {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+    align-items: start;
+    gap: var(--mantine-spacing-md);
+  }
+  .singletons .challengeGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .skeletonGrid {
   position: relative;

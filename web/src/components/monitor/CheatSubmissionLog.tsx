@@ -2,9 +2,7 @@ import {
   Accordion,
   Avatar,
   Badge,
-  Box,
   Button,
-  Center,
   Group,
   Input,
   Paper,
@@ -13,32 +11,33 @@ import {
   Switch,
   Table,
   Text,
-  Title,
-  useMantineTheme,
   VisuallyHidden,
 } from '@mantine/core'
 import { useLocalStorage } from '@mantine/hooks'
 import { showNotification } from '@mantine/notifications'
-import { mdiCheck, mdiKeyAlert, mdiRefresh, mdiTarget } from '@mdi/js'
+import { mdiArrowRight, mdiCheck, mdiClose, mdiKeyAlert, mdiRefresh, mdiTarget } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
-import { FC, useMemo, useState } from 'react'
+import { FC, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ScrollingText } from '@Components/ScrollingText'
+import { Empty } from '@Components/Empty'
 import { RequireRole } from '@Components/WithRole'
 import { ParticipationStatusControl } from '@Components/admin/ParticipationStatusControl'
 import { SwitchLabel } from '@Components/admin/SwitchLabel'
 import { LoadingState } from '@Components/ui/LoadingState'
+import { RetryButton } from '@Components/ui/RetryButton'
+import { SearchInput } from '@Components/ui/SearchInput'
 import { StatusAlert } from '@Components/ui/StatusAlert'
+import { tableScrollProps } from '@Components/ui/TableViewport'
 import { useLanguage } from '@Utils/I18n'
-import { showErrorMsg, tryGetErrorMsg } from '@Utils/Shared'
-import { useParticipationStatusMap } from '@Utils/Shared'
+import { showErrorMsg, tryGetErrorMsg, useParticipationStatusMap } from '@Utils/Shared'
 import { useDisplayInputStyles } from '@Utils/ThemeOverride'
 import { useCheatIncidentFeed } from '@Hooks/useCheatIncidentFeed'
 import { useUserRole } from '@Hooks/useUser'
 import api, { CheatInfoModel, ParticipationEditModel, ParticipationStatus, Role } from '@Api'
-import classes from '@Styles/Accordion.module.css'
-import misc from '@Styles/Misc.module.css'
+import accordion from '@Styles/Accordion.module.css'
+import classes from './CheatSubmissionLog.module.css'
+import type { IncidentTeam } from './reviewQueue'
 
 enum CheatType {
   Submit = 'Submit',
@@ -176,56 +175,67 @@ const ToCheatTeamInfo = (cheatInfo: CheatInfoModel[]) => {
   return cheatTeamInfo
 }
 
+const SubmittedAnswer: FC<Pick<CheatSubmissionInfo, 'answer' | 'challenge'>> = ({ answer, challenge }) => {
+  const { t } = useTranslation()
+  const { classes: inputClasses } = useDisplayInputStyles({ ff: 'monospace' })
+  return (
+    <Input
+      variant="unstyled"
+      value={answer}
+      readOnly
+      size="sm"
+      classNames={inputClasses}
+      aria-label={t('game.label.cheat_info.answer_for_challenge', 'Submitted answer for {{challenge}}', {
+        challenge: challenge ?? t('common.label.challenge', 'challenge'),
+      })}
+    />
+  )
+}
+
 interface CheatSubmissionInfoProps {
   submissionInfo: CheatSubmissionInfo
 }
 
 const CheatSubmissionInfo: FC<CheatSubmissionInfoProps> = (props) => {
   const { submissionInfo } = props
-  const theme = useMantineTheme()
   const type = CheatTypeMap.get(submissionInfo.cheatType)!
-  const { classes } = useDisplayInputStyles({ ff: 'monospace' })
+  const owned = submissionInfo.cheatType === CheatType.Owned
   const { locale } = useLanguage()
   const { t } = useTranslation()
 
   return (
-    <Group justify="space-between" w="100%" gap={0}>
-      <Group justify="space-between" w="60%" pr="2rem">
-        <Group justify="left">
-          <Box
-            component="span"
-            role="img"
-            aria-label={
-              submissionInfo.cheatType === CheatType.Owned
-                ? t('game.label.cheat_info.owned_flag', 'Flag owner')
-                : t('game.label.cheat_info.submitted_flag', 'Submitted flag')
-            }
-          >
-            <Icon path={type.iconPath} size={1} color={theme.colors[type.color][6]} aria-hidden />
-          </Box>
-          <Badge size="sm" color="indigo">
-            {submissionInfo.time ? submissionInfo.time.locale(locale).format('SL HH:mm:ss') : '—'}
-          </Badge>
-          <ScrollingText text={submissionInfo.relatedTeam ?? ''} fw="bold" maw={150} />
-        </Group>
-        <ScrollingText text={submissionInfo.user ?? ''} size="sm" fw="bold" maw={120} />
-      </Group>
-      <Stack gap={0} w="40%">
-        <Text fw="bold" size="xs" lineClamp={1}>
+    <div className={classes.incident}>
+      <div className={classes.when}>
+        <Badge color={type.color} variant="light" leftSection={<Icon path={type.iconPath} size={0.65} aria-hidden />}>
+          {owned
+            ? t('game.label.cheat_info.owned_flag', 'Flag owner')
+            : t('game.label.cheat_info.submitted_flag', 'Submitted flag')}
+        </Badge>
+        <span className={classes.time}>
+          {submissionInfo.time ? submissionInfo.time.locale(locale).format('SL HH:mm:ss') : '—'}
+        </span>
+      </div>
+      <div>
+        <Text size="xs" c="dimmed">
+          {owned ? t('game.label.cheat_info.submit_team') : t('game.label.cheat_info.owned_team')}
+        </Text>
+        <Text size="sm" fw={600}>
+          {submissionInfo.relatedTeam ?? '—'}
+        </Text>
+      </div>
+      <div>
+        <Text size="xs" c="dimmed">
+          {t('game.label.cheat_info.submit_user')}
+        </Text>
+        <Text size="sm">{submissionInfo.user ?? '—'}</Text>
+      </div>
+      <div className={classes.answer}>
+        <Text fw={600} size="sm">
           {submissionInfo.challenge}
         </Text>
-        <Input
-          variant="unstyled"
-          value={submissionInfo.answer}
-          readOnly
-          size="xs"
-          classNames={classes}
-          aria-label={t('game.label.cheat_info.answer_for_challenge', 'Submitted answer for {{challenge}}', {
-            challenge: submissionInfo.challenge ?? t('common.label.challenge', 'challenge'),
-          })}
-        />
-      </Stack>
-    </Group>
+        <SubmittedAnswer answer={submissionInfo.answer} challenge={submissionInfo.challenge} />
+      </div>
+    </div>
   )
 }
 
@@ -238,49 +248,54 @@ interface CheatInfoItemProps {
 
 const CheatInfoItem: FC<CheatInfoItemProps> = (props) => {
   const { cheatTeamInfo, disabled, userRole, setParticipation } = props
-  const theme = useMantineTheme()
-  const part = useParticipationStatusMap().get(cheatTeamInfo.status!)!
+  const part = useParticipationStatusMap().get(cheatTeamInfo.status!)
+  const submitted = [...cheatTeamInfo.submissionInfo].filter((row) => row.cheatType === CheatType.Submit).length
+  const owned = cheatTeamInfo.submissionInfo.size - submitted
 
   const { t } = useTranslation()
   const { locale } = useLanguage()
 
   return (
     <Accordion.Item value={cheatTeamInfo.participateId!.toString()}>
-      <Box display="flex" className={misc.alignCenter} style={{ minWidth: 0 }}>
-        <Accordion.Control style={{ flex: 1, minWidth: 0 }}>
-          <Group justify="space-between" wrap="wrap">
-            <Group justify="left">
-              <Avatar
-                imageProps={{ loading: 'lazy' }}
-                alt={`${cheatTeamInfo.name ?? 'Team'} avatar`}
-                src={cheatTeamInfo.avatar}
-              >
-                {!cheatTeamInfo.name ? 'T' : cheatTeamInfo.name.slice(0, 1)}
-              </Avatar>
-              <Stack gap={0}>
-                <Group gap={4}>
-                  <Title order={4} lineClamp={1} fw="bold">
-                    {!cheatTeamInfo.name ? t('admin.placeholder.games.participation.team') : cheatTeamInfo.name}
-                  </Title>
-                  {cheatTeamInfo?.division && (
-                    <Badge size="sm" variant="outline">
-                      {cheatTeamInfo.division}
-                    </Badge>
-                  )}
-                </Group>
-                <Text size="sm" lineClamp={1}>
-                  {cheatTeamInfo.lastSubmitTime ? cheatTeamInfo.lastSubmitTime.locale(locale).format('SL LTS') : '—'}
+      <div className={classes.teamHeader}>
+        <Accordion.Control className={classes.teamControl}>
+          <div className={classes.identity}>
+            <Avatar imageProps={{ loading: 'lazy' }} aria-hidden="true" src={cheatTeamInfo.avatar}>
+              {!cheatTeamInfo.name ? 'T' : cheatTeamInfo.name.slice(0, 1)}
+            </Avatar>
+            <div className={classes.teamName}>
+              <Group gap={4}>
+                <Text component="span" fw={700} size="sm">
+                  {!cheatTeamInfo.name ? t('admin.placeholder.games.participation.team') : cheatTeamInfo.name}
                 </Text>
-              </Stack>
-            </Group>
-            <Group gap={0} justify="space-between" wrap="nowrap">
-              <Box w="6rem" ta="center">
-                <Badge color={part.color}>{part.title}</Badge>
-              </Box>
-            </Group>
-          </Group>
+                {cheatTeamInfo?.division && (
+                  <Badge size="sm" variant="outline">
+                    {cheatTeamInfo.division}
+                  </Badge>
+                )}
+              </Group>
+              <Group gap="xs" mt={4}>
+                {submitted > 0 && (
+                  <Text component="span" size="xs" fw={600} c="var(--app-warning-text)">
+                    {t('game.label.cheat_info.submitted_flag', 'Submitted flag')} · {submitted}
+                  </Text>
+                )}
+                {owned > 0 && (
+                  <Text component="span" size="xs" fw={600}>
+                    {t('game.label.cheat_info.owned_flag', 'Flag owner')} · {owned}
+                  </Text>
+                )}
+                <span className={classes.time}>
+                  {cheatTeamInfo.lastSubmitTime ? cheatTeamInfo.lastSubmitTime.locale(locale).format('SL LTS') : '—'}
+                </span>
+              </Group>
+            </div>
+            <Badge color={part?.color ?? 'gray'} variant="light">
+              {part?.title ?? t('common.label.unknown', 'Unknown')}
+            </Badge>
+          </div>
         </Accordion.Control>
-        {RequireRole(Role.Admin, userRole) && (
+        {part && RequireRole(Role.Admin, userRole) && (
           <ParticipationStatusControl
             disabled={disabled}
             participation={{
@@ -289,13 +304,16 @@ const CheatInfoItem: FC<CheatInfoItemProps> = (props) => {
               status: cheatTeamInfo.status!,
             }}
             setParticipation={setParticipation}
-            mx="xs"
-            miw={theme.spacing.xl}
+            className={classes.teamActions}
+            gap="xs"
+            wrap="wrap"
+            role="group"
+            aria-label={cheatTeamInfo.name ?? t('admin.placeholder.games.participation.team')}
           />
         )}
-      </Box>
+      </div>
       <Accordion.Panel>
-        <Stack gap="sm">
+        <Stack gap={0}>
           {[...cheatTeamInfo.submissionInfo]
             .sort((a, b) => (b.time?.valueOf() ?? 0) - (a.time?.valueOf() ?? 0))
             .map((submissionInfo) => (
@@ -307,46 +325,37 @@ const CheatInfoItem: FC<CheatInfoItemProps> = (props) => {
   )
 }
 
-interface CheatSubmissionEmptyStateProps {
-  height: string
-}
-
-const CheatSubmissionEmptyState: FC<CheatSubmissionEmptyStateProps> = ({ height }) => {
+const CheatSubmissionEmptyState: FC = () => {
   const { t } = useTranslation()
 
   return (
-    <Center h={height}>
-      <Stack gap={0} align="center" role="status" aria-live="polite">
-        <Title order={3} ta="center">
-          {t('game.content.cheat.submissions_empty_title', 'No suspicious flag submissions yet')}
-        </Title>
-        <Text c="dimmed" ta="center">
-          {t(
-            'game.content.cheat.submissions_empty_description',
-            'New flag-sharing incidents will appear here automatically.'
-          )}
-        </Text>
-      </Stack>
-    </Center>
+    <Empty
+      title={t('game.content.cheat.submissions_empty_title', 'No suspicious flag submissions yet')}
+      description={t(
+        'game.content.cheat.submissions_empty_description',
+        'New flag-sharing incidents will appear here automatically.'
+      )}
+    />
   )
 }
 
 interface CheatInfoTeamViewProps {
   disabled: boolean
-  cheatTeamInfo: Map<number, CheatTeamInfo>
+  cheatInfo: CheatInfoModel[]
   setParticipation: (id: number, model: ParticipationEditModel) => Promise<void>
 }
 
 const CheatInfoTeamView: FC<CheatInfoTeamViewProps> = (props) => {
   const { role } = useUserRole()
-  const { cheatTeamInfo, disabled, setParticipation } = props
+  const { cheatInfo, disabled, setParticipation } = props
+  const cheatTeamInfo = useMemo(() => ToCheatTeamInfo(cheatInfo), [cheatInfo])
 
   const { t } = useTranslation()
 
   return (
-    <ScrollArea
-      offsetScrollbars
-      h="calc(100vh - 180px)"
+    <ScrollArea.Autosize
+      {...tableScrollProps}
+      mah="clamp(15rem, 62dvh, 44rem)"
       viewportProps={{
         role: 'region',
         tabIndex: 0,
@@ -355,16 +364,22 @@ const CheatInfoTeamView: FC<CheatInfoTeamViewProps> = (props) => {
     >
       <Stack gap="xs" w="100%">
         {cheatTeamInfo.size === 0 ? (
-          <CheatSubmissionEmptyState height="calc(100vh - 200px)" />
+          <CheatSubmissionEmptyState />
         ) : (
-          <Accordion multiple variant="contained" chevronPosition="left" classNames={classes} className={classes.root}>
+          <Accordion
+            multiple
+            variant="contained"
+            chevronPosition="left"
+            classNames={accordion}
+            className={accordion.root}
+          >
             {[...cheatTeamInfo.values()]
               .sort((a, b) => (b.lastSubmitTime?.unix() ?? 0) - (a.lastSubmitTime?.unix() ?? 0))
-              .map((cheatInfo) => (
+              .map((team) => (
                 <CheatInfoItem
-                  key={cheatInfo.participateId}
+                  key={team.participateId}
                   userRole={role ?? Role.User}
-                  cheatTeamInfo={cheatInfo}
+                  cheatTeamInfo={team}
                   disabled={disabled}
                   setParticipation={setParticipation}
                 />
@@ -372,7 +387,7 @@ const CheatInfoTeamView: FC<CheatInfoTeamViewProps> = (props) => {
           </Accordion>
         )}
       </Stack>
-    </ScrollArea>
+    </ScrollArea.Autosize>
   )
 }
 
@@ -381,7 +396,6 @@ interface CheatInfoTableViewProps {
 }
 
 const CheatInfoTableView: FC<CheatInfoTableViewProps> = (props) => {
-  const { classes: inputClasses } = useDisplayInputStyles({ ff: 'monospace' })
   const { t } = useTranslation()
   const { locale } = useLanguage()
 
@@ -389,86 +403,69 @@ const CheatInfoTableView: FC<CheatInfoTableViewProps> = (props) => {
     .sort((a, b) => (b.info.submission?.time ?? 0) - (a.info.submission?.time ?? 0))
     .map(({ info: item, key }) => (
       <Table.Tr key={key}>
-        <Table.Td ff="monospace">
-          <Badge size="sm" color="indigo">
-            {dayjs(item.submission?.time).locale(locale).format('SL HH:mm:ss')}
-          </Badge>
+        <Table.Td className={classes.time}>
+          {dayjs(item.submission?.time).locale(locale).format('SL HH:mm:ss')}
         </Table.Td>
+        <Table.Td fw={600}>{item.ownedTeam?.team?.name ?? t('common.label.team', 'Team')}</Table.Td>
         <Table.Td>
-          <ScrollingText text={item.ownedTeam?.team?.name ?? 'Team'} size="sm" fw="bold" maw={150} />
-        </Table.Td>
-        <Table.Td>
-          <Badge
-            size="sm"
-            color="orange"
+          <span
+            className={classes.direction}
+            role="img"
             aria-label={t(
               'game.label.cheat_info.submission_direction',
               'Flag submitted from owner team to submitting team'
             )}
           >
-            <span aria-hidden>{`>>>`}</span>
-          </Badge>
+            <Icon path={mdiArrowRight} size={0.8} aria-hidden />
+          </span>
         </Table.Td>
-        <Table.Td>
-          <ScrollingText text={item.submitTeam?.team?.name ?? 'Team'} size="sm" fw="bold" maw={150} />
-        </Table.Td>
-        <Table.Td>
-          <ScrollingText text={item.submission?.user ?? 'User'} ff="monospace" size="sm" fw="bold" maw={120} />
-        </Table.Td>
-        <Table.Td>{item.submission?.challenge ?? 'Challenge'}</Table.Td>
-        <Table.Td p="0" w="24vw">
-          <Input
-            variant="unstyled"
-            value={item.submission?.answer}
-            readOnly
-            size="sm"
-            classNames={inputClasses}
-            aria-label={t('game.label.cheat_info.answer_for_challenge', 'Submitted answer for {{challenge}}', {
-              challenge: item.submission?.challenge ?? t('common.label.challenge', 'challenge'),
-            })}
-          />
+        <Table.Td fw={600}>{item.submitTeam?.team?.name ?? t('common.label.team', 'Team')}</Table.Td>
+        <Table.Td>{item.submission?.user ?? t('common.label.user', 'User')}</Table.Td>
+        <Table.Td>{item.submission?.challenge ?? t('common.label.challenge', 'Challenge')}</Table.Td>
+        <Table.Td className={classes.answer}>
+          <SubmittedAnswer answer={item.submission?.answer} challenge={item.submission?.challenge} />
         </Table.Td>
       </Table.Tr>
     ))
 
   return (
-    <Paper shadow="md" p="md">
-      <ScrollArea
-        offsetScrollbars
-        h="calc(100vh - 200px)"
+    <Paper withBorder>
+      <ScrollArea.Autosize
+        {...tableScrollProps}
+        mah="clamp(15rem, 62dvh, 44rem)"
         viewportProps={{
           role: 'region',
           tabIndex: 0,
           'aria-label': t('game.label.cheat_info.submission_log_caption', 'Suspicious flag submission log'),
         }}
       >
-        <Table className={classes.table}>
+        <Table className={classes.table} stickyHeader highlightOnHover>
           <Table.Caption>
             <VisuallyHidden>
               {t('game.label.cheat_info.submission_log_caption', 'Suspicious flag submission log')}
             </VisuallyHidden>
           </Table.Caption>
-          <Table.Thead>
+          <Table.Thead hidden={!rows.length}>
             <Table.Tr>
-              <Table.Th scope="col" w="8rem">
+              <Table.Th scope="col" w="10rem">
                 {t('common.label.time')}
               </Table.Th>
-              <Table.Th scope="col" miw="5rem">
+              <Table.Th scope="col" miw="8rem">
                 {t('game.label.cheat_info.owned_team')}
               </Table.Th>
               <Table.Th scope="col">
                 <VisuallyHidden>{t('game.label.cheat_info.direction', 'Submission direction')}</VisuallyHidden>
               </Table.Th>
-              <Table.Th scope="col" miw="5rem">
+              <Table.Th scope="col" miw="8rem">
                 {t('game.label.cheat_info.submit_team')}
               </Table.Th>
-              <Table.Th scope="col" miw="5rem">
+              <Table.Th scope="col" miw="7rem">
                 {t('game.label.cheat_info.submit_user')}
               </Table.Th>
-              <Table.Th scope="col" miw="3rem">
+              <Table.Th scope="col" miw="8rem">
                 {t('common.label.challenge')}
               </Table.Th>
-              <Table.Th scope="col" className={classes.mono}>
+              <Table.Th scope="col" miw="15rem">
                 {t('common.label.flag')}
               </Table.Th>
             </Table.Tr>
@@ -477,7 +474,7 @@ const CheatInfoTableView: FC<CheatInfoTableViewProps> = (props) => {
             {rows.length === 0 ? (
               <Table.Tr>
                 <Table.Td colSpan={7}>
-                  <CheatSubmissionEmptyState height="calc(100vh - 300px)" />
+                  <CheatSubmissionEmptyState />
                 </Table.Td>
               </Table.Tr>
             ) : (
@@ -485,7 +482,7 @@ const CheatInfoTableView: FC<CheatInfoTableViewProps> = (props) => {
             )}
           </Table.Tbody>
         </Table>
-      </ScrollArea>
+      </ScrollArea.Autosize>
     </Paper>
   )
 }
@@ -493,9 +490,11 @@ const CheatInfoTableView: FC<CheatInfoTableViewProps> = (props) => {
 interface CheatSubmissionLogProps {
   gameId: number
   active?: boolean
+  teamFilter: IncidentTeam | null
+  clearTeam: () => void
 }
 
-export const CheatSubmissionLog: FC<CheatSubmissionLogProps> = ({ gameId, active = true }) => {
+export const CheatSubmissionLog: FC<CheatSubmissionLogProps> = ({ gameId, active = true, teamFilter, clearTeam }) => {
   const {
     data: cheatInfo,
     error,
@@ -509,6 +508,8 @@ export const CheatSubmissionLog: FC<CheatSubmissionLogProps> = ({ gameId, active
   } = useCheatIncidentFeed(gameId, active)
 
   const [disabled, setDisabled] = useState(false)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const [search, setSearch] = useState('')
   const [teamView, setTeamView] = useLocalStorage({
     key: 'cheat-info-team-view',
     defaultValue: true,
@@ -516,7 +517,26 @@ export const CheatSubmissionLog: FC<CheatSubmissionLogProps> = ({ gameId, active
   })
 
   const { t } = useTranslation()
-  const cheatTeamInfo = useMemo(() => ToCheatTeamInfo(cheatInfo), [cheatInfo])
+  const query = search.trim().toLowerCase()
+  // Filter loaded rows before grouping so both sides of each match stay visible.
+  const matches = useMemo(() => {
+    if (!query && !teamFilter) return cheatInfo
+    return cheatInfo.filter(({ ownedTeam, submitTeam, submission }) => {
+      if (teamFilter && ownedTeam?.id !== teamFilter.participationId && submitTeam?.id !== teamFilter.participationId)
+        return false
+      return (
+        !query ||
+        [ownedTeam?.team?.name, submitTeam?.team?.name, submission?.user, submission?.challenge].some((field) =>
+          field?.toLowerCase().includes(query)
+        )
+      )
+    })
+  }, [cheatInfo, query, teamFilter])
+
+  const clearTeamFilter = () => {
+    clearTeam()
+    searchRef.current?.focus()
+  }
 
   const refresh = async () => {
     try {
@@ -555,22 +575,25 @@ export const CheatSubmissionLog: FC<CheatSubmissionLogProps> = ({ gameId, active
     }
   }
 
-  if (error && cheatInfo.length === 0) {
-    return (
-      <StatusAlert
-        tone="error"
-        variant="light"
-        title={t('game.content.cheat.submissions_load_failed_title', 'Failed to load suspicious submissions')}
-        action={
-          <Button size="xs" variant="subtle" color="red" loading={isValidating} onClick={() => void refresh()}>
-            {t('common.button.retry', 'Retry')}
-          </Button>
-        }
-      >
-        <Text size="sm">{tryGetErrorMsg(error, t)}</Text>
-      </StatusAlert>
-    )
-  }
+  const failure = error ? (
+    <StatusAlert
+      tone="error"
+      title={
+        cheatInfo.length === 0
+          ? t('game.content.cheat.submissions_load_failed_title', 'Failed to load suspicious submissions')
+          : t('game.content.cheat.submissions_refresh_failed_title', 'Could not refresh suspicious submissions')
+      }
+      action={
+        <RetryButton loading={isValidating} onRetry={refresh}>
+          {t('common.button.retry', 'Retry')}
+        </RetryButton>
+      }
+    >
+      <Text size="sm">{tryGetErrorMsg(error, t)}</Text>
+    </StatusAlert>
+  ) : null
+
+  if (error && cheatInfo.length === 0) return failure
 
   if (isLoading) {
     return (
@@ -583,22 +606,17 @@ export const CheatSubmissionLog: FC<CheatSubmissionLogProps> = ({ gameId, active
   }
 
   return (
-    <Stack gap="md">
-      {error && (
-        <StatusAlert
-          tone="error"
-          variant="light"
-          title={t('game.content.cheat.submissions_refresh_failed_title', 'Could not refresh suspicious submissions')}
-          action={
-            <Button size="xs" variant="subtle" color="red" loading={isValidating} onClick={() => void refresh()}>
-              {t('common.button.retry', 'Retry')}
-            </Button>
-          }
-        >
-          <Text size="sm">{tryGetErrorMsg(error, t)}</Text>
-        </StatusAlert>
-      )}
-      <Group justify="space-between" w="100%">
+    <Stack gap="sm" className={classes.root}>
+      {failure}
+      <div className={classes.toolbar}>
+        <SearchInput
+          visibleLabel
+          inputRef={searchRef}
+          label={t('game.label.submissions.search', 'Search submissions')}
+          placeholder={[t('common.label.team'), t('common.label.user'), t('common.label.challenge')].join(', ')}
+          value={search}
+          onChange={setSearch}
+        />
         <Switch
           label={SwitchLabel(
             t('game.content.team_view.label', 'Team View'),
@@ -608,8 +626,7 @@ export const CheatSubmissionLog: FC<CheatSubmissionLogProps> = ({ gameId, active
           onChange={(e) => setTeamView(e.currentTarget.checked)}
         />
         <Button
-          size="xs"
-          variant="subtle"
+          variant="default"
           leftSection={<Icon path={mdiRefresh} size={0.8} aria-hidden />}
           loading={isValidating}
           aria-busy={isValidating}
@@ -618,16 +635,53 @@ export const CheatSubmissionLog: FC<CheatSubmissionLogProps> = ({ gameId, active
         >
           {t('game.button.cheat_info.refresh', 'Refresh')}
         </Button>
-      </Group>
-      {teamView ? (
-        <CheatInfoTeamView disabled={disabled} cheatTeamInfo={cheatTeamInfo} setParticipation={setParticipation} />
+      </div>
+      {teamFilter && (
+        <Button
+          size="xs"
+          variant="default"
+          w="fit-content"
+          rightSection={<Icon path={mdiClose} size={0.75} aria-hidden />}
+          aria-label={t('game.cheat_analysis.remove_filter', 'Remove {{field}} filter', { field: teamFilter.name })}
+          onClick={clearTeamFilter}
+        >
+          {teamFilter.name}
+        </Button>
+      )}
+      <Text role="status" aria-live="polite" aria-atomic="true" size="xs" c="dimmed" className={classes.count}>
+        {t('admin.operations.matches', '{{count}} matching / {{total}} loaded', {
+          count: matches.length,
+          total: cheatInfo.length,
+        })}
+      </Text>
+      {(query || teamFilter) && !matches.length ? (
+        <Empty
+          title={t('common.workspace.no_matches', 'No matches found')}
+          action={
+            <Button
+              variant="default"
+              onClick={() => {
+                if (query) setSearch('')
+                else clearTeam()
+                searchRef.current?.focus()
+              }}
+            >
+              {query
+                ? t('common.workspace.clear_search', 'Clear search')
+                : t('game.cheat_analysis.all_teams', 'All teams')}
+            </Button>
+          }
+        />
+      ) : teamView ? (
+        <CheatInfoTeamView disabled={disabled} cheatInfo={matches} setParticipation={setParticipation} />
       ) : (
-        <CheatInfoTableView cheatInfo={cheatInfo} />
+        <CheatInfoTableView cheatInfo={matches} />
       )}
       {hasOlder && (
         <Button
           variant="default"
           loading={loadingOlder}
+          aria-busy={loadingOlder}
           disabled={loadingOlder}
           onClick={() => void loadOlder()}
           aria-label={t('game.label.cheat_info.load_older', 'Load older suspicious submissions')}

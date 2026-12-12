@@ -26,6 +26,10 @@
 :global([data-competition-workspace]) .root:hover {
   box-shadow: inset 3px 0 var(--card-category);
 }
+:global([data-competition-workspace]) .root:has(.openButton[aria-current='true']) {
+  border-color: var(--app-accent-border);
+  box-shadow: inset 3px 0 var(--app-accent-text);
+}
 .watermark {
   position: absolute;
   z-index: -1;

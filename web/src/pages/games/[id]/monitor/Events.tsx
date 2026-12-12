@@ -1,29 +1,14 @@
-import {
-  ActionIcon,
-  Card,
-  Group,
-  ScrollArea,
-  Stack,
-  Switch,
-  Text,
-  useMantineColorScheme,
-  useMantineTheme,
-} from '@mantine/core'
-import { useLocalStorage } from '@mantine/hooks'
-import { useDebouncedValue } from '@mantine/hooks'
+import { Paper, ScrollArea, Switch, VisuallyHidden, useMantineColorScheme, useMantineTheme } from '@mantine/core'
+import { useDebouncedValue, useLocalStorage } from '@mantine/hooks'
 import { showNotification } from '@mantine/notifications'
 import {
   mdiAccountGroupOutline,
   mdiAccountOutline,
-  mdiArrowLeftBold,
-  mdiArrowRightBold,
   mdiCheck,
-  mdiClose,
   mdiDownload,
   mdiExclamationThick,
   mdiFlag,
   mdiLightningBolt,
-  mdiReplay,
   mdiToggleSwitchOffOutline,
   mdiToggleSwitchOutline,
   mdiEyeOutline,
@@ -35,11 +20,12 @@ import { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { Empty } from '@Components/Empty'
-import { ScrollingText } from '@Components/ScrollingText'
 import { WithGameMonitor } from '@Components/WithGameMonitor'
 import { SwitchLabel } from '@Components/admin/SwitchLabel'
-import { SearchInput } from '@Components/ui/SearchInput'
-import { handleAxiosError } from '@Utils/ApiHelper'
+import { MonitorFeedToolbar } from '@Components/monitor/MonitorFeedToolbar'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { RetryButton } from '@Components/ui/RetryButton'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { useLanguage } from '@Utils/I18n'
 import { LatestRequest } from '@Utils/LatestRequest'
 import {
@@ -54,13 +40,13 @@ import {
   unreconciledMonitorRows,
 } from '@Utils/MonitorFeed'
 import { OPERATOR_FALLBACK_POLL_MS } from '@Utils/SignalRRecovery'
-import { useIsMobile } from '@Utils/ThemeOverride'
 import { useViewerIdentity } from '@Utils/ViewerIdentity'
 import { useGame, useGameStatus, useRevalidateWhenPollingStops } from '@Hooks/useGame'
 import { useRecoveringHub } from '@Hooks/useRecoveringHub'
 import api, { EventType, GameEvent } from '@Api'
 import tableClasses from '@Styles/Table.module.css'
 import { formatGameEvent } from '../eventFormat'
+import classes from './Events.module.css'
 
 const ITEM_COUNT_PER_PAGE = 30
 const BACKFILL_PAGE_SIZE = 100
@@ -85,17 +71,20 @@ const EventTypeIconMap = (size: number) => {
   }, [size, colorScheme, theme.colors])
 }
 
-interface IconBadgeProps {
+interface EventIdentityProps {
   path: string
+  label: string
   content?: string
 }
 
-const IconBadge: FC<IconBadgeProps> = ({ path, content }) => {
+const EventIdentity: FC<EventIdentityProps> = ({ path, label, content }) => {
+  if (!content) return null
   return (
-    <Group gap={3} wrap="nowrap">
-      <Icon path={path} size={0.75} color="var(--mantine-color-dimmed)" />
-      <ScrollingText text={content ?? ''} size="sm" fw={500} c="dimmed" maw={180} />
-    </Group>
+    <span className={classes.identity}>
+      <Icon path={path} size={0.7} aria-hidden="true" />
+      <VisuallyHidden>{label} </VisuallyHidden>
+      <bdi>{content}</bdi>
+    </span>
   )
 }
 
@@ -127,6 +116,8 @@ const Events: FC = () => {
   const activeSnapshotScope = useRef(snapshotScope)
   const latestSnapshotRequest = useRef(0)
   const [eventSnapshot, setEventSnapshot] = useState<ScopedMonitorSnapshot<GameEvent>>()
+  const [failure, setFailure] = useState<{ scope: string; message: string }>()
+  const snapshotError = failure?.scope === snapshotScope ? failure.message : null
   const events = currentMonitorSnapshotRows(snapshotScope, eventSnapshot)
   const eventRequest = useRef(new LatestRequest())
   const recoveryRequest = useRef(new LatestRequest())
@@ -134,9 +125,7 @@ const Events: FC = () => {
   const { game } = useGame(numId)
   const { finished, status: gameStatus } = useGameStatus(game)
   const monitorConnectionActive = Boolean(game?.end) && !finished
-  const isNarrow = useIsMobile(480)
-
-  const iconMap = EventTypeIconMap(1.15)
+  const iconMap = EventTypeIconMap(0.85)
   const { t } = useTranslation()
   const viewport = useRef<HTMLDivElement>(null)
 
@@ -146,7 +135,7 @@ const Events: FC = () => {
   }, [feedScope, snapshotScope])
 
   useEffect(() => {
-    viewport.current?.scrollTo({ top: 0, behavior: 'smooth' })
+    viewport.current?.scrollTo({ top: 0, behavior: 'auto' })
   }, [activePage, viewport])
 
   const loadSnapshot = useCallback(async () => {
@@ -169,20 +158,21 @@ const Events: FC = () => {
     ) {
       return
     }
+    setFailure(undefined)
     setEventSnapshot({ scope: snapshotScope, rows: res.data })
     return res.data
   }, [activePage, hideContainerEvents, debouncedSearch, numId, snapshotScope])
 
   const fetchEvents = useCallback(async () => {
+    const scope = activeSnapshotScope.current
+    const pending = loadSnapshot()
+    const requestId = latestSnapshotRequest.current
     try {
-      return await loadSnapshot()
-    } catch (err) {
-      showNotification({
-        color: 'red',
-        title: t('game.notification.fetch_failed.event'),
-        message: await handleAxiosError(err),
-        icon: <Icon path={mdiClose} size={1} />,
-      })
+      return await pending
+    } catch {
+      if (monitorSnapshotIsCurrent(activeSnapshotScope.current, scope, latestSnapshotRequest.current, requestId)) {
+        setFailure({ scope, message: t('game.notification.fetch_failed.event') })
+      }
     }
   }, [loadSnapshot, t])
 
@@ -327,108 +317,86 @@ const Events: FC = () => {
     activePage === 1 ? mergeGameEventBuffer(bufferedEvents, events ?? [], MAX_BUFFERED_EVENTS) : (events ?? [])
 
   return (
-    <WithGameMonitor isLoading={!events}>
-      <Group justify="space-between" w="100%">
+    <WithGameMonitor>
+      <MonitorFeedToolbar
+        searchLabel={t('game.label.events.search', 'Search events')}
+        search={search}
+        onSearchChange={setSearch}
+        filterActive={hideContainerEvents}
+        onResetFilter={() => setHideContainerEvents(false)}
+        page={activePage}
+        hasNext={!!events && events.length >= ITEM_COUNT_PER_PAGE}
+        onPageChange={setPage}
+      >
         <Switch
           label={SwitchLabel(
             t('game.content.hide_container_events.label'),
             t('game.content.hide_container_events.description')
           )}
           checked={hideContainerEvents}
-          onChange={(e) => setHideContainerEvents(e.currentTarget.checked)}
-        />
-        <SearchInput
-          visibleLabel
-          label={t('game.label.events.search', 'Search events')}
-          placeholder={t('game.label.events.search_placeholder', 'Search events...')}
-          value={search}
-          onChange={(value) => {
-            setSearch(value)
+          onChange={(event) => {
+            setHideContainerEvents(event.currentTarget.checked)
             setPage(1)
           }}
-          style={{ width: 250 }}
         />
-        <Group justify="right">
-          <ActionIcon
-            aria-label={t('common.pagination.first', 'First page')}
-            disabled={activePage <= 1}
-            onClick={() => setPage(1)}
+      </MonitorFeedToolbar>
+      {snapshotError && (
+        <StatusAlert tone="error" action={<RetryButton onRetry={fetchEvents} />}>
+          {snapshotError}
+        </StatusAlert>
+      )}
+      {(!snapshotError || visibleEvents.length > 0) && (
+        <Paper withBorder className={classes.feed}>
+          <ScrollArea
+            viewportRef={viewport}
+            type="auto"
+            offsetScrollbars
+            scrollbars="y"
+            classNames={{ viewport: classes.viewport }}
+            h={events && visibleEvents.length === 0 ? 'auto' : 'clamp(14rem, 68dvh, 52rem)'}
+            viewportProps={{
+              role: 'region',
+              tabIndex: 0,
+              'aria-label': t('game.label.events.stream', 'Event stream'),
+            }}
           >
-            <Icon path={mdiReplay} size={1} />
-          </ActionIcon>
-          <ActionIcon
-            aria-label={t('common.pagination.previous', 'Previous page')}
-            disabled={activePage <= 1}
-            onClick={() => setPage(activePage - 1)}
-          >
-            <Icon path={mdiArrowLeftBold} size={1} />
-          </ActionIcon>
-          <ActionIcon
-            aria-label={t('common.pagination.next', 'Next page')}
-            disabled={events && events.length < ITEM_COUNT_PER_PAGE}
-            onClick={() => setPage(activePage + 1)}
-          >
-            <Icon path={mdiArrowRightBold} size={1} />
-          </ActionIcon>
-        </Group>
-      </Group>
-      <ScrollArea
-        viewportRef={viewport}
-        offsetScrollbars
-        h={events && visibleEvents.length === 0 ? 'auto' : 'calc(100vh - 160px)'}
-        viewportProps={{
-          role: 'region',
-          tabIndex: 0,
-          'aria-label': t('game.label.events.stream', 'Event stream'),
-        }}
-      >
-        <Stack gap="xs" pr={10} w="100%">
-          {events && visibleEvents.length === 0 && (
-            <Empty
-              bordered
-              mdiPath={mdiLightningBolt}
-              title={t('game.content.events_empty_title')}
-              description={t('game.content.events_empty_description')}
-            />
-          )}
-          {visibleEvents.map((event, i) => (
-            <Card
-              shadow="sm"
-              p="xs"
-              key={event.id}
-              className={cx({ [tableClasses.fade]: i === 0 && bufferedEvents.length > 0 })}
-            >
-              <Group wrap="nowrap" align="flex-start" justify="right" gap="sm" w="100%">
-                <Icon {...iconMap.get(event.type)!} />
-                <Stack gap={2} w="100%" style={{ minWidth: 0 }}>
-                  <ScrollingText text={formatGameEvent(t, event)} size="md" fw={500} maw={800} />
-                  {isNarrow ? (
-                    <Stack gap={4}>
-                      <Group gap="xs" wrap="wrap" style={{ minWidth: 0 }}>
-                        <IconBadge path={mdiAccountOutline} content={event.user} />
-                        <IconBadge path={mdiAccountGroupOutline} content={event.team} />
-                      </Group>
-                      <Text size="xs" fw={500} c="dimmed" style={{ alignSelf: 'flex-end' }}>
-                        {dayjs(event.time).locale(locale).format('SL LTS')}
-                      </Text>
-                    </Stack>
-                  ) : (
-                    <Group wrap="nowrap" justify="space-between">
-                      <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
-                        <IconBadge path={mdiAccountOutline} content={event.user} />
-                        <IconBadge path={mdiAccountGroupOutline} content={event.team} />
-                      </Group>
-                      <Text size="xs" fw={500} c="dimmed">
-                        {dayjs(event.time).locale(locale).format('SL LTS')}
-                      </Text>
-                    </Group>
-                  )}
-                </Stack>
-              </Group>
-            </Card>
-          ))}
-        </Stack>
-      </ScrollArea>
+            {!events && visibleEvents.length === 0 && <LoadingState showLabel height="12rem" />}
+            {events && visibleEvents.length === 0 && (
+              <Empty
+                mdiPath={mdiLightningBolt}
+                title={t('game.content.events_empty_title')}
+                description={t('game.content.events_empty_description')}
+              />
+            )}
+            {visibleEvents.length > 0 && (
+              <ol className={classes.list}>
+                {visibleEvents.map((event, i) => (
+                  <li
+                    key={event.id}
+                    className={cx(classes.row, i === 0 && bufferedEvents.length > 0 && tableClasses.fade)}
+                  >
+                    <span className={classes.icon}>
+                      <Icon {...iconMap.get(event.type)!} aria-hidden="true" />
+                    </span>
+                    <div className={classes.message}>{formatGameEvent(t, event)}</div>
+                    <span className={classes.time}>{dayjs(event.time).locale(locale).format('SL LTS')}</span>
+                    {(event.user || event.team) && (
+                      <div className={classes.identities}>
+                        <EventIdentity path={mdiAccountOutline} label={t('common.label.user')} content={event.user} />
+                        <EventIdentity
+                          path={mdiAccountGroupOutline}
+                          label={t('common.label.team')}
+                          content={event.team}
+                        />
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </ScrollArea>
+        </Paper>
+      )}
     </WithGameMonitor>
   )
 }

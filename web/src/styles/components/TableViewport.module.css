@@ -31,15 +31,6 @@
 
 .root .scrollbar {
   z-index: 3;
-  background: var(--app-subtle-surface);
-}
-
-.root .thumb {
-  background: var(--app-control-border);
-}
-
-.root .scrollbar:is(:hover, :active) > .thumb {
-  background: var(--app-accent-text);
 }
 
 .viewport :global(.mantine-Table-thead) th {
@@ -50,10 +41,4 @@
 
 .viewport tr[data-selected] > :first-child {
   box-shadow: inset var(--app-focus-width) 0 var(--app-accent-text);
-}
-
-@media (forced-colors: active) {
-  .root .thumb {
-    background: ButtonText;
-  }
 }

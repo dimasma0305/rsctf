@@ -3,9 +3,13 @@ import { showNotification } from '@mantine/notifications'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingState } from '@Components/ui/LoadingState'
+import { Metric } from '@Components/ui/Metric'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { tryGetErrorMsg } from '@Utils/Shared'
 import api, { AntiCheatFindingRow, EvidenceFamily, FindingReviewStatus, FusedEvidenceBreakdown } from '@Api'
+import { EvidenceFields } from './EvidenceFields'
+import classes from './ReviewDetails.module.css'
+import { signalLabel } from './reviewQueue'
 
 const familyLabels: Record<EvidenceFamily, string> = {
   identityCorrelation: 'Identity correlation',
@@ -36,6 +40,7 @@ export function FusedEvidencePanel({ gameId, participationId }: { gameId: number
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [activeFinding, setActiveFinding] = useState<number | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [status, setStatus] = useState<FindingReviewStatus>('needsMoreEvidence')
   const [note, setNote] = useState('')
   const [saving, setSaving] = useState(false)
@@ -72,6 +77,7 @@ export function FusedEvidencePanel({ gameId, participationId }: { gameId: number
     loadGeneration.current += 1
     loadAbort.current?.abort()
     setResult(null)
+    setSaveError(null)
     setError(null)
     setActiveFinding(null)
     activeFindingRef.current = null
@@ -98,11 +104,12 @@ export function FusedEvidencePanel({ gameId, participationId }: { gameId: number
     if (savingRef.current || activeFinding !== finding.id) return
     const reviewIdentity = `${identity}:${finding.id}`
     savingRef.current = true
+    setSaveError(null)
     setSaving(true)
     try {
       await api.eventSecurity.reviewFinding(gameId, finding.id, { status, note: note.trim() || null })
       if (`${identityRef.current}:${activeFindingRef.current}` !== reviewIdentity) return
-      showNotification({ color: 'teal', message: 'Evidence review recorded' })
+      showNotification({ color: 'teal', message: t('game.cheat_analysis.review_saved', 'Evidence review recorded') })
       setActiveFinding(null)
       activeFindingRef.current = null
       setStatus('needsMoreEvidence')
@@ -110,7 +117,7 @@ export function FusedEvidencePanel({ gameId, participationId }: { gameId: number
       await reload()
     } catch (requestError) {
       if (`${identityRef.current}:${activeFindingRef.current}` === reviewIdentity)
-        setError(tryGetErrorMsg(requestError, t))
+        setSaveError(tryGetErrorMsg(requestError, t))
     } finally {
       savingRef.current = false
       if (identityRef.current === identity) setSaving(false)
@@ -122,44 +129,56 @@ export function FusedEvidencePanel({ gameId, participationId }: { gameId: number
   }
 
   return (
-    <Stack gap="sm">
+    <Stack gap="sm" className={classes.findings}>
       <Group justify="space-between" align="center">
         <div>
-          <Text fw={700}>Fused evidence families</Text>
+          <Text fw={700}>{t('game.cheat_analysis.families', 'Evidence families')}</Text>
           <Text size="xs" c="dimmed">
-            Independent signals are related for review; no combination is presented as 100% certainty.
+            {t(
+              'game.cheat_analysis.family_note',
+              'Review related signals together. A combined score cannot establish certainty.'
+            )}
           </Text>
         </div>
-        <Button variant="subtle" size="xs" loading={loading} onClick={() => void reload()}>
-          Refresh
+        <Button variant="default" size="xs" loading={loading} disabled={saving} onClick={() => void reload()}>
+          {error ? t('common.button.retry', 'Retry') : t('game.content.cheat.refresh', 'Refresh')}
         </Button>
       </Group>
       {error && <StatusAlert tone="error">{error}</StatusAlert>}
       {result && (
         <>
-          <Group gap="xs">
-            <Badge color={result.band === 'evidenced' ? 'red' : result.band === 'investigate' ? 'orange' : 'gray'}>
+          <Group gap="xs" className={classes.summary}>
+            <Badge
+              variant="light"
+              color={result.band === 'evidenced' ? 'alert' : result.band === 'investigate' ? 'orange' : 'gray'}
+            >
               {result.bandLabel}
             </Badge>
-            <Badge variant="light">Fused score {result.total}</Badge>
-            <Badge variant="light">{result.independentActionableFamilies} actionable families</Badge>
+            <Text size="sm" fw={600}>
+              {t('game.cheat_analysis.fused_score', 'Combined score {{score}}', { score: result.total })}
+            </Text>
+            <Text size="sm">
+              {t('game.cheat_analysis.family_count', 'Actionable families {{count}}', {
+                count: result.independentActionableFamilies,
+              })}
+            </Text>
             <Badge color={result.reviewerConfirmed ? 'teal' : 'gray'} variant="light">
               {result.reviewerConfirmed ? 'Reviewer confirmed' : 'Not reviewer confirmed'}
             </Badge>
           </Group>
-          <Group gap="xs" align="stretch">
+          <div className={classes.families}>
             {result.families.map((family) => (
-              <Card key={family.family} withBorder padding="xs" miw={180}>
-                <Text size="xs" fw={700}>
+              <div key={family.family} className={classes.family}>
+                <Text size="sm" fw={600}>
                   {familyLabels[family.family]}
                 </Text>
-                <Text size="xs" c="dimmed">
-                  context {family.contextCount} · behavioral {family.behavioral} · strong {family.strong} · hard{' '}
-                  {family.hard}
-                </Text>
-              </Card>
+                <Metric label={t('game.cheat_analysis.band.context', 'Context')} value={family.contextCount} />
+                <Metric label={t('game.cheat_analysis.tier.behavioral', 'Behavioral')} value={family.behavioral} />
+                <Metric label={t('game.cheat_analysis.tier.strong', 'Strong')} value={family.strong} />
+                <Metric label={t('game.cheat_analysis.tier.hard', 'Hard')} value={family.hard} />
+              </div>
             ))}
-          </Group>
+          </div>
           {result.findings.map((finding) => (
             <Card key={finding.id} withBorder padding="sm">
               <Stack gap="xs">
@@ -167,7 +186,10 @@ export function FusedEvidencePanel({ gameId, participationId }: { gameId: number
                   <div>
                     <Group gap="xs">
                       <Text size="sm" fw={700}>
-                        {finding.detectorCode}
+                        {signalLabel(finding.detectorCode)}{' '}
+                        <Text span size="xs" c="dimmed" ff="monospace">
+                          #{finding.id}
+                        </Text>
                       </Text>
                       <Badge size="xs" variant="light">
                         {tierLabels[finding.evidenceTier] || 'Unknown tier'}
@@ -191,6 +213,9 @@ export function FusedEvidencePanel({ gameId, participationId }: { gameId: number
                   <Button
                     size="xs"
                     variant="default"
+                    aria-expanded={activeFinding === finding.id}
+                    aria-label={`${activeFinding === finding.id ? t('common.button.cancel', 'Cancel') : t('game.cheat_analysis.review', 'Review')} #${finding.id}`}
+                    disabled={saving || loading || (activeFinding !== null && activeFinding !== finding.id)}
                     onClick={() => {
                       const opening = activeFinding !== finding.id
                       const nextFinding = opening ? finding.id : null
@@ -198,31 +223,45 @@ export function FusedEvidencePanel({ gameId, participationId }: { gameId: number
                       setActiveFinding(nextFinding)
                       setStatus('needsMoreEvidence')
                       setNote('')
-                      setError(null)
+                      setSaveError(null)
                     }}
                   >
-                    Review
+                    {activeFinding === finding.id
+                      ? t('common.button.cancel', 'Cancel')
+                      : t('game.cheat_analysis.review', 'Review')}
                   </Button>
                 </Group>
-                <Text size="xs" ff="monospace" style={{ overflowWrap: 'anywhere' }}>
-                  {JSON.stringify(finding.details)}
-                </Text>
+                <EvidenceFields
+                  fields={Object.entries(finding.details).map(([label, value]) => ({
+                    label: signalLabel(label),
+                    value: typeof value === 'string' ? value : JSON.stringify(value),
+                  }))}
+                />
                 {activeFinding === finding.id && (
-                  <Stack gap="xs">
+                  <Stack gap="xs" className={classes.reviewForm}>
                     <Select
-                      label="Disposition"
+                      label={t('game.cheat_analysis.disposition', 'Disposition')}
+                      disabled={saving}
+                      allowDeselect={false}
                       data={reviewOptions}
                       value={status}
                       onChange={(value) => value && setStatus(value as FindingReviewStatus)}
                     />
                     <Textarea
-                      label="Reviewer note"
+                      label={t('game.cheat_analysis.reviewer_note', 'Reviewer note')}
+                      disabled={saving}
                       value={note}
                       description={`${Array.from(note).length} / ${REVIEW_NOTE_LIMIT}`}
                       onChange={(event) => setNote(truncateReviewNote(event.currentTarget.value))}
                     />
-                    <Button size="xs" loading={saving} disabled={saving} onClick={() => void saveReview(finding)}>
-                      Record review
+                    {saveError && <StatusAlert tone="error">{saveError}</StatusAlert>}
+                    <Button
+                      size="xs"
+                      loading={saving}
+                      disabled={saving || loading}
+                      onClick={() => void saveReview(finding)}
+                    >
+                      {t('game.cheat_analysis.record_review', 'Record review')}
                     </Button>
                   </Stack>
                 )}
@@ -231,7 +270,7 @@ export function FusedEvidencePanel({ gameId, participationId }: { gameId: number
           ))}
           {!result.findings.length && (
             <Text size="sm" c="dimmed">
-              No bounded event-network findings were recorded for this participation.
+              {t('game.cheat_analysis.no_findings', 'No related findings were recorded for this participation.')}
             </Text>
           )}
         </>

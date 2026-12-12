@@ -1,0 +1,233 @@
+.header,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.heading {
+  flex: 1 1 26rem;
+  min-width: 0;
+}
+
+.actions {
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.actions :global(.mantine-Button-root) {
+  height: auto;
+  min-height: var(--app-control-compact);
+  padding-block: 0.375rem;
+}
+
+.actions :global(.mantine-Button-label) {
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.coverage {
+  border-radius: var(--mantine-radius-md);
+  border: 1px solid var(--app-border);
+  background: var(--app-subtle-surface);
+}
+
+.summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem 0.75rem;
+  min-height: var(--app-touch-target);
+  border-radius: inherit;
+  cursor: pointer;
+  list-style: none;
+  font-size: var(--mantine-font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.summary::-webkit-details-marker {
+  display: none;
+}
+
+.summary:hover {
+  background: var(--app-hover-surface);
+}
+
+.summary:focus-visible {
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
+  outline-offset: 2px;
+}
+
+.coverageTitle {
+  color: var(--app-text-primary);
+  font-weight: 650;
+}
+
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  color: var(--app-text-secondary);
+  font-size: var(--mantine-font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.counts [data-limited] {
+  color: var(--app-warning-text);
+  font-weight: 600;
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--app-accent-text);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+}
+
+.coverage[open] .toggle svg {
+  transform: rotate(180deg);
+}
+
+.inventoryScroll :global(.mantine-ScrollArea-viewport) {
+  max-height: min(20rem, 45dvh);
+}
+
+.inventory {
+  overflow-wrap: anywhere;
+  table-layout: fixed;
+}
+
+.inventory thead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--app-subtle-surface);
+}
+
+.inventory th:last-child {
+  width: 40%;
+}
+
+.inventory :global(.mantine-Badge-root) {
+  height: auto;
+  padding-block: 3px;
+}
+
+.inventory :global(.mantine-Badge-label) {
+  white-space: normal;
+  line-height: 1.35;
+}
+
+@container (max-width: 48rem) {
+  .inventory,
+  .inventory tbody {
+    display: block;
+  }
+
+  .inventory thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+
+  .inventory tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 6px 12px;
+    padding-block: var(--mantine-spacing-sm);
+  }
+
+  .inventory tbody td {
+    min-width: 0;
+    padding: 0;
+  }
+
+  .inventory tbody td:first-child,
+  .inventory tbody td:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+.tabs {
+  width: fit-content;
+  max-width: 100%;
+  padding: 0.25rem;
+  border-radius: var(--mantine-radius-md);
+  background: var(--app-subtle-surface);
+}
+
+@container (max-width: 56rem) {
+  .header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .heading {
+    flex-basis: auto;
+  }
+
+  .summary {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .counts {
+    grid-column: 1 / -1;
+  }
+
+  .toggle {
+    grid-area: 1 / 2;
+  }
+}
+
+@container (max-width: 34rem) {
+  .actions {
+    width: 100%;
+  }
+
+  .actions [role='status'] {
+    flex-basis: 100%;
+  }
+
+  .actions :global(.mantine-Button-root) {
+    flex: 1 1 7rem;
+  }
+
+  .counts,
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .toggle > span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+
+  .tabs {
+    width: 100%;
+  }
+
+  .tabs :global(.mantine-Tabs-tab) {
+    padding-inline: 0.375rem;
+    min-width: 0;
+  }
+
+  .tabs :global(.mantine-Tabs-tabLabel) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.3;
+  }
+}

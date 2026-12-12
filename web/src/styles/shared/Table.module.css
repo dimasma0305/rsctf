@@ -46,7 +46,6 @@
 }
 
 .overflow {
-  scrollbar-width: thin;
   overflow-x: auto;
   overscroll-behavior-inline: contain;
 }

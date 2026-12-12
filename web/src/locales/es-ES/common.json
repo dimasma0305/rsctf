@@ -1,5 +1,7 @@
 {
   "workspace": {
+    "team_service": "Un servicio por equipo",
+    "shared_hill": "Una colina para todos los equipos",
     "clear_search": "Borrar búsqueda",
     "no_matches": "No se encontraron coincidencias",
     "no_users": "Aún no hay usuarios registrados",
@@ -13,6 +15,8 @@
     "uploading": "Subiendo avatar"
   },
   "button": {
+    "show_value": "Mostrar valor",
+    "hide_value": "Ocultar valor",
     "dismiss_notification": "Cerrar notificación",
     "copy_reference": "Copiar referencia",
     "reference_copied": "Referencia copiada",

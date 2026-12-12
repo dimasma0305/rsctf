@@ -1,5 +1,7 @@
 {
   "workspace": {
+    "team_service": "每支隊伍一個服務",
+    "shared_hill": "所有隊伍共用一個據點",
     "clear_search": "清除搜尋",
     "no_matches": "找不到相符的結果",
     "no_users": "尚無已註冊的使用者",
@@ -13,6 +15,8 @@
     "uploading": "正在上傳頭像"
   },
   "button": {
+    "show_value": "顯示值",
+    "hide_value": "隱藏值",
     "dismiss_notification": "關閉通知",
     "copy_reference": "複製回報編號",
     "reference_copied": "已複製回報編號",

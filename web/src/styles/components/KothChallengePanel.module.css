@@ -1,0 +1,18 @@
+.countdown {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.rotate {
+  align-self: flex-end;
+  max-width: 100%;
+}
+
+@container (max-width: 24rem) {
+  .countdown {
+    flex-basis: 100%;
+  }
+  .rotate {
+    width: 100%;
+  }
+}

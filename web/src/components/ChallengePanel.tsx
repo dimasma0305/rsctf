@@ -52,8 +52,7 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
   const { finished } = useGameStatus(game)
   const isCompact = useIsMobile()
   const { ref: workspaceRef, width: workspaceWidth } = useElementSize()
-  // Measure the space left by the navigation rail, not the viewport. Keep a
-  // useful results column beside the 26rem inspector even on expanded sidebars.
+  // Keep the results column usable beside the detail panel, even with the rail expanded.
   const inlineDetail = workspaceWidth >= 1200
   const [sort, setSort] = useUrlTab('sort', ['name', 'score', 'solves'], 'name')
   const [viewPreference, setViewPreference] = useLocalStorage<ChallengeView | null>({
@@ -185,6 +184,7 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
       { kind: 'koth' as const, items: k },
     ].filter((s) => s.items.length > 0)
   }, [currentChallenges, challengeKind, kindsPresent])
+  const singleCardGroups = groupedSections.length > 1 && groupedSections.every((section) => section.items.length === 1)
 
   const [selection, setSelection] = useState<{ gameId: number; challengeId: number } | null>(null)
   const [detailOpened, setDetailOpened] = useState(false)
@@ -404,6 +404,7 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
         className={classes.workspace}
         data-competition-workspace
         data-detail-open={(detailOpened && inlineDetail) || undefined}
+        data-live-detail={(challenge && kindOf(challenge) !== 'jeopardy') || undefined}
       >
         <div className={classes.panel}>
           <AiChatPendingNotice challenges={aiChatPending} onOpen={openChallenge} />
@@ -441,10 +442,15 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
                 sort={sort}
               />
             ) : currentChallenges && currentChallenges.length ? (
-              <Stack gap="sm" p="xs" pt={0}>
+              <Stack
+                gap="sm"
+                p="xs"
+                pt={0}
+                className={singleCardGroups ? classes.singletons : undefined}
+              >
                 {groupedSections.map((section, idx) => {
                   const sectionHeader = section.kind ? (
-                    <Group gap="xs" align="center" wrap="nowrap" mt={idx === 0 ? 0 : 'sm'}>
+                    <Group gap="xs" align="center" wrap="nowrap" mt={idx === 0 || singleCardGroups ? 0 : 'sm'}>
                       <Icon
                         path={
                           section.kind === 'jeopardy'
@@ -495,6 +501,7 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
                               iconMap={iconMap}
                               colorMap={colorMap}
                               href={challengeHref(chal)}
+                              selected={detailOpened && challenge?.id === chal.id}
                               solved={solved}
                               disclosurePending={aiChatPendingIds.has(chal.id)}
                               teamId={teamInfo?.rank?.id}

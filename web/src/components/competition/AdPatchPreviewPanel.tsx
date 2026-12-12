@@ -1,10 +1,9 @@
-import { Button, Code, FileInput, Group, NativeSelect, Stack, Text } from '@mantine/core'
-import { mdiDownload, mdiFolderOutline, mdiLockOutline, mdiZipBoxOutline } from '@mdi/js'
+import { Button, FileInput, Group, Input, NativeSelect, Stack, Text } from '@mantine/core'
+import { mdiDownload, mdiFolderOutline, mdiInformationOutline, mdiLockOutline, mdiZipBoxOutline } from '@mdi/js'
 import { Icon } from '@mdi/react'
-import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FlagInput } from '@Components/FlagInput'
-import { SectionCard } from '@Components/ui/SectionCard'
 import { downloadBlob } from '@Utils/ApiHelper'
 import { assertJsonResponse } from '@Utils/ChallengePolling'
 import { type FlagVerdictKind } from '@Utils/FlagVerdict'
@@ -12,6 +11,7 @@ import { httpErrorStatus } from '@Utils/ProfileRetry'
 import { showErrorMsg } from '@Utils/Shared'
 import { useChallengePolling } from '@Hooks/useChallengePolling'
 import api, { type AdPatchPreview } from '@Api'
+import panel from '@Styles/CompetitionPanel.module.css'
 import { AdPatchActivity } from './AdPatchActivity'
 import { AdPatchChangeList } from './AdPatchChangeList'
 import { AdPatchHistory } from './AdPatchHistory'
@@ -59,6 +59,7 @@ export function AdPatchPreviewPanel({
   const [unlocking, setUnlocking] = useState(false)
   const flagInputRef = useRef<HTMLInputElement>(null)
   const uploadInputRef = useRef<HTMLButtonElement>(null)
+  const uploadId = useId()
   const pending = useRef<AbortController | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
 
@@ -106,7 +107,8 @@ export function AdPatchPreviewPanel({
   const downloadStarter = data.allowStarterDownload && (
     <Button
       size="xs"
-      variant="default"
+      variant="subtle"
+      className={classes.download}
       leftSection={<Icon path={mdiDownload} size={0.7} aria-hidden="true" />}
       loading={downloading}
       onClick={() =>
@@ -125,60 +127,58 @@ export function AdPatchPreviewPanel({
   if (!data.zipPatchEnabled) return downloadStarter || null
   const policy = data.patchPolicy
   const rules = policy && (
-    <SectionCard density="sm" className={classes.rules}>
-      <div className={classes.ruleGrid}>
-        <Stack gap="xs">
-          <Group gap={6} wrap="nowrap">
-            <Icon path={mdiFolderOutline} size={0.7} aria-hidden="true" />
-            <Text size="xs" fw={600}>
-              {t('game.ad.patch.edit_only', 'Edit only files under')}
-            </Text>
-          </Group>
-          <Code className={classes.path}>{policy.editableDirectory}/</Code>
-        </Stack>
+    <div className={panel.section}>
+      <dl className={classes.ruleGrid}>
+        <dt className={panel.label}>
+          <Icon path={mdiFolderOutline} size={0.7} aria-hidden="true" />
+          {t('game.ad.patch.edit_only', 'Edit only files under')}
+        </dt>
+        <dd>
+          <code className={panel.value}>{policy.editableDirectory}/</code>
+        </dd>
         {policy.protectedFiles.length > 0 && (
-          <Stack gap="xs">
-            <Group gap={6} wrap="nowrap">
+          <>
+            <dt className={panel.label}>
               <Icon path={mdiLockOutline} size={0.7} aria-hidden="true" />
-              <Text size="xs" fw={600}>
-                {t('game.ad.patch.keep_files', 'Keep unchanged:')}
-              </Text>
-            </Group>
-            {policy.protectedFiles.slice(0, 3).map((path) => (
-              <Code key={path} className={classes.path}>
-                {path}
-              </Code>
-            ))}
-            {policy.protectedFiles.length > 3 && (
-              <details>
-                <summary>
-                  {t('game.ad.patch.more_protected', 'More protected files ({{count}})', {
-                    count: policy.protectedFiles.length - 3,
-                  })}
-                </summary>
-                {policy.protectedFiles.slice(3).map((path) => (
-                  <div key={path}>
-                    <Code className={classes.path}>{path}</Code>
-                  </div>
-                ))}
-              </details>
-            )}
-          </Stack>
+              {t('game.ad.patch.keep_files', 'Keep unchanged:')}
+            </dt>
+            <dd>
+              {policy.protectedFiles.slice(0, 3).map((path) => (
+                <code key={path} className={panel.value}>
+                  {path}
+                </code>
+              ))}
+              {policy.protectedFiles.length > 3 && (
+                <details>
+                  <summary>
+                    {t('game.ad.patch.more_protected', 'More protected files ({{count}})', {
+                      count: policy.protectedFiles.length - 3,
+                    })}
+                  </summary>
+                  {policy.protectedFiles.slice(3).map((path) => (
+                    <code key={path} className={panel.value}>
+                      {path}
+                    </code>
+                  ))}
+                </details>
+              )}
+            </dd>
+          </>
         )}
-      </div>
+      </dl>
       {policy.preserveExecutablePermissions && (
-        <Text size="xs">
+        <div className={`${panel.divider} ${panel.label}`}>
           {t(
             'game.ad.patch.preserve_executable_permissions',
             'Keep executable permissions unchanged for starter files. New files must be non-executable.'
           )}
-        </Text>
+        </div>
       )}
-    </SectionCard>
+    </div>
   )
   if (!data.patchUnlocked) {
     return (
-      <Stack gap="md" data-ad-patch-preview className={classes.root}>
+      <Stack gap="sm" data-ad-patch-preview className={classes.root}>
         {rules}
         <Stack gap="xs">
           <Text size="sm">
@@ -188,9 +188,9 @@ export function AdPatchPreviewPanel({
             )}
           </Text>
           {data.starterDownloadAfterUnlock && (
-            <Text size="xs" c="dimmed">
+            <div className={panel.label}>
               {t('game.ad.patch.download_after', 'Your starter ZIP becomes available after unlock.')}
-            </Text>
+            </div>
           )}
         </Stack>
         <form onSubmit={submitUnlock}>
@@ -241,15 +241,21 @@ export function AdPatchPreviewPanel({
     }
   }
   return (
-    <Stack gap="md" data-ad-patch-preview className={classes.root}>
+    <Stack gap="sm" data-ad-patch-preview className={classes.root}>
       {rules}
-      <Stack gap="sm">
-        {downloadStarter && <Group justify="flex-end">{downloadStarter}</Group>}
+      <Stack gap="xs">
+        <div className={panel.header}>
+          <Input.Label htmlFor={uploadId} className={panel.title}>
+            {t('game.ad.patch.label', 'Preview a patch ZIP')}
+          </Input.Label>
+          {downloadStarter}
+        </div>
         <FileInput
+          id={uploadId}
           ref={uploadInputRef}
           data-autofocus={focusAfterUnlock === 'success' || undefined}
-          label={t('game.ad.patch.label', 'Preview a patch ZIP')}
           placeholder={t('game.ad.patch.choose_zip', 'Choose patch ZIP')}
+          inputWrapperOrder={['input', 'description', 'error']}
           description={t(
             'game.ad.patch.zip_format',
             'Upload the full build context with Dockerfile at the ZIP root (up to {{mib}} MiB).',
@@ -257,11 +263,15 @@ export function AdPatchPreviewPanel({
           )}
           accept=".zip,application/zip"
           leftSection={<Icon path={mdiZipBoxOutline} size={0.9} aria-hidden="true" />}
-          classNames={{ input: classes.upload }}
+          classNames={{ input: classes.upload, placeholder: classes.choose, description: panel.label }}
+          valueComponent={() => <bdi>{file?.name}</bdi>}
           clearable
           disabled={busy || saving}
           value={file}
-          clearButtonProps={{ 'aria-label': t('game.ad.patch.clear', 'Clear selected patch ZIP') }}
+          clearButtonProps={{
+            className: classes.clear,
+            'aria-label': t('game.ad.patch.clear', 'Clear selected patch ZIP'),
+          }}
           error={
             tooLarge
               ? t('game.ad.patch.zip_too_large', 'Choose a ZIP of {{mib}} MiB or smaller.', { mib })
@@ -283,39 +293,37 @@ export function AdPatchPreviewPanel({
         />
       </Stack>
       {data.starterDownloadAfterUnlock === false && !data.allowStarterDownload && (
-        <Text size="xs" c="dimmed">
+        <div className={panel.label}>
           {t('game.ad.patch.no_starter', 'Starter ZIP downloads are disabled for this challenge.')}
-        </Text>
+        </div>
       )}
       {file && (
-        <NativeSelect
-          size="xs"
-          label={t('game.ad.patch.compare_with', 'Compare with')}
-          value={base}
-          disabled={busy || saving}
-          data={[
-            { value: 'latest', label: t('game.ad.patch.latest_team_source', 'Latest team revision') },
-            { value: 'starter', label: t('game.ad.patch.original', 'Starter ZIP') },
-          ]}
-          onChange={(event) => {
-            setBase(event.currentTarget.value === 'starter' ? 'starter' : 'latest')
-            setReport(null)
-          }}
-        />
-      )}
-      <Group gap="xs">
-        {file && (
-          <Button size="xs" loading={busy} disabled={tooLarge || saving} onClick={() => void preview()}>
+        <div className={classes.compare}>
+          <NativeSelect
+            label={t('game.ad.patch.compare_with', 'Compare with')}
+            value={base}
+            disabled={busy || saving}
+            data={[
+              { value: 'latest', label: t('game.ad.patch.latest_team_source', 'Latest team revision') },
+              { value: 'starter', label: t('game.ad.patch.original', 'Starter ZIP') },
+            ]}
+            onChange={(event) => {
+              setBase(event.currentTarget.value === 'starter' ? 'starter' : 'latest')
+              setReport(null)
+            }}
+          />
+          <Button loading={busy} disabled={tooLarge || saving} onClick={() => void preview()}>
             {t('game.ad.patch.compare', 'Compare files')}
           </Button>
-        )}
-      </Group>
-      <Text size="xs" c="dimmed" className={classes.deployNote}>
+        </div>
+      )}
+      <div className={`${classes.deployNote} ${panel.label}`}>
+        <Icon path={mdiInformationOutline} size={0.7} aria-hidden="true" />
         {t(
           'game.ad.patch.deploy_step',
           'Preview and save a private revision to build it automatically. Your running service changes only when you deploy the verified build.'
         )}
-      </Text>
+      </div>
       {report && (
         <>
           <Text size="sm" role="status">

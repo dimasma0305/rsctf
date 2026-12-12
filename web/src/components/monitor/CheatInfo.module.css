@@ -6,7 +6,7 @@
 }
 
 .control:hover {
-  background-color: light-dark(var(--mantine-color-gray-0), var(--mantine-color-dark-6));
+  background-color: var(--app-hover-surface);
 }
 
 .icon {
@@ -15,150 +15,1016 @@
   border-radius: 21px;
 }
 
-/* ── Summary stat cards ──────────────────────────────── */
-.summaryGrid {
+.workspace {
+  min-width: 0;
+  padding: 0 var(--mantine-spacing-md) var(--mantine-spacing-md);
+  background: var(--app-raised-surface);
+}
+
+.toolbar {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: var(--mantine-spacing-sm);
+  margin-block: var(--mantine-spacing-md);
+}
+
+.toolbar > :first-child {
+  flex: 1 1 16rem;
+}
+
+.toolbar :global(.mantine-InputWrapper-label) {
+  display: block;
+  margin-bottom: 4px;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.filters {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: var(--mantine-spacing-md);
+  flex: 1 1 23rem;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: var(--mantine-spacing-sm);
+}
+
+.filters > * {
+  min-width: 0;
+}
+
+.toolbar .filterToggle,
+.filterSummary {
+  display: none;
+}
+
+.toolbar .reset,
+.toolbar .refineToggle {
+  margin-top: calc(1.4 * var(--mantine-font-size-sm) + 4px);
+}
+
+.refineField {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.summaryGrid {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-bottom: var(--mantine-spacing-md);
 }
 
-@container (max-width: 56rem) {
-  .summaryGrid {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
+.summaryGrid .bandFilter,
+.eventScopes .bandFilter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: var(--app-control-compact);
+  padding: 4px 8px 4px 12px;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+  color: var(--app-text-secondary);
+  border: 1px solid var(--app-border);
+  border-radius: var(--mantine-radius-md);
+}
 
-  .summaryGrid > * {
-    grid-column: span 2;
-  }
+.bandFilter:hover {
+  background: var(--app-hover-surface);
+  border-color: var(--app-control-border);
+}
 
-  .summaryGrid > :nth-last-child(-n + 2) {
-    grid-column: span 3;
+.bandFilter[aria-pressed='true'] {
+  border-color: var(--app-accent-border);
+  background: var(--app-accent-surface);
+  color: var(--app-accent-surface-text);
+  box-shadow: inset 0 -2px var(--app-accent-border);
+}
+
+.bandLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+
+.dot {
+  flex: 0 0 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+}
+
+.count {
+  min-width: 1.5rem;
+  padding: 2px 6px;
+  border-radius: var(--mantine-radius-sm);
+  color: var(--app-text-secondary);
+  background: var(--app-icon-surface);
+  font: 600 var(--mantine-font-size-xs)/1.4 var(--mantine-font-family-monospace);
+  text-align: center;
+}
+
+.bandFilter[aria-pressed='true'] .count,
+.innerTabList [data-active] .count {
+  color: var(--app-accent-surface-text);
+  background: var(--app-accent-icon-surface);
+}
+
+.teamScroll :global(.mantine-ScrollArea-viewport) {
+  max-height: min(42rem, 68dvh);
+}
+
+.teamTable,
+.signalTable,
+.comparisonTable {
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+}
+
+.teamTable thead,
+.signalTable thead,
+.comparisonTable thead {
+  background: var(--app-subtle-surface);
+}
+
+.teamTable thead th,
+.signalTable thead th {
+  padding-block: 4px;
+  color: var(--app-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.teamTable thead th:nth-child(3) {
+  width: 7rem;
+}
+
+.teamTable thead th:last-child {
+  width: 8rem;
+}
+
+.teamTable .control,
+.signalTable .control {
+  padding: 4px;
+  min-height: var(--app-control-compact);
+}
+
+.control > :first-child {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+
+.teamRow {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.teamRow:focus-within {
+  background: var(--app-hover-surface);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .teamRow:not(:focus-within) .truncate {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
   }
 }
 
-@container (max-width: 42rem) {
-  .summaryGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+.teamRow .teamStatus {
+  cursor: auto;
+}
+
+.teamTable .statusTrigger {
+  min-height: var(--app-control-compact);
+  max-width: 100%;
+  border-radius: var(--mantine-radius-sm);
+}
+
+.teamTable .statusTrigger:hover {
+  text-decoration: underline;
+}
+
+.teamTable .bandBadge,
+.signalTable .bandBadge,
+.reviewBody .bandBadge {
+  height: auto;
+  max-width: 100%;
+  padding-block: 3px;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: var(--mantine-font-size-xs);
+}
+
+.bandBadge :global(.mantine-Badge-label) {
+  white-space: normal;
+  line-height: 1.35;
+}
+
+.teamReview {
+  text-align: end;
+}
+
+.compactLabel,
+.compareLabel {
+  display: none;
+}
+
+.quickReview {
+  margin-inline-start: -0.5rem;
+}
+
+.signalTable .quickReview {
+  padding-inline: 0.5rem;
+}
+
+.moreSolves {
+  font-size: var(--mantine-font-size-sm);
+}
+
+.moreSolves summary {
+  width: fit-content;
+  color: var(--app-accent-text);
+  cursor: pointer;
+  padding-block: 0.5rem;
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+}
+
+.reviewTitle {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.reviewTitle svg {
+  color: var(--app-accent-text);
+  flex: none;
+}
+
+.reviewBody {
+  container: evidence / inline-size;
+  overflow-wrap: anywhere;
+}
+
+.scoreSummary,
+.totals,
+.comparisonFilters {
+  display: grid;
+  align-items: center;
+  gap: var(--mantine-spacing-sm);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.scoreSummary {
+  padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
+  background: var(--app-subtle-surface);
+  border-radius: var(--mantine-radius-md);
+}
+
+.scoreTotal > :first-child > :first-child {
+  font-size: var(--mantine-font-size-xl);
+}
+
+.totals {
+  gap: 0;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.totals > * {
+  border-inline-start: 1px solid var(--app-border);
+  padding-inline: 4px;
+}
+
+.reviewTabs :global(.mantine-Tabs-tab) {
+  min-height: var(--app-touch-target);
+  padding-inline: var(--mantine-spacing-sm);
+}
+
+.reviewTabs :global(.mantine-Tabs-tabLabel) {
+  white-space: normal;
+  line-height: 1.3;
+}
+
+.eventToolbar,
+.eventScopes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.eventToolbar {
+  justify-content: space-between;
+  margin-bottom: var(--mantine-spacing-sm);
+}
+
+.eventScroll :global(.mantine-ScrollArea-viewport) {
+  max-height: min(60dvh, 50rem);
+}
+
+.comparisonFilters {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: end;
+}
+
+.comparisonFilters > * {
+  min-width: 0;
+}
+
+.similarityScore {
+  min-width: 6rem;
+}
+
+.eventsTable {
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+}
+
+.eventRow :global(.mantine-Button-root) {
+  max-width: 100%;
+  min-height: var(--app-control-compact);
+  height: auto;
+  padding-block: 0.375rem;
+}
+
+.eventRow :global(.mantine-Button-label) {
+  white-space: normal;
+  line-height: 1.3;
+}
+
+.eventsTable > thead {
+  background: var(--app-subtle-surface);
+}
+
+.eventRow[data-selected] {
+  background: var(--app-accent-surface);
+}
+
+@container evidence (max-width: 70rem) {
+  .eventsTable,
+  .eventsTable > tbody,
+  .eventsTable > tbody > tr,
+  .eventsTable > tbody > tr > td {
+    display: block;
+    min-width: 0;
   }
 
-  .summaryGrid > *,
-  .summaryGrid > :nth-last-child(-n + 2) {
-    grid-column: span 1;
+  .eventsTable > thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
   }
 
-  .summaryGrid > :last-child {
+  .eventsTable > tbody > .eventRow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      'type time'
+      'id id'
+      'tier contribution'
+      'details details'
+      'action action';
+    align-items: center;
+    padding: var(--mantine-spacing-xs);
+    gap: 8px;
+  }
+
+  .eventsTable > tbody > tr + .eventRow {
+    border-block-start: 1px solid var(--app-border);
+  }
+
+  .eventsTable > tbody > tr > td,
+  .eventsTable > tbody > tr[data-with-row-border]:not(:last-child) > td {
+    padding: 0;
+    border: 0;
+  }
+
+  .eventRow > :nth-child(1) {
+    grid-area: id;
+  }
+  .eventRow > :nth-child(2) {
+    grid-area: type;
+  }
+  .eventRow > :nth-child(3) {
+    grid-area: tier;
+  }
+  .eventRow > :nth-child(4) {
+    grid-area: contribution;
+    text-align: end;
+  }
+  .eventRow > :nth-child(5) {
+    grid-area: time;
+    text-align: end;
+  }
+  .eventRow > :nth-child(6) {
+    grid-area: details;
+  }
+  .eventRow > :nth-child(7) {
+    grid-area: action;
+  }
+
+  .eventScroll {
+    max-height: none !important;
+  }
+
+  .eventScroll :global(.mantine-ScrollArea-viewport) {
+    max-height: none;
+  }
+}
+
+@container evidence (min-width: 36rem) and (max-width: 70rem) {
+  .eventsTable > tbody > .eventRow {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      'id type tier contribution'
+      'time details details action';
+    gap: 8px 12px;
+  }
+}
+
+@container evidence (max-width: 52rem) {
+  .scoreSummary {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .totals {
     grid-column: 1 / -1;
+    grid-row: 2;
+    padding-top: var(--mantine-spacing-sm);
+    border-top: 1px solid var(--app-border);
+  }
+
+  .totals > :first-child {
+    border-inline-start: none;
   }
 }
 
-@container (max-width: 21rem) {
-  .summaryGrid {
+@container evidence (max-width: 46rem) {
+  .comparisonTable,
+  .comparisonTable tbody {
+    display: block;
+  }
+
+  .comparisonTable thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+
+  .comparisonTable tbody tr {
+    display: grid;
+    gap: 6px;
+    padding-block: var(--mantine-spacing-sm);
+    border-bottom: 1px solid var(--app-border);
+  }
+
+  .comparisonTable tbody tr > td {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 0;
+    border: 0;
+  }
+
+  .compareLabel {
+    display: inline;
+    color: var(--app-text-muted);
+    font-family: var(--mantine-font-family);
+  }
+}
+
+@container evidence (max-width: 36rem) {
+  .eventToolbar > :global(.mantine-Select-root),
+  .eventScopes,
+  .eventRow > :last-child :global(.mantine-Button-root) {
+    width: 100%;
+  }
+
+  .reviewTabs :global(.mantine-Tabs-tab),
+  .eventScopes .bandFilter {
+    flex: 1 1 0;
+    min-width: 0;
+    font-size: var(--mantine-font-size-xs);
+    padding-inline: 4px;
+    min-height: var(--app-touch-target);
+  }
+
+  .eventScopes .bandFilter {
+    flex-direction: column;
+    gap: 4px;
+    padding-block: 6px;
+  }
+
+  .comparisonFilters {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .summaryGrid > *,
-  .summaryGrid > :last-child {
-    grid-column: auto;
+  .similarityScore {
+    grid-row: 3;
+  }
+
+  .scoreSummary {
+    padding: var(--mantine-spacing-xs);
+    gap: 8px;
+  }
+
+  .scoreTotal {
+    gap: 4px;
+  }
+
+  .totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 8px;
+  }
+
+  .totals > :nth-child(odd) {
+    border-inline-start: 0;
   }
 }
 
-/* Selection chrome reads as brand teal (matches ScoreboardTable's active row),
-   never red — so "this is selected" stops colliding with "this is dangerous". */
-.summaryCard {
-  transition:
-    transform 160ms ease,
-    box-shadow 160ms ease,
-    border-color 160ms ease;
-  cursor: pointer;
-  height: 100%;
+@container evidence (max-width: 24rem) {
+  .eventRow > :nth-child(3) :global(.mantine-Group-root) {
+    flex-wrap: wrap;
+  }
+
+  .eventsTable > tbody > .eventRow {
+    grid-template-areas:
+      'id time'
+      'type type'
+      'tier contribution'
+      'details details'
+      'action action';
+    padding-inline: 0;
+  }
 }
 
-.summaryCard:hover {
-  transform: translateY(-3px);
-  box-shadow: var(--mantine-shadow-md);
-  border-color: var(--app-accent-border);
-}
-
-.summaryCardActive {
-  border-color: var(--app-accent-border);
-  background-color: var(--app-accent-surface);
-}
-
-/* ── Details readable box ────────────────────────────── */
-.detailsBox {
-  width: 100%;
-  overflow: hidden;
-  padding-left: 6px;
-  border-left: 2px solid light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));
-  transition: border-left-color 200ms ease;
-}
-
-.detailsBox:hover {
-  border-left-color: var(--app-accent-border);
-}
-
-/* ── One-line truncation (was repeated inline) ───────── */
-.truncate {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+@container evidence (max-width: 19rem) {
+  .scoreSummary {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* ── SmartSearch filter option row ──────────────────────*/
 .filterOption {
-  border-radius: 4px;
+  border-radius: var(--mantine-radius-sm);
   width: 100%;
-  transition: background 120ms ease;
 }
 
 .filterOption:hover {
-  background: light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-6));
+  background: var(--app-hover-surface);
 }
 
 /* ── Empty / all-clear state ─────────────────────────── */
 .emptyState {
   padding: 2.5rem 1rem;
   border-radius: var(--mantine-radius-md);
-  background-color: light-dark(var(--mantine-color-gray-0), var(--mantine-color-dark-7));
+  background-color: var(--app-subtle-surface);
   border: 1px solid var(--app-surface-border);
   text-align: center;
 }
 
-/* ── Inner tab list styling ──────────────────────────── */
-.innerTabList {
-  border-bottom: 2px solid light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));
+.workspace .innerTabList {
   flex-wrap: nowrap;
   overflow-x: auto;
   overscroll-behavior-inline: contain;
   scroll-snap-type: inline proximity;
-  scrollbar-width: thin;
-  scrollbar-color: light-dark(var(--mantine-color-gray-4), var(--mantine-color-dark-3)) transparent;
-}
-
-.innerTabList::-webkit-scrollbar {
-  height: 0.25rem;
-}
-
-.innerTabList::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.innerTabList::-webkit-scrollbar-thumb {
-  background: light-dark(var(--mantine-color-gray-4), var(--mantine-color-dark-3));
-  border-radius: var(--mantine-radius-xl);
+  gap: 4px;
+  padding-top: 4px;
 }
 
 .innerTabList :global(.mantine-Tabs-tab) {
   flex: 0 0 auto;
-  min-height: 2.75rem;
+  min-height: var(--app-touch-target);
   padding-inline: var(--mantine-spacing-sm);
   scroll-snap-align: center;
 }
 
-@container (min-width: 48rem) {
-  .innerTabList :global(.mantine-Tabs-tab) {
+.innerTabList :global(.mantine-Tabs-tab:focus-visible) {
+  outline-offset: -3px;
+}
+
+.workspace .categoryPicker {
+  display: none;
+}
+
+.categoryOption {
+  min-height: var(--app-touch-target);
+  overflow-wrap: anywhere;
+}
+
+.categoryOption[aria-current='true'] {
+  color: var(--app-accent-surface-text);
+  background: var(--app-accent-surface);
+  font-weight: 600;
+}
+
+@container (max-width: 64rem) {
+  .signalTable,
+  .signalTable thead,
+  .signalTable tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .signalTable thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .signalTable thead tr th {
+    flex: 1 1 5.5rem;
+    min-width: 0 !important;
+    padding: 0;
+  }
+
+  .signalTable thead tr th:not(:has(.control)) {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+
+  .signalTable tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 8px var(--mantine-spacing-sm);
+    padding-block: var(--mantine-spacing-sm);
+  }
+
+  .signalTable tbody tr + tr {
+    border-block-start: 1px solid var(--app-border);
+  }
+
+  .signalTable tbody tr > td,
+  .signalTable tbody tr[data-with-row-border]:not(:last-child) > td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .signalTable[data-section='network'] tbody tr {
+    grid-template-areas:
+      'team time'
+      'signal value'
+      'details details';
+  }
+
+  .signalTable[data-section='solves'] tbody tr {
+    grid-template-areas:
+      'team time'
+      'value signal'
+      'details details';
+  }
+
+  .signalTable[data-section='similarity'] tbody tr {
+    grid-template-areas:
+      'team overlap'
+      'value value'
+      'details details'
+      'action action';
+  }
+
+  .signalTable[data-section='identity'] tbody tr {
+    grid-template-areas:
+      'kind count'
+      'value value'
+      'team team';
+  }
+
+  .signalTable:not([data-section='identity']) tbody td:first-child,
+  .signalTable[data-section='identity'] tbody td:last-child {
+    grid-area: team;
+  }
+
+  .signalTable[data-section='network'] tbody td:nth-child(2),
+  .signalTable[data-section='solves'] tbody td:nth-child(3) {
+    grid-area: signal;
+  }
+
+  .signalTable[data-section='network'] tbody td:nth-child(3),
+  .signalTable[data-section='solves'] tbody td:nth-child(2),
+  .signalTable[data-section='similarity'] tbody td:nth-child(3),
+  .signalTable[data-section='identity'] tbody td:nth-child(2) {
+    grid-area: value;
+  }
+
+  .signalTable[data-section='network'] tbody td:nth-child(4),
+  .signalTable[data-section='solves'] tbody td:last-child {
+    grid-area: time;
+    text-align: end;
+  }
+
+  .signalTable[data-section='network'] tbody td:last-child,
+  .signalTable:is([data-section='solves'], [data-section='similarity']) tbody td:nth-child(4) {
+    grid-area: details;
+  }
+
+  .signalTable[data-section='identity'] tbody td:first-child {
+    grid-area: kind;
+  }
+
+  .signalTable[data-section='identity'] tbody td:nth-child(3) {
+    grid-area: count;
+    justify-self: end;
+  }
+
+  .signalTable[data-section='identity'] .compactLabel {
+    display: inline;
+    color: var(--app-text-muted);
+  }
+
+  .signalTable[data-section='similarity'] tbody td:nth-child(2) {
+    grid-area: overlap;
+  }
+
+  .signalTable[data-section='similarity'] tbody td:last-child {
+    grid-area: action;
+    justify-self: end;
+  }
+}
+
+@container (max-width: 56rem) {
+  .workspace .innerTabList {
+    display: none;
+  }
+
+  .workspace .categoryPicker {
+    display: grid;
+    width: 100%;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    gap: 8px;
+    align-items: center;
+    min-height: var(--app-touch-target);
+    padding: 6px var(--mantine-spacing-sm);
+    margin-block-start: var(--mantine-spacing-sm);
+    background: var(--app-accent-surface);
+    color: var(--app-accent-surface-text);
+    border-radius: var(--mantine-radius-md);
+    font-size: var(--mantine-font-size-sm);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .workspace {
+    padding-inline: var(--mantine-spacing-sm);
+  }
+
+  .toolbar {
+    gap: 8px;
+  }
+
+  .toolbar > :first-child {
+    flex-basis: 100%;
+  }
+
+  .toolbar .reset {
+    margin-top: 0;
+    margin-inline-start: auto;
+  }
+
+  .toolbar .refineToggle {
+    margin-top: 0;
+  }
+
+  .refineField {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .toolbar .filterToggle {
+    display: inline-flex;
+  }
+
+  .filters {
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .filters:not([data-expanded]) {
+    display: none;
+  }
+
+  .summaryGrid:not([data-expanded]) {
+    display: none;
+  }
+
+  .filterSummary {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+
+  .summaryGrid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .summaryGrid .bandFilter {
+    min-height: var(--app-touch-target);
+    padding-inline: 8px;
+  }
+
+  .teamScroll :global(.mantine-ScrollArea-viewport) {
+    max-height: none;
+  }
+
+  .teamTable,
+  .teamTable tbody,
+  .teamTable thead {
+    display: block;
+    width: 100%;
+  }
+
+  .teamTable thead tr {
+    display: flex;
+  }
+
+  .teamTable thead th:nth-child(-n + 3) {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    padding-inline: 0;
+  }
+
+  .teamTable thead th:nth-child(n + 4) {
+    display: none;
+  }
+
+  .teamTable .teamRow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'team status'
+      'band score'
+      'signal review';
+    gap: 6px;
+    align-items: center;
+    padding-block: var(--mantine-spacing-sm);
+  }
+
+  .teamTable .teamRow + .teamRow {
+    border-top: 1px solid var(--app-border);
+  }
+
+  .teamTable .teamRow > td,
+  .teamTable .teamRow[data-with-row-border]:not(:last-child) > td {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .teamName {
+    grid-area: team;
+  }
+  .teamBand {
+    grid-area: band;
+  }
+  .teamScore {
+    grid-area: score;
+    text-align: end;
+  }
+  .teamStatus {
+    grid-area: status;
+    text-align: end;
+  }
+  .teamSignal {
+    grid-area: signal;
+  }
+  .teamReview {
+    grid-area: review;
+  }
+
+  .teamTable .teamStatus :global(.mantine-Badge-root) {
+    max-width: 8rem;
+  }
+
+  .teamReview :global(.mantine-Button-root) {
+    max-width: 8rem;
+    padding-inline: 6px;
+  }
+
+  .compactLabel {
+    display: inline;
+    color: var(--app-text-muted);
+    font: 500 var(--mantine-font-size-xs) var(--mantine-font-family);
+  }
+}
+
+@container (max-width: 36rem) {
+  /* The category picker labels this list visually. Keep the heading for navigation. */
+  .analysisHeading h3 {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+
+  .toolbar {
+    margin-block: var(--mantine-spacing-xs);
+  }
+
+  .signalTable thead tr th {
+    flex-basis: max-content;
+    width: auto !important;
+    max-width: 100%;
+  }
+
+  .signalTable .control {
+    padding-inline: 2px;
+    min-height: var(--app-touch-target);
+  }
+
+  .signalTable .control .icon {
+    width: 0.75rem;
+  }
+
+  .signalTable .control > :first-child {
+    gap: 2px;
+    justify-content: center;
+  }
+
+  .signalTable .control :global(.mantine-Text-root) {
+    font-size: var(--mantine-font-size-xs);
+    min-width: 0;
+  }
+
+  .signalTable[data-section='network'] tbody tr {
+    grid-template-areas:
+      'team time'
+      'signal signal'
+      'value value'
+      'details details';
+  }
+
+  .signalTable[data-section='similarity'] tbody tr {
+    grid-template-areas:
+      'team team'
+      'overlap overlap'
+      'value value'
+      'details details'
+      'action action';
+  }
+
+  .summaryGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .summaryGrid .bandFilter {
+    font-size: var(--mantine-font-size-xs);
+    gap: 4px;
+  }
+
+  .toolbar .filterToggle,
+  .toolbar .refineToggle,
+  .toolbar .reset {
+    padding-inline: 8px;
+    font-size: var(--mantine-font-size-sm);
+    height: auto;
+    min-height: var(--app-touch-target);
     flex: 1 1 0;
     min-width: 0;
+  }
+
+  .toolbar :global(.mantine-Button-label) {
+    line-height: 1.3;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .control .icon {
+    flex: none;
+    width: 1rem;
+  }
+}
+
+@container (max-width: 24rem) {
+  .signalTable thead tr {
+    gap: 2px;
+  }
+
+  .toolbar .refineToggle :global(.mantine-Button-section),
+  .toolbar .reset :global(.mantine-Button-section) {
+    display: none;
+  }
+
+  .filters {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (forced-colors: active) {
+  .bandFilter[aria-pressed='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -4px;
   }
 }

@@ -1,7 +1,8 @@
 import { ActionIcon, CloseButton, TextInput, TextInputProps } from '@mantine/core'
+import { useMergedRef } from '@mantine/hooks'
 import { mdiMagnify } from '@mdi/js'
 import { Icon } from '@mdi/react'
-import { FC, RefObject, useRef } from 'react'
+import { FC, Ref, RefObject, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 export interface SearchInputProps extends Omit<TextInputProps, 'leftSection' | 'onChange' | 'value'> {
@@ -13,6 +14,8 @@ export interface SearchInputProps extends Omit<TextInputProps, 'leftSection' | '
   clearable?: boolean
   clearLabel?: string
   inputRef?: RefObject<HTMLInputElement | null>
+  /** Forward a composite control's target ref without losing the clear button's focus target. */
+  ref?: Ref<HTMLInputElement>
   /** Use the search icon to submit the enclosing form. */
   submitButton?: boolean
   /** Render `label` as a visible field label (for forms and filter rows) instead of only naming the field. */
@@ -30,6 +33,7 @@ export const SearchInput: FC<SearchInputProps> = ({
   clearable = true,
   clearLabel,
   inputRef,
+  ref: targetRef,
   submitButton = false,
   visibleLabel = false,
   placeholder,
@@ -39,6 +43,7 @@ export const SearchInput: FC<SearchInputProps> = ({
   const { t } = useTranslation()
   const localRef = useRef<HTMLInputElement>(null)
   const ref = inputRef ?? localRef
+  const mergedRef = useMergedRef(ref, targetRef)
   const canClear = clearable && !!value && !props.readOnly && !props.disabled
   const clear = () => {
     onChange('')
@@ -47,7 +52,7 @@ export const SearchInput: FC<SearchInputProps> = ({
   return (
     <TextInput
       {...props}
-      ref={ref}
+      ref={mergedRef}
       data-search-field
       data-mantine-stop-propagation={canClear || undefined}
       type={type}

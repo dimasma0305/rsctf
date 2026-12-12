@@ -76,7 +76,6 @@
   padding: var(--mantine-spacing-sm) 0;
   overflow-y: auto;
   scroll-padding-block: var(--mantine-spacing-xs);
-  scrollbar-width: thin;
 }
 
 .navigationGroup {

@@ -18,9 +18,9 @@ interface ResultPaginationProps {
   className?: string
 }
 
-type JumpProps = Pick<ResultPaginationProps, 'label' | 'value' | 'total' | 'disabled' | 'onChange'>
+type JumpProps = Pick<ResultPaginationProps, 'value' | 'total' | 'disabled' | 'onChange'>
 
-function PageJump({ label, value, total, disabled, onChange }: JumpProps) {
+function PageJump({ value, total, disabled, onChange }: JumpProps) {
   const { t } = useTranslation()
   const trigger = useRef<HTMLButtonElement>(null)
   const [opened, setOpened] = useState(false)
@@ -28,6 +28,7 @@ function PageJump({ label, value, total, disabled, onChange }: JumpProps) {
   const requested = Number(draft)
   const valid = /^\d+$/.test(draft) && Number.isSafeInteger(requested) && requested >= 1 && requested <= total
   const jumpLabel = t('common.pagination.jump', 'Go to page')
+  const position = `${value} / ${total}`
 
   // Restore focus synchronously so a page can then move it to its results heading.
   const close = () => {
@@ -49,7 +50,7 @@ function PageJump({ label, value, total, disabled, onChange }: JumpProps) {
           ref={trigger}
           className={classes.jump}
           variant="default"
-          aria-label={total > 1 ? `${label}, ${jumpLabel}` : label}
+          aria-label={total > 1 ? `${position}, ${jumpLabel}` : position}
           title={jumpLabel}
           disabled={disabled || total === 1}
           rightSection={total > 1 && <Icon path={mdiChevronDown} size={0.7} />}
@@ -58,7 +59,7 @@ function PageJump({ label, value, total, disabled, onChange }: JumpProps) {
             setOpened(!opened)
           }}
         >
-          {value} / {total}
+          {position}
         </Button>
       </Popover.Target>
       <Popover.Dropdown>
@@ -124,7 +125,7 @@ export function ResultPagination({
           <span className={classes.numbers}>
             <Pagination.Items />
           </span>
-          <PageJump label={status} value={page} total={totalPages} disabled={disabled} onChange={onChange} />
+          <PageJump value={page} total={totalPages} disabled={disabled} onChange={onChange} />
           <Pagination.Next aria-label={t('common.pagination.next')} />
           {edges && <Pagination.Last className={classes.edge} aria-label={t('common.pagination.last')} />}
         </Group>

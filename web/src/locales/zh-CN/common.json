@@ -1,5 +1,7 @@
 {
   "workspace": {
+    "team_service": "每支队伍一个服务",
+    "shared_hill": "所有队伍共享一个据点",
     "clear_search": "清空搜索",
     "no_matches": "未找到匹配项",
     "no_users": "暂无注册用户",
@@ -13,6 +15,8 @@
     "uploading": "正在上传头像"
   },
   "button": {
+    "show_value": "显示值",
+    "hide_value": "隐藏值",
     "dismiss_notification": "关闭通知",
     "copy_reference": "复制报告编号",
     "reference_copied": "已复制报告编号",

@@ -6,7 +6,6 @@
   padding: 2px;
   overflow-x: auto;
   overscroll-behavior-inline: contain;
-  scrollbar-width: thin;
 }
 
 .switcher {

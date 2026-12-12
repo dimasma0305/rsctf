@@ -1,5 +1,7 @@
 {
   "workspace": {
+    "team_service": "Ein Dienst pro Team",
+    "shared_hill": "Ein Hügel für alle Teams",
     "clear_search": "Suche löschen",
     "no_matches": "Keine Treffer gefunden",
     "no_users": "Noch keine Benutzer registriert",
@@ -13,6 +15,8 @@
     "uploading": "Avatar wird hochgeladen"
   },
   "button": {
+    "show_value": "Wert anzeigen",
+    "hide_value": "Wert ausblenden",
     "dismiss_notification": "Benachrichtigung schließen",
     "copy_reference": "Referenz kopieren",
     "reference_copied": "Referenz kopiert",
