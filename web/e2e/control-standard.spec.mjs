@@ -59,6 +59,7 @@ async function controlColors(page) {
     const colors = {
       fill: color('app-action-fill'), ink: color('app-action-ink'),
       positive: color('app-positive-fill'), danger: color('app-danger-text'), neutral: color('app-text-secondary'),
+      positiveText: color('app-positive-text'),
       warning: color('app-warning-text'),
       off: color('app-subtle-surface'), muted: color('app-text-muted'),
       palette: color('mantine-color-custom-7'), brand: color('mantine-color-brand-7'),
@@ -248,8 +249,11 @@ for (const scheme of ['light', 'dark']) {
     const address = page.locator('[data-guide="instance-entry"]')
     await expect(address).toHaveValue(/^wss?:\/\//)
     expect(await address.evaluate(input => {
+      // Some Chromium builds already exclude input padding from clientWidth.
+      // Use the border box to count each inset exactly once.
       const css = getComputedStyle(input)
-      return input.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
+      return input.offsetWidth - parseFloat(css.borderLeftWidth) - parseFloat(css.borderRightWidth)
+        - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
     })).toBeGreaterThan(140)
     await page.evaluate(() => { navigator.clipboard.writeText = async text => { window.copied = text } })
     await copy.click({ timeout: 10000 })
@@ -313,7 +317,7 @@ for (const [scheme, accent] of [['light', '#ffff00'], ['dark', '#8962fa']]) {
       await page.keyboard.press('Escape')
       await expect(trigger).toBeFocused()
     }
-    const { fill, ink, off, muted } = await controlColors(page)
+    const { fill, ink, off, muted, positiveText, warning, danger } = await controlColors(page)
     expect(contrast(fill, ink)).toBeGreaterThanOrEqual(4.5)
     expect(contrast(off, muted)).toBeGreaterThanOrEqual(3)
     expect(off).not.toBe(fill)
@@ -350,9 +354,9 @@ for (const [scheme, accent] of [['light', '#ffff00'], ['dark', '#8962fa']]) {
     await expect(select).toHaveCSS('background-color', fill)
     await expect(mark).toHaveCSS('color', ink)
     await expect(mark).toHaveCSS('opacity', '1')
-    const batch = page.getByRole('button', { name: 'Activate selected', exact: true })
-    await expect(batch).toHaveCSS('color', fill)
-    await expect(page.getByRole('button', { name: 'Delete selected' })).not.toHaveCSS('color', fill)
+    await expect(page.getByRole('button', { name: 'Activate selected', exact: true })).toHaveCSS('color', positiveText)
+    await expect(page.getByRole('button', { name: 'Deactivate selected', exact: true })).toHaveCSS('color', warning)
+    await expect(page.getByRole('button', { name: 'Delete selected' })).toHaveCSS('color', danger)
     const box = page.getByRole('checkbox', { name: /^Select challenge / }).first()
     if (page.viewportSize().width <= 320) {
       // The visible square stays small. Its reserved outer edge is tappable.

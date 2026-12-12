@@ -39,6 +39,7 @@ import { ChallengeCreateModal } from '@Components/admin/ChallengeCreateModal'
 import { ChallengeEditCard } from '@Components/admin/ChallengeEditCard'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
 import { StatusAlert } from '@Components/ui/StatusAlert'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { confirmationProps } from '@Components/ui/confirmationProps'
 import { challengeRevision, ChallengeMutationOperation, prepareChallengeMutation } from '@Utils/ChallengeMutation'
 import { controlJobResultCount, createOperationId, startControlJob, waitForControlJob } from '@Utils/ControlJobs'
@@ -281,7 +282,7 @@ const GameChallengeEdit: FC = () => {
         </Text>
       ),
       onConfirm: () => performBatchSetEnabled(enable),
-      confirmProps: { color: enable ? undefined : 'orange' },
+      confirmProps: { color: enable ? ACTION_COLORS.positive : ACTION_COLORS.warning },
     })
   }
 
@@ -302,7 +303,7 @@ const GameChallengeEdit: FC = () => {
         </Text>
       ),
       onConfirm: () => onConfirmToggle(challenge, setDisabled),
-      confirmProps: { color: challenge.isEnabled ? 'orange' : undefined },
+      confirmProps: { color: challenge.isEnabled ? ACTION_COLORS.warning : ACTION_COLORS.positive },
     })
   }
 
@@ -490,6 +491,7 @@ const GameChallengeEdit: FC = () => {
                   withArrow
                 >
                   <ActionIcon
+                    color={ACTION_COLORS.positive}
                     disabled={disabled}
                     onClick={() => onBatchSetEnabled(true)}
                     aria-label={t('admin.button.challenges.activate_selected')}
@@ -502,7 +504,7 @@ const GameChallengeEdit: FC = () => {
                   withArrow
                 >
                   <ActionIcon
-                    color="orange"
+                    color={ACTION_COLORS.warning}
                     disabled={disabled}
                     onClick={() => onBatchSetEnabled(false)}
                     aria-label={t('admin.button.challenges.deactivate_selected')}
@@ -516,7 +518,7 @@ const GameChallengeEdit: FC = () => {
                 >
                   <Indicator label={visibleSelected.length} size={16} color="red">
                     <ActionIcon
-                      color="red"
+                      color={ACTION_COLORS.destructive}
                       disabled={disabled}
                       onClick={onBatchDelete}
                       aria-label={t('admin.button.challenges.delete_selected')}
