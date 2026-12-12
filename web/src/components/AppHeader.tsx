@@ -1,12 +1,10 @@
 import {
-  ActionIcon,
   AppShell,
   Avatar,
   Burger,
   Divider,
   Drawer,
   Group,
-  Menu,
   Stack,
   Text,
   UnstyledButton,
@@ -18,7 +16,6 @@ import {
   mdiLogout,
   mdiMenu,
   mdiPalette,
-  mdiTranslate,
   mdiWeatherNight,
   mdiWeatherSunny,
 } from '@mdi/js'
@@ -26,6 +23,7 @@ import { Icon } from '@mdi/react'
 import { FC, Fragment, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router'
+import { LanguageMenu } from '@Components/LanguageMenu'
 import { LogoHeader } from '@Components/LogoHeader'
 import { AppControlProps } from '@Components/WithNavbar'
 import { WsrxManager } from '@Components/WsrxManager'
@@ -37,7 +35,6 @@ import {
   navigationGroup,
 } from '@Components/navigation'
 import { clearLocalCache } from '@Utils/Cache'
-import { LanguageMap, SupportedLanguages, useLanguage } from '@Utils/I18n'
 import { useConfig } from '@Hooks/useConfig'
 import { useLogOut, useUser } from '@Hooks/useUser'
 import { ContainerPortMappingType } from '@Api'
@@ -52,7 +49,6 @@ export const AppHeader: FC<AppControlProps> = ({ openColorModal }) => {
   const { config } = useConfig()
   const logout = useLogOut()
   const { t } = useTranslation()
-  const { language, setLanguage, supportedLanguages } = useLanguage()
   const loggedIn = Boolean(user && !error)
 
   const close = () => setOpened(false)
@@ -75,21 +71,7 @@ export const AppHeader: FC<AppControlProps> = ({ openColorModal }) => {
             <LogoHeader />
           </Link>
           <Group justify="flex-end" wrap="nowrap" gap="xs">
-            <Menu position="bottom-end" offset={14} width={190}>
-              <Menu.Target>
-                <ActionIcon size="xl" className={classes.button} aria-label={t('common.tab.language', 'Language')}>
-                  <Icon path={mdiTranslate} size={0.9} />
-                </ActionIcon>
-              </Menu.Target>
-              <Menu.Dropdown>
-                <Menu.Label>{LanguageMap[language] ?? language}</Menu.Label>
-                {supportedLanguages.map((lang: SupportedLanguages) => (
-                  <Menu.Item key={lang} fw={500} onClick={() => setLanguage(lang)}>
-                    {LanguageMap[lang] ?? lang}
-                  </Menu.Item>
-                ))}
-              </Menu.Dropdown>
-            </Menu>
+            <LanguageMenu placement="header" />
             <Burger
               className={classes.burger}
               opened={opened}

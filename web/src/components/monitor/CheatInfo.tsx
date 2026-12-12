@@ -870,7 +870,7 @@ const SuspicionRow = React.memo<{
                       <Icon
                         path={meta.iconPath}
                         size={0.8}
-                        color={meta.color === 'alert' ? 'red' : meta.color}
+                        color={meta.color === 'alert' ? 'var(--app-danger-text)' : meta.color}
                         aria-hidden
                       />
                     }

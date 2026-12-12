@@ -561,9 +561,6 @@ const Configs: FC = () => {
           <Select
             id="settings-section-picker"
             label={t('interface.settings.section')}
-            withScrollArea={false}
-            attributes={{ options: { tabIndex: 0 } }}
-            styles={{ options: { maxHeight: 220, overflowY: 'auto' } }}
             value={activeSection}
             allowDeselect={false}
             searchable

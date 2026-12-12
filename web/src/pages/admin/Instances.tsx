@@ -49,6 +49,7 @@ import { containerOwnerLabel, hasContainerProxy } from '@Utils/ContainerInstance
 import { useLanguage } from '@Utils/I18n'
 import { showErrorMsg } from '@Utils/Shared'
 import { HunamizeSize, useChallengeCategoryLabelMap, getProxyUrl } from '@Utils/Shared'
+import { SelectOptionContent } from '@Components/ui/SelectOptionContent'
 import api, {
   ChallengeCategory,
   ContainerInstanceModel,
@@ -63,37 +64,41 @@ import tableClasses from '@Styles/Table.module.css'
 
 type SelectFilterItemProps = ContainerInstanceFilterOptionModel & ComboboxItem
 
-const SelectTeamItem: SelectProps['renderOption'] = ({ option }) => {
+const SelectTeamItem: SelectProps['renderOption'] = ({ option, checked }) => {
   const { label, id } = option as SelectFilterItemProps
 
   return (
-    <Group gap={0} wrap="nowrap">
-      <Text fw={500} size="sm" lineClamp={1} className={misc.wordBreakAll}>
-        <Text span c="dimmed">
-          {`#${id} `}
+    <SelectOptionContent checked={checked}>
+      <Group gap={0} wrap="nowrap">
+        <Text fw={500} size="sm" lineClamp={2} className={misc.wordBreakAll}>
+          <Text span c="dimmed">
+            {`#${id} `}
+          </Text>
+          {label}
         </Text>
-        {label}
-      </Text>
-    </Group>
+      </Group>
+    </SelectOptionContent>
   )
 }
 
-const SelectChallengeItem: SelectProps['renderOption'] = ({ option }) => {
+const SelectChallengeItem: SelectProps['renderOption'] = ({ option, checked }) => {
   const { label, id, category } = option as SelectFilterItemProps
   const challengeCategoryLabelMap = useChallengeCategoryLabelMap()
   const cateData = challengeCategoryLabelMap.get(category ?? ChallengeCategory.Misc)!
   const theme = useMantineTheme()
 
   return (
-    <Group wrap="nowrap" gap="sm">
-      <Icon color={theme.colors[cateData.color][4]} path={cateData.icon} size={1} />
-      <Text fw={500} size="sm" lineClamp={1} className={misc.wordBreakAll}>
-        <Text span c="dimmed">
-          {`#${id} `}
+    <SelectOptionContent checked={checked}>
+      <Group wrap="nowrap" gap="sm">
+        <Icon color={theme.colors[cateData.color][4]} path={cateData.icon} size={1} />
+        <Text fw={500} size="sm" lineClamp={2} className={misc.wordBreakAll}>
+          <Text span c="dimmed">
+            {`#${id} `}
+          </Text>
+          {label}
         </Text>
-        {label}
-      </Text>
-    </Group>
+      </Group>
+    </SelectOptionContent>
   )
 }
 

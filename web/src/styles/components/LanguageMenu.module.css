@@ -1,0 +1,31 @@
+.dropdown {
+  max-height: calc(100dvh - 1.5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 0.375rem;
+  scrollbar-width: thin;
+}
+
+.dropdown[data-header] {
+  /* Leave the mobile header and navigation dock accessible on shorter screens. */
+  max-height: calc(100dvh - 10rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+
+.label {
+  color: var(--app-text-muted);
+  font-weight: 650;
+}
+
+.itemSection[data-position='right'] {
+  order: -1;
+  margin-inline: 0 0.625rem;
+  font-size: 1rem;
+}
+
+.itemIndicator {
+  order: 1;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin-inline: 0.5rem 0;
+  color: var(--app-accent-text);
+}

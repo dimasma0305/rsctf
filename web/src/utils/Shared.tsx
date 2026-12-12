@@ -45,6 +45,7 @@ import {
 import { Icon } from '@mdi/react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { SelectOptionContent } from '@Components/ui/SelectOptionContent'
 import {
   ChallengeCategory,
   ChallengeType,
@@ -117,16 +118,18 @@ export interface ChallengeTypeItemProps {
 
 type SelectChallengeTypeItemProps = ChallengeTypeItemProps & ComboboxItem
 
-export const ChallengeTypeItem: SelectProps['renderOption'] = ({ option }) => {
+export const ChallengeTypeItem: SelectProps['renderOption'] = ({ option, checked }) => {
   const { name, desrc } = option as SelectChallengeTypeItemProps
 
   return (
-    <Stack gap={0}>
-      <Text size="sm" fw="bold">
-        {name}
-      </Text>
-      <Text size="xs">{desrc}</Text>
-    </Stack>
+    <SelectOptionContent checked={checked}>
+      <Stack gap={0}>
+        <Text size="sm" fw="bold">
+          {name}
+        </Text>
+        <Text size="xs">{desrc}</Text>
+      </Stack>
+    </SelectOptionContent>
   )
 }
 
@@ -287,19 +290,21 @@ export interface ChallengeCategoryItemProps {
 
 type SelectChallengeCategoryItemProps = ChallengeCategoryItemProps & ComboboxItem
 
-export const ChallengeCategoryItem: SelectProps['renderOption'] = ({ option }) => {
+export const ChallengeCategoryItem: SelectProps['renderOption'] = ({ option, checked }) => {
   const { colors, icon, name, desrc } = option as SelectChallengeCategoryItemProps
 
   return (
-    <Group wrap="nowrap">
-      <Icon color={colors[5]} path={icon} size={1.2} />
-      <Stack gap={0}>
-        <Text size="sm" fw="bold">
-          {name}
-        </Text>
-        <Text size="xs">{desrc}</Text>
-      </Stack>
-    </Group>
+    <SelectOptionContent checked={checked}>
+      <Group wrap="nowrap">
+        <Icon color={colors[5]} path={icon} size={1.2} />
+        <Stack gap={0}>
+          <Text size="sm" fw="bold">
+            {name}
+          </Text>
+          <Text size="xs">{desrc}</Text>
+        </Stack>
+      </Group>
+    </SelectOptionContent>
   )
 }
 
@@ -438,16 +443,18 @@ export const NetworkModeList = [NetworkMode.Open, NetworkMode.Isolated]
 
 type SelectNetworkModeItemProps = NetworkModeItem & ComboboxItem
 
-export const NetworkModeItem: SelectProps['renderOption'] = ({ option }) => {
+export const NetworkModeItem: SelectProps['renderOption'] = ({ option, checked }) => {
   const { colors, path, label } = option as SelectNetworkModeItemProps
 
   return (
-    <Group wrap="nowrap" gap="xs">
-      <Icon color={colors[5]} path={path} size={0.8} />
-      <Text size="sm" fw="bold">
-        {label}
-      </Text>
-    </Group>
+    <SelectOptionContent checked={checked}>
+      <Group wrap="nowrap" gap="xs">
+        <Icon color={colors[5]} path={path} size={0.8} />
+        <Text size="sm" fw="bold">
+          {label}
+        </Text>
+      </Group>
+    </SelectOptionContent>
   )
 }
 

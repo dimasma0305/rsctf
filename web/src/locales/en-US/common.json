@@ -69,6 +69,7 @@
     "uploading": "Uploading avatar"
   },
   "button": {
+    "clear_selection": "Clear selection",
     "browse_events": "Browse events",
     "add": "Add",
     "cancel": "Cancel",

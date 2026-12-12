@@ -88,6 +88,16 @@ target without overlapping neighboring controls.
   multiple selections and a segmented control for mutually exclusive views.
   Make the entire switch label clickable. Distinguish immediate filters from
   changes that require saving.
+- In a dropdown, mark each saved choice with a check and the event accent.
+  Keep keyboard focus distinct so moving through options leaves the saved
+  choice clear. Use 44 px targets on touch screens and scroll long lists
+  inside the menu.
+- Keep a searchable dropdown open when nothing matches and explain why the
+  list is empty. Make **Clear selection** reachable by keyboard and return
+  focus to its field after clearing.
+- Open the player challenge filters in a dialog on phones and touch-first
+  devices. On larger screens with a mouse, anchor the panel to **Filters**
+  and let option lists extend past its edges.
 - Show the active tab with a visible marker as well as color. Align numeric
   columns and retain row identity on small screens. Keep keyboard focus and
   the last reachable item clear of the mobile dock.

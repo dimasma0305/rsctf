@@ -160,9 +160,6 @@ export const WorkspaceBar: FC = () => {
           <Select
             className={classes.mobileSection}
             aria-label={t('interface.navigation.admin_section')}
-            withScrollArea={false}
-            attributes={{ options: { tabIndex: 0 } }}
-            styles={{ options: { maxHeight: 220, overflowY: 'auto' } }}
             allowDeselect={false}
             searchable={adminPages.length > 6}
             value={adminPage?.path ?? null}

@@ -39,7 +39,8 @@ import {
 import { DateTimePicker } from '@mantine/dates'
 import { createStyles } from '@mantine/emotion'
 import { useLocalStorage, useMediaQuery } from '@mantine/hooks'
-import { useEffect, useMemo, useState } from 'react'
+import type { TFunction } from 'i18next'
+import { type FormEvent, type MouseEvent, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useConfig } from '@Hooks/useConfig'
 import tooltipClasses from '@Styles/Tooltip.module.css'
@@ -51,7 +52,7 @@ const actionColors = (variant: string, color?: string) => {
   // The default dark subtle foreground at shade 7 is almost white, making
   // destructive and warning actions indistinguishable from ordinary actions.
   if (variant === 'subtle' && (color === 'red' || color === 'orange')) {
-    const text = `light-dark(color-mix(in srgb, var(--mantine-color-${color}-9) 75%, var(--app-text-primary)), var(--mantine-color-${color}-3))`
+    const text = color === 'red' ? 'var(--app-danger-text)' : 'var(--app-warning-text)'
     return { background: 'transparent', text, hover: `var(--mantine-color-${color}-light)`, hoverText: text }
   }
   if (color) return
@@ -74,6 +75,43 @@ const actionColors = (variant: string, color?: string) => {
       }
   }
 }
+
+const selectDefaults = (t: TFunction) => ({
+  radius: 'md',
+  checkIconPosition: 'right',
+  spellCheck: false,
+  nothingFoundMessage: t('admin.content.nothing_found', 'Nothing found'),
+  onInput({ target }: FormEvent<HTMLElement>) {
+    // Mantine 9 resets the cursor on search but can leave a reference to a removed option.
+    if (!(target instanceof HTMLInputElement)) return
+    const active = target.getAttribute('aria-activedescendant')
+    if (!active) return
+    requestAnimationFrame(() => {
+      if (target.getAttribute('aria-activedescendant') === active && !target.ownerDocument.getElementById(active)) {
+        target.removeAttribute('aria-activedescendant')
+      }
+    })
+  },
+  clearSectionMode: 'clear',
+  clearButtonProps: {
+    'aria-label': t('common.button.clear_selection', 'Clear selection'),
+    'aria-hidden': false,
+    tabIndex: 0,
+    style: { background: 'transparent' },
+    onClick({ currentTarget }: MouseEvent<HTMLButtonElement>) {
+      // Keyboard activation removes the clear button. Keep focus in this field.
+      if (currentTarget === document.activeElement) {
+        currentTarget.closest('.mantine-Input-wrapper')?.querySelector<HTMLElement>('[role="combobox"]')?.focus()
+      }
+    },
+  },
+  // The input owns keyboard navigation. Scroll the listbox without adding a Tab stop.
+  withScrollArea: false,
+  attributes: {
+    options: { tabIndex: -1 },
+    empty: { role: 'option', 'aria-disabled': true, 'aria-selected': false },
+  },
+} as const)
 
 const CustomTheme: MantineThemeOverride = {
   colors: {
@@ -345,8 +383,6 @@ const CustomTheme: MantineThemeOverride = {
     PasswordInput: PasswordInput.extend({ defaultProps: { radius: 'md' } }),
     NumberInput: NumberInput.extend({ defaultProps: { radius: 'md' } }),
     Textarea: Textarea.extend({ defaultProps: { radius: 'md' } }),
-    Select: Select.extend({ defaultProps: { radius: 'md' } }),
-    MultiSelect: MultiSelect.extend({ defaultProps: { radius: 'md' } }),
     Pagination: Pagination.extend({ defaultProps: { radius: 'md' } }),
     Table: Table.extend({
       defaultProps: {
@@ -380,6 +416,7 @@ const CustomTheme: MantineThemeOverride = {
     }),
     Menu: Menu.extend({
       defaultProps: {
+        withInitialFocusPlaceholder: false,
         transitionProps: POPOVER_TRANSITION,
         radius: 'md',
         shadow: 'lg',
@@ -512,6 +549,8 @@ export const useCustomTheme = () => {
       ...theme,
       components: {
         ...theme.components,
+        Select: Select.extend({ defaultProps: selectDefaults(t) }),
+        MultiSelect: MultiSelect.extend({ defaultProps: selectDefaults(t) }),
         ModalCloseButton: Modal.CloseButton.extend({
           defaultProps: { 'aria-label': t('common.button.close', 'Close') },
         }),

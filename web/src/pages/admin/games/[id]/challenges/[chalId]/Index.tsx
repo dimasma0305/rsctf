@@ -727,7 +727,7 @@ const GameChallengeEdit: FC = () => {
               </Menu.Target>
               <Menu.Dropdown>
                 <Menu.Item
-                  color="red"
+                  color="var(--app-danger-text)"
                   leftSection={<Icon path={mdiDeleteOutline} size={1} aria-hidden="true" />}
                   onClick={() =>
                     modals.openConfirmModal({

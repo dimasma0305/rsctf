@@ -373,6 +373,7 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
   return (
     <div ref={workspaceRef} className={classes.explorer}>
       <ChallengeToolbar
+        compact={isCompact}
         search={search}
         onSearch={setSearch}
         view={view}

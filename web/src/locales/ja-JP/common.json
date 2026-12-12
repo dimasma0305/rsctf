@@ -6,6 +6,7 @@
     "uploading": "アイコンをアップロードしています"
   },
   "button": {
+    "clear_selection": "選択を解除",
     "add": "追加",
     "copy": "クリップボードにコピー",
     "reset": "リセット",

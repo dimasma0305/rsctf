@@ -377,7 +377,7 @@ const Workers: FC = () => {
           </Menu.Item>
           <Menu.Divider />
           <Menu.Item
-            color="red"
+            color="var(--app-danger-text)"
             disabled={Boolean(deleteReason)}
             title={deleteReason}
             leftSection={<Icon path={mdiTrashCanOutline} size={0.75} aria-hidden="true" />}

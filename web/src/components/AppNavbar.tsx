@@ -21,7 +21,6 @@ import {
   mdiLogin,
   mdiLogout,
   mdiPalette,
-  mdiTranslate,
   mdiTransitConnectionVariant,
   mdiWeatherNight,
   mdiWeatherSunny,
@@ -31,11 +30,11 @@ import { FC, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router'
 import { LogoBox } from '@Components/LogoBox'
+import { LanguageMenu } from '@Components/LanguageMenu'
 import { LogoHeader } from '@Components/LogoHeader'
 import { WsrxManager } from '@Components/WsrxManager'
 import { getWorkspaceNavigation, isNavigationItemActive, navigationGroup } from '@Components/navigation'
 import { clearLocalCache } from '@Utils/Cache'
-import { LanguageMap, SupportedLanguages, useLanguage } from '@Utils/I18n'
 import { useConfig } from '@Hooks/useConfig'
 import { useLogOut, useUser } from '@Hooks/useUser'
 import { ContainerPortMappingType } from '@Api'
@@ -130,7 +129,6 @@ export const AppNavbar: FC<AppNavbarProps> = ({ openColorModal, compact, onToggl
   const { user, error } = useUser()
   const { config } = useConfig()
   const { t } = useTranslation()
-  const { language, setLanguage, supportedLanguages } = useLanguage()
 
   const items = getWorkspaceNavigation(location.pathname, user, config.donationsEnabled)
   const groups = [...new Set(items.map(navigationGroup))]
@@ -242,32 +240,7 @@ export const AppNavbar: FC<AppNavbarProps> = ({ openColorModal, compact, onToggl
 
           {/* Language and appearance share one row so the menu above keeps its room. */}
           <PreferenceRow compact={compact}>
-            <Menu position="right-end" offset={18} width={210}>
-              <Menu.Target>
-                <UnstyledButton
-                  className={compact ? classes.link : classes.preferenceButton}
-                  aria-label={`${t('common.tab.language', 'Language')}: ${LanguageMap[language] ?? language}`}
-                  title={t('common.tab.language', 'Language')}
-                >
-                  <span className={classes.linkIcon} aria-hidden="true">
-                    <Icon path={mdiTranslate} size={0.85} />
-                  </span>
-                  {!compact && (
-                    <Text component="span" size="xs" fw={650} truncate>
-                      {LanguageMap[language] ?? language}
-                    </Text>
-                  )}
-                </UnstyledButton>
-              </Menu.Target>
-              <Menu.Dropdown>
-                <Menu.Label>{t('common.tab.language', 'Language')}</Menu.Label>
-                {supportedLanguages.map((lang: SupportedLanguages) => (
-                  <Menu.Item key={lang} fw={500} onClick={() => setLanguage(lang)}>
-                    {LanguageMap[lang] ?? lang}
-                  </Menu.Item>
-                ))}
-              </Menu.Dropdown>
-            </Menu>
+            <LanguageMenu placement="navbar" compact={compact} />
 
             <UnstyledButton
               onClick={() => toggleColorScheme()}
@@ -330,7 +303,11 @@ export const AppNavbar: FC<AppNavbarProps> = ({ openColorModal, compact, onToggl
               </Menu.Item>
               <MenuDivider />
               {loggedIn ? (
-                <Menu.Item color="red" onClick={logout} leftSection={<Icon path={mdiLogout} size={0.9} />}>
+                <Menu.Item
+                  color="var(--app-danger-text)"
+                  onClick={logout}
+                  leftSection={<Icon path={mdiLogout} size={0.9} />}
+                >
                   {t('common.tab.account.logout')}
                 </Menu.Item>
               ) : (

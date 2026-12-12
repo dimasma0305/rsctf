@@ -45,6 +45,8 @@
   --app-text-primary: #0f172a;
   --app-text-secondary: #334155;
   --app-text-muted: #526176;
+  --app-danger-text: color-mix(in srgb, var(--mantine-color-red-9) 75%, var(--app-text-primary));
+  --app-warning-text: color-mix(in srgb, var(--mantine-color-orange-9) 75%, var(--app-text-primary));
   --app-accent-text: var(--mantine-color-semanticAccent-0);
   --app-accent-surface-text: #0f172a;
   --app-accent-surface: color-mix(in srgb, var(--mantine-primary-color-1) 76%, white);
@@ -70,6 +72,8 @@
   --app-text-primary: #f1f5f9;
   --app-text-secondary: #d7dee8;
   --app-text-muted: #a9b5c5;
+  --app-danger-text: var(--mantine-color-red-3);
+  --app-warning-text: var(--mantine-color-orange-3);
   --app-accent-text: var(--mantine-color-semanticAccent-1);
   --app-accent-surface-text: #f8fafc;
   --app-accent-surface: color-mix(in srgb, var(--mantine-primary-color-9) 34%, #111a29);
@@ -256,6 +260,7 @@ body {
 .mantine-Input-input:focus-visible,
 .mantine-Input-input:has(input:focus-visible),
 .mantine-CloseButton-root:focus-visible,
+.mantine-InputClearButton-root:focus-visible,
 .mantine-Slider-thumb:focus-visible,
 .mantine-Button-root:focus-visible,
 .mantine-ActionIcon-root:focus-visible {
@@ -365,6 +370,77 @@ body {
 .mantine-Modal-header,
 .mantine-Drawer-header {
   background: var(--app-raised-surface);
+}
+
+:is(.mantine-Select-section, .mantine-MultiSelect-section) .mantine-InputClearButton-root {
+  flex-shrink: 0;
+  width: var(--input-height);
+  height: var(--input-height);
+  color: var(--app-text-secondary);
+  border-radius: var(--mantine-radius-md);
+  outline-offset: calc(-2 * var(--app-focus-width));
+}
+
+:is(.mantine-Select-section, .mantine-MultiSelect-section) .mantine-InputClearButton-root svg {
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0.3125rem;
+  border-radius: var(--mantine-radius-sm);
+}
+
+:is(.mantine-Select-section, .mantine-MultiSelect-section) .mantine-InputClearButton-root:is(:hover, :focus-visible) svg {
+  background: var(--app-accent-surface);
+  color: var(--app-accent-surface-text);
+}
+
+:is(.mantine-Select-options, .mantine-MultiSelect-options) {
+  max-height: min(13.75rem, 50dvh, var(--combobox-floating-options-max-height, 100dvh));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+:is(.mantine-Menu-item, .mantine-Select-option, .mantine-MultiSelect-option) {
+  min-height: var(--app-control-compact);
+  border-radius: var(--mantine-radius-sm);
+  overflow-wrap: anywhere;
+}
+
+.mantine-Menu-item {
+  --menu-item-hover: var(--app-hover-surface);
+}
+
+:is(.mantine-Select-option, .mantine-MultiSelect-option):not([data-combobox-disabled]) {
+  color: var(--app-text-secondary);
+}
+
+:is(.mantine-Select-option, .mantine-MultiSelect-option)[data-combobox-selected] {
+  background-color: var(--app-hover-surface);
+}
+
+@media (hover: hover) {
+  :is(.mantine-Select-option, .mantine-MultiSelect-option):hover:not([data-combobox-disabled]) {
+    background-color: var(--app-hover-surface);
+  }
+}
+
+/* Keep the saved choice visible while the keyboard cursor moves independently. */
+:is(.mantine-Menu-item, .mantine-Select-option, .mantine-MultiSelect-option)[data-checked]:not([data-disabled], [data-combobox-disabled]) {
+  background-color: var(--app-accent-surface);
+  color: var(--app-accent-surface-text);
+  font-weight: 650;
+}
+
+:is(.mantine-Select-option, .mantine-MultiSelect-option)[data-checked] > svg {
+  flex-shrink: 0;
+  color: var(--app-accent-text);
+  opacity: 1;
+}
+
+.mantine-Menu-item:focus-visible,
+:is(.mantine-Select-option, .mantine-MultiSelect-option)[data-combobox-selected] {
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
+  outline-offset: calc(-1 * var(--app-focus-width));
 }
 
 .mantine-Input-input {
@@ -556,7 +632,8 @@ body {
 
 @media (max-width: 48em), (pointer: coarse) {
   /* Keep iOS from zooming the viewport when a compact form receives focus. */
-  .mantine-Input-input:is(input, textarea, select) {
+  .mantine-Input-input:is(input, textarea, select),
+  .mantine-MultiSelect-inputField {
     font-size: max(1rem, var(--input-fz, var(--mantine-font-size-sm)));
   }
 }

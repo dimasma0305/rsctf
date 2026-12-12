@@ -6,6 +6,7 @@
     "uploading": "Subiendo avatar"
   },
   "button": {
+    "clear_selection": "Borrar selección",
     "add": "Añadir",
     "copy": "Copiar al Portapapeles",
     "reset": "Restablecer",

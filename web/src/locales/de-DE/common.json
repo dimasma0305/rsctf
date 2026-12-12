@@ -6,6 +6,7 @@
     "uploading": "Avatar wird hochgeladen"
   },
   "button": {
+    "clear_selection": "Auswahl aufheben",
     "add": "Hinzufügen",
     "copy": "In Zwischenablage kopieren",
     "reset": "Zurücksetzen",

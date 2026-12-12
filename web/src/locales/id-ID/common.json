@@ -69,6 +69,7 @@
     "uploading": "Mengunggah avatar"
   },
   "button": {
+    "clear_selection": "Hapus pilihan",
     "browse_events": "Lihat daftar event",
     "add": "Tambah",
     "copy": "Salin ke Papan Klip",

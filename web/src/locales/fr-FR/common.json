@@ -6,6 +6,7 @@
     "uploading": "Téléchargement de l'avatar"
   },
   "button": {
+    "clear_selection": "Effacer la sélection",
     "add": "Ajouter",
     "copy": "Copier dans le presse-papiers",
     "reset": "Réinitialiser",

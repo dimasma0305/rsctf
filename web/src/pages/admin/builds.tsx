@@ -440,7 +440,7 @@ const Builds: FC = () => {
                     value={statusFilter}
                     onChange={(v) => setStatusFilter((v ?? '') as ChallengeBuildStatus | '')}
                     placeholder={t('admin.content.builds.filter.placeholder')}
-                    clearable
+                    clearable={statusFilter !== ''}
                   />
                 </Group>
 

@@ -6,6 +6,7 @@
     "uploading": "正在上傳頭像"
   },
   "button": {
+    "clear_selection": "清除選取",
     "add": "新增",
     "copy": "複製到剪貼簿",
     "reset": "重置",

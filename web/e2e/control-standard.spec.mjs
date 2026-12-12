@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { createRequire } from 'node:module'
 import { serveAccountBuild } from '../../tests/visual/account-access-fixtures.mjs'
+import { createCompetitionFixture } from '../../tests/visual/competition-fixtures.mjs'
 import { fixture, guideSetup } from '../../tests/visual/overview-pages-fixtures.mjs'
 import { repositoryRoot } from '../../tests/visual/route-catalog.mjs'
 
@@ -11,6 +12,7 @@ test.afterAll(async () => { await server?.close() })
 
 async function openFixture(page, path, role = path.startsWith('/admin/') ? 'Admin' : 'User', accent = '#7852df', managed) {
   const writes = []
+  const competition = path === '/games/901/challenges' ? createCompetitionFixture() : null
   await page.addInitScript({ content: guideSetup + `;localStorage.setItem('custom-theme',${JSON.stringify(accent)})` })
   await page.route('**/*', async route => {
     const url = new URL(route.request().url())
@@ -20,7 +22,7 @@ async function openFixture(page, path, role = path.startsWith('/admin/') ? 'Admi
     const method = route.request().method()
     if (target.startsWith('/api/') && !['HEAD', 'GET'].includes(method)) writes.push(target)
     if (target === '/api/game/challenges') return route.fulfill({ json: { data: [], length: 0, total: 0 } })
-    const result = fixture(target + url.search, method, 'normal', role)
+    const result = competition?.fixture(url.href, method) ?? fixture(target + url.search, method, 'normal', role)
     if (target === '/api/config' && managed) {
       return route.fulfill({ json: { ...result.body, customTheme: managed } })
     }
@@ -70,6 +72,137 @@ function contrast(first, second) {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
 }
 
+test('language menu supports keyboard selection, internal scrolling and focus return', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const writes = await openFixture(page, '/games')
+  const menu = page.getByRole('menu')
+  const current = menu.getByRole('menuitemradio', { checked: true })
+  const bahasa = menu.getByRole('menuitemradio', { name: 'Bahasa', exact: true })
+  await page.getByRole('button', { name: /^Language.*English/ }).press('Enter')
+  await expect(current).toHaveAccessibleName('English')
+  await checkLayout(page)
+
+  // Decorative flags must not interfere with text matching or accessible names.
+  await page.keyboard.press('b')
+  await expect(bahasa).toBeFocused()
+  await page.keyboard.press('ArrowUp')
+  await expect(menu.getByRole('menuitemradio', { name: '日本語', exact: true })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(bahasa).toBeFocused()
+  await expect(current).toHaveAccessibleName('English')
+  await page.keyboard.press('Enter')
+  await expect(menu).toBeHidden()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'id-id')
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('language')))).toBe('id-ID')
+
+  const trigger = page.getByRole('button', { name: /Bahasa/ })
+  await expect(trigger).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(current).toHaveAccessibleName('Bahasa')
+  await bahasa.press('End')
+  const last = menu.getByRole('menuitemradio').last()
+  await expect(last).toBeFocused()
+  await expect(last).toContainText('MT')
+  await expect(last).toBeInViewport({ ratio: 0.98 })
+  if (page.viewportSize().width === 320) {
+    expect((await last.boundingBox()).height).toBeGreaterThanOrEqual(44)
+    await expect.poll(() => menu.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  }
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeHidden()
+  await expect(trigger).toBeFocused()
+  expect(writes).toEqual([])
+})
+
+test('challenge search separates the saved option from the cursor and explains empty results', async ({ page }) => {
+  const path = '/admin/games/19/challenges/75'
+  const writes = await openFixture(page, path)
+  const input = page.locator('[data-challenge-switcher]').getByRole('combobox')
+  await expect(input).toHaveValue(/^#75 /)
+  await input.click()
+  const list = page.getByRole('listbox')
+  const current = list.getByRole('option', { selected: true })
+  await expect(current).toHaveText(/^#75 /)
+  await expect(current.locator('svg')).toBeVisible()
+  const rowHeight = (await current.boundingBox()).height
+  expect(rowHeight).toBeGreaterThanOrEqual(page.viewportSize().width === 320 ? 44 : 36)
+  await input.press('ArrowDown')
+  const cursor = list.locator('[data-combobox-selected]')
+  await expect(cursor).toHaveCSS('outline-style', 'solid')
+  await expect(cursor).not.toHaveAttribute('aria-selected', 'true')
+  await expect(current).toHaveText(/^#75 /)
+  await input.fill('no-match-123467')
+  await expect(list.getByRole('option', { name: 'Nothing found' })).toBeDisabled()
+  await expect(input).not.toHaveAttribute('aria-activedescendant', /.+/)
+  await checkLayout(page)
+  await input.fill('#74')
+  await input.press('ArrowDown')
+  await expect(cursor).toHaveText(/^#74 /)
+  await expect(input).toHaveAttribute('aria-activedescendant', await cursor.getAttribute('id'))
+  await input.press('Escape')
+  await expect(list).toBeHidden()
+  await expect(input).toBeFocused()
+  await input.press('Tab')
+  await expect(input).toHaveValue(/^#75 /)
+  expect(new URL(page.url()).pathname).toBe(path)
+  expect(writes).toEqual([])
+})
+
+test('scrolling category filters keep the custom option check and support keyboard access', async ({ page }) => {
+  const writes = await openFixture(page, '/admin/games/19/challenges')
+  const field = page.getByPlaceholder('Show All', { exact: true })
+  await field.click()
+  const list = page.getByRole('listbox')
+  await expect(list.getByRole('option').first()).toBeVisible()
+  await checkLayout(page)
+  await field.press('ArrowDown')
+  await field.press('Enter')
+  await expect(list).toBeHidden()
+  await field.click()
+  const selected = list.getByRole('option', { selected: true })
+  await expect(selected.locator(':scope > svg')).toBeVisible()
+  await checkLayout(page)
+  const clear = page.getByRole('button', { name: 'Clear selection', exact: true })
+  await field.press('Tab')
+  await expect(list).toBeHidden()
+  await expect(clear).toBeFocused()
+  await expect(clear).toHaveCSS('outline-color', (await controlColors(page)).fill)
+  const { width, height } = await clear.boundingBox()
+  expect(Math.min(width, height)).toBeGreaterThanOrEqual(page.viewportSize().width === 320 ? 44 : 40)
+  await clear.press('Enter')
+  await expect(clear).toBeHidden()
+  await expect(field).toBeFocused()
+  await expect(field).toHaveValue('')
+  expect(writes).toEqual([])
+})
+
+for (const hasTouch of [false, true]) {
+  test.describe(hasTouch ? 'touch player filters' : 'pointer player filters', () => {
+    test.use({ hasTouch })
+
+    test('category choices are reachable without first scrolling the toolbar', async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      const activate = control => hasTouch ? control.tap() : control.click()
+      const writes = await openFixture(page, '/games/901/challenges')
+      const trigger = page.locator('[data-challenge-filters]')
+      await activate(trigger)
+      const dialog = page.getByRole('dialog', { name: /^Filters\b/ })
+      const field = dialog.locator('#challenge-category-filter')
+      await expect(field).toBeInViewport({ ratio: 0.98 })
+      await activate(field)
+      const option = page.getByRole('option', { name: 'Crypto', exact: true })
+      await expect(option).toBeInViewport({ ratio: 0.98 })
+      await activate(option)
+      await expect(field).toHaveValue('Crypto')
+      await checkLayout(page)
+      await field.press('Escape')
+      await expect(dialog).toBeHidden()
+      await expect(trigger).toBeFocused()
+      expect(writes).toEqual([])
+    })
+  })
+}
+
 test('the color picker previews the administrator palette and follows keyboard selection', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
   const writes = await openFixture(page, '/admin/games', 'Admin', '', '#ca4e84')
@@ -110,6 +243,14 @@ for (const [scheme, accent] of [['light', '#ffff00'], ['dark', '#8962fa']]) {
     const thumb = track.locator('.mantine-Switch-thumb')
     await expect(toggle).toBeChecked()
     await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', scheme)
+    if (page.viewportSize().width > 900) {
+      const trigger = page.locator('[data-guide="account-menu"]')
+      await trigger.press('Enter')
+      await expect(page.getByRole('menuitem', { name: 'Logout' })).toBeVisible()
+      await checkLayout(page)
+      await page.keyboard.press('Escape')
+      await expect(trigger).toBeFocused()
+    }
     const { fill, ink, off, muted } = await controlColors(page)
     expect(contrast(fill, ink)).toBeGreaterThanOrEqual(4.5)
     expect(contrast(off, muted)).toBeGreaterThanOrEqual(3)
