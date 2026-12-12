@@ -1007,6 +1007,10 @@ button.rk.selected .pos,
 .territory-filters .btn:first-child {
   flex: none;
 }
+#territorySummary {
+  /* The live country count and solve totals wrap in the inspector. */
+  min-block-size: 2lh;
+}
 #territoryProgress {
   display: block;
   width: 100%;
@@ -1015,6 +1019,7 @@ button.rk.selected .pos,
   accent-color: var(--app-focus-ring);
 }
 #territoryResults {
+  min-block-size: 1lh;
   margin-bottom: 8px;
   color: var(--dimmer);
   font-variant-numeric: tabular-nums;
@@ -1700,6 +1705,7 @@ button.rk {
   .midrow:not(.theater) .inspector {
     max-height: min(28rem, 60svh);
     overflow-y: auto;
+    scrollbar-gutter: stable;
     scroll-padding-top: 3.5rem;
   }
   .midrow:not(.theater) .inspector-tabs {

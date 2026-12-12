@@ -45,6 +45,9 @@ test('globe preserves snapshot/freeze boundaries, safe labels, focus and direct 
     },
   ]
   try {
+    const detail = root.getElementById('territoryDetail')!
+    assert.match(detail.textContent!, /Select a country/, 'the guide is present before the first snapshot')
+    assert.doesNotMatch(detail.textContent!, /No challenges/)
     globe.setData(cats)
     assert.equal(root.querySelector('.island-pin')?.getAttribute('aria-pressed'), 'true')
     assert.equal(root.querySelectorAll('.continent-outline').length, 1)
@@ -181,6 +184,8 @@ test('globe preserves snapshot/freeze boundaries, safe labels, focus and direct 
     assert.match(root.querySelector<HTMLAnchorElement>('#territoryDetail a')!.href, /\/challenges#21-/)
     assert.equal((root.getElementById('territoryProgress') as HTMLProgressElement).hidden, true)
     assert.equal(globe.solveRandom(0, 0, teams[0]), null)
+    globe.setData([])
+    assert.match(detail.textContent!, /No challenges are available/, 'an empty snapshot replaces the guide')
     const finalYaw = root.getElementById('arena')!.dataset.globeYaw
     globe.destroy()
     root
