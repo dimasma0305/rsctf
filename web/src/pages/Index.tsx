@@ -1,4 +1,4 @@
-import { Anchor, Box, Button, Group, Skeleton, Stack, Text, Title } from '@mantine/core'
+import { Anchor, Box, Group, Skeleton, Stack, Text, Title } from '@mantine/core'
 import { mdiFlagCheckered, mdiAccountGroupOutline, mdiBookOpenPageVariantOutline, mdiPinOutline } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC } from 'react'
@@ -12,6 +12,7 @@ import { PostCard, PostFeedSkeleton } from '@Components/PostCard'
 import { RecentGame } from '@Components/RecentGame'
 import { WithNavBar } from '@Components/WithNavbar'
 import { WorkspaceLinks } from '@Components/WorkspaceLinks'
+import { RetryButton } from '@Components/ui/RetryButton'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { invalidatePostPageCaches, postFeedSWRConfig } from '@Utils/PostFeed'
 import { useServerNow } from '@Utils/ServerClock'
@@ -128,9 +129,9 @@ const Home: FC = () => {
                 tone="error"
                 title={t('game.content.load_failed', 'Events could not be loaded')}
                 action={
-                  <Button variant="default" onClick={() => void retryGames().catch(() => undefined)}>
+                  <RetryButton onRetry={() => retryGames()}>
                     {t('common.button.retry', 'Retry')}
-                  </Button>
+                  </RetryButton>
                 }
               />
             )}
@@ -171,9 +172,9 @@ const Home: FC = () => {
                 tone="error"
                 title={t('common.content.home.news_unavailable', 'Announcements could not be refreshed')}
                 action={
-                  <Button variant="default" loading={isValidating} onClick={() => void mutate().catch(() => undefined)}>
+                  <RetryButton loading={isValidating} onRetry={() => mutate()}>
                     {t('common.button.retry', 'Retry')}
-                  </Button>
+                  </RetryButton>
                 }
               >
                 <Text size="sm">{t('common.content.home.retry_hint', 'Check your connection and try again.')}</Text>

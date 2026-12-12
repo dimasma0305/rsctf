@@ -2,6 +2,13 @@ import type { TransitionProps } from '@mantine/core'
 
 export const MOTION_EASE = 'cubic-bezier(0.2, 0, 0, 1)'
 
+// The compound AccessibleModal and the confirmation provider share a presentation.
+export const DIALOG_DEFAULTS = {
+  centered: true,
+  radius: 'lg',
+  overlayProps: { backgroundOpacity: 0.62 },
+} as const
+
 // Small, finite entrances. Mantine owns interruption, exit cleanup and reduced
 // motion; route identity and request lifecycles never wait for an animation.
 export const DIALOG_TRANSITION = {

@@ -11,6 +11,7 @@ import { PostCard, PostFeedSkeleton } from '@Components/PostCard'
 import { WithNavBar } from '@Components/WithNavbar'
 import { RequireRole } from '@Components/WithRole'
 import { ResultPagination } from '@Components/ui/ResultPagination'
+import { RetryButton } from '@Components/ui/RetryButton'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { invalidatePostPageCaches } from '@Utils/PostFeed'
 import { showErrorMsg } from '@Utils/Shared'
@@ -98,9 +99,9 @@ const Posts: FC = () => {
               tone="error"
               title={t('post.content.load_error', 'Posts could not be loaded')}
               action={
-                <Button variant="subtle" color="red" size="xs" loading={isValidating} onClick={() => void mutate()}>
+                <RetryButton loading={isValidating} onRetry={() => mutate()}>
                   {t('common.button.retry', 'Try again')}
-                </Button>
+                </RetryButton>
               }
             >
               <Text size="sm">{t('post.content.retry_hint', 'Your place is saved. Try loading this page again.')}</Text>

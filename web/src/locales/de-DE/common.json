@@ -6,6 +6,9 @@
     "uploading": "Avatar wird hochgeladen"
   },
   "button": {
+    "dismiss_notification": "Benachrichtigung schließen",
+    "copy_reference": "Referenz kopieren",
+    "reference_copied": "Referenz kopiert",
     "clear_selection": "Auswahl aufheben",
     "add": "Hinzufügen",
     "copy": "In Zwischenablage kopieren",
@@ -99,6 +102,21 @@
     "request_too_frequent": "Zu viele Anfragen",
     "try_later": "Bitte versuchen Sie es später noch einmal",
     "unknown": "Unbekannter Fehler"
+  },
+  "error_report": {
+    "title": "Etwas ist schiefgelaufen",
+    "dismiss": "Hinweis zur Fehlermeldung schließen",
+    "reference": "Referenz:",
+    "reported": "Dieser Fehler wurde automatisch gemeldet.",
+    "reporting": "Fehler wird gemeldet…",
+    "failed": "Automatische Meldung fehlgeschlagen.",
+    "retry": "Erneut melden",
+    "details": "Details ergänzen",
+    "trying": "Was wollten Sie tun?",
+    "sent": "Details hinzugefügt. Vielen Dank.",
+    "failure": "Details konnten nicht hinzugefügt werden. Versuchen Sie es gleich noch einmal.",
+    "anonymous": "Melden Sie sich an, um Rückfragen über Ihr Konto zu erlauben. Feedback können Sie auch ohne Anmeldung senden.",
+    "send": "Details senden"
   },
   "label": {
     "action": "Aktion",

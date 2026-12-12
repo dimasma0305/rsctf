@@ -69,6 +69,9 @@
     "uploading": "Mengunggah avatar"
   },
   "button": {
+    "dismiss_notification": "Tutup notifikasi",
+    "copy_reference": "Salin nomor referensi",
+    "reference_copied": "Nomor referensi disalin",
     "clear_selection": "Hapus pilihan",
     "browse_events": "Lihat daftar event",
     "add": "Tambah",
@@ -213,6 +216,21 @@
     "request_too_frequent": "Terlalu banyak permintaan",
     "try_later": "Silakan coba beberapa saat lagi",
     "unknown": "Kesalahan tidak diketahui"
+  },
+  "error_report": {
+    "title": "Terjadi kesalahan",
+    "dismiss": "Tutup pemberitahuan laporan kesalahan",
+    "reference": "Nomor referensi:",
+    "reported": "Kesalahan ini sudah dilaporkan secara otomatis.",
+    "reporting": "Sedang melaporkan kesalahan ini…",
+    "failed": "Pelaporan otomatis gagal.",
+    "retry": "Coba laporkan lagi",
+    "details": "Tambahkan detail",
+    "trying": "Apa yang ingin kamu lakukan saat itu?",
+    "sent": "Detail ditambahkan. Terima kasih.",
+    "failure": "Gagal menambahkan detail. Coba lagi nanti.",
+    "anonymous": "Masuk untuk mengizinkan admin menghubungi kamu. Kamu tetap bisa mengirim masukan tanpa masuk.",
+    "send": "Kirim detail"
   },
   "label": {
     "action": "Aksi",

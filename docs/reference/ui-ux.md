@@ -68,6 +68,15 @@ target without overlapping neighboring controls.
 - Distinguish loading, empty, failure and success. Match skeletons to the
   loaded layout. Explain how to recover, offer retry when safe and preserve
   the user's input after a failure. Put validation messages by the field.
+- Put retry beside the message when there is room and below it in a narrow
+  panel. Keep dismiss buttons reachable, including on touch screens. A
+  notification must never cover a dialog it opens.
+- Show the full, selectable error reference and a named copy button. Keep
+  optional feedback attached to the displayed reference while editing. After
+  submission, announce the result and move focus to the confirmation.
+- Name the action in a confirmation dialog. For destructive actions, start
+  focus on Cancel. Escape should close the dialog and return focus to the
+  opener. Let translated headings and actions wrap before they clip.
 - Keep field borders 1 px wide. On hover, increase contrast slightly. A
   click or tap gives the field an accent border and a subtle halo. Keyboard
   navigation uses a 2 px focus ring with 2 px of space around the control.

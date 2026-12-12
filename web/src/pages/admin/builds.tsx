@@ -57,6 +57,7 @@ import {
 import { ResultPagination } from '@Components/ui/ResultPagination'
 import { SearchInput } from '@Components/ui/SearchInput'
 import { StatusAlert } from '@Components/ui/StatusAlert'
+import { confirmationProps } from '@Components/ui/confirmationProps'
 import { refreshAdminBuildImageViews } from '@Utils/AdminBuildImages'
 import { createOperationId, startControlJob, waitForControlJob } from '@Utils/ControlJobs'
 import { showErrorMsg } from '@Utils/Shared'
@@ -232,8 +233,7 @@ const Builds: FC = () => {
     if (selected.size === 0) return
     const ids = Array.from(selected)
     modals.openConfirmModal({
-      title: t('admin.button.builds.delete_selected'),
-      closeButtonProps: { 'aria-label': t('common.button.close', 'Close') },
+      ...confirmationProps(t, t('admin.button.builds.delete_selected')),
       children: <Text size="sm">{t('admin.content.builds.confirm_bulk_delete', { count: ids.length })}</Text>,
       confirmProps: { color: 'red' },
       onConfirm: async () => {
@@ -258,8 +258,7 @@ const Builds: FC = () => {
 
   const onDelete = (row: ChallengeBuildAuditModel) => {
     modals.openConfirmModal({
-      title: t('admin.button.builds.delete'),
-      closeButtonProps: { 'aria-label': t('common.button.close', 'Close') },
+      ...confirmationProps(t, t('admin.button.builds.delete')),
       children: <Text size="sm">{t('admin.content.builds.confirm_delete', { challenge: row.challengeTitle })}</Text>,
       confirmProps: { color: 'red' },
       onConfirm: async () => {
@@ -311,8 +310,7 @@ const Builds: FC = () => {
   const onPruneFailed = () => {
     if (failedCount === 0) return
     modals.openConfirmModal({
-      title: t('admin.button.builds.prune_failed'),
-      closeButtonProps: { 'aria-label': t('common.button.close', 'Close') },
+      ...confirmationProps(t, t('admin.button.builds.prune_failed')),
       children: <Text size="sm">{t('admin.content.builds.confirm_prune_failed', { count: failedCount })}</Text>,
       confirmProps: { color: 'red' },
       onConfirm: async () => {
@@ -336,8 +334,7 @@ const Builds: FC = () => {
 
   const onPruneImages = () => {
     modals.openConfirmModal({
-      title: t('admin.button.builds.prune_images'),
-      closeButtonProps: { 'aria-label': t('common.button.close', 'Close') },
+      ...confirmationProps(t, t('admin.button.builds.prune_images')),
       children: (
         <Stack gap={4}>
           <Text size="sm">{t('admin.content.builds.confirm_prune_images.line1')}</Text>

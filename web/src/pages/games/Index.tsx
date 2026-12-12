@@ -19,6 +19,7 @@ import { PageHeader } from '@Components/PageHeader'
 import { WithNavBar } from '@Components/WithNavbar'
 import { GanttTimeLine } from '@Components/charts/GanttTimeline'
 import { ResultPagination } from '@Components/ui/ResultPagination'
+import { RetryButton } from '@Components/ui/RetryButton'
 import { SearchInput } from '@Components/ui/SearchInput'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { useServerNow } from '@Utils/ServerClock'
@@ -222,9 +223,9 @@ const Games: FC = () => {
                 : t('game.content.load_failed', 'Events could not be loaded')
             }
             action={
-              <Button variant="default" loading={isValidating} onClick={() => void mutate().catch(() => undefined)}>
+              <RetryButton loading={isValidating} onRetry={() => mutate()}>
                 {t('common.button.retry', 'Retry')}
-              </Button>
+              </RetryButton>
             }
           >
             <Text size="sm">

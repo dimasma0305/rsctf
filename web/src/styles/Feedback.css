@@ -1,0 +1,127 @@
+/* StatusAlert supplies the meaning. Keep message text readable for any configured accent. */
+.mantine-Alert-root[data-tone] {
+  --notice-ink: var(--app-accent-text);
+  min-width: 0;
+  background: color-mix(in srgb, var(--notice-ink) 6%, var(--app-raised-surface));
+  border: 1px solid color-mix(in srgb, var(--notice-ink) 24%, var(--app-border));
+  color: var(--app-text-primary);
+}
+
+.mantine-Alert-root[data-tone='error'] {
+  --notice-ink: var(--app-danger-text);
+}
+
+.mantine-Alert-root[data-tone='warning'] {
+  --notice-ink: var(--app-warning-text);
+}
+
+.mantine-Alert-root[data-tone='success'] {
+  --notice-ink: color-mix(in srgb, var(--alert-color) 65%, var(--app-text-primary));
+}
+
+.mantine-Alert-root[data-tone='neutral'] {
+  --notice-ink: var(--app-text-muted);
+  background: var(--app-subtle-surface);
+  border-color: var(--app-border);
+}
+
+.mantine-Alert-root[data-tone] .mantine-Alert-wrapper {
+  gap: var(--mantine-spacing-sm);
+}
+
+.mantine-Alert-root[data-tone] .mantine-Alert-icon {
+  flex: none;
+  justify-content: center;
+  margin: 0;
+  color: var(--notice-ink);
+}
+
+.mantine-Alert-root[data-tone] .mantine-Alert-body {
+  min-width: 0;
+  gap: 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+.mantine-Alert-root[data-tone] .mantine-Alert-title {
+  padding-inline-end: 0;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.mantine-Alert-root[data-tone] .mantine-Alert-message {
+  overflow: visible;
+  color: var(--app-text-secondary);
+  line-height: 1.5;
+}
+
+.mantine-Alert-root[data-tone] .mantine-Alert-closeButton {
+  flex: none;
+  width: var(--app-touch-target);
+  height: var(--app-touch-target);
+  margin-block: -0.375rem;
+  margin-inline-end: -0.375rem;
+  border-radius: var(--mantine-radius-md);
+  color: var(--app-text-secondary);
+}
+
+.mantine-Alert-root[data-tone] .mantine-Alert-closeButton:is(:hover, :active) {
+  background: var(--app-hover-surface);
+  color: var(--app-text-primary);
+}
+
+/* An alert in a narrow panel needs the same layout as one on a phone. */
+.mantine-Alert-root[data-has-action] > .mantine-Alert-wrapper {
+  container: inline-feedback / inline-size;
+}
+
+[data-alert-action] {
+  margin-top: var(--mantine-spacing-sm);
+}
+
+[data-alert-action] > .mantine-Button-root {
+  width: 100%;
+  max-width: 100%;
+  min-height: var(--app-control-height);
+  height: auto;
+  padding-block: 0.5rem;
+}
+
+[data-alert-action] .mantine-Button-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+@container inline-feedback (min-width: 30rem) {
+  .mantine-Alert-wrapper > .mantine-Alert-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) fit-content(40%);
+    gap: 0 var(--mantine-spacing-md);
+    align-content: center;
+  }
+
+  .mantine-Alert-body > .mantine-Alert-message {
+    display: contents;
+  }
+
+  .mantine-Alert-title + .mantine-Alert-message > div:not([data-alert-action]) {
+    margin-top: 0.25rem;
+  }
+
+  [data-alert-action] {
+    grid-area: 1 / 2 / 3 / 3;
+    align-self: center;
+    min-width: 0;
+    margin-top: 0;
+  }
+}
+
+@media (max-width: 36em) {
+  .mantine-Alert-root[data-tone] {
+    padding: var(--mantine-spacing-sm);
+  }
+
+  .mantine-Alert-root[data-tone] .mantine-Alert-wrapper {
+    gap: var(--mantine-spacing-xs);
+  }
+}

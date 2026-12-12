@@ -3,6 +3,7 @@ import { FC, useEffect, useMemo, useState } from 'react'
 import { FallbackProps } from 'react-error-boundary'
 import { useTranslation } from 'react-i18next'
 import { ReportProblem } from '@Components/ReportProblem'
+import { ErrorReceipt } from '@Components/ui/ErrorReference'
 import { clearLocalCache } from '@Utils/Cache'
 import { reportBrowserFailure, retryBrowserFailure } from '@Utils/ErrorTelemetry'
 import { useIsMobile } from '@Utils/ThemeOverride'
@@ -77,22 +78,18 @@ export const ErrorFallback: FC<FallbackProps> = ({ error, resetErrorBoundary }: 
           </Group>
           {reporting && (
             <Text size="sm" role="status">
-              Reporting this error…
+              {t('common.error_report.reporting', 'Reporting this error…')}
             </Text>
           )}
-          {reference && (
-            <Text size="sm" role="status" style={{ overflowWrap: 'anywhere' }}>
-              This error was automatically reported. Reference: {reference}
-            </Text>
-          )}
+          {reference && <ErrorReceipt reference={reference} />}
           {!reporting && !reference && (
             <Stack gap="xs" align="flex-start">
               <Text size="sm" role="alert">
-                Automatic reporting failed.
+                {t('common.error_report.failed', 'Automatic reporting failed.')}
               </Text>
               {retries < 2 && (
                 <Button variant="default" onClick={retryReport}>
-                  Try reporting again
+                  {t('common.error_report.retry', 'Try reporting again')}
                 </Button>
               )}
             </Stack>

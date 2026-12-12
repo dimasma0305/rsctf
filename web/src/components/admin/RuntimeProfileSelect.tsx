@@ -2,6 +2,7 @@ import { Button, Select, Stack, Text } from '@mantine/core'
 import { useModals } from '@mantine/modals'
 import { useTranslation } from 'react-i18next'
 import { StatusAlert } from '@Components/ui/StatusAlert'
+import { confirmationProps } from '@Components/ui/confirmationProps'
 import type { RuntimeProfile } from '@Api'
 
 interface Props {
@@ -84,8 +85,8 @@ export function RuntimeProfileSelect({
         disabled={disabled || locked || !replacementAllowed || !available}
         onClick={() =>
           modals.openConfirmModal({
+            ...confirmationProps(t, t('admin.runtime_profile.replace_confirm', 'Save and replace instances')),
             title: t('admin.runtime_profile.replace_title', 'Replace running challenge instances?'),
-            closeButtonProps: { 'aria-label': t('common.modal.cancel', 'Cancel') },
             children: (
               <Text size="sm">
                 {t(
@@ -94,10 +95,6 @@ export function RuntimeProfileSelect({
                 )}
               </Text>
             ),
-            labels: {
-              confirm: t('admin.runtime_profile.replace_confirm', 'Save and replace instances'),
-              cancel: t('common.modal.cancel', 'Cancel'),
-            },
             confirmProps: { color: 'red' },
             onConfirm: () => {
               void onReplace()

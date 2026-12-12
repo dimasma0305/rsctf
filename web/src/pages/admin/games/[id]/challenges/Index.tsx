@@ -39,6 +39,7 @@ import { ChallengeCreateModal } from '@Components/admin/ChallengeCreateModal'
 import { ChallengeEditCard } from '@Components/admin/ChallengeEditCard'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
 import { StatusAlert } from '@Components/ui/StatusAlert'
+import { confirmationProps } from '@Components/ui/confirmationProps'
 import { challengeRevision, ChallengeMutationOperation, prepareChallengeMutation } from '@Utils/ChallengeMutation'
 import { controlJobResultCount, createOperationId, startControlJob, waitForControlJob } from '@Utils/ControlJobs'
 import { showErrorMsg } from '@Utils/Shared'
@@ -267,8 +268,11 @@ const GameChallengeEdit: FC = () => {
   // returns one durable per-challenge outcome for the complete intent.
   const onBatchSetEnabled = (enable: boolean) => {
     if (visibleSelected.length === 0) return
+    const action = enable
+      ? t('admin.button.challenges.activate_selected')
+      : t('admin.button.challenges.deactivate_selected')
     modals.openConfirmModal({
-      title: enable ? t('admin.button.challenges.activate_selected') : t('admin.button.challenges.deactivate_selected'),
+      ...confirmationProps(t, action),
       children: (
         <Text size="sm">
           {enable
@@ -277,7 +281,7 @@ const GameChallengeEdit: FC = () => {
         </Text>
       ),
       onConfirm: () => performBatchSetEnabled(enable),
-      confirmProps: { color: enable ? 'teal' : 'orange' },
+      confirmProps: { color: enable ? undefined : 'orange' },
     })
   }
 
@@ -287,8 +291,9 @@ const GameChallengeEdit: FC = () => {
   }
 
   const onToggle = (challenge: ChallengeInfoModel, setDisabled: Dispatch<SetStateAction<boolean>>) => {
+    const action = challenge.isEnabled ? t('admin.button.challenges.disable') : t('admin.button.challenges.enable')
     modals.openConfirmModal({
-      title: challenge.isEnabled ? t('admin.button.challenges.disable') : t('admin.button.challenges.enable'),
+      ...confirmationProps(t, action),
       children: (
         <Text size="sm">
           {challenge.isEnabled
@@ -297,7 +302,7 @@ const GameChallengeEdit: FC = () => {
         </Text>
       ),
       onConfirm: () => onConfirmToggle(challenge, setDisabled),
-      confirmProps: { color: 'orange' },
+      confirmProps: { color: challenge.isEnabled ? 'orange' : undefined },
     })
   }
 
@@ -333,8 +338,9 @@ const GameChallengeEdit: FC = () => {
 
   const onBulkRebuild = () => {
     if (!numId || failedBuildCount === 0) return
+    const action = t('admin.button.challenges.bulk_rebuild')
     modals.openConfirmModal({
-      title: t('admin.button.challenges.bulk_rebuild'),
+      ...confirmationProps(t, action),
       children: (
         <Text size="sm">{t('admin.content.games.challenges.bulk_rebuild_confirm', { count: failedBuildCount })}</Text>
       ),
@@ -371,7 +377,6 @@ const GameChallengeEdit: FC = () => {
         bulkBuildFlight.current = task
         return task
       },
-      confirmProps: { color: 'orange' },
     })
   }
 

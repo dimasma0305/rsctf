@@ -141,10 +141,19 @@ const ThemedApp: FC = () => {
     <MantineProvider theme={theme} defaultColorScheme="dark" deduplicateInlineStyles stylesTransform={emotionTransform}>
       <MantineEmotionProvider>
         <ErrorBoundary FallbackComponent={ErrorFallback}>
-          <Notifications position="bottom-right" limit={5} zIndex={5000} className="app-notifications" />
+          <Notifications
+            position="bottom-right"
+            limit={5}
+            zIndex="var(--app-z-notifications)"
+            notificationMaxHeight="var(--notification-space)"
+            className="app-notifications"
+          />
           <ErrorReportNotice />
           <DatesProvider settings={{ locale }}>
-            <ModalsProvider labels={{ confirm: t('common.modal.confirm'), cancel: t('common.modal.cancel') }}>
+            <ModalsProvider
+              modalProps={{ classNames: { body: 'app-managed-modal' }, attributes: { header: { role: 'presentation' } } }}
+              labels={{ confirm: t('common.modal.confirm'), cancel: t('common.modal.cancel') }}
+            >
               <WsrxProvider>
                 <PlayerGuideProvider>
                   <ViewerIdentityProvider>

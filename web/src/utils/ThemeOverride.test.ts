@@ -147,7 +147,7 @@ test('active tabs and notification controls retain accessible defaults', () => {
 
   assert.ok(notificationDefaults, 'global notification defaults exist')
   assert.match(notificationDefaults, /closeButtonProps:/)
-  assert.match(notificationDefaults, /'aria-label':\s*'Dismiss notification'/)
+  assert.match(notificationDefaults, /'aria-label':\s*t\('common.button.dismiss_notification', 'Dismiss notification'\)/)
 })
 
 test('workspace surfaces have visible boundaries and semantic accent variables resolve', () => {

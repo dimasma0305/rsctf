@@ -6,6 +6,9 @@
     "uploading": "Téléchargement de l'avatar"
   },
   "button": {
+    "dismiss_notification": "Fermer la notification",
+    "copy_reference": "Copier la référence",
+    "reference_copied": "Référence copiée",
     "clear_selection": "Effacer la sélection",
     "add": "Ajouter",
     "copy": "Copier dans le presse-papiers",
@@ -99,6 +102,21 @@
     "request_too_frequent": "Trop de requêtes",
     "try_later": "Veuillez réessayer plus tard",
     "unknown": "Erreur inconnue"
+  },
+  "error_report": {
+    "title": "Une erreur est survenue",
+    "dismiss": "Fermer la notification de signalement",
+    "reference": "Référence :",
+    "reported": "Cette erreur a été signalée automatiquement.",
+    "reporting": "Signalement de l’erreur en cours…",
+    "failed": "Le signalement automatique a échoué.",
+    "retry": "Réessayer de signaler l’erreur",
+    "details": "Ajouter des précisions",
+    "trying": "Que cherchiez-vous à faire ?",
+    "sent": "Précisions ajoutées. Merci.",
+    "failure": "Impossible d’ajouter vos précisions. Réessayez dans un instant.",
+    "anonymous": "Connectez-vous pour autoriser les administrateurs à vous recontacter. Vous pouvez envoyer vos commentaires sans vous connecter.",
+    "send": "Envoyer les précisions"
   },
   "label": {
     "action": "Action",

@@ -1,0 +1,121 @@
+.app-notifications {
+  --notification-space: calc(100dvh - 2 * var(--mantine-spacing-md));
+}
+
+@media (max-width: 48em) {
+  .app-notifications {
+    --notification-space: calc(
+      100dvh - var(--app-mobile-dock-clearance, var(--mantine-spacing-md)) - var(--mantine-spacing-md)
+    );
+  }
+}
+
+.app-notifications > div:has(> .mantine-Notification-root + .mantine-Notification-root) {
+  max-height: var(--notification-space);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.app-notifications .mantine-Notification-root {
+  align-items: flex-start;
+  overflow-y: auto;
+  padding: var(--mantine-spacing-sm);
+  padding-inline-start: var(--mantine-spacing-md);
+  border: 1px solid var(--app-surface-border);
+  border-radius: var(--mantine-radius-lg);
+  background: var(--app-raised-surface);
+  box-shadow: var(--mantine-shadow-lg);
+}
+
+/* Keep the trigger mounted for focus return, with a single visible receipt. */
+.app-notifications .mantine-Notification-root:has([data-feedback-open]) {
+  visibility: hidden;
+}
+
+.app-notifications .mantine-Notification-root::before {
+  width: 0.1875rem;
+  inset-inline-start: 0;
+  top: var(--mantine-spacing-sm);
+  bottom: var(--mantine-spacing-sm);
+}
+
+.app-notifications .mantine-Notification-icon {
+  margin-inline-end: var(--mantine-spacing-xs);
+  flex: none;
+  background: color-mix(in srgb, var(--notification-color) 12%, var(--app-raised-surface));
+  color: color-mix(in srgb, var(--notification-color) 62%, var(--app-text-primary));
+}
+
+.app-notifications .mantine-Notification-body {
+  min-width: 0;
+  margin-inline-end: 0;
+  align-self: center;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+
+.app-notifications .mantine-Notification-title {
+  color: var(--app-text-primary);
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.app-notifications .mantine-Notification-description {
+  overflow: visible;
+  color: var(--app-text-secondary);
+}
+
+.app-notifications .mantine-Notification-closeButton {
+  flex: none;
+  width: var(--app-control-compact);
+  height: var(--app-control-compact);
+  border-radius: var(--mantine-radius-md);
+  color: var(--app-text-secondary);
+}
+
+.app-notifications .mantine-Notification-closeButton:focus-visible {
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
+  outline-offset: 2px;
+}
+
+/* Leave the full measure available to references and actions below a heading. */
+.app-notifications .mantine-Notification-root:has(.mantine-Notification-title):has(.mantine-Notification-closeButton) {
+  padding-top: 0.25rem;
+
+  & .mantine-Notification-title {
+    display: flex;
+    align-items: center;
+    min-height: var(--app-control-compact);
+    padding-inline-end: var(--app-control-compact);
+  }
+
+  & .mantine-Notification-icon {
+    margin-top: calc((var(--app-control-compact) - 1.75rem) / 2);
+  }
+
+  & .mantine-Notification-closeButton {
+    position: absolute;
+    top: 0.25rem;
+    inset-inline-end: 0.25rem;
+  }
+}
+
+.app-notifications .mantine-Button-root {
+  max-width: 100%;
+  min-height: var(--app-control-height);
+  height: auto;
+  padding-block: 0.375rem;
+}
+
+.app-notifications .mantine-Button-label {
+  white-space: normal;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+@media (hover: hover) {
+  .app-notifications .mantine-Notification-closeButton:hover {
+    color: var(--app-accent-surface-text);
+    background: var(--app-accent-surface);
+  }
+}

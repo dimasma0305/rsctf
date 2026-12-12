@@ -6,6 +6,9 @@
     "uploading": "正在上传头像"
   },
   "button": {
+    "dismiss_notification": "关闭通知",
+    "copy_reference": "复制报告编号",
+    "reference_copied": "已复制报告编号",
     "clear_selection": "清除选择",
     "add": "添加",
     "copy": "复制到剪贴板",
@@ -99,6 +102,21 @@
     "request_too_frequent": "请求过于频繁",
     "try_later": "请稍后再试",
     "unknown": "未知错误"
+  },
+  "error_report": {
+    "title": "出了点问题",
+    "dismiss": "关闭错误报告通知",
+    "reference": "报告编号：",
+    "reported": "此错误已自动上报。",
+    "reporting": "正在上报此错误…",
+    "failed": "自动上报失败。",
+    "retry": "重新上报",
+    "details": "补充详细信息",
+    "trying": "当时你想做什么？",
+    "sent": "已补充详细信息，谢谢！",
+    "failure": "无法补充详细信息，请稍后重试。",
+    "anonymous": "登录后，你可以允许管理员联系你。无需登录也能提交反馈。",
+    "send": "发送详细信息"
   },
   "label": {
     "action": "操作",

@@ -44,7 +44,7 @@ import { type FormEvent, type MouseEvent, useEffect, useMemo, useState } from 'r
 import { useTranslation } from 'react-i18next'
 import { useConfig } from '@Hooks/useConfig'
 import tooltipClasses from '@Styles/Tooltip.module.css'
-import { DIALOG_TRANSITION, DRAWER_TRANSITION, POPOVER_TRANSITION } from './Motion'
+import { DIALOG_DEFAULTS, DIALOG_TRANSITION, DRAWER_TRANSITION, POPOVER_TRANSITION } from './Motion'
 import { buildSemanticAccentColors } from './ThemeContrast'
 
 // Use the same palette for buttons and icon buttons in both color schemes.
@@ -244,15 +244,8 @@ const CustomTheme: MantineThemeOverride = {
     }),
     Modal: Modal.extend({
       defaultProps: {
-        centered: true,
-        radius: 'lg',
-        overlayProps: { backgroundOpacity: 0.62 },
+        ...DIALOG_DEFAULTS,
         transitionProps: DIALOG_TRANSITION,
-        styles: {
-          title: {
-            fontWeight: 'bold',
-          },
-        },
       },
     }),
     ModalRoot: Modal.Root.extend({
@@ -398,13 +391,6 @@ const CustomTheme: MantineThemeOverride = {
         tab: {
           padding: 'var(--mantine-spacing-xs) var(--mantine-spacing-sm)',
           fontWeight: 650,
-        },
-      },
-    }),
-    Notification: Notification.extend({
-      defaultProps: {
-        closeButtonProps: {
-          'aria-label': 'Dismiss notification',
         },
       },
     }),
@@ -554,6 +540,13 @@ export const useCustomTheme = () => {
         ...theme.components,
         Select: Select.extend({ defaultProps: selectDefaults(t) }),
         MultiSelect: MultiSelect.extend({ defaultProps: selectDefaults(t) }),
+        Notification: Notification.extend({
+          defaultProps: {
+            closeButtonProps: {
+              'aria-label': t('common.button.dismiss_notification', 'Dismiss notification'),
+            },
+          },
+        }),
         ModalCloseButton: Modal.CloseButton.extend({
           defaultProps: { 'aria-label': t('common.button.close', 'Close') },
         }),

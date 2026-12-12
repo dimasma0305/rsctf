@@ -6,6 +6,9 @@
     "uploading": "Đang tải ảnh đại diện"
   },
   "button": {
+    "dismiss_notification": "Đóng thông báo",
+    "copy_reference": "Sao chép mã tham chiếu",
+    "reference_copied": "Đã sao chép mã tham chiếu",
     "clear_selection": "Bỏ chọn",
     "add": "Thêm",
     "copy": "Sao chép vào khay nhớ tạm",
@@ -99,6 +102,21 @@
     "request_too_frequent": "Quá nhiều yêu cầu",
     "try_later": "Vui lòng thử lại sau",
     "unknown": "Lỗi không xác định"
+  },
+  "error_report": {
+    "title": "Đã xảy ra lỗi",
+    "dismiss": "Đóng thông báo về báo cáo lỗi",
+    "reference": "Mã tham chiếu:",
+    "reported": "Lỗi này đã được báo cáo tự động.",
+    "reporting": "Đang báo cáo lỗi…",
+    "failed": "Không thể tự động báo cáo lỗi.",
+    "retry": "Thử báo cáo lại",
+    "details": "Bổ sung chi tiết",
+    "trying": "Bạn đang định làm gì khi gặp lỗi?",
+    "sent": "Đã bổ sung chi tiết. Cảm ơn bạn.",
+    "failure": "Không thể bổ sung chi tiết. Vui lòng thử lại sau ít phút.",
+    "anonymous": "Đăng nhập để cho phép quản trị viên liên hệ với bạn. Bạn vẫn có thể gửi phản hồi mà không cần đăng nhập.",
+    "send": "Gửi chi tiết"
   },
   "label": {
     "action": "Hành động",

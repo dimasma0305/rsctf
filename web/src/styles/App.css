@@ -1,5 +1,8 @@
 @import './ChoiceControls.css';
 @import './DateTimePicker.css';
+@import './Dialogs.css';
+@import './Feedback.css';
+@import './Notifications.css';
 
 /*
  * RSCTF application foundation
@@ -29,6 +32,9 @@
   /* Keep the persistent shell below Mantine's modal layer (200). */
   --app-z-shell: var(--mantine-z-index-app, 100);
   --app-z-modal: var(--mantine-z-index-modal, 200);
+  --app-z-notifications: 5000;
+  /* The form can be opened inside a notification or a challenge dialog. */
+  --app-z-feedback: calc(var(--app-z-notifications) + 1);
 }
 
 [data-mantine-color-scheme='light'] {
@@ -125,7 +131,7 @@ body {
 
 @media (max-width: 48em) {
   .app-notifications[data-position^='bottom-'] {
-    bottom: var(--app-mobile-dock-clearance) !important;
+    bottom: var(--app-mobile-dock-clearance, var(--mantine-spacing-md)) !important;
   }
 }
 
@@ -178,23 +184,11 @@ body {
   --ai-size-md: var(--app-control-compact);
 }
 
-:is(.mantine-Modal-close, .mantine-Drawer-close) {
-  min-width: var(--app-control-height);
-  min-height: var(--app-control-height);
-  color: var(--app-text-secondary);
-  border-radius: var(--mantine-radius-md);
-}
-
 :where(.mantine-Button-root, .mantine-ActionIcon-root)[data-variant='default']:where(:not(:disabled, [data-disabled])) {
   border-color: var(--app-border);
 }
 
 @media (hover: hover) {
-  :is(.mantine-Modal-close, .mantine-Drawer-close):hover {
-    background: var(--app-accent-surface);
-    color: var(--app-accent-surface-text);
-  }
-
   :where(.mantine-Button-root, .mantine-ActionIcon-root)[data-variant='default']:where(:not(:disabled, [data-disabled])):hover {
     border-color: var(--app-accent-border);
   }
@@ -555,23 +549,6 @@ body {
 .mantine-Table-tbody .mantine-Table-tr:focus-within {
   background: var(--app-hover-surface);
 }
-.mantine-Alert-message,
-.mantine-Modal-title,
-.mantine-Notification-description {
-  overflow-wrap: anywhere;
-}
-.mantine-Modal-title {
-  color: var(--app-text-primary);
-  font-weight: 650;
-  line-height: 1.35;
-}
-.mantine-Modal-header {
-  border-bottom: 1px solid var(--app-border-subtle);
-  margin-bottom: var(--mantine-spacing-xs);
-}
-.mantine-Modal-body {
-  padding-top: var(--mantine-spacing-xs);
-}
 .mantine-Tabs-tab {
   min-height: var(--app-control-height);
   min-width: var(--app-touch-target);
@@ -669,12 +646,6 @@ body {
   border-color: var(--app-action-fill);
 }
 
-.mantine-Notification-root {
-  border: 1px solid var(--app-surface-border);
-  background: var(--app-raised-surface);
-  box-shadow: var(--mantine-shadow-lg);
-}
-
 .mantine-Skeleton-root::before,
 .mantine-Skeleton-root::after {
   background: var(--app-hover-surface);
@@ -727,10 +698,6 @@ body {
       auto,
       24px 24px,
       24px 24px;
-  }
-
-  .mantine-Modal-content {
-    max-height: calc(100dvh - 20px);
   }
 }
 

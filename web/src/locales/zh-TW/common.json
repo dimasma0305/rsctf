@@ -6,6 +6,9 @@
     "uploading": "正在上傳頭像"
   },
   "button": {
+    "dismiss_notification": "關閉通知",
+    "copy_reference": "複製回報編號",
+    "reference_copied": "已複製回報編號",
     "clear_selection": "清除選取",
     "add": "新增",
     "copy": "複製到剪貼簿",
@@ -99,6 +102,21 @@
     "request_too_frequent": "請求過於頻繁",
     "try_later": "請稍後再試",
     "unknown": "未知錯誤"
+  },
+  "error_report": {
+    "title": "發生錯誤",
+    "dismiss": "關閉錯誤回報通知",
+    "reference": "回報編號：",
+    "reported": "系統已自動回報此錯誤。",
+    "reporting": "正在回報此錯誤…",
+    "failed": "自動回報失敗。",
+    "retry": "再次回報",
+    "details": "補充詳細資料",
+    "trying": "你當時想做什麼？",
+    "sent": "已補充詳細資料，謝謝！",
+    "failure": "無法補充詳細資料，請稍後再試。",
+    "anonymous": "登入後，你可以允許管理員與你聯絡。不登入也能提供意見。",
+    "send": "傳送詳細資料"
   },
   "label": {
     "action": "操作",
