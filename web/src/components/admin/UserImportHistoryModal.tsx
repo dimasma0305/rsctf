@@ -195,7 +195,6 @@ export const UserImportHistoryModal: FC<UserImportHistoryModalProps> = ({ opened
         <Tooltip label="Edit current user">
           <ActionIcon
             size="xl"
-            color="blue"
             disabled={busy || !row.userExists || !row.userId}
             aria-label={`Edit ${row.userName}`}
             onClick={() => row.userId && onEditUser(row.userId)}
@@ -207,7 +206,6 @@ export const UserImportHistoryModal: FC<UserImportHistoryModalProps> = ({ opened
           <Tooltip label="Retry the original temporary credentials">
             <ActionIcon
               size="xl"
-              color="teal"
               loading={busy}
               disabled={busy}
               aria-label={`Retry original credentials for ${row.email}`}

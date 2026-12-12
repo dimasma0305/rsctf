@@ -500,7 +500,6 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({
                             <Group justify="flex-end">
                               <Button
                                 size="xs"
-                                color="grape"
                                 leftSection={<Icon path={mdiKeyChain} size={0.8} />}
                                 loading={sshBusy}
                                 onClick={onGenerateSshKey}

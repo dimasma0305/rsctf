@@ -19,7 +19,12 @@ export const CustomColorModal: FC<ModalProps> = (props) => {
 
   const valid = colorRegex.test(color.color)
 
-  const colors = color.provider === ColorProvider.Custom && valid ? generateColors(color.color) : theme.colors.brand
+  const colors =
+    color.provider === ColorProvider.Custom && valid
+      ? generateColors(color.color)
+      : color.provider === ColorProvider.Managed
+        ? theme.colors[theme.primaryColor]
+        : theme.colors.brand
 
   useEffect(() => {
     setColor(customColor)

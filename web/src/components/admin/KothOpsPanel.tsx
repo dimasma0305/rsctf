@@ -798,7 +798,6 @@ export const KothOpsPanel: FC<KothOpsPanelProps> = ({
                           <Tooltip label={t('admin.tooltip.ad_ops.shell', 'Open a shell in this container')} withArrow>
                             <ActionIcon
                               size="md"
-                              color="blue"
                               aria-label={t('admin.tooltip.ad_ops.shell', 'Open a shell in this container')}
                               onClick={() => onShell(hill.containerGuid!, hill.title)}
                             >
@@ -856,7 +855,6 @@ export const KothOpsPanel: FC<KothOpsPanelProps> = ({
                       >
                         <Button
                           size="xs"
-                          color="orange"
                           variant="default"
                           leftSection={<Icon path={mdiRestart} size={0.7} />}
                           loading={retryingHill === hill.challengeId}

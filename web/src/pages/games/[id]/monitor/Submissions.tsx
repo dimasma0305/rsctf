@@ -120,7 +120,6 @@ const Submissions: FC = () => {
   const monitorConnectionActive = Boolean(game?.end) && !finished
 
   const iconMap = AnswerResultIconMap(0.8)
-  const theme = useMantineTheme()
 
   const { t } = useTranslation()
   const { locale } = useLanguage()
@@ -361,10 +360,8 @@ const Submissions: FC = () => {
       <Group justify="space-between" w="100%" mb="sm" align="flex-end">
         <Input.Wrapper label={t('game.label.submissions.result_filter', 'Result')}>
           <SegmentedControl
-            color={theme.primaryColor}
             aria-label={t('game.label.submissions.result_filter', 'Result')}
             value={type}
-            bg="transparent"
             onChange={(value) => {
               setType(value as AnswerResult | 'All')
               setPage(1)

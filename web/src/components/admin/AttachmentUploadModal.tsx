@@ -187,7 +187,7 @@ export const AttachmentUploadModal: FC<ModalProps> = (props) => {
             }}
           >
             {(props) => (
-              <Button {...props} disabled={disabled}>
+              <Button {...props} variant="default" disabled={disabled}>
                 {t('common.button.select_file')}
               </Button>
             )}
@@ -196,7 +196,6 @@ export const AttachmentUploadModal: FC<ModalProps> = (props) => {
             className={uploadClasses.button}
             disabled={disabled || files.length < 1}
             onClick={onUpload}
-            color={progress !== 0 ? 'cyan' : theme.primaryColor}
           >
             <div className={uploadClasses.label}>
               {progress !== 0 ? t('common.button.uploading') : t('admin.button.challenges.flag.add.dynamic')}

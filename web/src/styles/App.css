@@ -17,6 +17,11 @@
   --app-control-height: 2.5rem;
   --app-control-compact: 2.25rem;
   --app-touch-target: 2.75rem;
+  /* The semantic accent already clears 4.5:1 on both neutral surfaces.
+     Reverse that pair for filled actions and selected controls. */
+  --app-action-fill: var(--app-accent-text);
+  --app-action-ink: var(--app-shell-surface);
+  --app-action-hover: color-mix(in srgb, var(--app-action-fill) 89%, var(--app-text-primary));
 
   /* Keep the persistent shell below Mantine's modal layer (200). */
   --app-z-shell: var(--mantine-z-index-app, 100);
@@ -171,19 +176,25 @@ body {
   --ai-size-md: var(--app-control-compact);
 }
 
-:where(.mantine-Button-root, .mantine-ActionIcon-root)[data-variant='default']:where(:not(:disabled, [data-disabled])) {
-  --button-bg: var(--app-subtle-surface);
-  --button-hover: var(--app-hover-surface);
-  --ai-bg: var(--app-subtle-surface);
-  --ai-hover: var(--app-hover-surface);
-  border-color: var(--app-border);
+:is(.mantine-Modal-close, .mantine-Drawer-close) {
+  min-width: var(--app-control-height);
+  min-height: var(--app-control-height);
   color: var(--app-text-secondary);
+  border-radius: var(--mantine-radius-md);
+}
+
+:where(.mantine-Button-root, .mantine-ActionIcon-root)[data-variant='default']:where(:not(:disabled, [data-disabled])) {
+  border-color: var(--app-border);
 }
 
 @media (hover: hover) {
+  :is(.mantine-Modal-close, .mantine-Drawer-close):hover {
+    background: var(--app-accent-surface);
+    color: var(--app-accent-surface-text);
+  }
+
   :where(.mantine-Button-root, .mantine-ActionIcon-root)[data-variant='default']:where(:not(:disabled, [data-disabled])):hover {
-    color: var(--app-text-primary);
-    border-color: var(--app-control-border);
+    border-color: var(--app-accent-border);
   }
 }
 
@@ -240,6 +251,8 @@ body {
 
 .mantine-SegmentedControl-control:has(:focus-visible) .mantine-SegmentedControl-label,
 .mantine-Switch-body:has(:focus-visible) .mantine-Switch-track,
+.mantine-Checkbox-input:focus-visible,
+.mantine-Radio-radio:focus-visible,
 .mantine-Input-input:focus-visible,
 .mantine-Input-input:has(input:focus-visible),
 .mantine-CloseButton-root:focus-visible,
@@ -263,16 +276,74 @@ body {
 }
 
 .mantine-Switch-body {
+  align-items: center;
   min-height: var(--app-control-compact);
 }
 
-.mantine-Switch-input:checked + .mantine-Switch-track:not([data-disabled]) {
-  border-color: var(--app-accent-border);
+.mantine-Switch-body:has([data-switch-copy]) {
+  align-items: flex-start;
+}
+
+.mantine-Switch-track {
+  flex-shrink: 0;
+}
+
+.mantine-Switch-input:not(:checked) + .mantine-Switch-track {
+  --switch-bg: var(--app-subtle-surface);
+  --switch-thumb-bg: var(--app-text-muted);
+  --switch-text-color: var(--app-text-secondary);
+  box-shadow: inset 0 0 0 1px var(--app-control-border);
+}
+
+.mantine-Switch-input:checked:not(:disabled, [data-disabled]) + .mantine-Switch-track {
+  --switch-thumb-bg: var(--app-action-ink);
+  --switch-text-color: var(--app-action-ink);
+}
+
+.mantine-Switch-input:is(:disabled, [data-disabled]) + .mantine-Switch-track {
+  --switch-bg: var(--app-hover-surface);
+  box-shadow: inset 0 0 0 1px var(--app-border);
+}
+
+.mantine-Switch-input:is(:disabled, [data-disabled]) + * > .mantine-Switch-thumb {
+  --switch-thumb-bg: var(--app-control-border);
+}
+
+@media (hover: hover) {
+  .mantine-Switch-body:hover .mantine-Switch-input:not(:checked, :disabled, [data-disabled], [readonly]) + .mantine-Switch-track {
+    box-shadow: inset 0 0 0 1px var(--app-accent-border);
+  }
+}
+
+@media (forced-colors: active) {
+  .mantine-Switch-track {
+    border: 1px solid ButtonText;
+  }
+
+  .mantine-Switch-track .mantine-Switch-thumb {
+    forced-color-adjust: none;
+    background: ButtonText;
+  }
 }
 
 @media (max-width: 36em), (pointer: coarse) {
   .mantine-SegmentedControl-root .mantine-SegmentedControl-label {
     min-height: var(--app-touch-target);
+  }
+
+  /* Reserve the space before extending the hit area of an unlabeled box.
+     Its visible square remains aligned with the adjacent switch. */
+  .mantine-Checkbox-body:has(.mantine-Checkbox-labelWrapper:empty) {
+    min-width: var(--app-touch-target);
+    min-height: var(--app-touch-target);
+    align-items: center;
+    justify-content: center;
+  }
+
+  .mantine-Checkbox-body:has(.mantine-Checkbox-labelWrapper:empty) .mantine-Checkbox-input::after {
+    content: '';
+    position: absolute;
+    inset: calc((var(--checkbox-size) - var(--app-touch-target)) / 2);
   }
 }
 
@@ -312,10 +383,9 @@ body {
   }
 }
 
-.mantine-Checkbox-input,
-.mantine-Radio-radio,
-.mantine-Switch-track {
+:is(.mantine-Checkbox-input, .mantine-Radio-radio):not(:checked, [data-indeterminate], [data-error], :disabled, [data-disabled]) {
   border-color: var(--app-control-border);
+  background-color: var(--app-subtle-surface);
 }
 
 .mantine-Input-input:focus-within {
@@ -435,7 +505,9 @@ body {
 }
 
 .mantine-Pagination-control[data-active] {
-  border-color: var(--app-accent-border);
+  color: var(--app-action-ink);
+  background: var(--app-action-fill);
+  border-color: var(--app-action-fill);
 }
 
 .mantine-Notification-root {

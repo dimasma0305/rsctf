@@ -201,20 +201,20 @@ export const ScoreboardItemModal: FC<ScoreboardItemModalProps> = (props) => {
               py={6}
               style={{
                 borderRadius: theme.radius.sm,
-                border: `1px solid ${theme.colors.blue[5]}`,
-                backgroundColor: 'var(--mantine-color-blue-light)',
+                border: '1px solid var(--app-accent-border)',
+                backgroundColor: 'var(--app-accent-surface)',
+                color: 'var(--app-accent-surface-text)',
               }}
             >
               <Group gap="xs">
-                <Icon path={mdiAccountOutline} size={0.85} color={theme.colors.blue[5]} />
-                <Text size="sm" fw={700} c="blue">
+                <Icon path={mdiAccountOutline} size={0.85} />
+                <Text size="sm" fw={700}>
                   {selectedUser}
                 </Text>
               </Group>
               <Tooltip label={t('common.button.back', 'Back to team view')}>
                 <ActionIcon
                   size="xl"
-                  color="blue"
                   aria-label={t('common.button.back', 'Back to team view')}
                   onClick={() => setSelectedUser(null)}
                 >
@@ -232,7 +232,6 @@ export const ScoreboardItemModal: FC<ScoreboardItemModalProps> = (props) => {
                     component="button"
                     type="button"
                     variant="light"
-                    color="gray"
                     size="sm"
                     h={44}
                     leftSection={<Icon path={mdiAccountArrowLeft} size={0.55} />}
@@ -324,10 +323,7 @@ export const ScoreboardItemModal: FC<ScoreboardItemModalProps> = (props) => {
             )}
           </Group>
 
-          <Progress
-            value={(selectedUser ? userSolveRatio : teamSolveRatio) * 100}
-            color={selectedUser ? 'blue' : undefined}
-          />
+          <Progress value={(selectedUser ? userSolveRatio : teamSolveRatio) * 100} />
         </Stack>
 
         {/* ── Solve table ────────────────────────────────────────────────── */}
@@ -366,7 +362,7 @@ export const ScoreboardItemModal: FC<ScoreboardItemModalProps> = (props) => {
                               type="button"
                               size="sm"
                               fw={600}
-                              c="blue"
+                              c="var(--app-accent-text)"
                               maw="8rem"
                               truncate
                               aria-label={t('game.label.score_table.open_user_detail', {

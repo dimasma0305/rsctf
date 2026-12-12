@@ -376,7 +376,7 @@ const CopyButton: FC<{ value: string }> = ({ value }) => {
     >
       <ActionIcon
         size="xs"
-        color={clipboard.copied ? 'green' : 'gray'}
+        color={clipboard.copied ? 'green' : undefined}
         onClick={(e) => {
           e.stopPropagation()
           clipboard.copy(value)
@@ -431,7 +431,7 @@ const ReadableDetails: FC<{ details?: string | null; maxRows?: number }> = ({ de
     <Stack gap={2} className={classes.detailsBox} style={{ maxWidth: '100%', overflow: 'hidden' }}>
       {/* Summary line — prominent */}
       {summaryLine && (
-        <Text size="xs" fw={700} c="brand.5" style={{ lineHeight: 1.4 }}>
+        <Text size="xs" fw={700} c="var(--app-accent-text)" style={{ lineHeight: 1.4 }}>
           {summaryLine.value}
         </Text>
       )}
@@ -441,18 +441,16 @@ const ReadableDetails: FC<{ details?: string | null; maxRows?: number }> = ({ de
       {hasMore && (
         <Popover width={400} position="bottom-end" withArrow shadow="lg" withinPortal>
           <Popover.Target>
-            <UnstyledButton
+            <Button
+              variant="subtle"
+              size="xs"
+              leftSection={<Icon path={mdiChevronRight} size={0.65} aria-hidden />}
               aria-label={t('game.cheat_analysis.show_more_fields', 'Show {{count}} more evidence fields', {
                 count: hiddenKv.length,
               })}
             >
-              <Group gap={3} style={{ userSelect: 'none' }} align="center">
-                <Icon path={mdiChevronRight} size={0.55} color="var(--mantine-color-brand-5)" aria-hidden />
-                <Text size="xs" c="brand" fw={600}>
-                  {t('game.cheat_analysis.more_fields', '+{{count}} more fields', { count: hiddenKv.length })}
-                </Text>
-              </Group>
-            </UnstyledButton>
+              {t('game.cheat_analysis.more_fields', '+{{count}} more fields', { count: hiddenKv.length })}
+            </Button>
           </Popover.Target>
           <Popover.Dropdown p="sm">
             <Stack gap={6}>
@@ -466,7 +464,7 @@ const ReadableDetails: FC<{ details?: string | null; maxRows?: number }> = ({ de
                   {t('game.cheat_analysis.all_fields', 'All Fields')}
                 </Text>
                 {summaryLine && (
-                  <Text size="xs" c="brand.5" fw={600}>
+                  <Text size="xs" c="var(--app-accent-text)" fw={600}>
                     {summaryLine.value}
                   </Text>
                 )}
@@ -660,7 +658,6 @@ const SmartSearch: FC<{
               value ? (
                 <ActionIcon
                   size="xs"
-                  color="gray"
                   onClick={() => {
                     onChange('')
                     combobox.closeDropdown()
@@ -696,7 +693,7 @@ const SmartSearch: FC<{
               style={{ borderBottom: '1px solid var(--mantine-color-dark-5)' }}
             >
               {t('game.cheat_analysis.filter_hint_before', 'Type')}{' '}
-              <Text span ff="monospace" c="brand.4" fw={700}>
+              <Text span ff="monospace" c="var(--app-accent-text)" fw={700}>
                 @field:"value"
               </Text>{' '}
               {t('game.cheat_analysis.filter_hint_after', 'to filter')}
@@ -716,7 +713,7 @@ const SmartSearch: FC<{
                   <Text size="xs" c="dimmed" style={{ flex: 1 }}>
                     {f.description}
                   </Text>
-                  <Text size="xs" c="dark.2" ff="monospace" fs="italic">
+                  <Text size="xs" c="var(--app-text-muted)" ff="monospace" fs="italic">
                     {f.example}
                   </Text>
                 </Group>
@@ -728,34 +725,23 @@ const SmartSearch: FC<{
       {parsed.filters.length > 0 && (
         <Group gap={4} wrap="wrap" px={2}>
           {parsed.filters.map((f, i) => {
-            const def = filterDefs.find((d) => d.field === f.field)
+            const label = `@${f.field}:${f.value || '\u2026'}`
             return (
-              <Badge
+              <Button
                 key={`${f.field}:${f.value}:${i}`}
                 size="xs"
-                color={def?.color ?? 'gray'}
-                variant="filled"
-                rightSection={
-                  <ActionIcon
-                    size="xs"
-                    c="white"
-                    onClick={() => removeFilter(f.field, f.value)}
-                    style={{ marginLeft: 1 }}
-                    aria-label={t('game.cheat_analysis.remove_filter', 'Remove {{field}} filter', { field: f.field })}
-                  >
-                    <Icon path={mdiClose} size={0.35} aria-hidden />
-                  </ActionIcon>
-                }
-                style={{ cursor: 'default', paddingRight: 4 }}
+                maw="100%"
+                variant="default"
+                rightSection={<Icon path={mdiClose} size={0.65} aria-hidden />}
+                onClick={() => removeFilter(f.field, f.value)}
+                aria-label={t('game.cheat_analysis.remove_filter', 'Remove {{field}} filter', { field: label })}
               >
-                @{f.field}:{f.value || '\u2026'}
-              </Badge>
+                <Text span inherit truncate>{label}</Text>
+              </Button>
             )
           })}
-          <Button variant="subtle" size="xs" color="gray" onClick={() => onChange('')}>
-            <Text size="xs" c="dimmed">
-              {t('game.cheat_analysis.clear_all', 'Clear all')}
-            </Text>
+          <Button variant="subtle" size="xs" onClick={() => onChange('')}>
+            {t('game.cheat_analysis.clear_all', 'Clear all')}
           </Button>
         </Group>
       )}
@@ -905,7 +891,6 @@ const SuspicionRow = React.memo<{
       <Table.Td style={{ textAlign: 'center' }}>
         <Tooltip label={t('game.cheat_analysis.view_suspicion', 'View suspicion details')} withArrow>
           <ActionIcon
-            color="brand"
             size="md"
             onClick={(event) => {
               event.stopPropagation()
@@ -1181,7 +1166,6 @@ const CollusionGroupRow = React.memo<{
       <Table.Td style={{ textAlign: 'center' }}>
         <Tooltip label={t('game.cheat_analysis.view_collusion', 'View similarity details')} withArrow>
           <ActionIcon
-            color="violet"
             size="md"
             onClick={() => onView(item)}
             aria-label={t('game.cheat_analysis.view_collusion', 'View similarity details')}
@@ -2093,7 +2077,6 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                             <Button
                               size="xs"
                               variant={reviewEventId === evt.eventId ? 'filled' : 'default'}
-                              color={reviewEventId === evt.eventId ? 'blue' : 'gray'}
                               disabled={evt.eventId == null}
                               onClick={() =>
                                 evt.eventId != null &&

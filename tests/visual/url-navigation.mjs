@@ -93,6 +93,16 @@ try {
     const cheatPath = '/games/19/monitor/cheatcheck?section=abnormal-solves&unrelated=keep#anchor'
     await visit(cheatPath, selected(tab('abnormal-solves')))
     await audit(viewport + '-abnormal-solves')
+    const filterInput = 'input[aria-label="Search and filter analysis results"]'
+    await click(filterInput)
+    await cdp.send('Input.insertText', { text: '@team:Example' })
+    const remove = 'button[aria-label="Remove @team:example filter"]'
+    await wait(`document.querySelector(${JSON.stringify(remove)})`)
+    const filterHeight = await evaluate(`document.querySelector(${JSON.stringify(remove)}).getBoundingClientRect().height`)
+    assert.ok(filterHeight >= (width <= 320 ? 44 : 36), 'Remove filter is a full button target')
+    await audit(viewport + '-active-filter')
+    await click(remove)
+    await wait(`document.querySelector(${JSON.stringify(filterInput)}).value === ''`)
     const reportReads = reads.get('/api/game/19/cheatreport')
     await click(tab('network-device'))
     await wait(selected(tab('network-device')))
@@ -115,6 +125,20 @@ try {
     await wait(selected(submissions))
     await click(tab('analysis'))
     await wait(selected(tab('abnormal-solves')))
+    const settingsSelected = (section) => width <= 320
+      ? `document.querySelector('#settings-section-picker')?.value === ${JSON.stringify(section)}`
+      : selected('#settings-tab-' + section.toLowerCase())
+    const selectSettings = async (section) => {
+      if (width <= 320) {
+        await click('#settings-section-picker')
+        const option = `Array.from(document.querySelectorAll('[role=option]')).find(el => el.textContent.trim() === ${JSON.stringify(section)})`
+        await wait(option)
+        await evaluate(`${option}.click()`)
+      } else {
+        await click('#settings-tab-' + section.toLowerCase())
+      }
+      await wait(settingsSelected(section))
+    }
     for (const [path, value] of [
       ['/admin/dashboard#activity=writeups', 'writeups'],
       ['/admin/builds#tab=images', 'images'],
@@ -122,7 +146,7 @@ try {
       ['/admin/games/19/info#section=security', 'security'],
       ['/admin/games/19/writeups#tab=ranking', 'ranking'],
     ]) {
-      await visit(path, selected(tab(value)))
+      await visit(path, value === 'email' ? settingsSelected('Email') : selected(tab(value)))
       await audit(viewport + '-' + value)
       if (value === 'security') {
         await click('#game-info-tab-general')
@@ -137,15 +161,15 @@ try {
         assert.equal(await evaluate('document.querySelector("#game-info-panel input[type=text]").value'), draft)
       }
       if (value === 'email') {
-        await click('#settings-tab-platform')
+        await selectSettings('Platform')
         await wait('document.querySelector("#settings-panel input[placeholder=RS]")')
         await click('#settings-panel input[placeholder=RS]')
         await cdp.send('Input.insertText', { text: 'Unsaved hash settings draft' })
         const draft = await evaluate('document.querySelector("#settings-panel input[placeholder=RS]").value')
         const requests = reads.get('/api/admin/config')
-        await click('#settings-tab-email')
+        await selectSettings('Email')
         await evaluate('history.back()')
-        await wait(selected('#settings-tab-platform'))
+        await wait(settingsSelected('Platform'))
         assert.equal(await evaluate('document.querySelector("#settings-panel input[placeholder=RS]").value'), draft)
         assert.equal(reads.get('/api/admin/config'), requests)
       }

@@ -283,7 +283,6 @@ const ChallengeCatalog: FC = () => {
           {filtersActive && (
             <Button
               variant="subtle"
-              color="gray"
               leftSection={<Icon path={mdiClose} size={0.7} />}
               onClick={clearFilters}
             >

@@ -170,7 +170,7 @@ const PendingChallenges: FC = () => {
                         >
                           {t('admin.button.review.audit')}
                         </Button>
-                        <Button size="xs" color="teal" disabled={busy} onClick={() => onApprove(row.id)}>
+                        <Button size="xs" disabled={busy} onClick={() => onApprove(row.id)}>
                           {t('admin.button.review.approve')}
                         </Button>
                         {!isRejected && (

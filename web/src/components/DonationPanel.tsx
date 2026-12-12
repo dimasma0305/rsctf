@@ -59,7 +59,6 @@ const DonationPanel: FC<DonationPanelProps> = ({ donateUrl }) => {
               href={donateUrl}
               target="_blank"
               rel="noopener noreferrer"
-              color="pink"
               rightSection={<Icon path={mdiOpenInNew} size={0.7} aria-hidden="true" />}
               aria-label={t('common.content.donations.donate_external', 'Donate on Trakteer (opens in a new tab)')}
             >

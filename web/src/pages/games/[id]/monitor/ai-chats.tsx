@@ -254,7 +254,6 @@ const AiChats: FC = () => {
                   <Group gap={2} wrap="nowrap">
                     <Tooltip label={t('game.ai_chat.copy', 'Copy link')}>
                       <ActionIcon
-                        color="gray"
                         aria-label={t('game.ai_chat.copy', 'Copy link')}
                         onClick={() => onCopy(link.url)}
                       >
@@ -268,7 +267,6 @@ const AiChats: FC = () => {
                           href={href}
                           target="_blank"
                           rel="noopener noreferrer nofollow"
-                          color="gray"
                           aria-label={t('game.ai_chat.open', 'Open link in a new tab')}
                         >
                           <Icon path={mdiOpenInNew} size={0.75} aria-hidden="true" />

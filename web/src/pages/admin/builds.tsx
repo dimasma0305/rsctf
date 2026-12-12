@@ -660,7 +660,7 @@ const Builds: FC = () => {
                               {pagedHistory.map((b) => (
                                 <Table.Tr
                                   key={b.id}
-                                  bg={selected.has(b.id) ? 'var(--mantine-color-blue-light)' : undefined}
+                                  bg={selected.has(b.id) ? 'var(--app-accent-surface)' : undefined}
                                 >
                                   <Table.Td>
                                     <Checkbox
@@ -787,7 +787,6 @@ const Builds: FC = () => {
                                       {(b.status === 'Failed' || b.status === 'MissingDockerfile') && (
                                         <Tooltip label={t('admin.button.builds.reenqueue')}>
                                           <ActionIcon
-                                            color="blue"
                                             disabled={busy}
                                             aria-label={t('admin.button.builds.reenqueue')}
                                             onClick={() => onReenqueue(b)}
@@ -955,7 +954,7 @@ const Builds: FC = () => {
                   {({ copied, copy }) => (
                     <ActionIcon
                       size="md"
-                      color={copied ? 'teal' : 'gray'}
+                      color={copied ? 'teal' : undefined}
                       aria-label={copied ? t('admin.button.builds.copied') : t('admin.button.builds.copy')}
                       onClick={copy}
                     >

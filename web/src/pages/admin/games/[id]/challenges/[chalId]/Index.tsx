@@ -1278,8 +1278,7 @@ const GameChallengeEdit: FC = () => {
                     <Button
                       w={{ base: '100%', xs: 'auto' }}
                       miw={{ base: 0, xs: '8rem' }}
-                      color={challenge?.testContainer ? 'orange' : 'green'}
-                      c="dark.9"
+                      color={challenge?.testContainer ? 'orange' : undefined}
                       disabled={disabled || invalidRate}
                       onClick={onToggleTestContainer}
                     >

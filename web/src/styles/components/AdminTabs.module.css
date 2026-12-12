@@ -32,11 +32,10 @@
 .eventMobile {
   display: none;
 }
-.eventLink {
-  border-radius: 0.5rem;
-  min-height: 40px;
+.eventNav :global(.mantine-NavLink-section) {
+  margin-inline-end: 0;
 }
-.eventLink :global(.mantine-NavLink-label) {
+.eventNav :global(.mantine-NavLink-label) {
   white-space: normal;
   overflow-wrap: anywhere;
 }

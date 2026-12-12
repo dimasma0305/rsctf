@@ -11,6 +11,7 @@ import {
   Checkbox,
   Chip,
   Code,
+  ColorInput,
   Drawer,
   Loader,
   MantineThemeOverride,
@@ -23,6 +24,7 @@ import {
   Paper,
   PasswordInput,
   Popover,
+  Radio,
   Select,
   Switch,
   Table,
@@ -43,6 +45,35 @@ import { useConfig } from '@Hooks/useConfig'
 import tooltipClasses from '@Styles/Tooltip.module.css'
 import { DIALOG_TRANSITION, DRAWER_TRANSITION, POPOVER_TRANSITION } from './Motion'
 import { buildSemanticAccentColors } from './ThemeContrast'
+
+// Use the same palette for buttons and icon buttons in both color schemes.
+const actionColors = (variant: string, color?: string) => {
+  // The default dark subtle foreground at shade 7 is almost white, making
+  // destructive and warning actions indistinguishable from ordinary actions.
+  if (variant === 'subtle' && (color === 'red' || color === 'orange')) {
+    const text = `light-dark(color-mix(in srgb, var(--mantine-color-${color}-9) 75%, var(--app-text-primary)), var(--mantine-color-${color}-3))`
+    return { background: 'transparent', text, hover: `var(--mantine-color-${color}-light)`, hoverText: text }
+  }
+  if (color) return
+  switch (variant) {
+    case 'filled':
+      return { background: 'var(--app-action-fill)', text: 'var(--app-action-ink)', hover: 'var(--app-action-hover)' }
+    case 'default':
+      return {
+        background: 'var(--app-subtle-surface)',
+        text: 'var(--app-text-secondary)',
+        hover: 'var(--app-hover-surface)',
+        hoverText: 'var(--app-text-primary)',
+      }
+    case 'subtle':
+      return {
+        background: 'transparent',
+        text: 'var(--app-accent-text)',
+        hover: 'var(--app-accent-surface)',
+        hoverText: 'var(--app-accent-surface-text)',
+      }
+  }
+}
 
 const CustomTheme: MantineThemeOverride = {
   colors: {
@@ -169,15 +200,9 @@ const CustomTheme: MantineThemeOverride = {
     Switch: Switch.extend({
       defaultProps: {
         size: 'md',
+        withThumbIndicator: false,
       },
-      styles: {
-        body: {
-          alignItems: 'center',
-        },
-        labelWrapper: {
-          display: 'flex',
-        },
-      },
+      vars: (_, { color }) => ({ root: color ? {} : { '--switch-color': 'var(--app-action-fill)' } }),
     }),
     Modal: Modal.extend({
       defaultProps: {
@@ -214,6 +239,18 @@ const CustomTheme: MantineThemeOverride = {
         variant: 'subtle',
         radius: 'md',
       },
+      vars: (_, { variant = 'subtle', color }) => {
+        const palette = actionColors(variant, color)
+        if (!palette) return { root: {} }
+        return {
+          root: {
+            '--ai-bg': palette.background,
+            '--ai-color': palette.text,
+            '--ai-hover': palette.hover,
+            '--ai-hover-color': palette.hoverText ?? palette.text,
+          },
+        }
+      },
     }),
     Badge: Badge.extend({
       defaultProps: {
@@ -235,6 +272,18 @@ const CustomTheme: MantineThemeOverride = {
       defaultProps: {
         radius: 'md',
         autoContrast: true,
+      },
+      vars: (_, { variant = 'filled', color }) => {
+        const palette = actionColors(variant, color)
+        if (!palette) return { root: {} }
+        return {
+          root: {
+            '--button-bg': palette.background,
+            '--button-color': palette.text,
+            '--button-hover': palette.hover,
+            '--button-hover-color': palette.hoverText ?? palette.text,
+          },
+        }
       },
       styles: {
         root: {
@@ -277,6 +326,20 @@ const CustomTheme: MantineThemeOverride = {
       defaultProps: {
         radius: 'sm',
       },
+      vars: (_, { color, iconColor, variant = 'filled' }) => ({
+        root:
+          color || iconColor || variant !== 'filled'
+            ? {}
+            : { '--checkbox-color': 'var(--app-action-fill)', '--checkbox-icon-color': 'var(--app-action-ink)' },
+      }),
+    }),
+    Radio: Radio.extend({
+      vars: (_, { color, iconColor, variant = 'filled' }) => ({
+        root:
+          color || iconColor || variant !== 'filled'
+            ? {}
+            : { '--radio-color': 'var(--app-action-fill)', '--radio-icon-color': 'var(--app-action-ink)' },
+      }),
     }),
     TextInput: TextInput.extend({ defaultProps: { radius: 'md' } }),
     PasswordInput: PasswordInput.extend({ defaultProps: { radius: 'md' } }),
@@ -449,6 +512,20 @@ export const useCustomTheme = () => {
       ...theme,
       components: {
         ...theme.components,
+        ModalCloseButton: Modal.CloseButton.extend({
+          defaultProps: { 'aria-label': t('common.button.close', 'Close') },
+        }),
+        DrawerCloseButton: Drawer.CloseButton.extend({
+          defaultProps: { 'aria-label': t('common.button.close', 'Close') },
+        }),
+        ColorInput: ColorInput.extend({
+          defaultProps: {
+            eyeDropperButtonProps: {
+              'aria-label': t('common.content.color.eye_dropper', 'Pick a color from the screen'),
+              title: t('common.content.color.eye_dropper', 'Pick a color from the screen'),
+            },
+          },
+        }),
         DateTimePicker: DateTimePicker.extend({
           defaultProps: {
             popoverProps: {

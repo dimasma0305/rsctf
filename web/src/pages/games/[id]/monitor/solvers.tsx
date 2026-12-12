@@ -97,7 +97,6 @@ const Solvers: FC = () => {
       </Stack>
       <Tooltip label={t('game.solver.download', 'Download')}>
         <ActionIcon
-          color="gray"
           disabled={downloading}
           aria-label={t('game.solver.download_label', 'Download {{file}} version {{version}}', {
             file: version.fileName,

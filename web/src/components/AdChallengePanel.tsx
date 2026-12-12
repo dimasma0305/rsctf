@@ -180,13 +180,7 @@ const ByocEnrollment: FC<ByocEnrollmentProps> = ({ gameId, challengeId, state })
                 'Save compose.yaml in a folder for this challenge. Run docker compose up -d in that folder to start your service and agent.'
               )}
             >
-              <Button
-                onClick={() => download('Compose')}
-                disabled={downloadBusy}
-                size="xs"
-                variant="subtle"
-                color="gray"
-              >
+              <Button onClick={() => download('Compose')} disabled={downloadBusy} size="xs" variant="subtle">
                 {t('game.button.ad.byoc.byo', 'Bring your own service')}
               </Button>
             </Tooltip>

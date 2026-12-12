@@ -485,7 +485,6 @@ const GameChallengeEdit: FC = () => {
                   withArrow
                 >
                   <ActionIcon
-                    color="teal"
                     disabled={disabled}
                     onClick={() => onBatchSetEnabled(true)}
                     aria-label={t('admin.button.challenges.activate_selected')}
@@ -521,7 +520,7 @@ const GameChallengeEdit: FC = () => {
                     </ActionIcon>
                   </Indicator>
                 </Tooltip>
-                <Button variant="subtle" color="gray" disabled={disabled} onClick={clearSelection}>
+                <Button variant="subtle" disabled={disabled} onClick={clearSelection}>
                   {t('admin.button.challenges.clear_selection')}
                 </Button>
               </>
@@ -533,7 +532,6 @@ const GameChallengeEdit: FC = () => {
                 w={{ base: '100%', sm: 'auto' }}
                 leftSection={<Icon path={mdiHammerWrench} size={1} />}
                 variant="default"
-                color="orange"
                 disabled={disabled}
                 onClick={onBulkRebuild}
               >

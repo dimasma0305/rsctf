@@ -210,7 +210,6 @@ const Teams: FC = () => {
                         <Table.Td align="right">
                           <Group wrap="nowrap" gap="sm" justify="right">
                             <ActionIcon
-                              color="blue"
                               aria-label={t('admin.button.teams.edit', 'Edit {{name}}', { name: team.name })}
                               onClick={() => {
                                 setActiveTeam(team)
@@ -345,7 +344,6 @@ const Teams: FC = () => {
                     <Box className={mobileClasses.actionCell}>
                       <ActionIcon
                         size="xl"
-                        color="blue"
                         aria-label={t('admin.button.teams.edit', 'Edit {{name}}', { name: displayName })}
                         onClick={() => {
                           setActiveTeam(team)

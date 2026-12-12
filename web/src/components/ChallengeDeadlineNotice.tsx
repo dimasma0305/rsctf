@@ -37,7 +37,7 @@ export const ChallengeDeadlineNotice: FC<ChallengeDeadlineNoticeProps> = ({ dead
     <Group gap="xs" justify="space-between" wrap="nowrap">
       <Text fw="bold" size="sm">
         {t('challenge.content.deadline.remaining')}&nbsp;
-        <Text span ff="monospace" fw="bold" size="sm" c="brand">
+        <Text span ff="monospace" fw="bold" size="sm" c="var(--app-accent-text)">
           {countdownText}
         </Text>
       </Text>

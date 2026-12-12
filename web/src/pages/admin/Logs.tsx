@@ -9,7 +9,6 @@ import {
   Stack,
   Table,
   Text,
-  useMantineTheme,
 } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
 import { showNotification } from '@mantine/notifications'
@@ -72,7 +71,6 @@ const Logs: FC = () => {
   const queryScope = adminLogQueryScope(query)
   const liveScope = adminLogFilterScope(query)
   const queryReady = normalizedSearch === query.search
-  const theme = useMantineTheme()
 
   const [, update] = useState(0)
   const newLogs = useRef<ListSnapshot<LogMessageModel>>({ scope: liveScope, rows: [] })
@@ -221,9 +219,7 @@ const Logs: FC = () => {
         <>
           <SegmentedControl
             aria-label={t('admin.label.logs.level_filter', 'Filter logs by level')}
-            color={theme.primaryColor}
             value={level}
-            bg="transparent"
             onChange={(value) => dispatchQuery({ type: 'level', level: value as LogLevel })}
             data={Object.entries(LogLevel).map((role) => ({
               value: role[1],

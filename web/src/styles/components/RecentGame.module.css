@@ -142,13 +142,13 @@
   margin-top: var(--mantine-spacing-sm);
   padding: 0.7rem 1rem;
   border-radius: var(--mantine-radius-md);
-  background: var(--mantine-primary-color-filled);
-  color: var(--mantine-primary-color-contrast);
+  background: var(--app-action-fill);
+  color: var(--app-action-ink);
   font-weight: 650;
   font-size: var(--mantine-font-size-sm);
 }
 .card:hover .next {
-  background: var(--mantine-primary-color-filled-hover);
+  background: var(--app-action-hover);
 }
 @container (max-width: 29rem) {
   .card[data-featured] {

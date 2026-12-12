@@ -855,7 +855,7 @@ export const InstanceEntry: FC<InstanceEntryProps> = (props) => {
           </Stack>
           <Group justify="right" wrap="nowrap" gap="xs">
             {supportsExtend && (
-              <Button color="orange" onClick={onExtend} disabled={!canExtend || disabled} loading={disabled}>
+              <Button onClick={onExtend} disabled={!canExtend || disabled} loading={disabled}>
                 {t('challenge.button.instance.extend')}
               </Button>
             )}

@@ -220,7 +220,7 @@ const GameDetail: FC = () => {
         </Stack>
       ),
       onConfirm: () => setJoinModalOpen(true),
-      confirmProps: { color: theme.primaryColor, 'data-guide': 'event-join-confirm' },
+      confirmProps: { 'data-guide': 'event-join-confirm' },
     })
 
   const onLeave = () =>
@@ -233,7 +233,7 @@ const GameDetail: FC = () => {
         </Stack>
       ),
       onConfirm: onSubmitLeave,
-      confirmProps: { color: theme.primaryColor },
+      confirmProps: { color: 'red' },
     })
 
   const ControlButtons = (

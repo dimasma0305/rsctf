@@ -241,7 +241,6 @@ const Games: FC = () => {
                     leftSection={<Icon path={mdiUpload} size={1} />}
                     className={uploadClasses.button}
                     disabled={disabled}
-                    color={progress !== 0 ? 'cyan' : theme.primaryColor}
                     variant="subtle"
                     h={44}
                     w={isNarrow ? '100%' : undefined}
@@ -267,7 +266,6 @@ const Games: FC = () => {
                     leftSection={<Icon path={mdiDatabaseImportOutline} size={1} />}
                     className={uploadClasses.button}
                     disabled={disabled}
-                    color={dataProgress !== 0 ? 'cyan' : theme.primaryColor}
                     variant="subtle"
                     h={44}
                     w={isNarrow ? '100%' : undefined}
@@ -410,7 +408,6 @@ const Games: FC = () => {
                           <Group justify="right" gap="xs">
                             {user?.role === Role.Admin && (
                               <ActionIcon
-                                color="cyan"
                                 aria-label={t('admin.button.games.clone', 'Clone {{name}}', { name: game.title })}
                                 onClick={() => setCloneTarget(game)}
                               >
@@ -540,7 +537,6 @@ const Games: FC = () => {
                       <Button
                         h={44}
                         variant="subtle"
-                        color="cyan"
                         leftSection={<Icon path={mdiContentDuplicate} size={0.85} />}
                         aria-label={t('admin.button.games.clone', 'Clone {{name}}', { name: gameTitle })}
                         onClick={() => setCloneTarget(game)}

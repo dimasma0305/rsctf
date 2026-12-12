@@ -259,8 +259,8 @@
   z-index: 10000;
   padding: 10px 14px;
   border-radius: var(--mantine-radius-md);
-  color: var(--mantine-color-white);
-  background: var(--mantine-primary-color-filled);
+  color: var(--app-action-ink);
+  background: var(--app-action-fill);
   box-shadow: var(--mantine-shadow-lg);
   text-decoration: none;
   transform: translateY(calc(-100% - var(--mantine-spacing-xl)));

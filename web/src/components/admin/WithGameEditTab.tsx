@@ -9,6 +9,7 @@ import { getAdminEventContext, getEventAdminSections } from '@Components/admin/n
 import { DEFAULT_LOADING_OVERLAY } from '@Utils/Shared'
 import { useUser } from '@Hooks/useUser'
 import classes from '@Styles/AdminTabs.module.css'
+import navigation from '@Styles/AppNavbar.module.css'
 
 export interface GameEditTabProps extends React.PropsWithChildren {
   head?: React.ReactNode
@@ -104,7 +105,7 @@ export const WithGameEditTab: FC<GameEditTabProps> = ({
                     label={t(page.label, page.fallback)}
                     leftSection={<Icon path={page.icon} size={0.9} aria-hidden="true" />}
                     variant="light"
-                    className={classes.eventLink}
+                    className={navigation.link}
                   />
                 ))}
             </Stack>

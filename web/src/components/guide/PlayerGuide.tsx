@@ -971,7 +971,6 @@ export const PlayerGuideProvider: FC<PropsWithChildren> = ({ children }) => {
           <Group justify="space-between" gap="xs" wrap="nowrap" className={classes.tourFooter}>
             <Button
               variant="subtle"
-              color="gray"
               aria-label={t('guide.tour.pause', 'Pause guide')}
               onClick={() => updatePreferences(pauseGuide)}
             >
@@ -1063,7 +1062,6 @@ export const PlayerGuideProvider: FC<PropsWithChildren> = ({ children }) => {
             <Group justify="space-between" gap="xs" wrap="nowrap" className={classes.tourFooter}>
               <Button
                 variant="subtle"
-                color="gray"
                 aria-label={t('guide.feature.disable', 'Stop tips')}
                 onClick={() => setInteractiveEnabled(false)}
               >

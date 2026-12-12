@@ -685,7 +685,7 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
                   <Tooltip label={copied ? t('common.content.copied', 'Copied') : t('common.button.copy')}>
                     <ActionIcon
                       size="md"
-                      color={copied ? 'green' : 'gray'}
+                      color={copied ? 'green' : undefined}
                       onClick={copy}
                       aria-label={copied ? t('common.content.copied', 'Copied') : t('common.button.copy')}
                     >
@@ -1051,12 +1051,7 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
                 {cateData?.name} · {isKoth ? 'KoTH' : isAd ? 'A&D' : 'Jeopardy'}
               </Text>
             </Group>
-            <ActionIcon
-              color="gray"
-              onClick={handleClose}
-              ref={closeButtonRef}
-              aria-label={t('common.button.close', 'Close')}
-            >
+            <ActionIcon onClick={handleClose} ref={closeButtonRef} aria-label={t('common.button.close', 'Close')}>
               <Icon path={mdiClose} size={1} />
             </ActionIcon>
           </Group>

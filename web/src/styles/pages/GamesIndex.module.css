@@ -114,13 +114,11 @@
 .paginationNav :global(.mantine-Pagination-control) {
   min-width: 2.75rem;
   min-height: 2.75rem;
-  border-color: var(--app-border);
-  background: var(--app-raised-surface);
 }
 
-.paginationNav :global(.mantine-Pagination-control[data-active]) {
-  border-color: var(--mantine-primary-color-filled);
-  background: var(--mantine-primary-color-filled);
+.paginationNav :global(.mantine-Pagination-control:not([data-active])) {
+  border-color: var(--app-border);
+  background: var(--app-raised-surface);
 }
 
 @media (max-width: $mantine-breakpoint-xs) {

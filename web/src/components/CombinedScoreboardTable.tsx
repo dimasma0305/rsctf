@@ -302,7 +302,7 @@ export const CombinedScoreboardTable: FC<{
     )
   }
   if (!scoreboard) {
-    return <LoadingState color="yellow" />
+    return <LoadingState />
   }
 
   return (
@@ -318,7 +318,6 @@ export const CombinedScoreboardTable: FC<{
                   <ActionIcon
                     type="button"
                     size="xl"
-                    color="yellow"
                     radius="xl"
                     aria-haspopup="dialog"
                     aria-expanded={infoOpened}

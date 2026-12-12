@@ -351,7 +351,7 @@ export const BuildImagesPanel: FC = () => {
                             >
                               <ActionIcon
                                 size="md"
-                                color={copied ? 'teal' : 'gray'}
+                                color={copied ? 'teal' : undefined}
                                 aria-label={
                                   copied
                                     ? t('admin.button.builds.copied', 'Copied')

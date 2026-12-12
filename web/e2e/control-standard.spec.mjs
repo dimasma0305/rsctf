@@ -9,9 +9,9 @@ const axePath = createRequire(import.meta.url).resolve('axe-core/axe.min.js')
 test.beforeAll(async () => { server = await serveAccountBuild(repositoryRoot + '/web/build') })
 test.afterAll(async () => { await server?.close() })
 
-async function openFixture(page, path, role = path.startsWith('/admin/') ? 'Admin' : 'User') {
+async function openFixture(page, path, role = path.startsWith('/admin/') ? 'Admin' : 'User', accent = '#7852df', managed) {
   const writes = []
-  await page.addInitScript({ content: guideSetup + ";localStorage.setItem('custom-theme','#7852df')" })
+  await page.addInitScript({ content: guideSetup + `;localStorage.setItem('custom-theme',${JSON.stringify(accent)})` })
   await page.route('**/*', async route => {
     const url = new URL(route.request().url())
     if (url.origin !== server.origin) return route.abort()
@@ -21,6 +21,9 @@ async function openFixture(page, path, role = path.startsWith('/admin/') ? 'Admi
     if (target.startsWith('/api/') && !['HEAD', 'GET'].includes(method)) writes.push(target)
     if (target === '/api/game/challenges') return route.fulfill({ json: { data: [], length: 0, total: 0 } })
     const result = fixture(target + url.search, method, 'normal', role)
+    if (target === '/api/config' && managed) {
+      return route.fulfill({ json: { ...result.body, customTheme: managed } })
+    }
     return route.fulfill({ status: result.status ?? 200, json: result.body ?? {} })
   })
   await page.goto(server.origin + path)
@@ -34,6 +37,131 @@ async function checkLayout(page) {
   )
   expect(issues).toEqual([])
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+}
+
+// Read resolved colors so the assertions cover theme overrides and CSS variable precedence.
+async function controlColors(page) {
+  await expect(page.locator('html')).toHaveCSS('--mantine-color-custom-7', /.+/)
+  return page.evaluate(() => {
+    const probe = document.createElement('span')
+    probe.hidden = true
+    document.body.append(probe)
+    const color = token => {
+      probe.style.color = 'var(--' + token + ')'
+      return getComputedStyle(probe).color
+    }
+    const colors = {
+      fill: color('app-action-fill'), ink: color('app-action-ink'),
+      off: color('app-subtle-surface'), muted: color('app-text-muted'),
+      palette: color('mantine-color-custom-7'), brand: color('mantine-color-brand-7'),
+    }
+    probe.remove()
+    return colors
+  })
+}
+
+function contrast(first, second) {
+  const luminance = rgb => {
+    const [r, g, b] = rgb.match(/\d+/g).map(value => Number(value) / 255)
+      .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  const [a, b] = [first, second].map(luminance)
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+}
+
+test('the color picker previews the administrator palette and follows keyboard selection', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+  const writes = await openFixture(page, '/admin/games', 'Admin', '', '#ca4e84')
+  const { fill, palette, brand } = await controlColors(page)
+  expect(palette).not.toBe(brand)
+  const compact = page.viewportSize().width <= 320
+  await page.locator(compact ? '[data-guide="more-navigation"]' : '[data-guide="account-menu"]').click()
+  await page.getByText('Customize Color', { exact: true }).click()
+  const picker = page.getByRole('dialog', { name: 'Customize Color' })
+  const managed = picker.getByRole('radio', { name: 'Admin Provided' })
+  const preview = picker.locator('.mantine-ColorSwatch-colorOverlay').nth(7)
+  await expect(managed).toBeChecked()
+  await expect(managed).toHaveCSS('background-color', fill)
+  await expect(preview).toHaveCSS('background-color', palette)
+  await managed.press('ArrowRight')
+  await expect(picker.getByRole('radio', { name: 'Default' })).toBeChecked()
+  await expect(preview).toHaveCSS('background-color', brand)
+  await checkLayout(page)
+  const close = picker.getByRole('button', { name: 'Close', exact: true })
+  if (compact) {
+    const bounds = await close.boundingBox()
+    expect(Math.min(bounds.height, bounds.width)).toBeGreaterThanOrEqual(44)
+  }
+  await close.click()
+  await expect(picker).toBeHidden()
+  expect(writes).toEqual([])
+})
+
+for (const [scheme, accent] of [['light', '#ffff00'], ['dark', '#8962fa']]) {
+  test(scheme + ' custom theme shares a legible palette across switches, checkboxes and primary actions', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' })
+    await page.addInitScript(value => localStorage.setItem('mantine-color-scheme-value', value), scheme)
+    const writes = await openFixture(page, '/admin/settings?section=account', 'Admin', accent)
+    const panel = page.locator('#settings-panel')
+    const toggle = page.getByRole('switch', { name: /^Allow Register\b/ })
+    const label = panel.locator('label').filter({ has: toggle })
+    const track = label.locator('.mantine-Switch-track')
+    const thumb = track.locator('.mantine-Switch-thumb')
+    await expect(toggle).toBeChecked()
+    await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', scheme)
+    const { fill, ink, off, muted } = await controlColors(page)
+    expect(contrast(fill, ink)).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(off, muted)).toBeGreaterThanOrEqual(3)
+    expect(off).not.toBe(fill)
+    // Mantine stretches the native input over its label, including the text.
+    await label.click()
+    await expect(toggle).not.toBeChecked()
+    await expect(track).toHaveCSS('background-color', off)
+    await expect(thumb).toHaveCSS('background-color', muted)
+    await toggle.press('Tab')
+    await page.keyboard.press('Shift+Tab')
+    await expect(toggle).toBeFocused()
+    await expect(track).toHaveCSS('outline-width', '2px')
+    await page.keyboard.press('Space')
+    await expect(toggle).toBeChecked()
+    await expect(track).toHaveCSS('background-color', fill)
+    await expect(thumb).toHaveCSS('background-color', ink)
+    expect(await thumb.evaluate(el => getComputedStyle(el, '::before').content)).toBe('none')
+    await checkLayout(page)
+
+    await page.mouse.move(1, 1)
+    await page.goto(server.origin + '/admin/games/19/challenges')
+    const create = page.getByRole('button', { name: 'New Challenge', exact: true })
+    const select = page.getByRole('checkbox', { name: 'Select all', exact: true })
+    const mark = page.locator('.mantine-Checkbox-root').filter({ has: select }).locator('.mantine-Checkbox-icon')
+    await expect(create).toBeEnabled()
+    await expect(create).toHaveCSS('background-color', fill)
+    await expect(create).toHaveCSS('color', ink)
+    await expect(select).toBeEnabled()
+    await expect(select).toHaveCSS('background-color', off)
+    await select.press('Space')
+    await expect(select).toBeChecked()
+    await expect(select).toBeFocused()
+    await expect(select).toHaveCSS('outline-width', '2px')
+    await expect(select).toHaveCSS('background-color', fill)
+    await expect(mark).toHaveCSS('color', ink)
+    await expect(mark).toHaveCSS('opacity', '1')
+    const batch = page.getByRole('button', { name: 'Activate selected', exact: true })
+    await expect(batch).toHaveCSS('color', fill)
+    await expect(page.getByRole('button', { name: 'Delete selected' })).not.toHaveCSS('color', fill)
+    const box = page.getByRole('checkbox', { name: /^Select challenge / }).first()
+    if (page.viewportSize().width <= 320) {
+      // The visible square stays small. Its reserved outer edge is tappable.
+      const target = page.locator('.mantine-Checkbox-body').filter({ has: box }).first()
+      await target.click({ position: { x: 3, y: 22 }, timeout: 5000 })
+      await expect(box).not.toBeChecked()
+      await expect(select).toHaveAttribute('data-indeterminate', 'true')
+      await expect(select).toHaveCSS('background-color', fill)
+    }
+    await checkLayout(page)
+    expect(writes).toEqual([])
+  })
 }
 
 for (const [path, catalog, name] of [['/games', 'event', 'Clear event search'], ['/challenges', 'challenge', 'Clear challenge search']]) {

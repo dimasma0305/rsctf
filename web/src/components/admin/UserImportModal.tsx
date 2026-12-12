@@ -1084,7 +1084,6 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                             <Table.Td>
                               <Tooltip label="Restore row" position="left">
                                 <ActionIcon
-                                  color="teal"
                                   size="md"
                                   aria-label={t('admin.button.users.import.restore_row', 'Restore row')}
                                   onClick={() => restoreRow(row.id)}
@@ -1303,7 +1302,6 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                 ← Back to Edit
               </Button>
               <Button
-                color="green"
                 leftSection={<Icon path={mdiUpload} size={0.9} />}
                 disabled={
                   (opts.teamMode === 'single' && !opts.singleTeamName.trim()) ||
@@ -1429,7 +1427,6 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                             <Button
                               size="xs"
                               variant="subtle"
-                              color="orange"
                               loading={sendingEmail}
                               disabled={sendingEmail}
                               leftSection={<Icon path={mdiEmailOutline} size={0.8} />}
@@ -1450,7 +1447,7 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                       Import Another File
                     </Button>
                     {importResult.skipped > 0 && (
-                      <Button variant="subtle" color="orange" onClick={goFixFailedRows}>
+                      <Button variant="subtle" onClick={goFixFailedRows}>
                         ← Fix Failed Rows ({importResult.skipped})
                       </Button>
                     )}

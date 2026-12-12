@@ -1,15 +1,15 @@
 import { Stack, Text } from '@mantine/core'
 
-export const SwitchLabel = (title: string, desrc: string, error?: null | string) => (
-  <Stack gap={1}>
-    <Text size="md" fw={500}>
+export const SwitchLabel = (title: string, description: string, error?: null | string) => (
+  <Stack component="span" gap={4} data-switch-copy>
+    <Text component="span" size="sm" fw={600}>
       {title}
     </Text>
-    <Text size="xs" c="dimmed">
-      {desrc}
+    <Text component="span" size="xs" c="var(--app-text-muted)">
+      {description}
     </Text>
     {error && (
-      <Text size="xs" c="alert" fw={500}>
+      <Text component="span" size="xs" c="alert" fw={500}>
         {error}
       </Text>
     )}

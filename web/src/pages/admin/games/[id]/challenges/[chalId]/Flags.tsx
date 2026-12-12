@@ -257,7 +257,6 @@ const AttachmentEditor: FC = () => {
                 className={uploadClasses.button}
                 disabled={type !== FileType.Local}
                 w={{ base: '100%', xs: '122px' }}
-                color={progress !== 0 ? 'cyan' : theme.primaryColor}
               >
                 <div className={uploadClasses.label}>
                   {progress !== 0
@@ -544,7 +543,6 @@ const OneAttachmentWithFlags: FC<FlagEditProps> = ({ onDelete, onFlagsChanged, r
                 className={uploadClasses.button}
                 disabled={type !== FileType.Local}
                 w={{ base: '100%', xs: '122px' }}
-                color={progress !== 0 ? 'cyan' : theme.primaryColor}
               >
                 <div className={uploadClasses.label}>
                   {progress !== 0

@@ -75,7 +75,7 @@
   overflow-wrap: anywhere;
 }
 .inlineTitle:focus-visible {
-  outline: 2px solid var(--mantine-primary-color-filled);
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
   outline-offset: 4px;
 }
 .orbitArt {

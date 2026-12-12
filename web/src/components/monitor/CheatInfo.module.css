@@ -77,12 +77,12 @@
 .summaryCard:hover {
   transform: translateY(-3px);
   box-shadow: var(--mantine-shadow-md);
-  border-color: light-dark(var(--mantine-color-brand-4), var(--mantine-color-brand-7));
+  border-color: var(--app-accent-border);
 }
 
 .summaryCardActive {
-  border-color: var(--mantine-color-brand-5);
-  background-color: var(--mantine-color-brand-light);
+  border-color: var(--app-accent-border);
+  background-color: var(--app-accent-surface);
 }
 
 /* ── Details readable box ────────────────────────────── */
@@ -95,7 +95,7 @@
 }
 
 .detailsBox:hover {
-  border-left-color: var(--mantine-color-brand-5);
+  border-left-color: var(--app-accent-border);
 }
 
 /* ── One-line truncation (was repeated inline) ───────── */

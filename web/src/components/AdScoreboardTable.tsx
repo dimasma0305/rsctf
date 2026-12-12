@@ -483,7 +483,7 @@ export const AdScoreboardTable: FC<AdScoreboardTableProps> = ({ numId, scoreboar
   }
 
   if (!scoreboard) {
-    return <LoadingState color="cyan" />
+    return <LoadingState />
   }
 
   const selectedTeam = scoreboard.teams.find((team) => team.participationId === detailParticipationId) ?? null
@@ -510,7 +510,6 @@ export const AdScoreboardTable: FC<AdScoreboardTableProps> = ({ numId, scoreboar
                   <ActionIcon
                     type="button"
                     size="xl"
-                    color="cyan"
                     radius="xl"
                     aria-haspopup="dialog"
                     aria-expanded={scoringInfoOpened}
