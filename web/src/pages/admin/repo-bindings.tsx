@@ -3,7 +3,6 @@ import {
   Skeleton,
   Anchor,
   Badge,
-  Box,
   Button,
   Center,
   Code,
@@ -11,7 +10,6 @@ import {
   Group,
   Loader,
   NumberInput,
-  Pagination,
   Paper,
   SimpleGrid,
   Stack,
@@ -21,7 +19,6 @@ import {
   Title,
   Tooltip,
 } from '@mantine/core'
-import { useMediaQuery } from '@mantine/hooks'
 import { showNotification } from '@mantine/notifications'
 import {
   mdiCheck,
@@ -42,6 +39,7 @@ import { Link } from 'react-router'
 import useSWR from 'swr'
 import { AccessibleModal } from '@Components/AccessibleModal'
 import { AdminPage } from '@Components/admin/AdminPage'
+import { ResultPagination } from '@Components/ui/ResultPagination'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { apiCollectionPageCount, apiCollectionView, decodeApiCollection } from '@Utils/ApiCollection'
 import { showErrorMsg } from '@Utils/Shared'
@@ -52,59 +50,6 @@ dayjs.extend(relativeTime)
 
 const BINDING_PAGE_SIZE = 20
 const HISTORY_PAGE_SIZE = 20
-
-interface ResponsivePaginationProps {
-  value: number
-  onChange: (page: number) => void
-  total: number
-  label: string
-}
-
-const ResponsivePagination: FC<ResponsivePaginationProps> = ({ value, onChange, total, label }) => {
-  const { t } = useTranslation()
-  const compact = useMediaQuery('(max-width: 35.99em)', false, { getInitialValueInEffect: false })
-
-  return (
-    <Box component="nav" aria-label={label} w="100%" maw="100%">
-      <Pagination.Root
-        value={value}
-        onChange={onChange}
-        total={total}
-        siblings={compact ? 0 : 1}
-        boundaries={compact ? 0 : 1}
-        size="sm"
-        getItemProps={(page) => ({
-          'aria-label': t('common.pagination.page', {
-            defaultValue: 'Page {{page}}',
-            page,
-          }),
-        })}
-      >
-        <Group justify={compact ? 'center' : 'flex-end'} gap="xs" wrap="nowrap">
-          <Pagination.Previous
-            aria-label={t('common.pagination.previous', 'Previous page')}
-            title={t('common.pagination.previous', 'Previous page')}
-          />
-          {compact ? (
-            <Text size="sm" fw={700} miw="5.75rem" ta="center" aria-live="polite">
-              {t('common.pagination.page_of', {
-                defaultValue: 'Page {{page}} of {{total}}',
-                page: value,
-                total,
-              })}
-            </Text>
-          ) : (
-            <Pagination.Items />
-          )}
-          <Pagination.Next
-            aria-label={t('common.pagination.next', 'Next page')}
-            title={t('common.pagination.next', 'Next page')}
-          />
-        </Group>
-      </Pagination.Root>
-    </Box>
-  )
-}
 
 const RepoBindings: FC = () => {
   const { t } = useTranslation()
@@ -681,11 +626,11 @@ const RepoBindings: FC = () => {
             </Stack>
           )}
           {bindingKnownPageCount !== undefined && bindingKnownPageCount > 1 && (
-            <ResponsivePagination
+            <ResultPagination
               value={bindingPage}
               onChange={setBindingPage}
               total={bindingKnownPageCount}
-              label={t('common.pagination.label', 'Repository binding pages')}
+              label={t('admin.content.repo_binding.title', 'Repository bindings')}
             />
           )}
         </Stack>
@@ -905,11 +850,11 @@ const RepoBindings: FC = () => {
               ))
             )}
             {historyPaginated && historyTotal > HISTORY_PAGE_SIZE && historyTarget && (
-              <ResponsivePagination
+              <ResultPagination
                 value={historyPage}
                 onChange={(page) => void loadHistory(historyTarget, page)}
                 total={Math.max(1, Math.ceil(historyTotal / HISTORY_PAGE_SIZE))}
-                label={t('common.pagination.label', 'Repository scan history pages')}
+                label={t('admin.content.repo_binding.history_title', 'Scan history')}
               />
             )}
           </Stack>

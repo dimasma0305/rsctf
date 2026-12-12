@@ -268,6 +268,7 @@
     "about": "Tentang"
   },
   "pagination": {
+    "jump": "Buka halaman",
     "label": "Navigasi halaman",
     "previous": "Halaman sebelumnya",
     "next": "Halaman berikutnya",

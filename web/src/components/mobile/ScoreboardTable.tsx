@@ -221,6 +221,7 @@ export const MobileScoreboardTable: FC<ScoreboardProps> = ({
           maw="100%"
           style={{ overflowX: 'auto' }}
           tabIndex={0}
+          role="region"
           aria-label={t('game.label.score_table.caption', 'Team rankings and total scores')}
         >
           <LoadingOverlay

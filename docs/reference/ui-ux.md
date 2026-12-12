@@ -88,6 +88,16 @@ target without overlapping neighboring controls.
   multiple selections and a segmented control for mutually exclusive views.
   Make the entire switch label clickable. Distinguish immediate filters from
   changes that require saving.
+- For a short list of mutually exclusive form options, group the choices
+  under one visible label. Reserve space for the check mark. Show dependent
+  fields below the choices so keyboard focus stays in place.
+- Keep result navigation on one line. Use **ResultPagination** for numbered
+  results. In narrow panels, show the current and total pages between the
+  arrows. Select the count to jump to a page, press Enter to apply or
+  Escape to cancel. Announce the new page once.
+- In calendars, distinguish today from the selected date. Name the time
+  fields and confirmation button. Clearing a date must show the empty
+  value and return focus to the field.
 - In a dropdown, mark each saved choice with a check and the event accent.
   Keep keyboard focus distinct so moving through options leaves the saved
   choice clear. Use 44 px targets on touch screens and scroll long lists

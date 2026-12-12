@@ -396,7 +396,6 @@ const CustomTheme: MantineThemeOverride = {
       },
       styles: {
         tab: {
-          minHeight: 40,
           padding: 'var(--mantine-spacing-xs) var(--mantine-spacing-sm)',
           fontWeight: 650,
         },
@@ -498,7 +497,11 @@ export const useCustomColor = () => {
 }
 
 export const useCustomTheme = () => {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const timeFields = useMemo(
+    () => new Intl.DisplayNames(i18n.resolvedLanguage, { type: 'dateTimeField' }),
+    [i18n.resolvedLanguage]
+  )
   const { config } = useConfig()
   const { customColor } = useCustomColor()
 
@@ -567,18 +570,36 @@ export const useCustomTheme = () => {
         }),
         DateTimePicker: DateTimePicker.extend({
           defaultProps: {
+            highlightToday: true,
+            withCellSpacing: false,
             popoverProps: {
-              middlewares: { shift: { crossAxis: true, padding: 10 } },
-              styles: { dropdown: { maxHeight: 'calc(100dvh - 20px)', overflowY: 'auto' } },
+              middlewares: { shift: { crossAxis: true, padding: 8 } },
+              width: 'min(calc(7 * var(--app-control-height) + 1.5rem), calc(100% - 1.5rem))',
             },
             previousLabel: t('common.pagination.previous'),
             nextLabel: t('common.pagination.next'),
-            submitButtonProps: { 'aria-label': t('common.button.confirm') },
+            timePickerProps: {
+              hoursInputLabel: timeFields.of('hour'),
+              minutesInputLabel: timeFields.of('minute'),
+              secondsInputLabel: timeFields.of('second'),
+            },
+            clearButtonProps: {
+              'aria-label': t('common.button.clear_selection', 'Clear selection'),
+              style: { background: 'transparent' },
+              onClickCapture({ currentTarget }: MouseEvent<HTMLButtonElement>) {
+                // The clear button disappears on activation. Keep keyboard focus on its field.
+                currentTarget
+                  .closest('.mantine-Input-wrapper')
+                  ?.querySelector<HTMLElement>('[data-dates-input]')
+                  ?.focus()
+              },
+            },
+            submitButtonProps: { 'aria-label': t('common.button.confirm'), variant: 'filled', size: 'lg' },
           },
         }),
       },
     }),
-    [theme, t]
+    [theme, t, timeFields]
   )
   return { theme: localizedTheme }
 }

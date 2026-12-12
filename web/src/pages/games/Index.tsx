@@ -2,7 +2,6 @@ import {
   Anchor,
   Button,
   Group,
-  Pagination,
   SegmentedControl,
   Skeleton,
   Stack,
@@ -18,11 +17,11 @@ import { Empty } from '@Components/Empty'
 import { GameCard, GameStatus, gameStatusColor, getGameStatusLabel } from '@Components/GameCard'
 import { PageHeader } from '@Components/PageHeader'
 import { WithNavBar } from '@Components/WithNavbar'
-import { SearchInput } from '@Components/ui/SearchInput'
 import { GanttTimeLine } from '@Components/charts/GanttTimeline'
+import { ResultPagination } from '@Components/ui/ResultPagination'
+import { SearchInput } from '@Components/ui/SearchInput'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { useServerNow } from '@Utils/ServerClock'
-import { useIsMobile } from '@Utils/ThemeOverride'
 import { getGameStatus, toLimitTag, useGameTimingSWRConfig, useRecentGames } from '@Hooks/useGame'
 import { usePageTitle } from '@Hooks/usePageTitle'
 import { useUser } from '@Hooks/useUser'
@@ -41,7 +40,6 @@ const Games: FC = () => {
   const [membership, setMembership] = useState<GameMembershipFilter>(GameMembershipFilter.All)
   const [debouncedSearch] = useDebouncedValue(search.trim(), 300)
   const searchInput = useRef<HTMLInputElement>(null)
-  const isMobile = useIsMobile()
   const { user } = useUser()
   const timingConfig = useGameTimingSWRConfig()
 
@@ -309,17 +307,14 @@ const Games: FC = () => {
         </div>
 
         {pageCount > 1 && (
-          <nav aria-label={t('game.content.pagination_label', 'Event result pages')} className={classes.paginationNav}>
-            <Pagination.Root total={pageCount} siblings={isMobile ? 0 : 2} value={activePage} onChange={setPage}>
-              <Group gap={5} justify={isMobile ? 'center' : 'flex-end'}>
-                {!isMobile && <Pagination.First aria-label={t('common.pagination.first', 'First page')} />}
-                <Pagination.Previous aria-label={t('common.pagination.previous', 'Previous page')} />
-                <Pagination.Items />
-                <Pagination.Next aria-label={t('common.pagination.next', 'Next page')} />
-                {!isMobile && <Pagination.Last aria-label={t('common.pagination.last', 'Last page')} />}
-              </Group>
-            </Pagination.Root>
-          </nav>
+          <ResultPagination
+            label={t('game.content.pagination_label', 'Event result pages')}
+            value={activePage}
+            total={pageCount}
+            onChange={setPage}
+            className={classes.paginationNav}
+            withEdges
+          />
         )}
       </Stack>
 

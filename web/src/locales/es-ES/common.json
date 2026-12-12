@@ -150,6 +150,7 @@
     "about": "Acerca de"
   },
   "pagination": {
+    "jump": "Ir a la página",
     "label": "Paginación",
     "previous": "Página anterior",
     "next": "Página siguiente",

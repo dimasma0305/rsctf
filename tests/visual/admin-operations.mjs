@@ -52,6 +52,8 @@ const fill = async (selector, text) => {
 }
 const navigate = (page, suffix) => cdp.send('Page.navigate', { url: `${target}/admin/${page}?ops-check=${suffix}` })
 const audit = async (name) => {
+  // Dialog transitions begin on the next paint after the portal mounts.
+  await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
   await evaluate(
     'Promise.all(document.getAnimations().filter(a=>a.effect?.getComputedTiming().endTime!==Infinity).map(a=>a.finished.catch(()=>{})))'
   )
@@ -78,10 +80,18 @@ try {
     const result = fixture(url.pathname + url.search, request.method, scenario, role)
     if (result.unknown) unknown.push(result.unknown)
     if (result.hold) return
+    // Match server-recorded outages. The no-writes check still catches duplicate reports.
+    const responseHeaders = [{ name: 'Content-Type', value: 'application/json' }]
+    if (result.status === 503) {
+      responseHeaders.push(
+        { name: 'X-RSCTF-Request-Id', value: 'ERR-018f47d2-0c9a-4b31-8d1f-a1976639466f' },
+        { name: 'X-RSCTF-Error-Reported', value: '1' }
+      )
+    }
     await cdp.send('Fetch.fulfillRequest', {
       requestId,
       responseCode: result.status || 200,
-      responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+      responseHeaders,
       body: Buffer.from(JSON.stringify(result.body)).toString('base64'),
     })
   })
@@ -218,7 +228,7 @@ try {
     await navigate('builds', 'images-error')
     await wait(`document.querySelector('[data-build-card]')`)
     await click('Images on disk')
-    await wait(`document.querySelectorAll('[role=alert]').length===2`)
+    await wait(`document.querySelectorAll('[data-build-workspace] [role=alert]').length===2`)
     await audit('images-error')
     scenario = 'active'
     for (const page of ['repo-bindings', 'builds']) {

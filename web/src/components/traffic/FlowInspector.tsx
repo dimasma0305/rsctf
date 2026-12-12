@@ -7,7 +7,6 @@ import {
   Group,
   Input,
   Modal,
-  Pagination,
   ScrollArea,
   SegmentedControl,
   Stack,
@@ -24,6 +23,7 @@ import dayjs from 'dayjs'
 import { FC, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingState } from '@Components/ui/LoadingState'
+import { ResultPagination } from '@Components/ui/ResultPagination'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { HunamizeSize } from '@Utils/Shared'
 import { useIsMobile } from '@Utils/ThemeOverride'
@@ -336,23 +336,16 @@ export const FlowInspector: FC<FlowInspectorProps> = ({ challengeId, participati
                 )}
               </ScrollArea>
               {flowPage && flowPage.totalPages > 1 && (
-                <Pagination.Root
+                <ResultPagination
+                  label={t('game.label.flow.pagination', 'Flow result pages')}
                   value={flowPage.page}
                   onChange={(nextPage) => {
                     setPage(nextPage)
                     setSelectedFlowId(null)
                   }}
                   total={flowPage.totalPages}
-                  size="xs"
-                  siblings={isCompact ? 0 : 1}
-                  aria-label={t('game.label.flow.pagination', 'Flow result pages')}
-                >
-                  <Group justify="center" gap={4} wrap="nowrap">
-                    <Pagination.Previous aria-label={t('common.pagination.previous', 'Previous page')} />
-                    <Pagination.Items />
-                    <Pagination.Next aria-label={t('common.pagination.next', 'Next page')} />
-                  </Group>
-                </Pagination.Root>
+                  announce={false}
+                />
               )}
               <VisuallyHidden aria-live="polite" aria-atomic="true">
                 {flowPage &&

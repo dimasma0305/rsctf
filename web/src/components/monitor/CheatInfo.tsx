@@ -25,7 +25,6 @@ import {
   ActionIcon,
   Progress,
   Popover,
-  Pagination,
   VisuallyHidden,
   useCombobox,
 } from '@mantine/core'
@@ -70,6 +69,7 @@ import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { ScrollingText } from '@Components/ScrollingText'
 import { LoadingState } from '@Components/ui/LoadingState'
+import { ResultPagination } from '@Components/ui/ResultPagination'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { evidenceContribution } from '@Utils/AntiCheat'
 import { useLanguage } from '@Utils/I18n'
@@ -2366,12 +2366,11 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                 </ScrollArea>
                 {sortedSuspicionList.length > ITEMS_PER_PAGE && (
                   <Group justify="center" mt="md">
-                    <Pagination
+                    <ResultPagination
+                      label={t('game.cheat_analysis.suspicion_scroll_region', 'Suspicion rankings')}
                       total={Math.ceil(sortedSuspicionList.length / ITEMS_PER_PAGE)}
                       value={suspPage}
                       onChange={setSuspPage}
-                      size="sm"
-                      radius="xl"
                     />
                   </Group>
                 )}
@@ -2483,12 +2482,11 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                 </ScrollArea>
                 {sortedIpAnalysis.length > ITEMS_PER_PAGE && (
                   <Group justify="center" mt="md">
-                    <Pagination
+                    <ResultPagination
+                      label={t('game.cheat_analysis.ip_scroll_region', 'Network and device signals')}
                       total={Math.ceil(sortedIpAnalysis.length / ITEMS_PER_PAGE)}
                       value={ipPage}
                       onChange={setIpPage}
-                      size="sm"
-                      radius="xl"
                     />
                   </Group>
                 )}
@@ -2603,12 +2601,11 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                 </ScrollArea>
                 {sortedAbnormalSolves.length > ITEMS_PER_PAGE && (
                   <Group justify="center" mt="md">
-                    <Pagination
+                    <ResultPagination
+                      label={t('game.cheat_analysis.solve_scroll_region', 'Abnormal solve signals')}
                       total={Math.ceil(sortedAbnormalSolves.length / ITEMS_PER_PAGE)}
                       value={solvePage}
                       onChange={setSolvePage}
-                      size="sm"
-                      radius="xl"
                     />
                   </Group>
                 )}
@@ -2707,12 +2704,11 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                 </ScrollArea>
                 {sortedCollusionGroups.length > ITEMS_PER_PAGE && (
                   <Group justify="center" mt="md">
-                    <Pagination
+                    <ResultPagination
+                      label={t('game.cheat_analysis.collusion_scroll_region', 'Collusion similarity groups')}
                       total={Math.ceil(sortedCollusionGroups.length / ITEMS_PER_PAGE)}
                       value={collusionPage}
                       onChange={setCollusionPage}
-                      size="sm"
-                      radius="xl"
                     />
                   </Group>
                 )}

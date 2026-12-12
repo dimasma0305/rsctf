@@ -261,9 +261,10 @@
           "create": "创建 flag，多个 flag 按行分割，每行一个。<br/>每道题目可以拥有多个 flag，获取任意 flag 均可得分。",
           "delete": "确定删除此 flag 吗？",
           "empty": {
-            "description": "请通过右上角添加 flag",
+            "description": "使用上方的按钮添加第一个 flag。",
             "title": "flag 列表为空"
           },
+          "load_failed": "无法加载 flag。",
           "instructions": {
             "both": "若需要在指定 <1>[TEAM_HASH]</1> 的情况下启用 Leet 字符串功能，请在 flag 模版字符串 <strong> 之前 </strong> 添加 <2>[LEET]</2> 标记，此时不会检查 flag 模版字符串的熵",
             "complex": "如果需要在 flag 生成中启用特殊字符，请在字符串开头用 <1>[CLEET]</1> 代替 <2>[LEET]</2>，这可能造成对于题目的注入问题",

@@ -36,11 +36,6 @@
   gap: var(--mantine-spacing-sm);
 }
 
-.pagination :global(.mantine-Pagination-control) {
-  min-width: 2.75rem;
-  min-height: 2.75rem;
-}
-
 @media (max-width: $mantine-breakpoint-md) {
   .filters {
     align-items: stretch;

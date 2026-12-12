@@ -150,6 +150,7 @@
     "about": "Giới thiệu"
   },
   "pagination": {
+    "jump": "Đi tới trang",
     "label": "Chuyển trang",
     "previous": "Trang trước",
     "next": "Trang sau",

@@ -129,9 +129,10 @@
           "create": "Erstellen Sie Flags. Mehrere Flags sollten durch Zeilen getrennt werden, ein Flag pro Zeile.<br/> Jede Herausforderung kann mehrere Flags haben. Alle konfigurierten Flags können akzeptiert werden.",
           "delete": "Sind Sie sicher, dass Sie dieses Flag löschen möchten?",
           "empty": {
-            "description": "Bitte Flag über die obere rechte Ecke hinzufügen",
+            "description": "Füge mit den Schaltflächen oben die erste Flag hinzu.",
             "title": "Die Flag-Liste ist leer"
           },
+          "load_failed": "Flags konnten nicht geladen werden.",
           "instructions": {
             "both": "Wenn Sie das Leet-Flag mit <1>[TEAM_HASH]</1> aktivieren müssen, fügen Sie das <2>[LEET]</2>-Tag <strong> vor </strong> der Flag-Template-Zeichenfolge hinzu. Die Entropie der Flag-Template-Zeichenfolge wird nicht überprüft.",
             "complex": "Wenn Sie Sonderzeichen bei der Flaggen-Generierung aktivieren müssen, verwenden Sie <1>[CLEET]</1> anstelle von <2>[LEET]</2> am Anfang der Zeichenkette. Dies kann zu Injektionsproblemen führen.",

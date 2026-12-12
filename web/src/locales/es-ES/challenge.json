@@ -122,9 +122,9 @@
     ]
   },
   "file_type": {
-    "local": "Autoalojado",
+    "local": "Archivo local",
     "none": "Ninguno",
-    "remote": "URL Remoto"
+    "remote": "URL externa"
   },
   "notification": {
     "flag": {

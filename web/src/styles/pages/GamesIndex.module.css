@@ -111,16 +111,6 @@
   padding-top: 0.5rem;
 }
 
-.paginationNav :global(.mantine-Pagination-control) {
-  min-width: 2.75rem;
-  min-height: 2.75rem;
-}
-
-.paginationNav :global(.mantine-Pagination-control:not([data-active])) {
-  border-color: var(--app-border);
-  background: var(--app-raised-surface);
-}
-
 @media (max-width: $mantine-breakpoint-xs) {
   .catalog {
     gap: var(--mantine-spacing-xs);
@@ -159,9 +149,5 @@
 
   .sectionHeader {
     min-height: 1.5rem;
-  }
-
-  .paginationNav :global(.mantine-Group-root) {
-    width: 100%;
   }
 }

@@ -1,3 +1,6 @@
+@import './ChoiceControls.css';
+@import './DateTimePicker.css';
+
 /*
  * RSCTF application foundation
  *
@@ -113,11 +116,6 @@ body {
     margin-right: 0 !important;
     --removed-body-scroll-bar-size: 0px !important;
   }
-}
-
-.mantine-DateTimePicker-day[data-outside]:not([data-disabled]) {
-  color: var(--app-text-muted);
-  opacity: 1;
 }
 
 #root {
@@ -262,6 +260,9 @@ body {
 .mantine-CloseButton-root:focus-visible,
 .mantine-InputClearButton-root:focus-visible,
 .mantine-Slider-thumb:focus-visible,
+.mantine-Pagination-control:focus-visible,
+.mantine-Tabs-tab:focus-visible,
+.mantine-Accordion-control:focus-visible,
 .mantine-Button-root:focus-visible,
 .mantine-ActionIcon-root:focus-visible {
   outline: var(--app-focus-width) solid var(--app-focus-ring);
@@ -372,7 +373,7 @@ body {
   background: var(--app-raised-surface);
 }
 
-:is(.mantine-Select-section, .mantine-MultiSelect-section) .mantine-InputClearButton-root {
+:is(.mantine-Select-section, .mantine-MultiSelect-section, .mantine-DateTimePicker-section) .mantine-InputClearButton-root {
   flex-shrink: 0;
   width: var(--input-height);
   height: var(--input-height);
@@ -381,14 +382,14 @@ body {
   outline-offset: calc(-2 * var(--app-focus-width));
 }
 
-:is(.mantine-Select-section, .mantine-MultiSelect-section) .mantine-InputClearButton-root svg {
+:is(.mantine-Select-section, .mantine-MultiSelect-section, .mantine-DateTimePicker-section) .mantine-InputClearButton-root svg {
   width: 1.75rem;
   height: 1.75rem;
   padding: 0.3125rem;
   border-radius: var(--mantine-radius-sm);
 }
 
-:is(.mantine-Select-section, .mantine-MultiSelect-section) .mantine-InputClearButton-root:is(:hover, :focus-visible) svg {
+:is(.mantine-Select-section, .mantine-MultiSelect-section, .mantine-DateTimePicker-section) .mantine-InputClearButton-root:is(:hover, :focus-visible) svg {
   background: var(--app-accent-surface);
   color: var(--app-accent-surface-text);
 }
@@ -510,6 +511,20 @@ body {
   color: var(--app-text-primary);
 }
 
+[data-mantine-color-scheme] .mantine-Table-table {
+  --table-hover-color: var(--app-hover-surface);
+  --table-striped-color: var(--app-subtle-surface);
+}
+
+/* Separate cells keep sticky columns stable. Row rules belong on the cells. */
+.mantine-Table-thead:not([data-sticky]) > tr[data-with-row-border] > th {
+  border-bottom: 1px solid var(--app-border);
+}
+
+.mantine-Table-tbody > tr[data-with-row-border]:not(:last-child) > :is(th, td) {
+  border-bottom: 1px solid var(--app-border-subtle);
+}
+
 .mantine-Table-th {
   color: var(--app-text-secondary);
   background: var(--app-subtle-surface);
@@ -558,14 +573,22 @@ body {
   padding-top: var(--mantine-spacing-xs);
 }
 .mantine-Tabs-tab {
-  min-height: 42px;
+  min-height: var(--app-control-height);
+  min-width: var(--app-touch-target);
+}
+
+.mantine-Tabs-tabLabel {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
 }
 .mantine-InputWrapper-root {
   min-width: 0;
 }
 
 .mantine-Tabs-list {
-  border-color: var(--app-border);
+  --tab-border-color: var(--app-border);
+  --tab-hover-color: var(--app-hover-surface);
 }
 
 .mantine-Tabs-tab:not([data-variant='pills']) {
@@ -576,8 +599,68 @@ body {
   color: var(--app-text-primary);
 }
 
+.mantine-Tabs-tab[data-variant='default'][data-active] {
+  border-color: var(--app-accent-text);
+  background: var(--app-accent-surface);
+}
+
+.mantine-Tabs-tab[data-variant='pills'][data-active] {
+  background: var(--app-accent-surface);
+  color: var(--app-accent-surface-text);
+  box-shadow: inset 0 -2px var(--app-accent-text);
+}
+
+.mantine-Accordion-root[data-variant='separated'] > .mantine-Accordion-item {
+  background: var(--app-raised-surface);
+  border-color: var(--app-border);
+}
+
+.mantine-Accordion-root[data-variant='separated'] > .mantine-Accordion-item[data-active] {
+  border-color: var(--app-accent-border);
+}
+
+.mantine-Accordion-control {
+  min-height: var(--app-touch-target);
+  color: var(--app-text-primary);
+}
+
+.mantine-Accordion-control[aria-expanded='true'] {
+  background: var(--app-subtle-surface);
+  box-shadow: inset 2px 0 var(--app-accent-text);
+}
+
+.mantine-Accordion-control[aria-expanded='true'] + .mantine-Accordion-panel .mantine-Accordion-content {
+  padding-top: var(--mantine-spacing-sm);
+}
+
+.mantine-Accordion-control[aria-expanded='true'] .mantine-Accordion-chevron {
+  color: var(--app-accent-text);
+}
+
+.mantine-Accordion-control:focus-visible {
+  outline-offset: calc(-2 * var(--app-focus-width));
+}
+
 .mantine-Pagination-control {
-  border-color: transparent;
+  min-width: var(--app-control-height);
+  min-height: var(--app-control-height);
+  border-color: var(--app-border);
+  color: var(--app-text-secondary);
+  background: var(--app-raised-surface);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.mantine-Pagination-dots {
+  color: var(--app-text-muted);
+}
+
+@media (hover: hover) {
+  .mantine-Pagination-control:not([data-active], :disabled):hover,
+  .mantine-Accordion-control:not(:disabled):hover {
+    background: var(--app-hover-surface);
+    color: var(--app-text-primary);
+  }
 }
 
 .mantine-Pagination-control[data-active] {

@@ -13,7 +13,6 @@ import {
   CopyButton,
   Group,
   Loader,
-  Pagination,
   Paper,
   ScrollArea,
   Select,
@@ -55,12 +54,12 @@ import {
   formatBuildDuration,
   matchesBuildQuery,
 } from '@Components/admin/builds/buildPresentation'
+import { ResultPagination } from '@Components/ui/ResultPagination'
 import { SearchInput } from '@Components/ui/SearchInput'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { refreshAdminBuildImageViews } from '@Utils/AdminBuildImages'
 import { createOperationId, startControlJob, waitForControlJob } from '@Utils/ControlJobs'
 import { showErrorMsg } from '@Utils/Shared'
-import { useIsMobile } from '@Utils/ThemeOverride'
 import { CompletionPollSWRConfig, useCompletionPolling } from '@Hooks/useCompletionPolling'
 import { useUrlTab } from '@Hooks/useUrlTab'
 import api, { ChallengeBuildAuditModel, ChallengeBuildStatus } from '@Api'
@@ -95,7 +94,6 @@ const PAGE_SIZE = 25
 const Builds: FC = () => {
   const [tab, setTab] = useUrlTab('tab', ['log', 'images'], 'log')
   const { t } = useTranslation()
-  const isMobile = useIsMobile()
   const modals = useModals()
   const clipboard = useClipboard({ timeout: 1500 })
   const { mutate: mutateCache } = useSWRConfig()
@@ -833,47 +831,12 @@ const Builds: FC = () => {
                 )}
 
                 {pageCount > 1 && (
-                  <Box
-                    component="nav"
-                    aria-label={t('admin.content.builds.pagination_label', 'Build history pages')}
-                    mt="xs"
-                  >
-                    <Pagination.Root
-                      total={pageCount}
-                      value={safePage}
-                      onChange={setPage}
-                      size="md"
-                      siblings={isMobile ? 0 : 1}
-                      getItemProps={(itemPage) => ({
-                        'aria-label': t('common.pagination.page', {
-                          defaultValue: 'Page {{page}}',
-                          page: itemPage,
-                        }),
-                      })}
-                    >
-                      <Group justify="center" gap="xs" wrap="nowrap">
-                        <Pagination.Previous
-                          aria-label={t('common.pagination.previous', 'Previous page')}
-                          title={t('common.pagination.previous', 'Previous page')}
-                        />
-                        {isMobile ? (
-                          <Text size="sm" fw={700} aria-live="polite" className={classes.paginationStatus}>
-                            {t('common.pagination.page_of', {
-                              defaultValue: 'Page {{page}} of {{total}}',
-                              page: safePage,
-                              total: pageCount,
-                            })}
-                          </Text>
-                        ) : (
-                          <Pagination.Items />
-                        )}
-                        <Pagination.Next
-                          aria-label={t('common.pagination.next', 'Next page')}
-                          title={t('common.pagination.next', 'Next page')}
-                        />
-                      </Group>
-                    </Pagination.Root>
-                  </Box>
+                  <ResultPagination
+                    value={safePage}
+                    onChange={setPage}
+                    total={pageCount}
+                    label={t('admin.content.builds.pagination_label', 'Build history pages')}
+                  />
                 )}
               </Stack>
             </Tabs.Panel>

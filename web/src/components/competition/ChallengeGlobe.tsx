@@ -1,4 +1,4 @@
-import { ActionIcon, Group, Pagination, Text, useComputedColorScheme } from '@mantine/core'
+import { ActionIcon, Group, Text, useComputedColorScheme } from '@mantine/core'
 import {
   mdiArrowDown,
   mdiArrowLeft,
@@ -12,6 +12,7 @@ import {
 import { Icon } from '@mdi/react'
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ResultPagination } from '@Components/ui/ResultPagination'
 import classes from './Competition.module.css'
 import { drawGlobeSurface } from './globeSurface'
 import { challengePage, projectHorizonNode } from './model'
@@ -225,12 +226,8 @@ export const ChallengeGlobe = memo(
           </Group>
         </Group>
         {pageData.pages > 1 && (
-          <Pagination
-            mt="xs"
-            autoContrast
-            getControlProps={(control) => ({ 'aria-label': t(`common.pagination.${control}`) })}
-            getItemProps={(page) => ({ 'aria-label': t('common.pagination.page', { page }) })}
-            size="sm"
+          <ResultPagination
+            label={t('challenge.catalog.pagination', 'Challenge result pages')}
             total={pageData.pages}
             value={pageData.current}
             onChange={(next) => {
@@ -238,8 +235,6 @@ export const ChallengeGlobe = memo(
               reset()
               setPage(next)
             }}
-            siblings={0}
-            boundaries={1}
           />
         )}
       </section>

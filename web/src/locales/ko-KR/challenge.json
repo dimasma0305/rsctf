@@ -122,9 +122,9 @@
     ]
   },
   "file_type": {
-    "local": "자체 호스팅",
+    "local": "로컬 파일",
     "none": "없음",
-    "remote": "원격 Url"
+    "remote": "외부 URL"
   },
   "notification": {
     "flag": {

@@ -122,9 +122,9 @@
     ]
   },
   "file_type": {
-    "local": "自己ホスト型",
+    "local": "ローカルファイル",
     "none": "アタッチメントなし",
-    "remote": "URL"
+    "remote": "外部 URL"
   },
   "notification": {
     "flag": {

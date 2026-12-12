@@ -1,4 +1,4 @@
-import { Button, Group, Pagination, Stack, Text, Title } from '@mantine/core'
+import { Button, Group, Stack, Text, Title } from '@mantine/core'
 import { mdiNewspaperVariantOutline, mdiPlus } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useEffect, useMemo, useRef, useState } from 'react'
@@ -10,10 +10,10 @@ import { PageHeader } from '@Components/PageHeader'
 import { PostCard, PostFeedSkeleton } from '@Components/PostCard'
 import { WithNavBar } from '@Components/WithNavbar'
 import { RequireRole } from '@Components/WithRole'
+import { ResultPagination } from '@Components/ui/ResultPagination'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { invalidatePostPageCaches } from '@Utils/PostFeed'
 import { showErrorMsg } from '@Utils/Shared'
-import { useIsMobile } from '@Utils/ThemeOverride'
 import { OnceSWRConfig } from '@Hooks/useConfig'
 import { usePageTitle } from '@Hooks/usePageTitle'
 import { useUserRole } from '@Hooks/useUser'
@@ -31,7 +31,6 @@ const Posts: FC = () => {
   const posts = postPage?.data
   const pageCount = Math.max(1, Math.ceil((postPage?.total ?? 0) / ITEMS_PER_PAGE))
 
-  const isMobile = useIsMobile()
   const { role } = useUserRole()
 
   const { t } = useTranslation()
@@ -129,17 +128,14 @@ const Posts: FC = () => {
             </Stack>
           )}
           {postPage && pageCount > 1 && (
-            <nav aria-label={t('post.content.pagination_label', 'News result pages')} className={classes.paginationNav}>
-              <Pagination.Root total={pageCount} siblings={isMobile ? 0 : 2} value={activePage} onChange={changePage}>
-                <Group gap={5} justify={isMobile ? 'center' : 'flex-end'}>
-                  {!isMobile && <Pagination.First aria-label={t('common.pagination.first', 'First page')} />}
-                  <Pagination.Previous aria-label={t('common.pagination.previous', 'Previous page')} />
-                  <Pagination.Items />
-                  <Pagination.Next aria-label={t('common.pagination.next', 'Next page')} />
-                  {!isMobile && <Pagination.Last aria-label={t('common.pagination.last', 'Last page')} />}
-                </Group>
-              </Pagination.Root>
-            </nav>
+            <ResultPagination
+              label={t('post.content.pagination_label', 'News result pages')}
+              value={activePage}
+              total={pageCount}
+              onChange={changePage}
+              className={classes.paginationNav}
+              withEdges
+            />
           )}
         </section>
       </div>

@@ -3,7 +3,6 @@ import {
   Button,
   Group,
   Modal,
-  Pagination,
   SegmentedControl,
   Select,
   SimpleGrid,
@@ -23,10 +22,10 @@ import { Empty } from '@Components/Empty'
 import { GameChallengeModal } from '@Components/GameChallengeModal'
 import { PageHeader } from '@Components/PageHeader'
 import { WithNavBar } from '@Components/WithNavbar'
+import { ResultPagination } from '@Components/ui/ResultPagination'
 import { SearchInput } from '@Components/ui/SearchInput'
 import { catalogChallengeHash, catalogChallengeIdFromHash, eventChallengeHash } from '@Utils/ChallengeLinks'
 import { ChallengeCategoryList, SubmissionTypeIconMap, useChallengeCategoryLabelMap } from '@Utils/Shared'
-import { useIsMobile } from '@Utils/ThemeOverride'
 import { useGame, useGameStatus } from '@Hooks/useGame'
 import { usePageTitle } from '@Hooks/usePageTitle'
 import { useUser } from '@Hooks/useUser'
@@ -102,7 +101,6 @@ const ChallengeCatalog: FC = () => {
   const location = useLocation()
   const navigate = useNavigate()
   const categoryMap = useChallengeCategoryLabelMap()
-  const isMobile = useIsMobile()
   const searchInput = useRef<HTMLInputElement>(null)
   const openerRef = useRef<HTMLAnchorElement | null>(null)
   const [page, setPage] = useState(1)
@@ -355,15 +353,12 @@ const ChallengeCatalog: FC = () => {
         </div>
 
         {pageCount > 1 && (
-          <nav aria-label={t('challenge.catalog.pagination', 'Challenge result pages')} className={classes.pagination}>
-            <Pagination.Root total={pageCount} siblings={isMobile ? 0 : 2} value={page} onChange={setPage}>
-              <Group gap={5} justify="flex-end">
-                <Pagination.Previous aria-label={t('common.pagination.previous', 'Previous page')} />
-                <Pagination.Items />
-                <Pagination.Next aria-label={t('common.pagination.next', 'Next page')} />
-              </Group>
-            </Pagination.Root>
-          </nav>
+          <ResultPagination
+            label={t('challenge.catalog.pagination', 'Challenge result pages')}
+            value={page}
+            total={pageCount}
+            onChange={setPage}
+          />
         )}
       </Stack>
       {selectedChallenge && (

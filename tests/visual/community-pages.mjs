@@ -226,8 +226,8 @@ try {
   await wait(`document.querySelector('[data-post-card="00000011"]')`)
   await audit('compact-posts-page-two')
   assert.equal(
-    await evaluate(`document.querySelector('nav[aria-label="News result pages"] [aria-current="page"]').textContent`),
-    '2'
+    await evaluate(`document.querySelector('nav[aria-label="News result pages"] button[aria-label^="Page 2 of 3"]')?.checkVisibility()`),
+    true
   )
   role = 'Admin'
   scenario = 'populated'

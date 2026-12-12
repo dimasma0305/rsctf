@@ -272,6 +272,7 @@
     "about": "About"
   },
   "pagination": {
+    "jump": "Go to page",
     "label": "Pagination",
     "previous": "Previous page",
     "next": "Next page",

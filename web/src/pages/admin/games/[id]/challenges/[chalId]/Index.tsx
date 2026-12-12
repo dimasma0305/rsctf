@@ -940,7 +940,7 @@ const GameChallengeEdit: FC = () => {
                 label={t('admin.content.games.challenges.deadline.label')}
                 placeholder={t('admin.content.games.challenges.deadline.placeholder')}
                 size="sm"
-                value={deadline?.toDate()}
+                value={deadline?.toDate() ?? null}
                 valueFormat="L LT"
                 disabled={disabled || scoringStarted}
                 description={

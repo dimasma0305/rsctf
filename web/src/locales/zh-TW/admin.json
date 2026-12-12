@@ -129,9 +129,10 @@
           "create": "創建 flag，多個 flag 按行分割，每行一個。<br/>每道題目可以擁有多個 flag，獲取任意 flag 均可得分。",
           "delete": "確定刪除此 flag 嗎？",
           "empty": {
-            "description": "請通過右上角添加 flag",
+            "description": "使用上方的按鈕新增第一個 flag。",
             "title": "flag 列表為空"
           },
+          "load_failed": "無法載入 flag。",
           "instructions": {
             "both": "若需要在指定 <1>[TEAM_HASH]</1> 的情況下啟用 Leet 字符串功能，請在 flag 模版字符串 <strong> 之前 </strong> 添加 <2>[LEET]</2> 標記，此時不會檢查 flag 模版字符串的熵",
             "complex": "如果需要在 flag 生成中啟用特殊字符，請在字符串開頭用 <1>[CLEET]</1> 代替 <2>[LEET]</2>，這可能造成對於題目的注入問題",
