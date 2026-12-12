@@ -36,6 +36,7 @@ import useSWR from 'swr'
 import { Empty } from '@Components/Empty'
 import { RequestError } from '@Components/RequestError'
 import { StatusAlert } from '@Components/ui/StatusAlert'
+import { tableScrollProps } from '@Components/ui/TableViewport'
 import { ScrollingText } from '@Components/ScrollingText'
 import { AdminPage } from '@Components/admin/AdminPage'
 import { EchartsContainer } from '@Components/charts/EchartsContainer'
@@ -435,11 +436,11 @@ const Dashboard: FC = () => {
                 )}
               </Stack>
               <ScrollArea
-                type="auto"
-                offsetScrollbars
+                {...tableScrollProps}
                 visibleFrom="sm"
                 className={classes.popularGamesScroll}
                 viewportProps={{
+                  role: 'region',
                   tabIndex: 0,
                   'aria-label': t('interface.dashboard.popular_games_scroll', 'Scrollable popular games table'),
                 }}
@@ -520,7 +521,9 @@ const Dashboard: FC = () => {
               )}
               {reviewsLoading && !reviewsData && <Skeleton h={80} />}
               <ScrollArea
+                {...tableScrollProps}
                 viewportProps={{
+                  role: 'region',
                   tabIndex: 0,
                   'aria-label': t('interface.dashboard.recent_reviews_scroll', 'Scrollable recent challenge reviews'),
                 }}
@@ -597,7 +600,9 @@ const Dashboard: FC = () => {
               )}
               {writeupsLoading && !writeupsData && <Skeleton h={80} />}
               <ScrollArea
+                {...tableScrollProps}
                 viewportProps={{
+                  role: 'region',
                   tabIndex: 0,
                   'aria-label': t('interface.dashboard.recent_writeups_scroll', 'Scrollable recent writeups'),
                 }}
@@ -655,7 +660,9 @@ const Dashboard: FC = () => {
               )}
               {cheatsLoading && !cheatsData && <Skeleton h={80} />}
               <ScrollArea
+                {...tableScrollProps}
                 viewportProps={{
+                  role: 'region',
                   tabIndex: 0,
                   'aria-label': t('interface.dashboard.recent_cheats_scroll', 'Scrollable recent cheat reports'),
                 }}

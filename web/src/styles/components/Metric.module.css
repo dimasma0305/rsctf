@@ -1,28 +1,38 @@
 /* Shared number-with-label display. See components/ui/Metric.tsx. */
-.compact {
+.compact,
+.card {
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .value,
 .cardValue {
   font-family: var(--mantine-font-family-monospace);
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  line-height: 1.25;
 }
 
 .card {
-  min-width: 0;
-  border-color: var(--app-border-subtle);
+  container-type: inline-size;
+  border-color: var(--app-surface-border);
   background: var(--app-raised-surface);
 }
 
-.label {
-  letter-spacing: 0.075em;
+.cardValue {
+  font-size: clamp(1.375rem, 12cqi, 2rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
 }
 
-.cardValue {
-  color: var(--app-text-primary);
-  font-size: clamp(1.5rem, 2.6vw, 2rem);
-  font-weight: 750;
-  line-height: 1.15;
+.cardValue[data-text] {
+  font-family: var(--mantine-font-family);
+  font-size: clamp(1rem, 9cqi, 1.5rem);
+  letter-spacing: -0.015em;
+}
+
+/* Two-column summaries can be narrow even inside a desktop dialog. */
+@container (max-width: 10rem) {
+  .card .icon {
+    display: none;
+  }
 }

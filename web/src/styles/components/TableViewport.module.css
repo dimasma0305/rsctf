@@ -1,0 +1,59 @@
+.root {
+  min-width: 0;
+  max-width: 100%;
+  isolation: isolate;
+  border-radius: var(--mantine-radius-md);
+}
+
+.viewport {
+  max-width: 100%;
+  overscroll-behavior-inline: contain;
+  scroll-padding-inline: var(--mantine-spacing-sm);
+  scroll-padding-block: var(--app-control-height) var(--mantine-spacing-sm);
+}
+
+/* The viewport's outline can disappear behind sticky headings. */
+.root:has(> .viewport:focus-visible)::after {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  content: '';
+  border: var(--app-focus-width) solid var(--app-focus-ring);
+  border-radius: inherit;
+}
+
+@supports selector(:has(*)) {
+  .viewport:focus-visible {
+    outline: none;
+  }
+}
+
+.root .scrollbar {
+  z-index: 3;
+  background: var(--app-subtle-surface);
+}
+
+.root .thumb {
+  background: var(--app-control-border);
+}
+
+.root .scrollbar:is(:hover, :active) > .thumb {
+  background: var(--app-accent-text);
+}
+
+.viewport :global(.mantine-Table-thead) th {
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: normal;
+}
+
+.viewport tr[data-selected] > :first-child {
+  box-shadow: inset var(--app-focus-width) 0 var(--app-accent-text);
+}
+
+@media (forced-colors: active) {
+  .root .thumb {
+    background: ButtonText;
+  }
+}

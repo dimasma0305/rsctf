@@ -20,6 +20,7 @@ import { FC, useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AdminPage } from '@Components/admin/AdminPage'
 import { SearchInput } from '@Components/ui/SearchInput'
+import { tableScrollProps } from '@Components/ui/TableViewport'
 import {
   ADMIN_LOG_PAGE_SIZE,
   adminLogFilterScope,
@@ -254,13 +255,13 @@ const Logs: FC = () => {
         </>
       }
     >
-      <Paper shadow="md" p="md" w="100%" visibleFrom="md" className={classes.tablePaper}>
+      <Paper withBorder p="md" w="100%" visibleFrom="md" className={classes.tablePaper}>
         <ScrollArea
+          {...tableScrollProps}
           viewportRef={viewport}
-          offsetScrollbars
-          scrollbarSize={8}
-          h="calc(100vh - 190px)"
+          h="max(12rem, calc(100dvh - 190px))"
           viewportProps={{
+            role: 'region',
             tabIndex: 0,
             'aria-label': t('admin.content.logs.scroll_label', 'Scrollable administrative activity logs'),
           }}

@@ -45,6 +45,7 @@ import {
 import { Metric } from '@Components/ui/Metric'
 import { SearchInput } from '@Components/ui/SearchInput'
 import { SectionCard } from '@Components/ui/SectionCard'
+import { TableViewport } from '@Components/ui/TableViewport'
 import { requireApiCollection } from '@Utils/ApiCollection'
 import { showErrorMsg } from '@Utils/Shared'
 import {
@@ -553,8 +554,11 @@ const Workers: FC = () => {
             />
           ) : (
             <>
-              <Table.ScrollContainer minWidth={1080} visibleFrom="md">
-                <Table verticalSpacing="sm" className={classes.table}>
+              <TableViewport
+                visibleFrom="md"
+                label={t('admin.workers.inventory.caption', 'Trusted worker inventory and controls')}
+              >
+                <Table miw={1080} verticalSpacing="sm" className={classes.table}>
                   <Table.Caption className="app-sr-only">
                     {t('admin.workers.inventory.caption', 'Trusted worker inventory and controls')}
                   </Table.Caption>
@@ -603,7 +607,7 @@ const Workers: FC = () => {
                     ))}
                   </Table.Tbody>
                 </Table>
-              </Table.ScrollContainer>
+              </TableViewport>
 
               <Stack gap="sm" hiddenFrom="md">
                 {filteredWorkers.map((worker) => {

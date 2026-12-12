@@ -3,26 +3,24 @@
   background-color: var(--app-subtle-surface);
 }
 
-.item {
-  border: 1px solid var(--app-surface-border);
-  position: relative;
-  background-color: var(--app-raised-surface);
+.root .item {
+  --item-border-color: var(--app-surface-border);
+  --item-filled-color: var(--app-raised-surface);
 
-  &[data-active] {
-    box-shadow: var(--mantine-shadows-md);
-    background-color: var(--app-raised-surface);
-  }
+  position: relative;
+  background-color: var(--item-filled-color);
 }
 
-.label {
+.control .label {
+  min-width: 0;
   padding: 0;
 }
 
-.control {
-  padding: 8px 4px;
+.item .control {
+  min-width: 0;
+  padding: 0.5rem var(--mantine-spacing-xs);
+}
 
-  &:hover {
-    cursor: pointer;
-    background: transparent;
-  }
+.control .chevron[data-position='left'] {
+  margin-inline: 0 var(--mantine-spacing-xs);
 }

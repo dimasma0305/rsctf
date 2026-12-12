@@ -1,12 +1,18 @@
 /* Shared bordered page section. See components/ui/SectionCard.tsx. */
 .root {
   min-width: 0;
-  border-color: var(--app-border);
+  border-color: var(--app-surface-border);
   background: var(--app-raised-surface);
 }
 
+.header {
+  min-width: 0;
+  row-gap: var(--mantine-spacing-xs);
+  overflow-wrap: anywhere;
+}
+
 .heading {
-  flex: 1 1 16rem;
+  flex: 1 1 14rem;
 }
 
 .icon {
@@ -15,19 +21,36 @@
 }
 
 .title {
+  min-width: 0;
   color: var(--app-text-primary);
   -webkit-text-fill-color: currentColor;
   margin: 0;
-  font-size: var(--mantine-font-size-lg);
-  font-weight: 700;
+  font-size: var(--mantine-font-size-xl);
+  font-weight: 650;
   line-height: 1.3;
-  overflow-wrap: anywhere;
+  letter-spacing: -0.015em;
 }
 
 .title[data-density='sm'] {
-  font-size: var(--mantine-font-size-md);
+  font-size: var(--mantine-font-size-lg);
+}
+
+.description {
+  max-width: 70ch;
+  color: var(--app-text-secondary);
+  line-height: 1.5;
 }
 
 .actions {
-  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.actions > * {
+  max-width: 100%;
+}
+
+.actions > :global(.mantine-Button-root) {
+  min-height: var(--app-control-height);
 }

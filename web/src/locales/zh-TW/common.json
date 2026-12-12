@@ -1,4 +1,11 @@
 {
+  "workspace": {
+    "clear_search": "清除搜尋",
+    "no_matches": "找不到相符的結果",
+    "no_users": "尚無已註冊的使用者",
+    "no_teams": "尚無已註冊的隊伍",
+    "no_events": "尚無賽事"
+  },
   "avatar": {
     "save": "保存頭像",
     "upload_failed": "頭像更新失敗",

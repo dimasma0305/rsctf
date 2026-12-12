@@ -4,7 +4,6 @@ import {
   Group,
   Input,
   Paper,
-  ScrollArea,
   SegmentedControl,
   Table,
   Text,
@@ -36,6 +35,7 @@ import { useParams } from 'react-router'
 import { ScrollingText } from '@Components/ScrollingText'
 import { WithGameMonitor } from '@Components/WithGameMonitor'
 import { SearchInput } from '@Components/ui/SearchInput'
+import { TableViewport } from '@Components/ui/TableViewport'
 import { downloadBlob, handleAxiosError } from '@Utils/ApiHelper'
 import { useLanguage } from '@Utils/I18n'
 import { LatestRequest } from '@Utils/LatestRequest'
@@ -424,15 +424,11 @@ const Submissions: FC = () => {
           </ActionIcon>
         </Group>
       </Group>
-      <Paper shadow="md" p="md">
-        <ScrollArea
+      <Paper withBorder p="md">
+        <TableViewport
           viewportRef={viewport}
-          offsetScrollbars
-          h="calc(100vh - 200px)"
-          viewportProps={{
-            tabIndex: 0,
-            'aria-label': t('game.label.submissions.table_caption', 'Game submissions'),
-          }}
+          h="max(12rem, calc(100dvh - 200px))"
+          label={t('game.label.submissions.table_caption', 'Game submissions')}
         >
           <Table className={tableClasses.table}>
             <Table.Caption>
@@ -463,7 +459,7 @@ const Submissions: FC = () => {
             </Table.Thead>
             <Table.Tbody>{rows}</Table.Tbody>
           </Table>
-        </ScrollArea>
+        </TableViewport>
       </Paper>
     </WithGameMonitor>
   )

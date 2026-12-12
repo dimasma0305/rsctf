@@ -1,0 +1,36 @@
+.content,
+.status {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.status[data-loading-state='page'] {
+  flex-direction: column;
+  gap: var(--mantine-spacing-md);
+  text-align: center;
+}
+
+.spinner {
+  --loader-color: var(--app-accent-text);
+  flex: none;
+}
+
+.label {
+  min-width: 0;
+  color: var(--app-text-secondary);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.status[data-loading-state='page'] .label {
+  max-width: 42ch;
+  font-weight: 500;
+  text-wrap: balance;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner > *,
+  .spinner::after {
+    animation: none;
+  }
+}

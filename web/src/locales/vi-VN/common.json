@@ -1,4 +1,11 @@
 {
+  "workspace": {
+    "clear_search": "Xóa nội dung tìm kiếm",
+    "no_matches": "Không tìm thấy kết quả phù hợp",
+    "no_users": "Chưa có người dùng nào đăng ký",
+    "no_teams": "Chưa có đội nào đăng ký",
+    "no_events": "Chưa có sự kiện nào"
+  },
   "avatar": {
     "save": "Lưu ảnh đại diện",
     "upload_failed": "Cập nhật ảnh đại diện thất bại",

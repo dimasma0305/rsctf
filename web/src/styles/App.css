@@ -597,8 +597,25 @@ body {
 }
 
 .mantine-Accordion-control {
+  min-width: 0;
   min-height: var(--app-touch-target);
   color: var(--app-text-primary);
+}
+
+.mantine-Accordion-label {
+  min-width: 0;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.mantine-Accordion-chevron {
+  flex-shrink: 0;
+  color: var(--app-text-muted);
+}
+
+.mantine-Accordion-chevron[data-position='right'] {
+  margin-inline-start: var(--mantine-spacing-xs);
 }
 
 .mantine-Accordion-control[aria-expanded='true'] {

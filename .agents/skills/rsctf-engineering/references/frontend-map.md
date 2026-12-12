@@ -76,6 +76,10 @@ uses typed, validated API responses. See the [operator guide](../../../../docs/d
 
 Admin Users and Teams share [directory search and paging](../../../../web/src/hooks/useAdminDirectory.ts)
 and [toolbar controls](../../../../web/src/components/admin/DirectoryControls.tsx).
+The Games directory uses the same pager. [TableViewport](../../../../web/src/components/ui/TableViewport.tsx)
+owns scroll regions for wide tables, including [scoreboard detail](../../../../web/src/components/ScoreboardItemModal.tsx)
+and [submission review](../../../../web/src/pages/admin/games/%5Bid%5D/pending.tsx).
+Desktop and mobile standings share [ScoreboardSummary](../../../../web/src/components/ScoreboardSummary.tsx).
 The [browser regression](../../../../web/e2e/admin-directory.spec.mjs) covers late responses, clearing, paging, and retry.
 
 Shared presentation primitives (notices, loading, search fields, sections, metrics)

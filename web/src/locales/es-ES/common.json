@@ -1,4 +1,11 @@
 {
+  "workspace": {
+    "clear_search": "Borrar búsqueda",
+    "no_matches": "No se encontraron coincidencias",
+    "no_users": "Aún no hay usuarios registrados",
+    "no_teams": "Aún no hay equipos registrados",
+    "no_events": "Aún no hay eventos"
+  },
   "avatar": {
     "save": "Guardar Avatar",
     "upload_failed": "Error al actualizar el avatar",

@@ -9,7 +9,6 @@ import {
   Group,
   Menu,
   Paper,
-  ScrollArea,
   SimpleGrid,
   Stack,
   Switch,
@@ -23,16 +22,16 @@ import { mdiAccountMultiplePlus, mdiCheck, mdiHistory } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import { Empty } from '@Components/Empty'
 import { RequestError } from '@Components/RequestError'
 import { ScrollingText } from '@Components/ScrollingText'
 import { AdminPage } from '@Components/admin/AdminPage'
-import { DirectoryPager, DirectorySearch } from '@Components/admin/DirectoryControls'
+import { DirectoryEmpty, DirectoryPager, DirectorySearch } from '@Components/admin/DirectoryControls'
 import { UserActions } from '@Components/admin/UserActions'
 import { UserEditModal, RoleColorMap } from '@Components/admin/UserEditModal'
 import { UserImportHistoryModal } from '@Components/admin/UserImportHistoryModal'
 import { UserImportModal } from '@Components/admin/UserImportModal'
 import { LoadingState } from '@Components/ui/LoadingState'
+import { TableViewport } from '@Components/ui/TableViewport'
 import {
   clearAdminPasswordResetOperation,
   retainAdminPasswordResetOperation,
@@ -270,15 +269,21 @@ const Users: FC = () => {
       {readError != null && (
         <RequestError name={t('common.label.user')} stale={Boolean(users)} retrying={loading} onRetry={refresh} />
       )}
-      <Paper shadow="md" p="xs" w="100%" pos="relative" mih="8rem">
-        {loading && !users && (
-          <Box pos="absolute" inset={0}>
-            <LoadingState height="8rem" />
-          </Box>
+      <Paper withBorder p="xs" w="100%" pos="relative" mih="8rem">
+        {loading && !users && <LoadingState height="8rem" />}
+        {users?.length === 0 && !readError && (
+          <DirectoryEmpty
+            filtered={directory.filtered}
+            emptyLabel={t('common.workspace.no_users', 'No registered users yet')}
+            onClear={directory.clearSearch}
+          />
         )}
-        {users?.length === 0 && !readError && <Empty />}
-        <Box visibleFrom="lg" display={users?.length === 0 ? 'none' : undefined}>
-          <ScrollArea viewportRef={viewport} offsetScrollbars scrollbarSize={4} h="calc(100vh - 190px)">
+        <Box visibleFrom="lg" display={users?.length ? undefined : 'none'}>
+          <TableViewport
+            label={t('admin.content.users.table_caption', 'Registered users')}
+            viewportRef={viewport}
+            h="max(12rem, calc(100dvh - 190px))"
+          >
             <Table className={tableClasses.table}>
               <Table.Caption className="app-sr-only">
                 {t('admin.content.users.table_caption', 'Registered users')}
@@ -354,7 +359,7 @@ const Users: FC = () => {
                   ))}
               </Table.Tbody>
             </Table>
-          </ScrollArea>
+          </TableViewport>
         </Box>
         <SimpleGrid
           display={users?.length === 0 ? 'none' : undefined}
@@ -466,7 +471,7 @@ const Users: FC = () => {
         </SimpleGrid>
         {(users || total > 0) && (
           <Group justify="space-between" className={classes.footer}>
-            <Text size="sm">
+            <Text size="sm" aria-live="polite" aria-atomic="true" aria-busy={loading}>
               <Trans i18nKey="admin.content.users.stats" values={{ current, total }}>
                 _<Code>_</Code>_
               </Trans>

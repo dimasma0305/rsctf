@@ -50,6 +50,7 @@ import { useLanguage } from '@Utils/I18n'
 import { showErrorMsg } from '@Utils/Shared'
 import { HunamizeSize, useChallengeCategoryLabelMap, getProxyUrl } from '@Utils/Shared'
 import { SelectOptionContent } from '@Components/ui/SelectOptionContent'
+import { tableScrollProps } from '@Components/ui/TableViewport'
 import api, {
   ChallengeCategory,
   ContainerInstanceModel,
@@ -425,12 +426,12 @@ const Instances: FC = () => {
         </>
       }
     >
-      <Paper shadow="md" p="xs" w="100%">
+      <Paper withBorder p="xs" w="100%">
         <ScrollArea
-          offsetScrollbars
-          scrollbarSize={8}
-          h="calc(100vh - 205px)"
+          {...tableScrollProps}
+          h="max(12rem, calc(100dvh - 205px))"
           viewportProps={{
+            role: 'region',
             tabIndex: 0,
             'aria-label': t('admin.content.instances.scroll_label', 'Scrollable active challenge instances'),
           }}

@@ -1,18 +1,26 @@
-.tooltip {
+/* Keep per-tooltip colors and widths while bounding long, unbroken labels. */
+.tooltip.tooltip {
+  --tooltip-color: var(--app-text-primary);
+  --tooltip-bg: var(--app-raised-surface);
+  --tooltip-radius: var(--mantine-radius-sm);
+
+  max-inline-size: min(28rem, calc(100dvw - 2 * var(--mantine-spacing-md)));
+  padding: 0.375rem var(--mantine-spacing-xs);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
   font-weight: 500;
-  box-shadow: var(--mantine-shadow-md);
-
-  @mixin dark {
-    color: var(--mantine-color-gray-0);
-    background-color: var(--mantine-color-gray-7);
-  }
-
-  @mixin light {
-    color: var(--mantine-color-gray-7);
-    background-color: var(--mantine-color-light-1);
-  }
+  box-shadow:
+    0 0 0 1px var(--app-surface-border),
+    var(--mantine-shadow-md);
 }
 
-.arrow {
-  box-shadow: var(--mantine-shadow-md);
+.tooltip[data-multiline] {
+  white-space: pre-line;
+}
+
+@media (forced-colors: active) {
+  .tooltip {
+    outline: 1px solid CanvasText;
+  }
 }

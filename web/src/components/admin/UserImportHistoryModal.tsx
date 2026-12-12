@@ -31,6 +31,7 @@ import { useTranslation } from 'react-i18next'
 import { LoadingState } from '@Components/ui/LoadingState'
 import { SearchInput } from '@Components/ui/SearchInput'
 import { StatusAlert } from '@Components/ui/StatusAlert'
+import { TableViewport } from '@Components/ui/TableViewport'
 import { isRetryableHttpError } from '@Utils/HttpError'
 import { showErrorMsg } from '@Utils/Shared'
 import api, { AdminUserImportHistoryDetail, AdminUserImportHistoryRow, AdminUserImportHistorySummary } from '@Api'
@@ -376,7 +377,7 @@ export const UserImportHistoryModal: FC<UserImportHistoryModalProps> = ({ opened
             </Text>
 
             <Box visibleFrom="md">
-              <ScrollArea type="auto" aria-label="Imported user history rows">
+              <TableViewport label={t('interface.users.import_history', 'Import history')}>
                 <Table striped highlightOnHover withTableBorder miw={850}>
                   <Table.Caption>Imported users and email delivery status</Table.Caption>
                   <Table.Thead>
@@ -431,7 +432,7 @@ export const UserImportHistoryModal: FC<UserImportHistoryModalProps> = ({ opened
                     ))}
                   </Table.Tbody>
                 </Table>
-              </ScrollArea>
+              </TableViewport>
             </Box>
 
             <Stack hiddenFrom="md" gap="sm">

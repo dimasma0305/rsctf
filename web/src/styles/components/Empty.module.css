@@ -1,10 +1,10 @@
 .box {
+  container: empty-state / inline-size;
   width: 100%;
-  min-height: 10rem;
+  min-width: 0;
   justify-content: center;
-  gap: var(--mantine-spacing-sm);
-  padding: var(--mantine-spacing-xl);
-  color: var(--app-text-muted);
+  gap: var(--mantine-spacing-md);
+  padding: var(--mantine-spacing-lg) var(--mantine-spacing-md);
 }
 
 .box[data-border] {
@@ -13,15 +13,25 @@
   background: var(--app-subtle-surface);
 }
 
+.summary {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--mantine-spacing-sm);
+  max-width: 100%;
+  text-align: center;
+}
+
 .icon {
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  width: 3rem;
-  height: 3rem;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
   place-items: center;
-  border-radius: var(--mantine-radius-lg);
+  border-radius: var(--mantine-radius-md);
   color: var(--app-accent-text);
-  background: var(--app-accent-surface);
+  background: color-mix(in srgb, var(--app-accent-surface) 65%, var(--app-raised-surface));
 }
 
 .icon svg {
@@ -29,17 +39,64 @@
   max-height: 70%;
 }
 
-.title {
-  color: var(--app-text-primary);
-  text-align: center;
+.copy {
+  min-width: 0;
+  max-width: 48ch;
   overflow-wrap: anywhere;
 }
 
+.title {
+  font-family: var(--mantine-font-family-headings);
+  font-weight: 650;
+  line-height: 1.35;
+  color: var(--app-text-primary);
+  text-wrap: balance;
+}
+
+.title + .description {
+  margin-top: 0.25rem;
+}
+
 .description {
-  max-width: 46ch;
-  line-height: 1.6;
+  color: var(--app-text-secondary);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+/* A single line of context should fit within a feed or a table footer. */
+.box[data-compact] .summary {
+  flex-direction: row;
+  gap: var(--mantine-spacing-xs);
+  text-align: start;
+}
+
+.box[data-compact] .icon {
+  width: 2rem;
+  height: 2rem;
+  color: var(--app-text-muted);
+  background: var(--app-icon-surface);
 }
 
 .action {
-  margin-top: var(--mantine-spacing-xs);
+  max-width: 100%;
+}
+
+.action :global(.mantine-Button-root) {
+  height: auto;
+  min-height: var(--app-control-height);
+  max-width: 100%;
+  padding-block: 0.5rem;
+}
+
+.action :global(.mantine-Button-label) {
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@container empty-state (max-width: 22rem) {
+  .action,
+  .action :global(.mantine-Button-root) {
+    width: 100%;
+  }
 }

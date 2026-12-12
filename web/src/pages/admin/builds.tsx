@@ -14,7 +14,6 @@ import {
   Group,
   Loader,
   Paper,
-  ScrollArea,
   Select,
   Stack,
   Table,
@@ -57,6 +56,7 @@ import {
 import { ResultPagination } from '@Components/ui/ResultPagination'
 import { SearchInput } from '@Components/ui/SearchInput'
 import { StatusAlert } from '@Components/ui/StatusAlert'
+import { TableViewport } from '@Components/ui/TableViewport'
 import { confirmationProps } from '@Components/ui/confirmationProps'
 import { refreshAdminBuildImageViews } from '@Utils/AdminBuildImages'
 import { createOperationId, startControlJob, waitForControlJob } from '@Utils/ControlJobs'
@@ -595,20 +595,11 @@ const Builds: FC = () => {
                   <>
                     <Box visibleFrom="lg">
                       <Paper p="xs" withBorder className={classes.tableFrame}>
-                        <ScrollArea
-                          type="auto"
-                          offsetScrollbars
+                        <TableViewport
                           className={classes.tableScroll}
-                          viewportProps={{
-                            tabIndex: 0,
-                            'aria-label': t(
-                              'admin.content.builds.table_scroll_label',
-                              'Scrollable challenge build history'
-                            ),
-                          }}
+                          label={t('admin.content.builds.table_scroll_label', 'Scrollable challenge build history')}
                         >
-                          {/* Fixed columns contain long references; the result column takes remaining
-                              space and the ScrollArea keeps horizontal scrolling inside the table. */}
+                          {/* Fixed columns contain long references. The result column takes the remaining space. */}
                           <Table
                             withTableBorder
                             striped
@@ -655,6 +646,7 @@ const Builds: FC = () => {
                               {pagedHistory.map((b) => (
                                 <Table.Tr
                                   key={b.id}
+                                  data-selected={selected.has(b.id) || undefined}
                                   bg={selected.has(b.id) ? 'var(--app-accent-surface)' : undefined}
                                 >
                                   <Table.Td>
@@ -806,7 +798,7 @@ const Builds: FC = () => {
                               ))}
                             </Table.Tbody>
                           </Table>
-                        </ScrollArea>
+                        </TableViewport>
                       </Paper>
                     </Box>
 

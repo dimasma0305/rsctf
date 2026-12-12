@@ -1,58 +1,128 @@
 .header {
   display: flex;
   align-items: center;
-  overflow: hidden;
+  gap: var(--mantine-spacing-xs);
 }
 
 .titleBar {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  display: flex;
 }
 
 .titleGroup {
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-sm);
   min-width: 0;
-  overflow: hidden;
   width: 100%;
 }
 
-.avatar {
-  flex: 0 0 auto;
-}
-
 .infoWrap {
+  display: grid;
+  gap: 2px;
   flex: 1;
   min-width: 0;
-  overflow: hidden;
 }
 
 .nameRow {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
   min-width: 0;
-  overflow: hidden;
 }
 
-.teamName {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  display: block;
-  font-weight: bold;
-}
-
-.divisionBadge {
-  flex: 0 0 auto;
-}
-
+.teamName,
+.divisionBadge,
 .bioText {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  display: block;
-  word-break: break-all;
+}
+
+.teamName {
+  font-size: var(--mantine-font-size-lg);
+  font-weight: 700;
+}
+
+.divisionBadge {
+  flex: 0 0 auto;
+  max-width: 42%;
+  padding: 0.125rem 0.375rem;
+  color: var(--app-accent-surface-text);
+  background: var(--app-accent-surface);
+  border-radius: var(--mantine-radius-sm);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+}
+
+.bioText {
   font-size: var(--mantine-font-size-sm);
+  font-weight: 400;
+  color: var(--app-text-muted);
+}
+
+.summary {
+  container-type: inline-size;
+  padding: var(--mantine-spacing-sm);
+  background: var(--app-subtle-surface);
+  border-radius: var(--mantine-radius-md);
+}
+
+.metrics {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 27rem) {
+  .metrics:has(> :nth-child(4)) {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 17rem) {
+  .metrics {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .metrics > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+.memberBar {
+  padding: 0.375rem 0.75rem;
+  background: var(--app-accent-surface);
+  color: var(--app-accent-surface-text);
+  border-radius: var(--mantine-radius-md);
+}
+
+.memberName {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.memberButton,
+.solverButton {
+  min-height: var(--app-touch-target);
+  max-width: 100%;
+}
+
+.solverButton {
+  max-width: 9rem;
+  scroll-margin-top: 3rem;
+}
+
+:is(.memberButton, .solverButton) :global(.mantine-Button-label) {
+  display: block;
+  height: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

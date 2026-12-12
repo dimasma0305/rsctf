@@ -1,4 +1,11 @@
 {
+  "workspace": {
+    "clear_search": "清空搜索",
+    "no_matches": "未找到匹配项",
+    "no_users": "暂无注册用户",
+    "no_teams": "暂无注册队伍",
+    "no_events": "暂无赛事"
+  },
   "avatar": {
     "save": "保存头像",
     "upload_failed": "头像更新失败",

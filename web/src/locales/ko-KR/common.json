@@ -1,4 +1,11 @@
 {
+  "workspace": {
+    "clear_search": "검색어 지우기",
+    "no_matches": "일치하는 결과가 없습니다",
+    "no_users": "아직 등록된 사용자가 없습니다",
+    "no_teams": "아직 등록된 팀이 없습니다",
+    "no_events": "아직 등록된 대회가 없습니다"
+  },
   "avatar": {
     "save": "프로필 사진 저장",
     "upload_failed": "프로필 사진 업데이트 실패",

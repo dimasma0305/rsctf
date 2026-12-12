@@ -121,6 +121,21 @@ target without overlapping neighboring controls.
   columns and retain row identity on small screens. Keep keyboard focus and
   the last reachable item clear of the mobile dock.
 
+### Tables, summaries and empty results
+
+- Keep wide tables inside a named, keyboard-focusable scroll region. Use
+  **TableViewport** and show scrollbars when content overflows. Keep the
+  header and focus ring visible without covering cell actions.
+- In narrow review queues, show the record title, status and actions together.
+  Reuse the same action labels and permissions as the desktop table.
+- Use **Metric** for values with short labels. Pair solve progress with the
+  solved count and the total. When leaving a member breakdown, return focus
+  to the member or solve row that opened it.
+- Distinguish an empty directory from a search with no matches. Offer
+  **Clear search** for an applied query and return focus to the field.
+  If a page fails to load, keep navigation and retry available. Actions must
+  refer only to records from the requested page.
+
 ### Sliders and numeric inputs
 
 Keep the label, unit, current value and outcome visible. Provide exact numeric
