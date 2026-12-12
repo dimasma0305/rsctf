@@ -10,12 +10,21 @@ import {
   installErrorTelemetry,
   currentError,
   validErrorReference,
+  parseReportReceipt,
   resetErrorSession,
   safeStackFrames,
   subscribeErrors,
   reportBrowserFailure,
   installBrowserErrorListeners,
 } from './ErrorTelemetry'
+
+test('manual and automatic reports require a confirmed, well-formed receipt', () => {
+  const reference = 'ERR-018f47d2-0c9a-4b31-8d1f-a1976639466f'
+  assert.equal(parseReportReceipt({ accepted: true, reference }), reference)
+  for (const bad of [null, { accepted: false, reference }, { accepted: true, reference: 'bad' }, { reference }]) {
+    assert.throws(() => parseReportReceipt(bad))
+  }
+})
 
 test('diagnostic setup and subscribers cannot interrupt API requests', async () => {
   resetErrorSession()

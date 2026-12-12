@@ -10,6 +10,9 @@ import { SectionCard } from '@Components/ui/SectionCard'
 import { ISSUE_STATUSES, type IssueStatus, type ErrorIssue } from '@Utils/ErrorInbox'
 import api from '@Api'
 
+const issueTitle = (issue: ErrorIssue) =>
+  issue.code === 'ChallengeReport' ? 'Player challenge report' : `${issue.source}: ${issue.code}`
+
 function IssueDetails({
   issue,
   close,
@@ -41,7 +44,7 @@ function IssueDetails({
     }
   }
   return (
-    <AccessibleModal opened onClose={close} title={`${issue.source}: ${issue.code}`} size="lg">
+    <AccessibleModal opened onClose={close} title={issueTitle(issue)} size="lg">
       <Stack>
         <Select
           label="Issue status"
@@ -126,9 +129,10 @@ function IssueDetails({
                       </Text>
                     )}
                     {occurrence.context.challengeId && (
-                      issue.code === 'ChallengeAssetUnavailable' && occurrence.context.gameId ? (
+                      ['ChallengeAssetUnavailable', 'ChallengeReport'].includes(issue.code) && occurrence.context.gameId ? (
                         <Anchor size="sm" href={`/admin/games/${occurrence.context.gameId}/challenges/${occurrence.context.challengeId}`}>
-                          Open challenge #{occurrence.context.challengeId} to rebuild or reconcile its image
+                          Open challenge #{occurrence.context.challengeId}
+                          {issue.code === 'ChallengeAssetUnavailable' && ' to rebuild or reconcile its image'}
                         </Anchor>
                       ) : <Text size="xs">Challenge #{occurrence.context.challengeId}</Text>
                     )}
@@ -156,7 +160,10 @@ function IssueDetails({
                         {feedback.trying}
                       </Text>
                       <Text size="sm" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
-                        Expected: {feedback.expected}
+                        {feedback.expected && `Expected: ${feedback.expected}`}
+                      </Text>
+                      <Text size="xs" style={{ overflowWrap: 'anywhere' }}>
+                        ERR-{feedback.reference}
                       </Text>
                       <Text size="xs">
                         {feedback.contactUser
@@ -211,8 +218,8 @@ export default function Errors() {
     >
       <Stack>
         <Text size="sm" c="dimmed">
-          Grouped application failures. Counts reflect retained, sampled reports; they are not a record of every failed
-          request. Automatic reports exclude messages, URLs, bodies, and private content.
+          Application failures and player challenge reports. Counts reflect retained, sampled reports.
+          Automatic reports exclude messages, URLs, bodies, and private content.
         </Text>
         {isLoading && <LoadingState label="Loading error inbox" />}
         {error && <RequestError name="error inbox" onRetry={mutate} retrying={isValidating} />}
@@ -220,7 +227,7 @@ export default function Errors() {
         {data?.map((issue) => (
           <SectionCard
             key={issue.id}
-            title={`${issue.source}: ${issue.code}`}
+            title={issueTitle(issue)}
             actions={
               <Button variant="default" onClick={() => setSelected(issue)}>
                 View issue
@@ -235,7 +242,7 @@ export default function Errors() {
                 </Text>
               </Group>
               <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
-                {issue.route || issue.location || 'Background task'}
+                {issue.code === 'ChallengeReport' ? issue.location : issue.route || issue.location || 'Background task'}
               </Text>
               <Text size="xs" c="dimmed">
                 First: v{issue.firstRelease} · Latest: v{issue.lastRelease} ·{' '}

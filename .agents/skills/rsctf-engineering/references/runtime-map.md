@@ -11,7 +11,7 @@ records the shared observed warning exposed by `/api/admin/runtime/docker-bridge
 The [real Docker regressions](../../../../src/services/container/real_docker_tests.rs)
 exercise retained CREATED-container adoption after a simulated network failure.
 The [player image admission path](../../../../src/services/player_containers/image_repair.rs)
-classifies a confirmed missing local image without a repair archive as terminal
+classifies an unavailable immutable build or a missing local image without a repair archive as terminal
 for automatic retries. The Error Inbox links organizers to the affected challenge.
 
 Repository [checker preparation](../../../../src/services/git_sync/checker.rs) installs

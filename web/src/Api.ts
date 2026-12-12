@@ -11,7 +11,7 @@
  */
 
 import type { ControlJobModel } from './contracts/BackendContract';
-import { installErrorTelemetry } from './utils/ErrorTelemetry';
+import { installErrorTelemetry, parseReportReceipt } from './utils/ErrorTelemetry';
 import { parseIssues, parseDetail, type IssueStatus } from './utils/ErrorInbox';
 export type { ControlJobModel, ControlJobStatus } from './contracts/BackendContract';
 
@@ -5502,6 +5502,10 @@ export class Api<
   SecurityDataType extends unknown,
 > extends HttpClient<SecurityDataType> {
   errorInbox = {
+    reportChallenge: async (gameId: number, challengeId: number, body: {operationId:string;trying:string;expected:string;contact:boolean}) =>
+      parseReportReceipt((await this.request<unknown>({
+        path: `/api/errors/challenge/${gameId}/${challengeId}`, method:'POST', type:ContentType.Json, body,
+      })).data),
     list: async (status?: IssueStatus, cursor?: {before:number;beforeId:string}) => parseIssues((await this.request<unknown>({path:'/api/admin/errors',method:'GET',query:{status,...cursor}})).data),
     detail: async (id: string) => parseDetail((await this.request<unknown>({path:`/api/admin/errors/${encodeURIComponent(id)}`,method:'GET'})).data),
     update: (id: string, status: IssueStatus) => this.request<void>({path:`/api/admin/errors/${encodeURIComponent(id)}`,method:'PATCH',type:ContentType.Json,body:{status}}),

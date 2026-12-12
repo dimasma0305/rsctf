@@ -267,10 +267,27 @@ pub(crate) async fn prepare_image_before_admission(
         }
     };
     if prepared {
-        load_playable_challenge(st, challenge.game_id, challenge.id).await
-    } else {
-        Ok(challenge)
+        return load_playable_challenge(st, challenge.game_id, challenge.id).await;
     }
+    // An exposed legacy challenge without a usable build is an organizer issue.
+    // Keep editor validation as 4xx and avoid claiming an operation or starting
+    // an automatic retry loop. Aggregate workloads have their own image policy.
+    if challenge.workload_spec.is_none()
+        && (challenge.build_status != ChallengeBuildStatus::Success
+            || challenge
+                .build_image_digest
+                .as_deref()
+                .is_none_or(|id| id.trim().is_empty()))
+    {
+        let roster =
+            crate::services::play_scope::lock_live_challenge(st.pg(), caller, challenge.id).await?;
+        roster.release().await?;
+        return Err(AppError::ChallengeAssetUnavailable {
+            game_id: challenge.game_id,
+            challenge_id: challenge.id,
+        });
+    }
+    Ok(challenge)
 }
 
 #[cfg(test)]

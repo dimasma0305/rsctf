@@ -13,6 +13,10 @@ fn router_with_domains(
     koth_router: Router<SharedState>,
 ) -> Router<SharedState> {
     Router::new()
+        .route(
+            "/api/errors/challenge/{id}/{challengeId}",
+            post(challenge_report::submit).layer(DefaultBodyLimit::max(8192)),
+        )
         .route("/api/game", limited(Policy::Query, get(games)))
         .route(
             "/api/game/challenges",

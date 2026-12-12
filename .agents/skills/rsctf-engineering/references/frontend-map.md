@@ -67,7 +67,8 @@ route matching, follow Vite's configuration and React Router.
 
 [ErrorTelemetry](../../../../web/src/utils/ErrorTelemetry.ts) owns sanitized
 browser capture and ephemeral sessions. [ReportProblem](../../../../web/src/components/ReportProblem.tsx)
-owns feedback; the [admin inbox](../../../../web/src/pages/admin/errors.tsx)
+owns automatic-report feedback and the standalone **Report challenge** form
+in [ChallengeModal](../../../../web/src/components/ChallengeModal.tsx). The [admin inbox](../../../../web/src/pages/admin/errors.tsx)
 uses typed, validated API responses. See the [operator guide](../../../../docs/deploy/error-inbox.md).
 
 Admin Users and Teams share [directory search and paging](../../../../web/src/hooks/useAdminDirectory.ts)

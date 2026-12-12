@@ -58,6 +58,7 @@ import { AdChallengePanel } from '@Components/AdChallengePanel'
 import type { AdStateOwner } from '@Components/AdChallengePanel'
 import type { PatchUnlockResult } from '@Components/competition/AdPatchPreviewPanel'
 import { ChallengeDeadlineNotice } from '@Components/ChallengeDeadlineNotice'
+import { ReportProblem } from '@Components/ReportProblem'
 import { FlagInput } from '@Components/FlagInput'
 import { FlagVerdictDialog } from '@Components/FlagVerdictOverlay'
 import { InstanceEntry } from '@Components/InstanceEntry'
@@ -235,6 +236,8 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
   const patchSequence = useRef(0)
   const patchVerdict = patchResult?.challengeId === challenge?.id && modalProps.opened ? patchResult : null
   const flagVerdict = patchVerdict ?? submissionVerdict
+  const [reportOpen, setReportOpen] = useState(false)
+  const childDialogOpen = !!flagVerdict || reportOpen
   const [focusAfterVerdict, setFocusAfterVerdict] = useState<FlagVerdictKind | PatchUnlockResult | null>(null)
   // This component is also mounted already-open from a challenge card. Give
   // Mantine's portal a closed first frame so its entrance can run in that case.
@@ -476,6 +479,14 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
             </Stack>
           )}
 
+          {gameId && challenge.id && !testInstance && !readOnlyArchive && modalProps.opened && (
+            <Group p="xs" justify="flex-end">
+              <ReportProblem
+                key={`${gameId}:${challenge.id}`}
+                challenge={{ gameId, challengeId: challenge.id, title: challenge.title ?? '', onOpenChange: setReportOpen }}
+              />
+            </Group>
+          )}
           {solvers && solvers.length > 0 && (
             <Stack gap={4} pt="md">
               <Divider
@@ -1007,9 +1018,9 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
         title={title}
         closeButtonProps={{ 'aria-label': t('common.button.close', 'Close'), ref: closeButtonRef }}
         trapFocus={!flagVerdict}
-        closeOnEscape={flagVerdict ? false : modalProps.closeOnEscape}
-        closeOnClickOutside={flagVerdict ? false : modalProps.closeOnClickOutside}
-        inert={!!flagVerdict}
+        closeOnEscape={childDialogOpen ? false : modalProps.closeOnEscape}
+        closeOnClickOutside={childDialogOpen ? false : modalProps.closeOnClickOutside}
+        inert={childDialogOpen}
       >
         {content}
         {footer}
@@ -1022,7 +1033,7 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
         aria-labelledby="competition-challenge-title"
         data-challenge-detail
         data-motion="surface"
-        inert={!!flagVerdict}
+        inert={childDialogOpen}
       >
         <header className={classes.inlineHeader}>
           <div className={classes.orbitArt} aria-hidden="true">
@@ -1089,14 +1100,14 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
         {...modalProps}
         opened={modalProps.opened && presentationMounted}
         onClose={handleClose}
-        closeOnEscape={flagVerdict ? false : modalProps.closeOnEscape}
-        closeOnClickOutside={flagVerdict ? false : modalProps.closeOnClickOutside}
+        closeOnEscape={childDialogOpen ? false : modalProps.closeOnEscape}
+        closeOnClickOutside={childDialogOpen ? false : modalProps.closeOnClickOutside}
         trapFocus={flagVerdict ? false : modalProps.trapFocus}
         centered
         classNames={classes}
       >
         {withOverlay && <Modal.Overlay {...overlayProps} />}
-        <Modal.Content inert={!!flagVerdict}>
+        <Modal.Content inert={childDialogOpen}>
           <div className={classes.header}>
             <Modal.Title>{title}</Modal.Title>
             {withCloseButton && (

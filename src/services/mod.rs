@@ -62,6 +62,7 @@ pub(crate) mod oauth_config;
 pub(crate) mod observability;
 pub mod observability_state;
 pub(crate) mod participation_evidence;
+pub(crate) mod play_scope;
 pub(crate) mod player_containers;
 pub mod proxy_admission;
 pub mod repo_binding_scheduler;

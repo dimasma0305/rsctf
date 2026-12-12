@@ -24,7 +24,15 @@ If the challenge has a container action:
 4. Extend the instance before its deadline if the event allows it.
 5. Destroy it when you are finished.
 
-The endpoint may use a high, dynamically selected port. If it is unreachable, first check the game notice; then report the exact challenge name, displayed endpoint, and time to the organizer. Do not post your flag.
+The endpoint may use a high, dynamically selected port. If it is unreachable, check the game notices for an outage.
+
+## Report a challenge problem
+
+If you see **This error was automatically reported**, use **Add more details** to explain what happened on the same report.
+
+For other problems, select **Report challenge** below the challenge description. You can report a problem before solving. Describe what went wrong, optionally give the expected result, and choose **Send report**. Save the `ERR-` reference for follow-up.
+
+Platform administrators can see the report. Only allow contact if you want them to follow up through your account. Leave out flags, solutions, credentials, private code and connection links.
 
 ## Submit a flag
 

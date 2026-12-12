@@ -2,6 +2,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 
 pub mod capture;
+pub(crate) mod challenge;
 pub(crate) mod store;
 #[cfg(test)]
 mod tests;

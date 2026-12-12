@@ -48,7 +48,7 @@ pub enum AppError {
     #[error("{0}")]
     ServiceUnavailable(String),
 
-    #[error("The challenge image is missing. Ask an organizer to restore the approved image or rebuild the challenge, then retry.")]
+    #[error("This instance cannot start because its challenge image is unavailable. An organizer needs to check the build or restore the image.")]
     ChallengeAssetUnavailable { game_id: i32, challenge_id: i32 },
 
     #[error("{title}")]
