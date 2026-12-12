@@ -152,6 +152,7 @@
           "label": "Лимит ОЗУ (МБ)"
         },
         "min_score_radio": {
+          "invalid": "Введите процент от 0 до 100.",
           "description": "Мин. счет: {{min_score}}",
           "label": "Минимальные очки"
         },

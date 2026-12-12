@@ -152,6 +152,7 @@
           "label": "メモリ制限 (MB)"
         },
         "min_score_radio": {
+          "invalid": "0〜100 の割合を入力してください。",
           "description": "最低点数：{{min_score}}pts",
           "label": "最低点比率"
         },

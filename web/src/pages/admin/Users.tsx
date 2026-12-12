@@ -239,12 +239,16 @@ const Users: FC = () => {
     <AdminPage
       head={
         <div className={classes.tools}>
-          <DirectorySearch id="admin-user-search" label={t('interface.users.search')} {...directory.search} />
+          <DirectorySearch
+            id="admin-user-search"
+            label={t('interface.users.search')}
+            placeholder={t('account.label.username_or_email')}
+            {...directory.search}
+          />
           <Menu position="bottom-end" withinPortal withInitialFocusPlaceholder={false}>
             <Menu.Target>
               <Button
                 variant="default"
-                mih={44}
                 leftSection={<Icon path={mdiAccountMultiplePlus} size={0.85} aria-hidden="true" />}
               >
                 {t('interface.users.import')}

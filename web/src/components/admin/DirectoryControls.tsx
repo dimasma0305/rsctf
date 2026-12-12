@@ -7,12 +7,13 @@ import { SearchInput } from '@Components/ui/SearchInput'
 interface SearchProps {
   id?: string
   label: string
+  placeholder: string
   value: string
   onChange: (value: string) => void
   onSubmit: () => void
 }
 
-export function DirectorySearch({ id, label, value, onChange, onSubmit }: SearchProps) {
+export function DirectorySearch({ id, label, placeholder, value, onChange, onSubmit }: SearchProps) {
   return (
     <Box
       component="form"
@@ -23,7 +24,16 @@ export function DirectorySearch({ id, label, value, onChange, onSubmit }: Search
         onSubmit()
       }}
     >
-      <SearchInput id={id} label={label} value={value} onChange={onChange} submitButton />
+      <SearchInput
+        id={id}
+        label={label}
+        visibleLabel
+        placeholder={placeholder}
+        value={value}
+        onChange={onChange}
+        submitButton
+        enterKeyHint="search"
+      />
     </Box>
   )
 }

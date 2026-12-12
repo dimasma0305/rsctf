@@ -7,14 +7,12 @@ import {
   Divider,
   Grid,
   Group,
-  Input,
   Loader,
   Menu,
   NumberInput,
   Paper,
   Select,
   SimpleGrid,
-  Slider,
   Stack,
   Switch,
   Text,
@@ -49,6 +47,7 @@ import { RuntimeProfileSelect } from '@Components/admin/RuntimeProfileSelect'
 import { SwitchLabel } from '@Components/admin/SwitchLabel'
 import { WithChallengeEdit } from '@Components/admin/WithChallengeEdit'
 import { ScoreFunc } from '@Components/charts/ScoreFunc'
+import { PercentageField, parsePercentage } from '@Components/ui/PercentageField'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { challengeRevision, ChallengeMutationOperation, prepareChallengeMutation } from '@Utils/ChallengeMutation'
 import { controlJobResultCount, createOperationId, startControlJob, waitForControlJob } from '@Utils/ControlJobs'
@@ -160,13 +159,17 @@ const GameChallengeEdit: FC = () => {
   const rolloutPromiseRef = useRef<Promise<void> | null>(null)
   const rolloutAbortRef = useRef<AbortController | null>(null)
 
-  const [minRate, setMinRate] = useState((challenge?.minScoreRate ?? DEFAULT_JEOPARDY_MIN_SCORE_RATE) * 100)
+  const savedRate = (challenge?.minScoreRate ?? DEFAULT_JEOPARDY_MIN_SCORE_RATE) * 100
+  const [rateInput, setRateInput] = useState<number | string>(savedRate)
+  const enteredRate = parsePercentage(rateInput)
+  const minRate = enteredRate ?? savedRate
   const [category, setCategory] = useState<string | null>(challenge?.category ?? ChallengeCategory.Misc)
   const [networkMode, setNetworkMode] = useState<string | null>(challenge?.networkMode ?? NetworkMode.Open)
   const [type, setType] = useState<string | null>(challenge?.type ?? ChallengeType.StaticAttachment)
   // A&D and KotH share the same editor treatment (managed containers, no per-flag
   // scoring, the A&D config card for the checker image + egress).
   const isAdEngine = type === ChallengeType.AttackDefense || type === ChallengeType.KingOfTheHill
+  const invalidRate = !isAdEngine && enteredRate === null
   const isJeopardyContainer = type === ChallengeType.StaticContainer || type === ChallengeType.DynamicContainer
   const isContainerType = isAdEngine || isJeopardyContainer
   const isKoth = type === ChallengeType.KingOfTheHill
@@ -244,11 +247,10 @@ const GameChallengeEdit: FC = () => {
       // reserves a missing property for "preserve" and null for "clear".
       delete info.workloadSpec
       const dl = challenge.deadlineUtc ? dayjs(challenge.deadlineUtc) : null
-      const mr = (challenge?.minScoreRate ?? DEFAULT_JEOPARDY_MIN_SCORE_RATE) * 100
       setChallengeInfo(info)
       setCategory(challenge.category)
       setType(challenge.type)
-      setMinRate(mr)
+      setRateInput(savedRate)
       setCurrentAcceptCount(challenge.acceptedCount)
       setDeadline(dl)
       setNetworkMode(challenge.networkMode ?? NetworkMode.Open)
@@ -259,7 +261,7 @@ const GameChallengeEdit: FC = () => {
       savedSnapshotRef.current = makeSnapshot(
         info,
         dl,
-        mr,
+        savedRate,
         challenge.category,
         challenge.type,
         challenge.networkMode ?? NetworkMode.Open,
@@ -268,23 +270,24 @@ const GameChallengeEdit: FC = () => {
       )
       setDirty(false)
     }
-  }, [challenge])
+  }, [challenge, savedRate])
 
   // Recompute dirty against the saved baseline whenever any tracked edit state changes.
   useEffect(() => {
     setDirty(
-      makeSnapshot(
-        challengeInfo,
-        deadline,
-        minRate,
-        category,
-        type,
-        networkMode,
-        workloadEditorEnabled,
-        workloadJson
-      ) !== savedSnapshotRef.current
+      invalidRate ||
+        makeSnapshot(
+          challengeInfo,
+          deadline,
+          minRate,
+          category,
+          type,
+          networkMode,
+          workloadEditorEnabled,
+          workloadJson
+        ) !== savedSnapshotRef.current
     )
-  }, [challengeInfo, deadline, minRate, category, type, networkMode, workloadEditorEnabled, workloadJson])
+  }, [challengeInfo, deadline, minRate, invalidRate, category, type, networkMode, workloadEditorEnabled, workloadJson])
 
   // Warn on tab-close / reload / navigating to an external URL while there are unsaved
   // edits. NOTE: this can't intercept in-app SPA navigation — the app mounts a component
@@ -324,6 +327,7 @@ const GameChallengeEdit: FC = () => {
     candidate: ChallengeUpdateModel,
     noFeedback?: boolean
   ): Promise<ChallengeEditDetailModel | null> => {
+    if (invalidRate) return null
     const update = { ...candidate }
     if (isJeopardyContainer && workloadEditorEnabled) {
       const workloadSpec = validateWorkloadEditor(true)
@@ -777,7 +781,7 @@ const GameChallengeEdit: FC = () => {
             </Button>
             <Button
               w={{ base: '100%', sm: 'auto' }}
-              disabled={disabled}
+              disabled={disabled || invalidRate}
               leftSection={<Icon path={mdiContentSaveOutline} size={1} />}
               onClick={saveChanges}
             >
@@ -987,7 +991,7 @@ const GameChallengeEdit: FC = () => {
             <>
               <Grid.Col span={{ base: 3, md: 1 }}>
                 <Stack h="100%">
-                  <Group wrap="wrap" grow>
+                  <SimpleGrid cols={{ base: 1, xs: 2 }}>
                     <NumberInput
                       label={t('admin.content.games.challenges.score')}
                       min={0}
@@ -1019,7 +1023,7 @@ const GameChallengeEdit: FC = () => {
                         setChallengeInfo({ ...challengeInfo, difficulty: number })
                       }}
                     />
-                  </Group>
+                  </SimpleGrid>
                   <Select
                     label={t('admin.content.games.challenges.score_curve.label')}
                     description={t('admin.content.games.challenges.score_curve.description')}
@@ -1038,25 +1042,18 @@ const GameChallengeEdit: FC = () => {
                       setChallengeInfo({ ...challengeInfo, scoreCurve: (e as ScoreCurve) ?? ScoreCurve.Standard })
                     }
                   />
-                  <Input.Wrapper label={t('admin.content.games.challenges.min_score_radio.label')} h="3.8rem" required>
-                    <Slider
-                      thumbLabel={t('admin.content.games.challenges.min_score_radio.label')}
-                      label={(value) =>
-                        t('admin.content.games.challenges.min_score_radio.description', {
-                          min_score: ((value / 100) * (challengeInfo?.originalScore ?? 500)).toFixed(0),
-                        })
-                      }
-                      disabled={disabled}
-                      value={minRate}
-                      marks={[
-                        { value: 20, label: '20%' },
-                        { value: 50, label: '50%' },
-                        { value: 80, label: '80%' },
-                      ]}
-                      onChange={setMinRate}
-                      classNames={{ label: misc.challEditLabel }}
-                    />
-                  </Input.Wrapper>
+                  <PercentageField
+                    label={t('admin.content.games.challenges.min_score_radio.label')}
+                    value={rateInput}
+                    savedValue={savedRate}
+                    defaultValue={DEFAULT_JEOPARDY_MIN_SCORE_RATE * 100}
+                    onChange={setRateInput}
+                    disabled={disabled}
+                    errorMessage={t('admin.content.games.challenges.min_score_radio.invalid')}
+                    result={t('admin.content.games.challenges.min_score_radio.description', {
+                      min_score: Math.floor((minRate / 100) * (challengeInfo?.originalScore ?? 500)),
+                    })}
+                  />
                   <Switch
                     disabled={disabled}
                     checked={!challengeInfo?.disableBloodBonus}
@@ -1237,7 +1234,7 @@ const GameChallengeEdit: FC = () => {
                     value={challengeInfo.runtimeProfile ?? null}
                     disabled={disabled}
                     locked={workloadEditorEnabled || !!challengeInfo.adSelfHosted || operationalLocked}
-                    replacementAllowed={!!challenge?.isEnabled || !!challenge?.runtimeTransitionPending}
+                    replacementAllowed={!invalidRate && (!!challenge?.isEnabled || !!challenge?.runtimeTransitionPending)}
                     pending={!!challenge?.runtimeTransitionPending}
                     onChange={(runtimeProfile) => setChallengeInfo((current) => ({ ...current, runtimeProfile }))}
                     onReplace={() =>
@@ -1283,7 +1280,7 @@ const GameChallengeEdit: FC = () => {
                       miw={{ base: 0, xs: '8rem' }}
                       color={challenge?.testContainer ? 'orange' : 'green'}
                       c="dark.9"
-                      disabled={disabled}
+                      disabled={disabled || invalidRate}
                       onClick={onToggleTestContainer}
                     >
                       {challenge?.testContainer
@@ -1512,7 +1509,7 @@ const GameChallengeEdit: FC = () => {
                   <Group justify="flex-end" wrap="wrap">
                     <Button
                       type="button"
-                      disabled={disabled || rollingWorkload || rolloutBlockedByStatefulService}
+                      disabled={disabled || invalidRate || rollingWorkload || rolloutBlockedByStatefulService}
                       loading={rollingWorkload}
                       aria-describedby={rolloutBlockedByStatefulService ? WORKLOAD_SPEC_ROLLOUT_HELP_ID : undefined}
                       onClick={onRolloutWorkloads}
@@ -1660,9 +1657,12 @@ const GameChallengeEdit: FC = () => {
         <Affix position={{ bottom: 24, left: '50%' }} className={editorStyles.saveAffix} withinPortal={false}>
           <Paper shadow="md" radius="md" p="sm" withBorder className={editorStyles.saveBar}>
             <Group gap="sm" wrap="wrap">
-              <Text size="sm">{t('admin.challenge_editor.unsaved_short', 'Unsaved changes')}</Text>
+              <Text size="sm" visibleFrom="xs">
+                {t('admin.challenge_editor.unsaved_short', 'Unsaved changes')}
+              </Text>
               <Button
-                disabled={disabled}
+                w={{ base: '100%', xs: 'auto' }}
+                disabled={disabled || invalidRate}
                 onClick={saveChanges}
                 leftSection={<Icon path={mdiContentSaveOutline} size={0.85} aria-hidden="true" />}
               >

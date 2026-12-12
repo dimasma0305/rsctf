@@ -152,6 +152,7 @@
           "label": "메모리 제한 (MB)"
         },
         "min_score_radio": {
+          "invalid": "0에서 100 사이의 백분율을 입력하세요.",
           "description": "최소 점수: {{min_score}} 점",
           "label": "최소 점수 비율"
         },

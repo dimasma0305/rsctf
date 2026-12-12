@@ -152,6 +152,7 @@
           "label": "內存限制 (MB)"
         },
         "min_score_radio": {
+          "invalid": "請輸入 0 到 100 之間的百分比。",
           "description": "最低分值：{{min_score}}pts",
           "label": "最低分比例"
         },

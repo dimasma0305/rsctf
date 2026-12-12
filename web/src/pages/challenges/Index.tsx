@@ -1,5 +1,4 @@
 import {
-  ActionIcon,
   Badge,
   Button,
   Group,
@@ -11,11 +10,10 @@ import {
   Skeleton,
   Stack,
   Text,
-  TextInput,
   VisuallyHidden,
 } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
-import { mdiClose, mdiMagnify, mdiRefresh } from '@mdi/js'
+import { mdiClose, mdiRefresh } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -25,6 +23,7 @@ import { Empty } from '@Components/Empty'
 import { GameChallengeModal } from '@Components/GameChallengeModal'
 import { PageHeader } from '@Components/PageHeader'
 import { WithNavBar } from '@Components/WithNavbar'
+import { SearchInput } from '@Components/ui/SearchInput'
 import { catalogChallengeHash, catalogChallengeIdFromHash, eventChallengeHash } from '@Utils/ChallengeLinks'
 import { ChallengeCategoryList, SubmissionTypeIconMap, useChallengeCategoryLabelMap } from '@Utils/Shared'
 import { useIsMobile } from '@Utils/ThemeOverride'
@@ -215,35 +214,19 @@ const ChallengeCatalog: FC = () => {
           data-guide="challenge-filters"
           onSubmit={(event) => event.preventDefault()}
         >
-          <TextInput
-            ref={searchInput}
+          <SearchInput
+            inputRef={searchInput}
+            visibleLabel
+            clearLabel={t('challenge.catalog.clear_search', 'Clear challenge search')}
             className={classes.search}
             label={t('challenge.catalog.search_label', 'Search challenges')}
             placeholder={t('challenge.catalog.search_placeholder', 'Challenge, event, or exact ID')}
             value={search}
             maxLength={100}
             enterKeyHint="search"
-            leftSection={<Icon path={mdiMagnify} size={0.78} aria-hidden="true" />}
-            rightSection={
-              search ? (
-                <ActionIcon
-                  type="button"
-                  size="md"
-                  aria-label={t('challenge.catalog.clear_search', 'Clear challenge search')}
-                  onClick={() => {
-                    setSearch('')
-                    resetPage()
-                    searchInput.current?.focus()
-                  }}
-                >
-                  <Icon path={mdiClose} size={0.72} aria-hidden="true" />
-                </ActionIcon>
-              ) : undefined
-            }
-            rightSectionPointerEvents="all"
             aria-controls="challenge-catalog-results"
-            onChange={(event) => {
-              setSearch(event.currentTarget.value)
+            onChange={(value) => {
+              setSearch(value)
               resetPage()
             }}
           />

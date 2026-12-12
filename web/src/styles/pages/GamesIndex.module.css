@@ -20,16 +20,12 @@
   flex: 1;
 }
 
-.searchInput :global(.mantine-TextInput-input) {
-  min-height: 2.75rem;
-}
-
 .membershipFilter {
   min-width: min(100%, 20rem);
 }
 
 .membershipFilter :global(.mantine-SegmentedControl-root) {
-  min-height: 2.75rem;
+  min-height: var(--app-control-height);
   align-items: center;
 }
 

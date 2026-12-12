@@ -157,6 +157,7 @@
           "label": "Giới hạn Bộ nhớ (MB)"
         },
         "min_score_radio": {
+          "invalid": "Nhập tỷ lệ phần trăm từ 0 đến 100.",
           "description": "Điểm tối thiểu: {{min_score}} pts",
           "label": "Tỉ lệ Điểm Tối thiểu"
         },

@@ -64,6 +64,17 @@ test('search input is named by its label and hides the magnifier icon', () => {
 
   const filled = render(createElement(SearchInput, { label: 'Search teams', value: 'tcp', onChange: () => undefined }))
   assert.match(filled, /aria-label="Clear search"/)
+  const submitted = render(
+    createElement(SearchInput, {
+      label: 'Find a team',
+      clearLabel: 'Clear team search',
+      submitButton: true,
+      value: 'tcp',
+      onChange: () => undefined,
+    })
+  )
+  assert.match(submitted, /<button[^>]*type="submit"[^>]*aria-label="Find a team"/)
+  assert.match(submitted, /<button[^>]*type="button"[^>]*aria-label="Clear team search"/)
   for (const state of [{ readOnly: true }, { disabled: true }]) {
     const locked = render(createElement(SearchInput, { ...state, label: 'Search teams', value: 'tcp', onChange: () => undefined }))
     assert.doesNotMatch(locked, /Clear search/)

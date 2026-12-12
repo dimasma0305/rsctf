@@ -104,7 +104,11 @@ const Teams: FC = () => {
       head={
         <>
           <Box w={{ base: '100%', sm: '36%' }}>
-            <DirectorySearch label={t('admin.placeholder.teams.search')} {...directory.search} />
+            <DirectorySearch
+              label={t('admin.placeholder.teams.search')}
+              placeholder={t('team.label.name')}
+              {...directory.search}
+            />
           </Box>
           <Group justify="right" wrap="wrap">
             <Text fw="bold" size="sm">

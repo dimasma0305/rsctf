@@ -152,6 +152,7 @@
           "label": "Límite de memoria (MB)"
         },
         "min_score_radio": {
+          "invalid": "Introduce un porcentaje entre 0 y 100.",
           "description": "Puntuación mínima: {{min_score}}pts",
           "label": "Proporción de puntuación mínima"
         },

@@ -1,5 +1,4 @@
 import {
-  ActionIcon,
   Anchor,
   Button,
   Group,
@@ -8,15 +7,12 @@ import {
   Skeleton,
   Stack,
   Text,
-  TextInput,
   Title,
   VisuallyHidden,
   useMantineColorScheme,
   useMantineTheme,
 } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
-import { mdiClose, mdiMagnify } from '@mdi/js'
-import { Icon } from '@mdi/react'
 import { FC, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -24,6 +20,7 @@ import { Empty } from '@Components/Empty'
 import { GameCard, GameColorMap, GameStatus, getGameStatusLabel } from '@Components/GameCard'
 import { PageHeader } from '@Components/PageHeader'
 import { WithNavBar } from '@Components/WithNavbar'
+import { SearchInput } from '@Components/ui/SearchInput'
 import { GanttTimeLine } from '@Components/charts/GanttTimeline'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { useServerNow } from '@Utils/ServerClock'
@@ -169,8 +166,10 @@ const Games: FC = () => {
           data-guide="games-search"
           onSubmit={(event) => event.preventDefault()}
         >
-          <TextInput
-            ref={searchInput}
+          <SearchInput
+            inputRef={searchInput}
+            visibleLabel
+            clearLabel={t('game.content.clear_search', 'Clear event search')}
             className={classes.searchInput}
             size="sm"
             label={t('game.content.search_label', 'Search events')}
@@ -178,28 +177,10 @@ const Games: FC = () => {
             value={search}
             maxLength={100}
             enterKeyHint="search"
-            leftSection={<Icon path={mdiMagnify} size={0.78} aria-hidden="true" />}
-            rightSection={
-              search ? (
-                <ActionIcon
-                  type="button"
-                  size="md"
-                  color="gray"
-                  aria-label={t('game.content.clear_search', 'Clear event search')}
-                  onClick={clearSearch}
-                >
-                  <Icon path={mdiClose} size={0.74} aria-hidden="true" />
-                </ActionIcon>
-              ) : undefined
-            }
-            rightSectionPointerEvents="all"
             aria-controls="event-catalog-results"
-            onChange={(event) => {
-              setSearch(event.currentTarget.value)
+            onChange={(value) => {
+              setSearch(value)
               setPage(1)
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape' && search) clearSearch()
             }}
           />
           {user && (

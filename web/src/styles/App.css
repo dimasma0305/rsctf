@@ -11,7 +11,10 @@
   color-scheme: light dark;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  --app-focus-ring: #0f766e;
+  --app-focus-ring: var(--app-accent-text);
+  --app-control-height: 2.5rem;
+  --app-control-compact: 2.25rem;
+  --app-touch-target: 2.75rem;
 
   /* Keep the persistent shell below Mantine's modal layer (200). */
   --app-z-shell: var(--mantine-z-index-app, 100);
@@ -41,7 +44,6 @@
   --app-accent-icon-surface: color-mix(in srgb, var(--mantine-primary-color-2) 72%, white);
   --app-accent-border: var(--mantine-color-semanticAccent-2);
   --app-grid-line: rgba(15, 23, 42, 0.027);
-  --app-focus-ring: #0f766e;
 }
 
 [data-mantine-color-scheme='dark'] {
@@ -67,7 +69,6 @@
   --app-accent-icon-surface: color-mix(in srgb, var(--mantine-primary-color-8) 42%, #172235);
   --app-accent-border: var(--mantine-color-semanticAccent-3);
   --app-grid-line: rgba(148, 163, 184, 0.027);
-  --app-focus-ring: #5eead4;
 }
 
 *,
@@ -151,6 +152,94 @@ body {
 
 /* Shared Mantine surfaces */
 
+@media (max-width: 36em), (pointer: coarse) {
+  :root {
+    --app-control-height: var(--app-touch-target);
+    --app-control-compact: var(--app-touch-target);
+  }
+}
+
+.mantine-Button-root {
+  --button-height-sm: var(--app-control-height);
+  --button-height-xs: var(--app-control-compact);
+}
+
+.mantine-ActionIcon-root {
+  --ai-size-lg: var(--app-control-height);
+  --ai-size-md: var(--app-control-compact);
+}
+
+.mantine-Button-root[data-variant='default'],
+.mantine-ActionIcon-root[data-variant='default'] {
+  border-color: var(--app-control-border);
+}
+
+.mantine-Input-wrapper {
+  --input-height-sm: var(--app-control-height);
+  --input-height-xs: var(--app-control-compact);
+}
+
+.mantine-Input-wrapper:has([data-search-field]) {
+  --input-height: var(--app-control-height);
+}
+
+.mantine-Input-wrapper:has([data-search-field]) :is(.mantine-CloseButton-root, .mantine-ActionIcon-root) {
+  width: var(--app-control-height);
+  height: var(--app-control-height);
+  color: var(--app-text-secondary);
+  border-radius: var(--mantine-radius-md);
+}
+
+[data-search-field]::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.mantine-Input-wrapper:focus-within .mantine-Input-section {
+  color: var(--app-accent-text);
+}
+
+.mantine-SegmentedControl-root {
+  --sc-color: var(--app-accent-surface);
+  background: var(--app-subtle-surface);
+  box-shadow: inset 0 0 0 1px var(--app-border);
+}
+
+.mantine-SegmentedControl-root .mantine-SegmentedControl-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(var(--app-control-height) - 8px);
+  font-weight: 600;
+}
+
+.mantine-SegmentedControl-root .mantine-SegmentedControl-label[data-active] {
+  color: var(--sc-label-color, var(--app-accent-surface-text));
+  box-shadow: inset 0 0 0 1px var(--app-accent-border);
+}
+
+.mantine-SegmentedControl-control:has(:focus-visible) .mantine-SegmentedControl-label,
+.mantine-Switch-body:has(:focus-visible) .mantine-Switch-track,
+.mantine-Input-input:focus-visible,
+.mantine-Button-root:focus-visible,
+.mantine-ActionIcon-root:focus-visible {
+  outline: 3px solid var(--app-focus-ring);
+  outline-offset: 2px;
+}
+
+.mantine-Switch-body {
+  min-height: var(--app-control-compact);
+}
+
+.mantine-Switch-input:checked + .mantine-Switch-track:not([data-disabled]) {
+  border-color: var(--app-accent-border);
+}
+
+@media (max-width: 36em), (pointer: coarse) {
+  .mantine-SegmentedControl-root .mantine-SegmentedControl-label {
+    min-height: var(--app-touch-target);
+  }
+}
+
 .mantine-Card-root,
 .mantine-Paper-root {
   border-color: var(--app-surface-border);
@@ -196,12 +285,11 @@ body {
 .mantine-Input-input:focus-within {
   border-color: var(--app-focus-ring);
   background: var(--app-raised-surface);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-focus-ring) 22%, transparent);
 }
 
 .mantine-Input-input::placeholder {
   color: var(--app-text-muted);
-  opacity: 0.88;
+  opacity: 1;
 }
 
 .mantine-InputWrapper-label {
@@ -355,12 +443,14 @@ body {
   background: transparent;
 }
 
-@media (max-width: 48em) {
+@media (max-width: 48em), (pointer: coarse) {
   /* Keep iOS from zooming the viewport when a compact form receives focus. */
-  .mantine-Input-input {
+  .mantine-Input-input:is(input, textarea, select) {
     font-size: max(1rem, var(--input-fz, var(--mantine-font-size-sm)));
   }
+}
 
+@media (max-width: 48em) {
   body {
     background-size:
       auto,

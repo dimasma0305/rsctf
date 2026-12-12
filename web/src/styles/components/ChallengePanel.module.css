@@ -32,6 +32,7 @@
   min-width: 0;
 }
 .toolbar {
+  --app-control-height: var(--app-control-compact);
   min-width: 0;
   padding: 0.85rem 1rem;
   border: 1px solid var(--app-border);
@@ -107,7 +108,7 @@
   margin-inline-end: 0.5rem;
 }
 .unsolvedSwitch :global(.mantine-Switch-body) {
-  min-height: 36px;
+  min-height: var(--app-control-compact);
   align-items: center;
 }
 .unsolvedSwitch :global(.mantine-Switch-label) {
@@ -186,8 +187,17 @@
   }
 }
 @container (max-width: 22rem) {
+  .toolbarSecondary {
+    margin-top: 0;
+  }
+  .toolbarMain {
+    gap: 0.35rem;
+  }
+  .search :global(.mantine-Input-section[data-position='left']) {
+    width: 1.75rem;
+  }
   .search input {
-    font-size: var(--mantine-font-size-sm);
+    padding-inline-start: 1.75rem;
   }
   .filterButton :global(.mantine-Button-section) {
     display: none;

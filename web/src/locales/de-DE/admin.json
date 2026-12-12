@@ -152,6 +152,7 @@
           "label": "Speicherlimit (MB)"
         },
         "min_score_radio": {
+          "invalid": "Gib einen Prozentsatz von 0 bis 100 ein.",
           "description": "Min. Punktzahl: {{min_score}} Punkte",
           "label": "Minimales Punktzahlverhältnis"
         },

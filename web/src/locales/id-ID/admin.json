@@ -485,6 +485,7 @@
           "label": "Memory Limit (MB)"
         },
         "min_score_radio": {
+          "invalid": "Masukkan persentase dari 0 hingga 100.",
           "description": "Skor minimum: {{min_score}}pts",
           "label": "Rasio skor minimum"
         },

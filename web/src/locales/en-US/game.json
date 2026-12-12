@@ -199,11 +199,16 @@
     "reset_filters": "Clear search and filters",
     "stale_results": "Showing the last loaded events. Check your connection and try again.",
     "clear_search": "Clear event search",
+    "events_total_one": "{{count}} event",
+    "events_total_other": "{{count}} events",
+    "filtered_event_results_one": "{{count}} event shown",
+    "filtered_event_results_other": "{{count}} events shown",
     "no_search_results": "No events match “{{query}}”.",
     "search_description": "Search every event by name, summary, or exact event ID.",
     "search_label": "Search events",
     "search_placeholder": "Enter an event name",
-    "search_results": "{{count}} matching events for “{{query}}”",
+    "search_results_one": "{{count}} matching event for “{{query}}”",
+    "search_results_other": "{{count}} matching events for “{{query}}”",
     "scoreboard": {
       "tab": {
         "jeopardy": "Jeopardy",

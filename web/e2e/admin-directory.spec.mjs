@@ -46,6 +46,9 @@ for (const directory of ['users', 'teams']) {
     await page.goto(server.origin + '/admin/' + directory)
     await expect.poll(() => first).toBe(false)
     const search = page.getByRole('searchbox')
+    const label = directory === 'teams' ? 'Search by name' : 'Search users'
+    await expect(search).toHaveAccessibleName(label)
+    await expect(page.getByRole('search').locator('label')).toHaveText(label)
     await search.fill('match')
     await search.press('Enter')
     const visibleName = name => page.getByText(name, { exact: true }).filter({ visible: true })
@@ -76,7 +79,7 @@ for (const directory of ['users', 'teams']) {
     expect(violations).toEqual([])
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await search.fill('absent')
-    await page.getByRole('search').getByRole('button', { name: await search.getAttribute('aria-label'), exact: true }).click()
+    await page.getByRole('search').getByRole('button', { name: label, exact: true }).click()
     await expect(page.locator('main [role="status"]').filter({ hasText: /no data/i })).toBeVisible()
   })
 }
