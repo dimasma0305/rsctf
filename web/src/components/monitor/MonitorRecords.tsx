@@ -1,12 +1,10 @@
 import { Badge, Button, Group, Select, Stack, Text, Title } from '@mantine/core'
 import { type ReactNode, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { RequestError } from '@Components/RequestError'
 import { LoadingState } from '@Components/ui/LoadingState'
 import { ResultPagination } from '@Components/ui/ResultPagination'
-import { RetryButton } from '@Components/ui/RetryButton'
-import { StatusAlert } from '@Components/ui/StatusAlert'
 import { useLanguage } from '@Utils/I18n'
-import { tryGetErrorMsg } from '@Utils/Shared'
 import { useGameScoreboardRead } from '@Hooks/useGame'
 import { type AiChatLinkRecord, ChallengeType } from '@Api'
 import classes from './MonitorRecords.module.css'
@@ -120,7 +118,7 @@ interface RecordResultsProps {
   pages: number
   onPageChange: (page: number) => void
   empty?: ReactNode
-  children: ReactNode
+  children: ReactNode[] | undefined
 }
 
 export function RecordResults({
@@ -137,6 +135,7 @@ export function RecordResults({
 }: RecordResultsProps) {
   const { t } = useTranslation()
   const results = useRef<HTMLDivElement>(null)
+  const populated = Boolean(children?.length)
   const changePage = (next: number) => {
     results.current?.focus({ preventScroll: true })
     results.current?.scrollIntoView({ block: 'start' })
@@ -144,15 +143,8 @@ export function RecordResults({
   }
   return (
     <div ref={results} tabIndex={-1} role="region" aria-label={label} className={classes.results}>
-      {error ? (
-        <StatusAlert tone="error" action={<RetryButton onRetry={retry} />}>
-          {tryGetErrorMsg(error, t)}
-        </StatusAlert>
-      ) : loading ? (
-        <LoadingState showLabel />
-      ) : empty ? (
-        empty
-      ) : (
+      {error != null && <RequestError name={label} stale={populated} onRetry={retry} />}
+      {populated ? (
         <>
           <Text size="sm" c="var(--app-text-muted)" role="status" aria-atomic="true">
             {status}
@@ -161,12 +153,16 @@ export function RecordResults({
             {children}
           </ul>
         </>
+      ) : error != null ? null : loading ? (
+        <LoadingState showLabel />
+      ) : (
+        empty
       )}
-      {!loading && (error || empty) && page > 1 ? (
+      {!loading && !populated && page > 1 ? (
         <Button variant="default" onClick={() => changePage(1)}>
           {t('common.pagination.first', 'First page')}
         </Button>
-      ) : !loading && !error && pages > 1 ? (
+      ) : populated && pages > 1 ? (
         <ResultPagination
           label={t('common.pagination.label', 'Pagination')}
           value={page}

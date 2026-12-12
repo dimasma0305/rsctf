@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { createRequire } from 'node:module'
 import { serveAccountBuild } from '../../tests/visual/account-access-fixtures.mjs'
+import { aiChatFixture } from '../../tests/visual/ai-chat-links-fixtures.mjs'
 import { fixture, player } from '../../tests/visual/full-layout-fixtures.mjs'
 import { guideSetup } from '../../tests/visual/overview-pages-fixtures.mjs'
 import { repositoryRoot } from '../../tests/visual/route-catalog.mjs'
@@ -13,6 +14,42 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await server?.close()
 })
+
+for (const [routeName, endpoint, actionName] of [
+  ['ai-chats', 'ai-chats', /^History/],
+  ['solvers', 'solver-uploads', /^Download /],
+]) {
+  test(`${routeName} keeps loaded records and actions during a failed refresh`, async ({ page }) => {
+    const records = aiChatFixture()
+    let fail = false
+    await page.clock.install()
+    await page.addInitScript({ content: guideSetup })
+    await page.route('**/api/**', async route => {
+      const req = route.request()
+      const url = new URL(req.url())
+      if (fail && url.pathname.toLowerCase() === '/api/game/901/' + endpoint) {
+        return route.fulfill({ status: 429, json: { title: 'Try again later' } })
+      }
+      const result = records.handle(req.url(), req.method())
+      return route.fulfill({ status: result.status ?? 200, json: result.body ?? null })
+    })
+    await page.goto(server.origin + '/games/901/monitor/' + routeName)
+    const action = page.getByRole('button', { name: actionName }).first()
+    await expect(action).toBeVisible()
+    fail = true
+    // Reconnect after the completed request's deduplication interval.
+    await page.clock.fastForward(3000)
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    const retry = page.getByRole('button', { name: 'Retry', exact: true })
+    await expect(retry).toBeVisible()
+    await expect(action).toBeVisible()
+    await expect(page.getByText(/Showing the last loaded data/)).toBeVisible()
+    fail = false
+    await retry.press('Enter')
+    await expect(retry).toBeHidden()
+    await expect(action).toBeVisible()
+  })
+}
 
 function reviewReport() {
   const now = Date.now()
