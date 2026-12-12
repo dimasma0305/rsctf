@@ -143,7 +143,6 @@
     "score": "Điểm số",
     "score_formatter": "{value}",
     "score_table": {
-      "solved_progress": "Thử thách đã giải",
       "all_teams": "Tất cả các đội",
       "rank_division": "Hạng",
       "rank_total": "Tổng",

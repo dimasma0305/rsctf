@@ -132,7 +132,7 @@ export const GameWorkspaceHeader: FC<{ gameId: number; game?: DetailedGameInfoMo
             {game && (
               <Badge
                 variant="light"
-                color={finished && !game.practiceMode ? 'gray' : undefined}
+                color={started && game.practiceMode ? 'cyan' : finished ? 'gray' : started ? 'green' : 'blue'}
               >
                 {started && game.practiceMode
                   ? t('game.arena.practice', 'Practice')

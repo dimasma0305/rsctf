@@ -143,7 +143,6 @@
     "score": "Puntaje",
     "score_formatter": "{value} pts",
     "score_table": {
-      "solved_progress": "Retos resueltos",
       "all_teams": "Todos los Equipos",
       "rank_division": "Rango",
       "rank_total": "General",

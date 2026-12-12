@@ -143,7 +143,6 @@
     "score": "分數",
     "score_formatter": "{value} 分",
     "score_table": {
-      "solved_progress": "已解題目",
       "all_teams": "所有隊伍",
       "rank_division": "排名",
       "rank_total": "總排名",

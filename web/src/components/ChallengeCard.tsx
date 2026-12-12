@@ -40,8 +40,8 @@ const ChallengeCardContent: FC<ChallengeCardProps & { deadlinePassed: boolean }>
   const { t } = useTranslation()
   const { locale } = useLanguage()
   const category = useChallengeCategoryLabelMap().get(challenge.category)
-  const categoryColor = category?.colors[6]
-  const accent = useMemo(() => categoryColor && buildSemanticAccentColors(categoryColor), [categoryColor])
+  const categoryColor = category?.colors[6] ?? '#228be6'
+  const accent = useMemo(() => buildSemanticAccentColors(categoryColor), [categoryColor])
   const isKoth = challenge.type === ChallengeType.KingOfTheHill
   const isAd = challenge.type === ChallengeType.AttackDefense
   const liveScoring = isKoth || isAd
@@ -60,11 +60,24 @@ const ChallengeCardContent: FC<ChallengeCardProps & { deadlinePassed: boolean }>
       data-guide="challenge-card"
       data-no-move
       __vars={{
-        '--card-category-light': accent?.[0] ?? 'var(--app-accent-text)',
-        '--card-category-dark': accent?.[1] ?? 'var(--app-accent-text)',
+        '--card-category-light': accent[0],
+        '--card-category-dark': accent[1],
+        '--card-category-art': categoryColor,
       }}
     >
-      <Icon path={categoryIcon} className={classes.categoryIcon} aria-hidden="true" />
+      <Icon path={categoryIcon} className={classes.watermark} aria-hidden="true" />
+      <div className={classes.header}>
+        <Icon path={categoryIcon} size={1.2} className={classes.categoryIcon} aria-hidden="true" />
+        <Link
+          to={href}
+          preventScrollReset
+          className={classes.openButton}
+          aria-label={t('challenge.button.open', 'Open challenge: {{title}}', { title: challenge.title })}
+          aria-haspopup="dialog"
+        >
+          {challenge.title}
+        </Link>
+      </div>
       <div className={classes.metadata}>
         <div className={classes.kind}>
           <span className={classes.category}>{category?.name ?? challenge.category}</span>
@@ -77,15 +90,6 @@ const ChallengeCardContent: FC<ChallengeCardProps & { deadlinePassed: boolean }>
           </span>
         )}
       </div>
-      <Link
-        to={href}
-        preventScrollReset
-        className={classes.openButton}
-        aria-label={t('challenge.button.open', 'Open challenge: {{title}}', { title: challenge.title })}
-        aria-haspopup="dialog"
-      >
-        {challenge.title}
-      </Link>
       {disclosurePending && (
         <div className={classes.context}>
           <DisclosureNeededBadge />

@@ -336,7 +336,7 @@ const ChallengeCatalog: FC = () => {
           ) : !catalog ? (
             <SimpleGrid cols={{ base: 1, sm: 2, lg: 3, xl: 4 }} spacing="lg">
               {Array.from({ length: 8 }).map((_, index) => (
-                <Skeleton key={index} h="10rem" radius="md" />
+                <Skeleton key={index} h="11.5rem" radius="lg" />
               ))}
             </SimpleGrid>
           ) : catalog.data.length === 0 ? (

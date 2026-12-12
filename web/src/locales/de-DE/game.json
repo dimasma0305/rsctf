@@ -143,7 +143,6 @@
     "score": "Punktzahl",
     "score_formatter": "{value} Pkt.",
     "score_table": {
-      "solved_progress": "Gelöste Aufgaben",
       "all_teams": "Alle Teams",
       "rank_division": "Rang",
       "rank_total": "Gesamt",

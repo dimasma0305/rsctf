@@ -5,8 +5,8 @@
   border-radius: 0.65rem;
   container-type: inline-size;
   background:
-    radial-gradient(ellipse at 30% 45%, var(--app-accent-surface), transparent 68%),
-    var(--app-raised-surface);
+    radial-gradient(ellipse at 30% 45%, light-dark(#4179b218, #4179b236), transparent 68%),
+    radial-gradient(ellipse at 85% 0, light-dark(#4983ae0b, #27799918), transparent 55%), var(--app-raised-surface);
 }
 .globeExplorer {
   display: grid;
@@ -27,7 +27,7 @@
   touch-action: pinch-zoom;
   user-select: none;
   border-radius: 0.5rem;
-  background: radial-gradient(ellipse at 50% 100%, var(--app-accent-icon-surface), transparent 80%);
+  background: radial-gradient(ellipse at 50% 100%, light-dark(#b8d9f32b, #245b8b20), transparent 80%);
 }
 .globeStage::before {
   content: '';
@@ -140,8 +140,8 @@
   border-color: #bb832c;
 }
 .node[data-solved] .nodeDot {
-  color: var(--app-accent-text);
-  border-color: var(--app-accent-border);
+  color: light-dark(#166744, #75dcaa);
+  border-color: #3eac7d;
 }
 .globeNavigator {
   min-width: 0;
@@ -182,7 +182,7 @@
 .globeChoice[data-selected],
 .globeChoice[data-focused] {
   border-color: #bb832c;
-  box-shadow: inset 3px 0 var(--app-accent-border);
+  box-shadow: inset 3px 0 #d99a33;
 }
 .choiceIndex {
   flex: 0 0 1.4rem;
@@ -295,7 +295,7 @@
   flex-shrink: 0;
 }
 .status[data-solved] {
-  color: var(--app-accent-text);
+  color: light-dark(#176442, #77d9a9);
 }
 .srOnly {
   position: absolute;
@@ -362,8 +362,9 @@
     width: 26%;
   }
   .status {
-    flex-wrap: wrap;
-    gap: 0.2rem;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.15rem;
   }
 }
 @container (max-width: 28rem) {
@@ -372,17 +373,17 @@
     display: none;
   }
   .table th:first-child {
-    width: 52%;
+    width: 50%;
   }
   .table th:last-child {
-    width: 28%;
+    width: 27%;
   }
   .listName .mobileSolves {
     display: inline;
     font-weight: 400;
   }
 }
-@container (max-width: 22rem) {
+@container (max-width: 20rem) {
   .table th,
   .table td {
     padding-block: 0.25rem;

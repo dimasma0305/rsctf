@@ -137,19 +137,6 @@ export const TeamRank: FC<TeamRankProps> = ({ teamState, compact = false, ...pro
             </Stack>
           </Popover.Dropdown>
         </Popover>
-        {hasJeopardy && !hasLive && !!teamInfo?.challengeCount && rank?.solvedCount != null && (
-          <div className={classes.solveProgress}>
-            <Text size="xs" c="dimmed" mb={4}>
-              {t('game.label.score_table.solved_progress', 'Challenges solved')} · {rank.solvedCount}/
-              {teamInfo.challengeCount}
-            </Text>
-            <Progress
-              size="xs"
-              value={solvedProgress}
-              aria-label={t('game.label.score_table.solved_progress', 'Challenges solved')}
-            />
-          </div>
-        )}
         {hasJeopardy && (
           <dl className={classes.teamMetrics}>
             <div>

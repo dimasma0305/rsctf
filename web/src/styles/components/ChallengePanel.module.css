@@ -46,7 +46,7 @@
 }
 .search {
   flex: 1 1 12rem;
-  max-width: 42rem;
+  max-width: 28rem;
 }
 .desktopSort {
   flex: 0 1 10rem;
@@ -152,9 +152,6 @@
     max-width: none;
     min-width: 0;
   }
-  .search input {
-    font-size: var(--mantine-font-size-sm);
-  }
   .desktopView,
   .writeupButton {
     display: none;
@@ -189,6 +186,9 @@
   }
 }
 @container (max-width: 22rem) {
+  .search input {
+    font-size: var(--mantine-font-size-sm);
+  }
   .filterButton :global(.mantine-Button-section) {
     display: none;
   }

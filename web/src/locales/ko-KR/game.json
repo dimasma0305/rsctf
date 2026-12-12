@@ -143,7 +143,6 @@
     "score": "점수",
     "score_formatter": "{value} 점",
     "score_table": {
-      "solved_progress": "해결한 문제",
       "all_teams": "모든 팀",
       "rank_division": "순위",
       "rank_total": "전체",

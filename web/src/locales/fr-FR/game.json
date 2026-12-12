@@ -143,7 +143,6 @@
     "score": "Score",
     "score_formatter": "{value} point",
     "score_table": {
-      "solved_progress": "Défis résolus",
       "all_teams": "Toutes les équipes",
       "rank_division": "Rang",
       "rank_total": "Global",
