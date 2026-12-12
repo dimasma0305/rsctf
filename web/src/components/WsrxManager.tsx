@@ -9,6 +9,7 @@ import { useLocation } from 'react-router'
 import { VpnAvailability } from '@Components/VpnAvailability'
 import { DefaultWsrxOptions, useWsrx } from '@Components/WsrxProvider'
 import { StatusAlert } from '@Components/ui/StatusAlert'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { eventRequiresWireGuard } from '@Utils/EventConnections'
 import { useGame } from '@Hooks/useGame'
 import api from '@Api'
@@ -80,6 +81,7 @@ export const WsrxManager: FC = () => {
         </Stack>
         <Tooltip label={t('common.button.retry')} withArrow>
           <ActionIcon
+            color={ACTION_COLORS.neutral}
             aria-label={t('common.button.retry', 'Retry connection')}
             onClick={doWsrxConnect}
             loading={wsrxState === WsrxState.Pending}
@@ -89,6 +91,7 @@ export const WsrxManager: FC = () => {
         </Tooltip>
         <Tooltip label={t('wsrx.button.config')} withArrow>
           <ActionIcon
+            color={ACTION_COLORS.neutral}
             aria-label={t('wsrx.button.config', 'Connection settings')}
             aria-expanded={showConfig}
             onClick={() => setShowConfig((prev) => !prev)}

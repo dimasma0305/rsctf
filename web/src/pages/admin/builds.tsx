@@ -41,6 +41,7 @@ import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
 import { FC, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { Link } from 'react-router'
 import { useSWRConfig } from 'swr'
 import { AccessibleModal } from '@Components/AccessibleModal'
@@ -410,7 +411,8 @@ const Builds: FC = () => {
                   />
                   {selected.size > 0 && (
                     <Button
-                      color="red"
+                      variant="subtle"
+                      color={ACTION_COLORS.destructive}
                       leftSection={<Icon path={mdiDeleteOutline} size={0.9} />}
                       onClick={onBulkDelete}
                       disabled={busy}
@@ -419,8 +421,8 @@ const Builds: FC = () => {
                     </Button>
                   )}
                   <Button
-                    variant="default"
-                    color="red"
+                    variant="subtle"
+                    color={ACTION_COLORS.destructive}
                     leftSection={<Icon path={mdiTrashCanOutline} size={0.9} />}
                     onClick={onPruneFailed}
                     disabled={busy || failedCount === 0}

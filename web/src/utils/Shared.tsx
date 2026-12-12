@@ -45,6 +45,7 @@ import {
 import { Icon } from '@mdi/react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { SelectOptionContent } from '@Components/ui/SelectOptionContent'
 import {
   ChallengeCategory,
@@ -468,6 +469,8 @@ export const useParticipationStatusMap = () => {
           ParticipationStatus.Pending,
           {
             title: t('game.participation.status.pending'),
+            actionColor: ACTION_COLORS.neutral,
+            actionLabel: t('game.participation.status.pending'),
             color: 'yellow',
             iconPath: mdiHelpCircleOutline,
             transformTo: [ParticipationStatus.Accepted, ParticipationStatus.Rejected],
@@ -477,6 +480,8 @@ export const useParticipationStatusMap = () => {
           ParticipationStatus.Accepted,
           {
             title: t('game.participation.status.accepted'),
+            actionColor: ACTION_COLORS.positive,
+            actionLabel: t('game.cheat_analysis.accept', 'Accept'),
             color: 'green',
             iconPath: mdiCheck,
             transformTo: [ParticipationStatus.Suspended],
@@ -486,6 +491,8 @@ export const useParticipationStatusMap = () => {
           ParticipationStatus.Rejected,
           {
             title: t('game.participation.status.rejected'),
+            actionColor: ACTION_COLORS.destructive,
+            actionLabel: t('admin.button.review.reject'),
             color: 'gray',
             iconPath: mdiClose,
             transformTo: [],
@@ -495,6 +502,8 @@ export const useParticipationStatusMap = () => {
           ParticipationStatus.Suspended,
           {
             title: t('game.participation.status.suspended'),
+            actionColor: ACTION_COLORS.destructive,
+            actionLabel: t('game.cheat_analysis.suspend', 'Suspend'),
             color: 'alert',
             iconPath: mdiCancel,
             transformTo: [ParticipationStatus.Accepted],

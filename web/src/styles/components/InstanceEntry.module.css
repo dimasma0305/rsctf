@@ -1,3 +1,43 @@
 .icon[data-proxied] {
-  color: light-dark(var(--mantine-color-green-5), var(--mantine-color-green-7));
+  color: var(--app-positive-text);
+}
+
+/* Give the address its own line when the tools would obscure the host. */
+.entry {
+  container-type: inline-size;
+}
+
+@container (max-width: 21rem) {
+  .entry input[readonly] {
+    padding-inline-end: var(--mantine-spacing-xs);
+  }
+
+  .section[data-position='left'] {
+    height: var(--app-control-height);
+  }
+
+  .section[data-position='right'] {
+    position: static;
+    width: 100%;
+    justify-content: flex-end;
+    margin-block-start: 0.25rem;
+  }
+
+  .separator {
+    display: none;
+  }
+}
+
+.countdown {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-variant-numeric: tabular-nums;
+  vertical-align: middle;
+}
+
+/* Move the action pair below the timer before its label gets squeezed. */
+.lifetime {
+  flex: 1 1 10rem;
+  min-width: 0;
 }

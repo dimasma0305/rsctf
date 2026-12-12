@@ -14,6 +14,7 @@ import { ChallengeAuditModal } from '@Components/admin/ChallengeAuditModal'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
 import { LoadingState } from '@Components/ui/LoadingState'
 import { TableViewport } from '@Components/ui/TableViewport'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { confirmationProps } from '@Components/ui/confirmationProps'
 import { showErrorMsg } from '@Utils/Shared'
 import { OnceSWRConfig } from '@Hooks/useConfig'
@@ -133,17 +134,23 @@ const PendingChallenges: FC = () => {
       >
         {t('admin.button.review.audit')}
       </Button>
-      <Button size="xs" disabled={busy} onClick={() => onApprove(row.id)}>
+      <Button size="xs" color={ACTION_COLORS.positive} disabled={busy} onClick={() => onApprove(row.id)}>
         {t('admin.button.review.approve')}
       </Button>
       {row.reviewStatus !== 'Rejected' && (
-        <Button size="xs" color="red" variant="subtle" disabled={busy} onClick={() => onReject(row.id, row.title)}>
+        <Button
+          size="xs"
+          color={ACTION_COLORS.destructive}
+          variant="subtle"
+          disabled={busy}
+          onClick={() => onReject(row.id, row.title)}
+        >
           {t('admin.button.review.reject')}
         </Button>
       )}
       <Button
         size="xs"
-        color="red"
+        color={ACTION_COLORS.destructive}
         variant="subtle"
         leftSection={<Icon path={mdiDeleteOutline} size={0.8} aria-hidden="true" />}
         disabled={busy}

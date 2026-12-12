@@ -29,7 +29,8 @@ export const ParticipationStatusControl: FC<ParticipationStatusControlProps> = (
             key={`${participation.id}@${value}`}
             size={size}
             iconPath={s.iconPath}
-            color={s.color}
+            color={s.actionColor}
+            confirmLabel={s.actionLabel}
             message={t('admin.content.games.review.participation.update', {
               status: s.title,
             })}

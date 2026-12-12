@@ -231,7 +231,7 @@ const ParticipationItem: FC<ParticipationItemProps> = (props) => {
               tone="error"
               title={t('common.error.fetch_failed', 'Could not load roster')}
               action={
-                <Button size="xs" variant="subtle" onClick={() => void retryDetail()}>
+                <Button size="xs" variant="default" onClick={() => void retryDetail()}>
                   {t('common.button.retry', 'Retry')}
                 </Button>
               }
@@ -420,7 +420,7 @@ const GameTeamReview: FC = () => {
             tone="error"
             title={t('common.error.fetch_failed', 'Could not load participations')}
             action={
-              <Button size="xs" variant="subtle" onClick={() => void mutateParticipationPage()}>
+              <Button size="xs" variant="default" onClick={() => void mutateParticipationPage()}>
                 {t('common.button.retry', 'Retry')}
               </Button>
             }

@@ -51,6 +51,7 @@ import { showErrorMsg } from '@Utils/Shared'
 import { HunamizeSize, useChallengeCategoryLabelMap, getProxyUrl } from '@Utils/Shared'
 import { SelectOptionContent } from '@Components/ui/SelectOptionContent'
 import { tableScrollProps } from '@Components/ui/TableViewport'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import api, {
   ChallengeCategory,
   ContainerInstanceModel,
@@ -564,6 +565,7 @@ const Instances: FC = () => {
                       <Group wrap="nowrap" gap="xs" justify="right">
                         <Tooltip label={t('admin.button.exec.open')} withArrow position="left">
                           <ActionIcon
+                            color={ACTION_COLORS.neutral}
                             disabled={!inst.containerGuid}
                             aria-label={t('admin.button.exec.open')}
                             onClick={() =>
@@ -579,7 +581,7 @@ const Instances: FC = () => {
                         </Tooltip>
                         <ActionIconWithConfirm
                           iconPath={mdiPackageVariantClosedRemove}
-                          color="alert"
+                          color={ACTION_COLORS.destructive}
                           message={t('admin.content.instances.destroy', {
                             name: inst.containerGuid?.slice(0, 8),
                           })}

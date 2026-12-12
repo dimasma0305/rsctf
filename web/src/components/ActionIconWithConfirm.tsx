@@ -9,6 +9,7 @@ export interface ActionIconWithConfirmProps {
   color?: MantineColor
   size?: MantineSpacing
   message: string
+  confirmLabel?: string
   disabled?: boolean
   onClick: () => Promise<void>
 }
@@ -67,7 +68,7 @@ export const ActionIconWithConfirm: FC<ActionIconWithConfirmProps> = (props) => 
                 })
               }}
             >
-              {t('common.modal.confirm')}
+              {props.confirmLabel ?? t('common.modal.confirm')}
             </Button>
           </Group>
         </Stack>

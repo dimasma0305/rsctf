@@ -42,30 +42,41 @@ import { useLocalStorage, useMediaQuery } from '@mantine/hooks'
 import type { TFunction } from 'i18next'
 import { type FormEvent, type MouseEvent, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { useConfig } from '@Hooks/useConfig'
 import tooltipClasses from '@Styles/Tooltip.module.css'
 import { DIALOG_DEFAULTS, DIALOG_TRANSITION, DRAWER_TRANSITION, POPOVER_TRANSITION } from './Motion'
 import { buildSemanticAccentColors } from './ThemeContrast'
 
+const subtleText = new Map<string, string>([
+  [ACTION_COLORS.positive, 'var(--app-positive-text)'],
+  [ACTION_COLORS.destructive, 'var(--app-danger-text)'],
+  [ACTION_COLORS.warning, 'var(--app-warning-text)'],
+])
+
 // Use the same palette for buttons and icon buttons in both color schemes.
 const actionColors = (variant: string, color?: string) => {
-  // The default dark subtle foreground at shade 7 is almost white, making
-  // destructive and warning actions indistinguishable from ordinary actions.
-  if (variant === 'subtle' && (color === 'red' || color === 'orange')) {
-    const text = color === 'red' ? 'var(--app-danger-text)' : 'var(--app-warning-text)'
-    return { background: 'transparent', text, hover: `var(--mantine-color-${color}-light)`, hoverText: text }
+  if (variant === 'filled' && color === ACTION_COLORS.positive) {
+    return { background: 'var(--app-positive-fill)', text: 'var(--app-action-ink)', hover: 'var(--app-positive-hover)' }
   }
-  if (color) return
+  if ((!color && variant === 'default') || (variant === 'subtle' && color === ACTION_COLORS.neutral)) {
+    return {
+      background: variant === 'default' ? 'var(--app-subtle-surface)' : 'transparent',
+      text: 'var(--app-text-secondary)',
+      hover: 'var(--app-hover-surface)',
+      hoverText: 'var(--app-text-primary)',
+    }
+  }
+  if (color) {
+    const text = subtleText.get(color)
+    if (variant === 'subtle' && text) {
+      return { background: 'transparent', text, hover: `var(--mantine-color-${color}-light)`, hoverText: text }
+    }
+    return
+  }
   switch (variant) {
     case 'filled':
       return { background: 'var(--app-action-fill)', text: 'var(--app-action-ink)', hover: 'var(--app-action-hover)' }
-    case 'default':
-      return {
-        background: 'var(--app-subtle-surface)',
-        text: 'var(--app-text-secondary)',
-        hover: 'var(--app-hover-surface)',
-        hoverText: 'var(--app-text-primary)',
-      }
     case 'subtle':
       return {
         background: 'transparent',
@@ -271,7 +282,7 @@ const CustomTheme: MantineThemeOverride = {
         radius: 'md',
       },
       vars: (_, { variant = 'subtle', color }) => {
-        const palette = actionColors(variant, color)
+        const palette = actionColors(variant, color ?? (variant === 'subtle' ? ACTION_COLORS.neutral : undefined))
         if (!palette) return { root: {} }
         return {
           root: {

@@ -30,15 +30,35 @@ The player and organizer panels are separate tasks. The scores are sample data.
 
 ## Color and typography
 
-Use the configured event accent for primary actions, selection and focus.
-Keep category colors recognizable when the accent changes. Pair state colors
-with text or an icon. Use the danger treatment and an explicit verb for
-destructive actions.
+### Intuitive coloring
+
+Choose a color by what the action does. Use the same meaning across player,
+organizer and administrator screens, even when the event accent is red.
+
+| Meaning | Shared treatment | Examples |
+| --- | --- | --- |
+| Positive | Teal for starting, continuing or approving | **Create instance**, **Extend**, **Approve** |
+| Destructive or negative | Subtle red with an explicit verb. Reserve a solid red button for the final destructive confirmation. | **Destroy**, **Stop**, **Reject** |
+| Warning | Amber or orange with a short explanation of the risk | **Expires soon**, **Unsaved changes** |
+| Failure | Red message with a recovery step. Keep the recovery action neutral. | **Connection failed** beside **Retry** |
+| Neutral | Muted text and surfaces. Show the selected mode with a visible marker. | **Copy**, **Refresh**, **Open**, **Local WSRX** and **WSS URL** |
+| General primary action or navigation | Event accent for ordinary primary actions, selection and focus | **Save changes**, **Next**, active tabs |
+
+If the event accent makes a routine action look destructive beside a danger
+button, give the routine action a neutral border instead.
+
+In **Instance Info**, give **Extend** a filled positive button with a clock-plus
+icon. Give **Destroy** a subtle danger button with a trash icon. Keep both
+labels visible. If the instance is expiring, put the warning on the timer.
+The action that adds time stays positive.
 
 Define colors once in the theme. Components consume semantic tokens for
-surfaces, text, borders, focus and status. Derive readable foregrounds from
-the active scheme and accent. Avoid fixed brand colors in individual controls,
-illustrations and focus rings.
+actions, surfaces, text, borders, focus and status. Let the active light or
+dark scheme determine the shade and contrast. Keep category colors recognizable
+when the accent changes. Avoid hardcoded colors in individual components.
+Pair status colors with text or a recognizable icon.
+
+### Typography and sizing
 
 | Element | Standard |
 | --- | --- |
@@ -211,7 +231,10 @@ Use this checklist when reviewing a change.
 1. **Accessibility.** Meet WCAG 2.1 AA. Check contrast of at least 4.5:1 for
    ordinary text and 3:1 for large text, essential control boundaries and
    focus indicators. Check pointer and keyboard focus separately. Verify
-   light and dark modes with a custom accent as well as the default.
+   light and dark modes with the default accent and a custom accent. Include
+   a red accent when reviewing controls alongside destructive actions.
+   Check that opposite actions remain distinguishable without color, including
+   on hover and keyboard focus.
 2. **Keyboard and screen readers.** Check names, reading order, Tab,
    Shift+Tab, Enter, Space, Escape and arrow keys as applicable. Verify
    focus trapping and return, status announcements and error associations.
