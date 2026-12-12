@@ -1,4 +1,4 @@
-import { Badge, Button, Group, Pagination, Skeleton, Stack, Text, Title } from '@mantine/core'
+import { Button, Group, Pagination, Stack, Text, Title } from '@mantine/core'
 import { mdiNewspaperVariantOutline, mdiPlus } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useEffect, useMemo, useRef, useState } from 'react'
@@ -7,7 +7,7 @@ import { Link } from 'react-router'
 import { useSWRConfig } from 'swr'
 import { Empty } from '@Components/Empty'
 import { PageHeader } from '@Components/PageHeader'
-import { PostCard } from '@Components/PostCard'
+import { PostCard, PostFeedSkeleton } from '@Components/PostCard'
 import { WithNavBar } from '@Components/WithNavbar'
 import { RequireRole } from '@Components/WithRole'
 import { StatusAlert } from '@Components/ui/StatusAlert'
@@ -67,31 +67,31 @@ const Posts: FC = () => {
 
   return (
     <WithNavBar withFooter>
-      <PageHeader
-        title={t('post.title.index')}
-        description={t('post.content.index_description', 'Announcements, guides, and updates from the organizers.')}
-        actions={
-          RequireRole(Role.Admin, role) && (
-            <Button
-              component={Link}
-              to="/posts/new/edit"
-              leftSection={<Icon path={mdiPlus} size={0.8} aria-hidden="true" />}
-            >
-              {t('post.button.new')}
-            </Button>
-          )
-        }
-      />
       <div className={classes.workspace} data-posts-workspace>
+        <PageHeader
+          title={t('post.title.index')}
+          inlineActions
+          actions={
+            RequireRole(Role.Admin, role) && (
+              <Button
+                component={Link}
+                to="/posts/new/edit"
+                leftSection={<Icon path={mdiPlus} size={0.8} aria-hidden="true" />}
+              >
+                {t('post.button.new')}
+              </Button>
+            )
+          }
+        />
         <section className={classes.feed} aria-labelledby="post-feed-title" aria-busy={!postPage && !error}>
           <Group justify="space-between" gap="sm" className={classes.feedHeader}>
             <Title order={2} ref={feedHeading} tabIndex={-1} id="post-feed-title" className={classes.feedTitle}>
               {t('post.content.latest', 'Latest updates')}
             </Title>
             {postPage && (
-              <Badge variant="light" color="gray" className={classes.count}>
+              <Text size="sm" c="dimmed">
                 {t('post.content.total', '{{count}} posts', { count: postPage.total })}
-              </Badge>
+              </Text>
             )}
           </Group>
           {error && (
@@ -108,16 +108,7 @@ const Posts: FC = () => {
             </StatusAlert>
           )}
           {!postPage && !error ? (
-            <Stack role="status" aria-label={t('post.content.loading', 'Loading posts')} data-posts-loading>
-              {[0, 1, 2].map((item) => (
-                <div key={item} className={classes.skeleton} aria-hidden="true">
-                  <Skeleton height={16} width="34%" animate={false} />
-                  <Skeleton height={24} width="80%" mt="md" animate={false} />
-                  <Skeleton height={12} mt="lg" animate={false} />
-                  <Skeleton height={12} width="65%" mt="xs" animate={false} />
-                </div>
-              ))}
-            </Stack>
+            <PostFeedSkeleton />
           ) : posts?.length === 0 ? (
             <Empty
               bordered

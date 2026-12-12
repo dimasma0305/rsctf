@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 const posts = readFileSync('src/pages/posts/Index.tsx', 'utf8')
+const home = readFileSync('src/pages/Index.tsx', 'utf8')
 const about = readFileSync('src/pages/About.tsx', 'utf8')
 const card = readFileSync('src/components/PostCard.tsx', 'utf8')
 const aboutStyles = readFileSync('src/styles/pages/About.module.css', 'utf8')
@@ -18,8 +19,9 @@ test('posts have distinct loading, retry and empty states without blocking the n
   assert.match(posts, /!postPage && !error/)
   assert.match(posts, /<StatusAlert\s+tone="error"/)
   assert.match(posts, /onClick=\{\(\) => void mutate\(\)\}/)
-  assert.match(posts, /data-posts-loading/)
-  assert.match(posts, /animate=\{false\}/)
+  for (const feed of [posts, home]) assert.match(feed, /<PostFeedSkeleton \/>/)
+  assert.match(card, /role="status".*data-posts-loading/)
+  assert.match(card, /animate=\{false\}/)
   assert.match(posts, /posts\?\.length === 0/)
   assert.doesNotMatch(posts, /<WithNavBar isLoading|mih="calc\(100vh/)
 })
@@ -64,6 +66,7 @@ test('new community copy has English and Indonesian translations', () => {
     for (const key of ['intro', 'eyebrow', 'guide_description', 'legal_title', 'legal_description', 'revision']) {
       assert.ok(common.content.about[key], locale + ': ' + key)
     }
+    for (const key of ['pin', 'unpin']) assert.ok(post.button[key], locale + ': ' + key)
     for (const key of ['latest', 'load_error', 'loading', 'retry_hint', 'empty_title', 'read_post']) {
       assert.ok(post.content[key], locale + ': ' + key)
     }

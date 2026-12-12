@@ -1,4 +1,4 @@
-import { ActionIcon, Anchor, Avatar, Badge, Card, Group, Stack, Text, Title } from '@mantine/core'
+import { ActionIcon, Anchor, Avatar, Card, Group, Skeleton, Stack, Text, Title, Tooltip } from '@mantine/core'
 import { mdiArrowRight, mdiPencilOutline, mdiPinOffOutline, mdiPinOutline } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
@@ -19,6 +19,30 @@ export interface PostCardProps {
   onTogglePinned?: (post: PostInfoModel, setDisabled: (value: boolean) => void) => void
 }
 
+export const PostFeedSkeleton: FC = () => {
+  const { t } = useTranslation()
+  return (
+    <Stack gap={0} role="status" aria-label={t('post.content.loading', 'Loading posts')} data-posts-loading>
+      {[0, 1, 2].map((index) => (
+        <div key={index} className={classes.card} data-layout="feed" aria-hidden="true">
+          <div className={classes.content}>
+            <div className={classes.byline}>
+              <Skeleton circle height={32} animate={false} />
+              <Skeleton height={12} width="34%" animate={false} />
+            </div>
+            <Skeleton height={20} width="68%" my="sm" animate={false} />
+            <Skeleton height={14} width="85%" animate={false} />
+            <Group justify="space-between" className={classes.footer} mih="var(--app-touch-target)">
+              <Skeleton height={12} width="28%" animate={false} />
+              <Skeleton height={12} width="20%" animate={false} />
+            </Group>
+          </div>
+        </div>
+      ))}
+    </Stack>
+  )
+}
+
 export const PostCard: FC<PostCardProps> = ({ post, onTogglePinned, headingOrder = 2, layout = 'card' }) => {
   const { role } = useUserRole()
   const { t } = useTranslation()
@@ -27,6 +51,9 @@ export const PostCard: FC<PostCardProps> = ({ post, onTogglePinned, headingOrder
   const { locale } = useLanguage()
   const author = post.authorName ?? t('common.content.anonymous', 'Anonymous')
   const published = dayjs(post.time).locale(locale)
+
+  const pinLabel = post.isPinned ? t('post.button.unpin', 'Unpin post') : t('post.button.pin', 'Pin post')
+  const editLabel = t('post.button.edit', 'Edit post')
 
   return (
     <Card
@@ -37,66 +64,39 @@ export const PostCard: FC<PostCardProps> = ({ post, onTogglePinned, headingOrder
       data-layout={layout}
       data-pinned={post.isPinned || undefined}
     >
-      <span className={classes.accent} aria-hidden="true" />
-      <Stack gap="md" p={{ base: 'md', sm: 'lg' }} className={classes.content}>
-        <Group justify="space-between" align="flex-start" wrap="nowrap" gap="md">
-          <Group gap="sm" wrap="nowrap" align="flex-start" className={classes.headingGroup}>
-            <Stack gap={6} className={classes.headingCopy}>
-              <Group gap="sm" mb={4}>
-                {post.isPinned && (
-                  <Badge
-                    variant="light"
-                    size="sm"
-                    className={classes.pinnedBadge}
-                    leftSection={<Icon path={mdiPinOutline} size={0.6} aria-hidden="true" />}
-                  >
-                    {t('post.content.pinned_label', 'Pinned')}
-                  </Badge>
-                )}
-                <Text
-                  component="time"
-                  dateTime={published.isValid() ? published.toISOString() : undefined}
-                  title={published.isValid() ? published.format('LLL') : undefined}
-                  className={classes.date}
-                >
-                  {published.isValid()
-                    ? published.format('LL')
-                    : t('post.content.date_unavailable', 'Publication date unavailable')}
-                </Text>
-              </Group>
-              <Title order={headingOrder} className={classes.title}>
-                <Link to={`/posts/${post.id}`} className={classes.titleLink}>
-                  {post.title}
-                </Link>
-              </Title>
-            </Stack>
-          </Group>
-
-          {RequireRole(Role.Admin, role) && (
-            <Group gap={4} wrap="nowrap" className={classes.adminActions}>
-              {onTogglePinned && (
-                <ActionIcon
-                  disabled={disabled}
-                  aria-label={post.isPinned ? t('post.button.unpin', 'Unpin post') : t('post.button.pin', 'Pin post')}
-                  onClick={() => onTogglePinned(post, setDisabled)}
-                >
-                  {post.isPinned ? (
-                    <Icon path={mdiPinOffOutline} size={0.9} />
-                  ) : (
-                    <Icon path={mdiPinOutline} size={0.9} />
-                  )}
-                </ActionIcon>
-              )}
-              <ActionIcon
-                component={Link}
-                to={`/posts/${post.id}/edit`}
-                aria-label={t('post.button.edit', 'Edit post')}
-              >
-                <Icon path={mdiPencilOutline} size={0.9} />
-              </ActionIcon>
-            </Group>
+      <div className={classes.content}>
+        <header className={classes.byline}>
+          <Avatar imageProps={{ loading: 'lazy' }} alt="" src={post.authorAvatar} size={32} aria-hidden="true">
+            {author.slice(0, 1)}
+          </Avatar>
+          <div className={classes.author}>
+            <Text component="span" size="sm" fw={600} className={classes.authorName}>
+              {author}
+            </Text>
+            <Text
+              component="time"
+              dateTime={published.isValid() ? published.toISOString() : undefined}
+              title={published.isValid() ? published.format('LLL') : undefined}
+              className={classes.date}
+            >
+              {published.isValid()
+                ? published.format('LL')
+                : t('post.content.date_unavailable', 'Publication date unavailable')}
+            </Text>
+          </div>
+          {post.isPinned && (
+            <span className={classes.pinned}>
+              <Icon path={mdiPinOutline} size={0.68} aria-hidden="true" />
+              {t('post.content.pinned_label', 'Pinned')}
+            </span>
           )}
-        </Group>
+        </header>
+
+        <Title order={headingOrder} className={classes.title}>
+          <Link to={`/posts/${post.id}`} className={classes.titleLink}>
+            {post.title}
+          </Link>
+        </Title>
 
         {post.summary.trim() && (
           <div className={classes.summary}>
@@ -104,38 +104,57 @@ export const PostCard: FC<PostCardProps> = ({ post, onTogglePinned, headingOrder
           </div>
         )}
 
-        {!!post.tags?.length && (
-          <Group gap={6} className={classes.tags}>
-            {post.tags.map((tag, idx) => (
-              <Badge key={`${tag}-${idx}`} variant="light" color="gray" size="sm" className={classes.tag}>
-                {`#${tag}`}
-              </Badge>
-            ))}
+        <footer className={classes.footer}>
+          {!!post.tags?.length && (
+            <Group gap="xs" className={classes.tags}>
+              {post.tags.map((tag, idx) => (
+                <span key={`${tag}-${idx}`}>#{tag}</span>
+              ))}
+            </Group>
+          )}
+          <Group gap="xs" className={classes.actions}>
+            <Anchor
+              component={Link}
+              to={`/posts/${post.id}`}
+              fw={600}
+              size="sm"
+              className={classes.details}
+              aria-label={`${t('post.content.read_post', 'Read post')} — ${post.title}`}
+            >
+              {t('post.content.read_post', 'Read post')}
+              <Icon path={mdiArrowRight} size={0.75} aria-hidden="true" />
+            </Anchor>
+            {RequireRole(Role.Admin, role) && (
+              <Group gap={4} wrap="nowrap" className={classes.adminActions}>
+                {onTogglePinned && (
+                  <Tooltip label={pinLabel}>
+                    <ActionIcon
+                      variant="subtle"
+                      type="button"
+                      loading={disabled}
+                      disabled={disabled}
+                      aria-label={`${pinLabel} — ${post.title}`}
+                      onClick={() => onTogglePinned(post, setDisabled)}
+                    >
+                      <Icon path={post.isPinned ? mdiPinOffOutline : mdiPinOutline} size={0.85} aria-hidden="true" />
+                    </ActionIcon>
+                  </Tooltip>
+                )}
+                <Tooltip label={editLabel}>
+                  <ActionIcon
+                    component={Link}
+                    variant="subtle"
+                    to={`/posts/${post.id}/edit`}
+                    aria-label={`${editLabel} — ${post.title}`}
+                  >
+                    <Icon path={mdiPencilOutline} size={0.85} aria-hidden="true" />
+                  </ActionIcon>
+                </Tooltip>
+              </Group>
+            )}
           </Group>
-        )}
-
-        <Group justify="space-between" align="center" wrap="wrap" gap="sm" className={classes.footer}>
-          <Group gap="xs" wrap="nowrap" miw={0} className={classes.author}>
-            <Avatar imageProps={{ loading: 'lazy' }} alt="" src={post.authorAvatar} size={28} aria-hidden="true">
-              {post.authorName?.slice(0, 1) ?? 'A'}
-            </Avatar>
-            <Text size="sm" fw={600} className={classes.authorName}>
-              {author}
-            </Text>
-          </Group>
-          <Anchor
-            component={Link}
-            to={`/posts/${post.id}`}
-            fw={700}
-            size="sm"
-            className={classes.details}
-            aria-label={`${t('post.content.read_post', 'Read post')} — ${post.title}`}
-          >
-            {t('post.content.read_post', 'Read post')}
-            <Icon path={mdiArrowRight} size={0.72} aria-hidden="true" />
-          </Anchor>
-        </Group>
-      </Stack>
+        </footer>
+      </div>
     </Card>
   )
 }

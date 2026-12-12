@@ -8,7 +8,7 @@ import { useSWRConfig } from 'swr'
 import { Empty } from '@Components/Empty'
 import { GameStatus } from '@Components/GameCard'
 import { PageHeader } from '@Components/PageHeader'
-import { PostCard } from '@Components/PostCard'
+import { PostCard, PostFeedSkeleton } from '@Components/PostCard'
 import { RecentGame } from '@Components/RecentGame'
 import { WithNavBar } from '@Components/WithNavbar'
 import { WorkspaceLinks } from '@Components/WorkspaceLinks'
@@ -181,14 +181,7 @@ const Home: FC = () => {
             )}
             <Stack gap={0}>
               {!Array.isArray(posts) ? (
-                !postsError &&
-                Array.from({ length: 3 }).map((_, i) => (
-                  <Stack key={i} gap={12} py="lg">
-                    <Skeleton height={12} width="30%" radius="sm" />
-                    <Skeleton height={20} width="70%" radius="sm" />
-                    <Skeleton height={12} radius="sm" />
-                  </Stack>
-                ))
+                !postsError && <PostFeedSkeleton />
               ) : posts.length === 0 ? (
                 <Empty title={t('post.content.empty_title', 'No announcements yet')} />
               ) : (
