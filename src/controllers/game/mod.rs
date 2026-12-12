@@ -7,6 +7,7 @@
 //! capture, and writeups.
 
 pub mod ad;
+mod challenge_report;
 mod cheat_capabilities;
 mod cheat_identity;
 pub(crate) mod credential_operations;

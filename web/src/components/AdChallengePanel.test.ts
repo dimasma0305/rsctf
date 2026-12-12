@@ -133,7 +133,8 @@ test('A&D failures stay retryable and a missing BYOC row never requests managed 
     fallbackState?: AdStateModel,
     selfHosted = false,
     gameId = 41,
-    challengeId = 7
+    challengeId = 7,
+    adVpnEnabled = true
   ) => {
     const container = browser.document.createElement('div')
     browser.document.body.append(container)
@@ -152,7 +153,10 @@ test('A&D failures stay retryable and a missing BYOC row never requests managed 
                 value: {
                   provider: () => new Map(),
                   dedupingInterval: 0,
-                  fallback: fallbackState ? { [`/api/Game/${gameId}/Ad/State`]: fallbackState } : {},
+                  fallback: {
+                    '/api/config': { adVpnEnabled },
+                    ...(fallbackState ? { [`/api/Game/${gameId}/Ad/State`]: fallbackState } : {}),
+                  },
                 },
               },
               createElement(AdChallengePanel, {
@@ -309,6 +313,10 @@ test('A&D failures stay retryable and a missing BYOC row never requests managed 
     assert.equal(calls.length, 1)
     assert.deepEqual(calls[0].slice(0, 2), [41, 91])
     assert.match(String(calls[0][2]), /^[0-9a-f-]{36}$/i)
+    await act(async () => mounted.root.unmount())
+    mounted = await mount(false, { ...state, services: [] }, true, 13, 50, false)
+    assert.match(mounted.container.textContent ?? '', /WireGuard and BYOC setup are unavailable/)
+    assert.doesNotMatch(mounted.container.textContent ?? '', /Download setup script|Bring your own service|run sh setup/i)
   } finally {
     api.game.gameAdRollbackService = originalRollback
     await act(async () => mounted.root.unmount())

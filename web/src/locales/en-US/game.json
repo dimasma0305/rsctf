@@ -1,4 +1,5 @@
 {
+  "vpn_unavailable": "WireGuard and BYOC setup are unavailable. Ask the organizer to enable the A&D VPN.",
   "ad": {
     "patch": {
       "preserve_executable_permissions": "Keep executable permissions unchanged for starter files. New files must be non-executable.",

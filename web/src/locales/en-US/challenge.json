@@ -1,4 +1,14 @@
 {
+  "report": {
+    "title": "Report challenge",
+    "problem": "What went wrong?",
+    "expected": "What did you expect?",
+    "privacy": "Administrators will see your description. Leave out flags, credentials, solutions and private code.",
+    "contact": "Administrators may contact me about this report",
+    "send": "Send report",
+    "success": "Report sent to administrators. Keep this reference for follow-up.",
+    "failure": "Could not send the report. Try again shortly."
+  },
   "bonus": {
     "first_blood": "first blood",
     "second_blood": "second blood",

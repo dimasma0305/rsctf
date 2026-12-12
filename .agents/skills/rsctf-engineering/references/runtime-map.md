@@ -5,13 +5,19 @@ Read [architecture-data.md](architecture-data.md) for ownership/security rules a
 
 ## Roles and startup
 
+[Competition readiness](../../../../src/services/ad/runtime_readiness.rs) checks
+the selected runtime for Docker egress conflicts. The
+[scheduler](../../../../src/services/cron/scheduler.rs) skips blocked warmup launches.
+Provisioning rechecks each challenge before replacement. Configuration issues
+have a separate 15-minute inbox cooldown per game, challenge and reason.
+
 Container launch outages: [Docker lifecycle](../../../../src/services/container/docker.rs)
 classifies retryable failures; [bridge readiness](../../../../src/services/container/bridge_readiness.rs)
 records the shared observed warning exposed by `/api/admin/runtime/docker-bridge`.
 The [real Docker regressions](../../../../src/services/container/real_docker_tests.rs)
 exercise retained CREATED-container adoption after a simulated network failure.
 The [player image admission path](../../../../src/services/player_containers/image_repair.rs)
-classifies a confirmed missing local image without a repair archive as terminal
+classifies an unavailable immutable build or a missing local image without a repair archive as terminal
 for automatic retries. The Error Inbox links organizers to the affected challenge.
 
 Repository [checker preparation](../../../../src/services/git_sync/checker.rs) installs

@@ -56,14 +56,16 @@ import {
 import { useTranslation } from 'react-i18next'
 import { AdChallengePanel } from '@Components/AdChallengePanel'
 import type { AdStateOwner } from '@Components/AdChallengePanel'
-import type { PatchUnlockResult } from '@Components/competition/AdPatchPreviewPanel'
 import { ChallengeDeadlineNotice } from '@Components/ChallengeDeadlineNotice'
 import { FlagInput } from '@Components/FlagInput'
 import { FlagVerdictDialog } from '@Components/FlagVerdictOverlay'
 import { InstanceEntry } from '@Components/InstanceEntry'
 import { KothChallengePanel } from '@Components/KothChallengePanel'
 import { ContentPlaceholder, InlineMarkdown, Markdown } from '@Components/MarkdownRenderer'
+import { ReportProblem } from '@Components/ReportProblem'
 import { ScrollingText } from '@Components/ScrollingText'
+import { VpnAvailability } from '@Components/VpnAvailability'
+import type { PatchUnlockResult } from '@Components/competition/AdPatchPreviewPanel'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { abbreviatedSha256, attachmentDownloadInfo, attachmentDownloadMode } from '@Utils/AttachmentDownload'
 import { attachmentGrantErrorMessage, downloadGrantedAttachment } from '@Utils/AttachmentGrant'
@@ -235,6 +237,8 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
   const patchSequence = useRef(0)
   const patchVerdict = patchResult?.challengeId === challenge?.id && modalProps.opened ? patchResult : null
   const flagVerdict = patchVerdict ?? submissionVerdict
+  const [reportOpen, setReportOpen] = useState(false)
+  const childDialogOpen = !!flagVerdict || reportOpen
   const [focusAfterVerdict, setFocusAfterVerdict] = useState<FlagVerdictKind | PatchUnlockResult | null>(null)
   // This component is also mounted already-open from a challenge card. Give
   // Mantine's portal a closed first frame so its entrance can run in that case.
@@ -412,24 +416,26 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
           <Stack gap="sm">
             <Text size="sm">{loadError}</Text>
             {eventVpnDisconnected && (
-              <Text size="sm">
-                {t(
-                  'challenge.vpn.required.instructions',
-                  'Download and import your personal WireGuard profile, connect it, then retry. Challenge targets stay hidden until the VPN connection is verified.'
+              <VpnAvailability>
+                <Text size="sm">
+                  {t(
+                    'challenge.vpn.required.instructions',
+                    'Download and import your personal WireGuard profile, connect it, then retry. Challenge targets stay hidden until the VPN connection is verified.'
+                  )}
+                </Text>
+                {onDownloadEventVpn && (
+                  <Button
+                    onClick={() => void onDownloadEventVpn()}
+                    loading={eventVpnDownloading}
+                    leftSection={<Icon path={mdiVpn} size={0.8} aria-hidden="true" />}
+                    data-guide="event-vpn-download"
+                  >
+                    {t('game.button.event_vpn', 'Download event VPN')}
+                  </Button>
                 )}
-              </Text>
+              </VpnAvailability>
             )}
             <Group gap="sm" wrap="wrap">
-              {eventVpnDisconnected && onDownloadEventVpn && (
-                <Button
-                  onClick={() => void onDownloadEventVpn()}
-                  loading={eventVpnDownloading}
-                  leftSection={<Icon path={mdiVpn} size={0.8} aria-hidden="true" />}
-                  data-guide="event-vpn-download"
-                >
-                  {t('game.button.event_vpn', 'Download event VPN')}
-                </Button>
-              )}
               {onRetryLoad && (
                 <Button variant="default" onClick={onRetryLoad}>
                   {eventVpnDisconnected
@@ -476,6 +482,14 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
             </Stack>
           )}
 
+          {gameId && challenge.id && !testInstance && !readOnlyArchive && modalProps.opened && (
+            <Group p="xs" justify="flex-end">
+              <ReportProblem
+                key={`${gameId}:${challenge.id}`}
+                challenge={{ gameId, challengeId: challenge.id, title: challenge.title ?? '', onOpenChange: setReportOpen }}
+              />
+            </Group>
+          )}
           {solvers && solvers.length > 0 && (
             <Stack gap={4} pt="md">
               <Divider
@@ -1007,9 +1021,9 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
         title={title}
         closeButtonProps={{ 'aria-label': t('common.button.close', 'Close'), ref: closeButtonRef }}
         trapFocus={!flagVerdict}
-        closeOnEscape={flagVerdict ? false : modalProps.closeOnEscape}
-        closeOnClickOutside={flagVerdict ? false : modalProps.closeOnClickOutside}
-        inert={!!flagVerdict}
+        closeOnEscape={childDialogOpen ? false : modalProps.closeOnEscape}
+        closeOnClickOutside={childDialogOpen ? false : modalProps.closeOnClickOutside}
+        inert={childDialogOpen}
       >
         {content}
         {footer}
@@ -1022,7 +1036,7 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
         aria-labelledby="competition-challenge-title"
         data-challenge-detail
         data-motion="surface"
-        inert={!!flagVerdict}
+        inert={childDialogOpen}
       >
         <header className={classes.inlineHeader}>
           <div className={classes.orbitArt} aria-hidden="true">
@@ -1089,14 +1103,14 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
         {...modalProps}
         opened={modalProps.opened && presentationMounted}
         onClose={handleClose}
-        closeOnEscape={flagVerdict ? false : modalProps.closeOnEscape}
-        closeOnClickOutside={flagVerdict ? false : modalProps.closeOnClickOutside}
+        closeOnEscape={childDialogOpen ? false : modalProps.closeOnEscape}
+        closeOnClickOutside={childDialogOpen ? false : modalProps.closeOnClickOutside}
         trapFocus={flagVerdict ? false : modalProps.trapFocus}
         centered
         classNames={classes}
       >
         {withOverlay && <Modal.Overlay {...overlayProps} />}
-        <Modal.Content inert={!!flagVerdict}>
+        <Modal.Content inert={childDialogOpen}>
           <div className={classes.header}>
             <Modal.Title>{title}</Modal.Title>
             {withCloseButton && (

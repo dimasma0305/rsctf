@@ -15,13 +15,18 @@ use sea_orm_migration::MigratorTrait;
 use std::sync::Arc;
 use tower::ServiceExt;
 use uuid::Uuid;
+mod challenge;
 
 async fn fixture() -> (TestDatabase, SharedState, Router, String, String) {
     let db = TestDatabase::new("error_http").await;
     let database = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(db.pool.clone());
+    // Separate test schemas share the database-wide pg_trgm installation.
+    static MIGRATIONS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let guard = MIGRATIONS.lock().await;
     crate::migrations::Migrator::up(&database, None)
         .await
         .unwrap();
+    drop(guard);
     let mut config = AppConfig::default();
     config.jwt_secret = "0123456789abcdef0123456789abcdef".into();
     let state = AppState::new(
@@ -45,6 +50,7 @@ async fn fixture() -> (TestDatabase, SharedState, Router, String, String) {
     let app = Router::new()
         .merge(crate::controllers::admin::router())
         .merge(crate::controllers::error_reports::router())
+        .merge(crate::controllers::game::router())
         .route(
             "/fixture/{id}",
             get(|| async {

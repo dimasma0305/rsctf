@@ -98,6 +98,12 @@ server-side flag.
 
 Platform-hosted A&D also needs an isolated service network, scheduler, checker sandbox, accepted test teams, and optionally WireGuard. Self-hosted A&D builds the challenge service locally but sends it to each authorized team to run behind the BYOC relay; platform resource and egress settings do not constrain that team-owned container. The separately configured relay-agent image is still a platform dependency and must be mirrored when the deployment cannot pull from Docker Hub. The marker KotH sample requires backend exec access to read `/koth/king`. The separate proof arena uses [managed target reporting](./koth-api-observer), supports concurrent team scoring, and does not use marker-holder scoring. Both local checkers verify service health without changing scoring state. Preparing the sample Pwn and Web A&D checkers also requires outbound access from the scanning rsctf process to PyPI and its package file hosts; checker runtime egress remains restricted to the supplied challenge target.
 
+Check **Readiness** after enabling the intended challenges in a hidden rehearsal.
+Docker requires `ad.allowEgress: false` for managed A&D and KotH. Test the
+Leaderboard hill's private callback separately. WireGuard downloads and BYOC
+setup require the deployment's A&D VPN. An enabled setting alone does not
+verify connectivity.
+
 ::: warning Dynamic Attachment is intentionally not runnable
 The current importer creates one challenge-level attachment and unassigned flag rows, but does not assign a per-team flag/attachment to the participation instance. It still imports successfully because it demonstrates the schema. Leave it disabled until that application gap is implemented and tested.
 :::

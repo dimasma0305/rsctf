@@ -6,12 +6,13 @@ import { WsrxState } from '@xdsec/wsrx'
 import { FC, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation } from 'react-router'
+import { VpnAvailability } from '@Components/VpnAvailability'
 import { DefaultWsrxOptions, useWsrx } from '@Components/WsrxProvider'
 import { StatusAlert } from '@Components/ui/StatusAlert'
-import { useGame } from '@Hooks/useGame'
 import { eventRequiresWireGuard } from '@Utils/EventConnections'
-import misc from '@Styles/Misc.module.css'
+import { useGame } from '@Hooks/useGame'
 import api from '@Api'
+import misc from '@Styles/Misc.module.css'
 
 /**
  * WsrxManager component
@@ -39,18 +40,20 @@ export const WsrxManager: FC = () => {
     <Stack gap="xs">
       {eventRequiresWireGuard(game) && (
         <StatusAlert tone="info">
-          <Text size="sm">
-            {t(
-              'wsrx.event_vpn',
-              'This event requires WireGuard. For A&D, open A&D Toolkit → VPN config. WSRX does not replace the event VPN.'
-            )}
-          </Text>
-          <Anchor
-            href={game?.vpnAccessRequired ? `/api/game/${gameId}/vpn/config` : api.game.gameAdVpnConfigUrl(gameId)}
-            download
-          >
-            {t('game.button.ad.download_vpn', 'Download .conf')}
-          </Anchor>
+          <VpnAvailability>
+            <Text size="sm">
+              {t(
+                'wsrx.event_vpn',
+                'This event requires WireGuard. For A&D, open A&D Toolkit → VPN config. WSRX does not replace the event VPN.'
+              )}
+            </Text>
+            <Anchor
+              href={game?.vpnAccessRequired ? `/api/game/${gameId}/vpn/config` : api.game.gameAdVpnConfigUrl(gameId)}
+              download
+            >
+              {t('game.button.ad.download_vpn', 'Download .conf')}
+            </Anchor>
+          </VpnAvailability>
         </StatusAlert>
       )}
       <Group wrap="nowrap" justify="space-between" gap={2}>

@@ -1,4 +1,5 @@
 import axios, { type AxiosInstance, type AxiosError } from 'axios'
+import { createUuid } from './Uuid'
 
 export type BrowserCode = 'ReactFailure' | 'ScriptFailure' | 'UnhandledRejection' | 'NetworkFailure' | 'GatewayFailure'
 export type BrowserRoute = 'Account' | 'Game' | 'Admin' | 'Challenge' | 'Team' | 'Other'
@@ -28,8 +29,7 @@ const MAX_ATTEMPTS = 3
 
 export const errorSession = (): string | undefined => {
   try {
-    if (!session && typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
-      session = crypto.randomUUID()
+    if (!session && typeof crypto !== 'undefined') session = createUuid()
   } catch {
     // Diagnostic setup must never interrupt an application request.
   }
@@ -62,6 +62,18 @@ export const subscribeErrors = (fn: () => void): (() => void) => {
 export const currentError = (): ErrorNotice | undefined => last
 export const validErrorReference = (value: unknown): value is string =>
   typeof value === 'string' && REFERENCE.test(value)
+export function parseReportReceipt(data: unknown): string {
+  if (
+    typeof data !== 'object' ||
+    data === null ||
+    !('accepted' in data) ||
+    data.accepted !== true ||
+    !('reference' in data) ||
+    !validErrorReference(data.reference)
+  )
+    throw new Error('Diagnostic receipt unavailable')
+  return data.reference
+}
 export const errorReference = (error: unknown): string | undefined =>
   typeof error === 'object' && error !== null ? references.get(error) : undefined
 
@@ -159,20 +171,11 @@ function startReport(code: BrowserCode, error: unknown, key: object): Promise<st
         frames: safeStackFrames(error),
       }
       const result = await client.post<unknown>('/api/errors/report', payload, { timeout: 3000 })
-      const data = result.data
-      if (
-        generation !== session ||
-        typeof data !== 'object' ||
-        data === null ||
-        !('accepted' in data) ||
-        data.accepted !== true ||
-        !('reference' in data) ||
-        !validErrorReference(data.reference)
-      )
-        throw new Error('Diagnostic receipt unavailable')
-      if (code === 'ReactFailure') references.set(key, data.reference)
-      else publish(data.reference, error)
-      return data.reference
+      if (generation !== session) return undefined
+      const reference = parseReportReceipt(result.data)
+      if (code === 'ReactFailure') references.set(key, reference)
+      else publish(reference, error)
+      return reference
     } catch {
       if (generation === session) publishFailure(code, error, key, attempt)
       return undefined

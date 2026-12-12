@@ -1,12 +1,13 @@
-import type { ChallengeInfoModel, GameInfoModel } from '@Api'
+import { ChallengeType, type ChallengeInfoModel, type GameInfoModel } from '@Api'
 import { httpErrorStatus } from './HttpError'
 
 export type ReadinessState = 'checked' | 'attention' | 'unverified' | 'info'
 export type ReadinessCheck = {
-  key: 'schedule' | 'freeze' | 'writeup' | 'challenges' | 'builds'
+  key: 'schedule' | 'freeze' | 'writeup' | 'challenges' | 'builds' | 'vpn' | 'egress' | 'profile'
   state: ReadinessState
   reason: string
   count?: number
+  affected?: string
   section: 'info' | 'challenges'
 }
 
@@ -14,12 +15,43 @@ const validTime = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 8.64e15
 
 /** Saved-configuration advice only. Never infer runtime health or authorize a launch. */
-export function eventReadiness(game: GameInfoModel, challenges: ChallengeInfoModel[]): ReadinessCheck[] {
+export function eventReadiness(
+  game: GameInfoModel,
+  challenges: ChallengeInfoModel[],
+  adVpnEnabled?: boolean
+): ReadinessCheck[] {
   const scheduleValid = validTime(game.start) && validTime(game.end) && game.start < game.end
   const freezeValid = scheduleValid && validTime(game.freeze) && game.freeze > game.start && game.freeze < game.end
   const writeupValid = scheduleValid && validTime(game.writeupDeadline) && game.writeupDeadline >= game.end
   const enabled = challenges.filter((challenge) => challenge.isEnabled)
   const active = enabled.filter((challenge) => challenge.reviewStatus === 'Active')
+  const runtime: ReadinessCheck[] = []
+  if (
+    adVpnEnabled === false &&
+    (game.vpnAccessRequired ||
+      active.some(({ type }) => type === ChallengeType.AttackDefense || type === ChallengeType.KingOfTheHill))
+  ) {
+    runtime.push({ key: 'vpn', section: 'info', state: 'attention', reason: 'vpn_disabled' })
+  }
+  for (const [block, key] of [
+    ['DockerEgressUnsupported', 'egress'],
+    ['RuntimeProfileUnavailable', 'profile'],
+  ] as const) {
+    const affected = active.filter((challenge) => challenge.runtimeBlock === block)
+    if (affected.length) {
+      runtime.push({
+        key,
+        section: 'challenges',
+        state: 'attention',
+        reason: block,
+        count: affected.length,
+        affected: affected
+          .slice(0, 5)
+          .map((c) => `#${c.id} ${c.title}`)
+          .join(', '),
+      })
+    }
+  }
   const unreviewed = enabled.length - active.length
   const failed = active.filter((challenge) =>
     ['Failed', 'MissingDockerfile'].includes(challenge.buildStatus ?? 'None')
@@ -30,6 +62,7 @@ export function eventReadiness(game: GameInfoModel, challenges: ChallengeInfoMod
   ).length
 
   return [
+    ...runtime,
     {
       key: 'schedule',
       section: 'info',

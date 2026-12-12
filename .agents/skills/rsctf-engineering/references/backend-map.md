@@ -38,6 +38,9 @@ Native failure grouping, bounded ingestion, retention and feedback are owned by
 [admin inbox controller](../../../../src/controllers/admin/errors.rs) enforce
 closed payloads, session ownership and administrator access. HTTP regressions
 live beside the reporting controller; service regressions use real PostgreSQL.
+The [player report handler](../../../../src/controllers/game/challenge_report.rs)
+uses [challenge reporting](../../../../src/services/error_inbox/challenge.rs)
+to save one occurrence and its feedback under the [live play authorization fence](../../../../src/services/play_scope.rs).
 
 For the complete cheat-rule capability inventory and evidence pipeline, use the
 [cheat-detection map](cheat-detection-map.md). Operational metrics and global

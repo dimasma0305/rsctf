@@ -31,6 +31,31 @@ const challenge: ChallengeInfoModel = {
 const check = (key: string, changes: Partial<GameInfoModel> = {}, challenges = [challenge]) =>
   eventReadiness({ ...game, ...changes }, challenges).find((item) => item.key === key)!
 
+test('readiness identifies Docker conflicts and disabled VPN independently of build success', () => {
+  const hill = { ...challenge, type: ChallengeType.KingOfTheHill, runtimeBlock: 'DockerEgressUnsupported' as const }
+  const checks = eventReadiness(game, [hill, { ...hill, id: 2, isEnabled: false }], false)
+  assert.equal(checks.find((c) => c.key === 'egress')?.affected, '#1 Task')
+  assert.equal(checks.find((c) => c.key === 'vpn')?.state, 'attention')
+  assert.equal(
+    eventReadiness(game, [hill], true).some((c) => c.key === 'vpn'),
+    false
+  )
+  assert.equal(
+    eventReadiness(game, [challenge], false).some((c) => c.key === 'vpn'),
+    false
+  )
+  assert.equal(
+    eventReadiness(game, [{ ...hill, type: ChallengeType.AttackDefense, runtimeBlock: null }], false).some(
+      (c) => c.key === 'egress'
+    ),
+    false
+  )
+  assert.equal(
+    eventReadiness({ ...game, vpnAccessRequired: true }, [], false).some((c) => c.key === 'vpn'),
+    true
+  )
+})
+
 test('readiness checks saved time windows and required writeup deadlines', () => {
   assert.equal(check('schedule').state, 'checked')
   for (const start of [NaN, Infinity, 9e15, game.end, game.end + 1])

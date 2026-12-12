@@ -197,14 +197,14 @@ async fn publish_replacement_target(
 /// Called from the operator "Ensure containers" action and on startup, so KotH hills
 /// exist before the game runs.
 pub async fn ensure_koth_hills(st: &SharedState, game_id: i32) -> AppResult<u64> {
-    ensure_koth_hills_with_operation(st, game_id, None).await
+    Ok(ensure_koth_hills_with_operation(st, game_id, None).await?.0)
 }
 
 pub(crate) async fn ensure_koth_hills_with_operation(
     st: &SharedState,
     game_id: i32,
     reconcile_operation_id: Option<uuid::Uuid>,
-) -> AppResult<u64> {
+) -> AppResult<(u64, i32)> {
     let crown_owned: bool = sqlx::query_scalar(
         r#"SELECT koth_scoring_start_round IS NOT NULL
              FROM "Games" WHERE id = $1"#,
@@ -218,7 +218,7 @@ pub(crate) async fn ensure_koth_hills_with_operation(
         // Once official scoring starts, every recreate belongs to the durable
         // cycle state machine. Provisioning must not bypass its
         // snapshot, token revocation, readiness, or cooldown phases.
-        return Ok(0);
+        return Ok((0, 0));
     }
     let hills = game_challenge::Entity::find()
         .filter(game_challenge::Column::GameId.eq(game_id))
@@ -228,6 +228,8 @@ pub(crate) async fn ensure_koth_hills_with_operation(
         .all(&st.db)
         .await?;
     let mut provisioned = 0u64;
+    let mut failures = 0;
+    let mut first_launch_error = None;
     for c in &hills {
         // Keep target publication in the same critical section as shared
         // container reuse/creation. Teardown takes this lock too, so it cannot
@@ -259,6 +261,12 @@ pub(crate) async fn ensure_koth_hills_with_operation(
             distributed.release().await?;
             continue;
         };
+        if let Some(reason) = super::runtime_readiness::challenge_block(st, &c) {
+            reason.report(st, game_id, c.id);
+            failures += 1;
+            distributed.release().await?;
+            continue;
+        }
         let existing = koth_target::Entity::find()
             .filter(koth_target::Column::GameId.eq(game_id))
             .filter(koth_target::Column::ChallengeId.eq(c.id))
@@ -369,11 +377,11 @@ pub(crate) async fn ensure_koth_hills_with_operation(
                     Ok(container) => Some(container),
                     Err(e) => {
                         tracing::warn!(challenge = c.id, error = %e, "ensure_koth_hills: hill container launch failed");
-                        if reconcile_operation_id.is_some() {
-                            distributed.release().await?;
-                            return Err(e);
-                        }
-                        None
+                        // Only a genuinely containerless hill may publish an empty target.
+                        // Preserve the failed operation receipt after visiting other hills.
+                        first_launch_error.get_or_insert(e);
+                        distributed.release().await?;
+                        continue;
                     }
                 }
             }
@@ -408,13 +416,68 @@ pub(crate) async fn ensure_koth_hills_with_operation(
         crate::services::ad_vpn::reconcile_for_deployment(&st.db).await?;
         distributed.release().await?;
     }
-    Ok(provisioned)
+    if let Some(error) = first_launch_error {
+        return Err(error);
+    }
+    Ok((provisioned, failures))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use sqlx::Connection;
+
+    #[tokio::test]
+    #[ignore = "requires disposable PostgreSQL with A&D VPN disabled"]
+    async fn blocked_docker_hill_preserves_two_teams_and_other_hill() {
+        let fixture = crate::services::ad::scoring::test_fixture::ad_scoring_fixture().await;
+        let pool = &fixture.pool;
+        let state = crate::services::ad::reset_fixture::runtime_state(
+            pool,
+            std::sync::Arc::new(crate::services::container::DockerContainerManager::default()),
+        );
+        sqlx::raw_sql(
+            r#"
+            UPDATE "Games" SET end_time_utc=now()+interval '1 hour',
+               koth_scoring_start_round=NULL WHERE id=900001;
+            INSERT INTO "GameChallenges" (
+                id,game_id,title,content,category,"Type",is_enabled,submission_limit,
+                accepted_count,submission_count,review_status,build_status,enable_traffic_capture,
+                enable_shared_container,disable_blood_bonus,original_score,min_score_rate,
+                difficulty,score_curve,ad_allow_egress,ad_allow_self_reset,ad_ssh_requires_flag,
+                ad_self_hosted,ad_scoring_weight,container_image)
+            SELECT hill,900001,'Test hill','',2,5,TRUE,0,0,0,0,2,FALSE,TRUE,FALSE,
+                   1000,0.25,5.0,0,hill=900032,FALSE,FALSE,FALSE,1.0,
+                   CASE WHEN hill=900032 THEN 'example' END
+              FROM generate_series(900032,900033) AS hill;
+        "#,
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+        let mut events = state.error_inbox.test_receiver().unwrap();
+        let result =
+            ensure_koth_hills_with_operation(&state, fixture.game_id, Some(uuid::Uuid::new_v4()))
+                .await
+                .unwrap();
+        assert_eq!(result, (1, 1));
+        let issue = events.try_recv().unwrap();
+        assert_eq!(issue.code, "DockerEgressUnsupported");
+        assert_eq!(issue.context.challenge_id, Some(900032));
+        assert!(events.try_recv().is_err());
+        let hills: Vec<i32> = sqlx::query_scalar(r#"SELECT challenge_id FROM "KothTargets""#)
+            .fetch_all(pool)
+            .await
+            .unwrap();
+        assert_eq!(hills, [900033]);
+        let services: Vec<String> =
+            sqlx::query_scalar(r#"SELECT host FROM "AdTeamServices" ORDER BY id"#)
+                .fetch_all(pool)
+                .await
+                .unwrap();
+        assert_eq!(services, ["fixture-one", "fixture-two"]);
+        fixture.cleanup().await;
+    }
 
     #[test]
     fn manual_reconcile_identity_is_stable_and_challenge_scoped() {

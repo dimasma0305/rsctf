@@ -20,6 +20,7 @@ pub(crate) mod reset;
 #[cfg(test)]
 pub(crate) mod reset_fixture;
 pub(crate) mod roster;
+pub(crate) mod runtime_readiness;
 pub mod scoring;
 pub(crate) mod service_lifecycle;
 pub(crate) mod snapshots;

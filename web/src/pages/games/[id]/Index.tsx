@@ -31,6 +31,7 @@ import { GameColorMap, getGameStatusLabel } from '@Components/GameCard'
 import { GameJoinModal } from '@Components/GameJoinModal'
 import { GameProgress } from '@Components/GameProgress'
 import { Markdown } from '@Components/MarkdownRenderer'
+import { VpnAvailability } from '@Components/VpnAvailability'
 import { WithNavBar } from '@Components/WithNavbar'
 import { useFeatureGuide } from '@Components/guide/PlayerGuide'
 import { StatusAlert, StatusTone } from '@Components/ui/StatusAlert'
@@ -282,11 +283,14 @@ const GameDetail: FC = () => {
           {t('game.button.challenges')}
         </Button>
       )}
-      {status === ParticipationStatus.Accepted && game?.vpnAccessRequired && !finished && (
-        <Button variant="default" onClick={onDownloadVpnConfig} data-guide="event-vpn-download">
-          {t('game.button.event_vpn', 'Download event VPN')}
-        </Button>
-      )}
+      {status === ParticipationStatus.Accepted &&
+        game?.vpnAccessRequired &&
+        !finished &&
+        config.adVpnEnabled !== false && (
+          <Button variant="default" onClick={onDownloadVpnConfig} data-guide="event-vpn-download">
+            {t('game.button.event_vpn', 'Download event VPN')}
+          </Button>
+        )}
     </>
   )
 
@@ -418,10 +422,12 @@ const GameDetail: FC = () => {
           {GetAlert(status, game?.teamName ?? '')}
           {game?.vpnAccessRequired && status === ParticipationStatus.Accepted && !finished && (
             <StatusAlert tone="info" title={t('game.vpn.title', 'This event uses its own VPN')}>
-              {t(
-                'game.vpn.description',
-                'Import your personal WireGuard configuration. During the active event, protected player APIs require a short-lived proof from that tunnel.'
-              )}
+              <VpnAvailability>
+                {t(
+                  'game.vpn.description',
+                  'Import your personal WireGuard configuration. During the active event, protected player APIs require a short-lived proof from that tunnel.'
+                )}
+              </VpnAvailability>
             </StatusAlert>
           )}
           {teamRequire && (

@@ -121,6 +121,7 @@ fn effective_port_mapping(configured: String, backend_requires_proxy: bool) -> S
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientConfig {
+    pub ad_vpn_enabled: bool,
     pub title: String,
     pub slogan: String,
     pub description: Option<String>,
@@ -297,6 +298,7 @@ pub async fn get_client_config(
     let oauth = crate::services::oauth_config::OAuthSettings::load(st.pg()).await?;
 
     Ok(RequestResponse::ok(ClientConfig {
+        ad_vpn_enabled: crate::services::ad_vpn::enabled(),
         title,
         slogan,
         footer_info,

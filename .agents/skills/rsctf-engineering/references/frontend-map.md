@@ -9,6 +9,9 @@ Connection tools uses [EventConnections.ts](../../../../web/src/utils/EventConne
 and the existing participant-visible game challenge catalog to identify A&D/KotH
 target networking independently of the API tunnel-proof setting. Both navigation
 entry points share [WsrxManager.tsx](../../../../web/src/components/WsrxManager.tsx).
+[VpnAvailability](../../../../web/src/components/VpnAvailability.tsx) checks
+`adVpnEnabled` from client config. [Event readiness](../../../../web/src/utils/EventReadiness.ts)
+combines it with organizer-only challenge runtime diagnostics.
 
 The A&D Toolkit's example request/response live in
 [AdSubmissionExamples.ts](../../../../web/src/utils/AdSubmissionExamples.ts), with
@@ -67,7 +70,8 @@ route matching, follow Vite's configuration and React Router.
 
 [ErrorTelemetry](../../../../web/src/utils/ErrorTelemetry.ts) owns sanitized
 browser capture and ephemeral sessions. [ReportProblem](../../../../web/src/components/ReportProblem.tsx)
-owns feedback; the [admin inbox](../../../../web/src/pages/admin/errors.tsx)
+owns automatic-report feedback and the standalone **Report challenge** form
+in [ChallengeModal](../../../../web/src/components/ChallengeModal.tsx). The [admin inbox](../../../../web/src/pages/admin/errors.tsx)
 uses typed, validated API responses. See the [operator guide](../../../../docs/deploy/error-inbox.md).
 
 Admin Users and Teams share [directory search and paging](../../../../web/src/hooks/useAdminDirectory.ts)

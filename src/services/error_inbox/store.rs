@@ -24,6 +24,11 @@ async fn lock(tx: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
 pub(crate) async fn write_batch(pool: &PgPool, events: &[Event]) -> Result<(), sqlx::Error> {
     let mut tx = crate::utils::database::begin_sqlx_transaction(pool).await?;
     lock(&mut tx).await?;
+    write_events(&mut tx, events).await?;
+    tx.commit().await
+}
+
+async fn write_events(tx: &mut sqlx::PgConnection, events: &[Event]) -> Result<(), sqlx::Error> {
     let now = chrono::Utc::now().timestamp_millis();
     sqlx::query(r#"DELETE FROM "ErrorOccurrences" WHERE seen<$1"#)
         .bind(now - 30 * DAY)
@@ -38,12 +43,18 @@ pub(crate) async fn write_batch(pool: &PgPool, events: &[Event]) -> Result<(), s
         .execute(&mut *tx)
         .await?;
     for event in events.iter().take(32) {
-        let issue:Uuid=sqlx::query_scalar(r#"INSERT INTO "ErrorIssues"
+        // Enforce the same sliding window across control replicas and restarts.
+        let issue:Option<Uuid>=sqlx::query_scalar(r#"INSERT INTO "ErrorIssues"
             (id,fingerprint,source,code,route,location,first_seen,last_seen,first_release,last_release,occurrences)
             VALUES($1,$2,$3,$4,$5,$6,$7,$7,$8,$8,0)
-            ON CONFLICT(fingerprint) DO UPDATE SET fingerprint=excluded.fingerprint RETURNING id"#)
+            ON CONFLICT(fingerprint) DO UPDATE SET fingerprint=excluded.fingerprint
+            WHERE excluded.source <> 'Configuration'
+               OR "ErrorIssues".last_seen <= excluded.last_seen - $9
+            RETURNING id"#)
             .bind(Uuid::new_v4()).bind(event.fingerprint()).bind(event.source).bind(event.code)
-            .bind(&event.route).bind(&event.location).bind(now).bind(&event.release).fetch_one(&mut *tx).await?;
+            .bind(&event.route).bind(&event.location).bind(now).bind(&event.release)
+            .bind(super::CONFIG_COOLDOWN_MS).fetch_optional(&mut *tx).await?;
+        let Some(issue) = issue else { continue };
         let inserted = sqlx::query(
             r#"INSERT INTO "ErrorOccurrences"(id,issue_id,seen,release,git_sha,session_hash,context)
             VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(id) DO NOTHING"#,
@@ -89,7 +100,7 @@ pub(crate) async fn write_batch(pool: &PgPool, events: &[Event]) -> Result<(), s
     .bind(MAX_ISSUES)
     .execute(&mut *tx)
     .await?;
-    tx.commit().await
+    Ok(())
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -218,6 +229,15 @@ pub async fn feedback(
     user: Option<Uuid>,
     input: FeedbackInput,
 ) -> AppResult<()> {
+    validate_feedback(&input, user)?;
+    let mut tx = crate::utils::database::begin_sqlx_transaction(pool).await?;
+    lock(&mut tx).await?;
+    write_feedback(&mut tx, session, user, input).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+fn validate_feedback(input: &FeedbackInput, user: Option<Uuid>) -> AppResult<()> {
     if input.contact && user.is_none() {
         return Err(AppError::Unauthorized);
     }
@@ -226,8 +246,15 @@ pub async fn feedback(
             "Describe the problem in at most 2000 bytes per field",
         ));
     }
-    let mut tx = crate::utils::database::begin_sqlx_transaction(pool).await?;
-    lock(&mut tx).await?;
+    Ok(())
+}
+
+async fn write_feedback(
+    tx: &mut sqlx::PgConnection,
+    session: &str,
+    user: Option<Uuid>,
+    input: FeedbackInput,
+) -> AppResult<()> {
     let issue: Option<Uuid> = sqlx::query_scalar(
         r#"SELECT issue_id FROM "ErrorOccurrences" WHERE id=$1 AND session_hash=$2"#,
     )
@@ -241,13 +268,20 @@ pub async fn feedback(
         ));
     };
     let now = chrono::Utc::now().timestamp_millis();
-    let count: i64 = sqlx::query_scalar(
-        r#"SELECT count(*) FROM "ErrorFeedback" WHERE session_hash=$1 AND seen>$2"#,
+    // A response can be lost on the last allowed submission. Replaying it
+    // must still return the original receipt without spending another slot.
+    let (count, replay): (i64, bool) = sqlx::query_as(
+        r#"SELECT count(*), COALESCE(bool_or(reference=$3),false)
+             FROM "ErrorFeedback" WHERE session_hash=$1 AND seen>$2"#,
     )
     .bind(session)
     .bind(now - 60_000)
+    .bind(input.reference)
     .fetch_one(&mut *tx)
     .await?;
+    if replay {
+        return Ok(());
+    }
     if count >= 3 {
         return Err(AppError::too_many_requests(60));
     }
@@ -258,8 +292,22 @@ pub async fn feedback(
         .bind(input.contact.then_some(user).flatten()).execute(&mut *tx).await?;
     sqlx::query(r#"DELETE FROM "ErrorFeedback" WHERE id IN (SELECT id FROM "ErrorFeedback" ORDER BY seen DESC,id DESC OFFSET $1)"#)
         .bind(MAX_FEEDBACK).execute(&mut *tx).await?;
-    tx.commit().await?;
     Ok(())
+}
+
+/// A player submission is durable only when both the issue and its details commit.
+/// Keep the same retention, feedback quota and sanitization as automatic reports.
+pub(super) async fn write_player_report(
+    tx: &mut Transaction<'_, Postgres>,
+    event: Event,
+    user: Uuid,
+    input: FeedbackInput,
+) -> AppResult<()> {
+    validate_feedback(&input, Some(user))?;
+    let session = event.session_hash.as_deref().ok_or(AppError::Forbidden)?;
+    lock(tx).await?;
+    write_events(tx, std::slice::from_ref(&event)).await?;
+    write_feedback(tx, session, Some(user), input).await
 }
 
 fn scrub_feedback(text: &str) -> String {

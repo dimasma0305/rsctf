@@ -28,7 +28,7 @@ import {
   type ManualReadinessKey,
   type ReadinessState,
 } from '@Utils/EventReadiness'
-import { OnceSWRConfig } from '@Hooks/useConfig'
+import { OnceSWRConfig, useConfig } from '@Hooks/useConfig'
 import api, { ChallengeType } from '@Api'
 import classes from '@Styles/EventReadiness.module.css'
 
@@ -53,6 +53,7 @@ export default function EventReadiness() {
   const validId = Number.isSafeInteger(eventId) && eventId > 0
   const { t } = useTranslation()
   const gameQuery = api.edit.useEditGetGame(eventId, OnceSWRConfig, validId)
+  const deployment = useConfig()
   const challengesQuery = api.edit.useEditGetGameChallenges(eventId, OnceSWRConfig, validId)
   const [refreshing, setRefreshing] = useState(false)
   const refreshOwner = useRef(false)
@@ -62,7 +63,7 @@ export default function EventReadiness() {
   const game = gameQuery.data
   const challenges = challengesQuery.data
   const hasSnapshot = validId && game && Array.isArray(challenges) && canShowReadinessCache(errors)
-  const checks = (hasSnapshot ? eventReadiness(game, challenges) : []).toSorted(
+  const checks = (hasSnapshot ? eventReadiness(game, challenges, deployment.config.adVpnEnabled) : []).toSorted(
     (left, right) => priority[left.state] - priority[right.state]
   )
   const counts = readinessCounts(checks)
@@ -112,8 +113,7 @@ export default function EventReadiness() {
     refreshOwner.current = true
     setRefreshing(true)
     try {
-      // Both reads settle independently; failures remain visible through SWR.
-      await Promise.allSettled([gameQuery.mutate(), challengesQuery.mutate()])
+      await Promise.allSettled([gameQuery.mutate(), challengesQuery.mutate(), deployment.mutate()])
     } finally {
       refreshOwner.current = false
       setRefreshing(false)
@@ -265,6 +265,11 @@ export default function EventReadiness() {
                       </Text>
                     </Group>
                     <Text size="sm">{t(`admin.readiness.reasons.${check.reason}`, { count: check.count })}</Text>
+                    {check.affected && (
+                      <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
+                        {check.affected}
+                      </Text>
+                    )}
                   </Stack>
                   <Button
                     component={Link}

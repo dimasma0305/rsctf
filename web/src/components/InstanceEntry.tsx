@@ -716,7 +716,7 @@ export const InstanceEntry: FC<InstanceEntryProps> = (props) => {
           </Text>
         </Stack>
 
-        <Button onClick={onCreate} disabled={disabled} loading={disabled} data-guide="instance-start">
+        <Button onClick={onCreate} disabled={disabled} loading={disabled} data-guide="instance-start" style={{ flexShrink: 0 }}>
           {t('challenge.button.instance.create')}
         </Button>
       </Group>

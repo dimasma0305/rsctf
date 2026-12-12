@@ -2,6 +2,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 
 pub mod capture;
+pub(crate) mod challenge;
 pub(crate) mod store;
 #[cfg(test)]
 mod tests;
@@ -20,6 +21,8 @@ pub static DROPPED: AtomicU64 = AtomicU64::new(0);
 pub static CAPTURED: AtomicU64 = AtomicU64::new(0);
 pub static CLIENT_ERRORS: AtomicU64 = AtomicU64::new(0);
 const CAPACITY: usize = 256;
+const CONFIG_COOLDOWN_MS: i64 = 15 * 60 * 1000;
+type ConfigurationKey = (i32, i32, &'static str);
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -152,6 +155,7 @@ impl Event {
 /// Fixed buckets bound admission memory independently of distinct sessions.
 /// Collisions conservatively share quota. No tokens, IPs or raw account IDs are retained.
 pub struct Queue {
+    configuration: Mutex<std::collections::HashMap<ConfigurationKey, i64>>,
     sender: mpsc::Sender<Event>,
     receiver: Mutex<Option<mpsc::Receiver<Event>>>,
     minute: [AtomicU64; 257],
@@ -160,6 +164,7 @@ impl Default for Queue {
     fn default() -> Self {
         let (sender, receiver) = mpsc::channel(CAPACITY);
         Self {
+            configuration: Mutex::default(),
             sender,
             receiver: Mutex::new(Some(receiver)),
             minute: std::array::from_fn(|_| AtomicU64::new(0)),
@@ -175,6 +180,29 @@ fn admit(counter: &AtomicU64, limit: u64, minute: u64) -> bool {
         .is_ok()
 }
 impl Queue {
+    /// Coalesce only deterministic configuration problems. Never spend the
+    /// ordinary queue budget on every team, round, or discovery tick.
+    pub(crate) fn configuration_failure(&self, code: &'static str, game: i32, challenge: i32) {
+        let now = chrono::Utc::now().timestamp_millis();
+        let key = (game, challenge, code);
+        let mut recent = self.configuration.lock().unwrap_or_else(|e| e.into_inner());
+        if recent.get(&key).is_some_and(|until| *until > now) {
+            return;
+        }
+        let mut event = Event::new("Configuration", code);
+        event.location = format!("Game #{game} · Challenge #{challenge}");
+        event.context.game_id = Some(game);
+        event.context.challenge_id = Some(challenge);
+        if self.send(event) {
+            if recent.len() >= 1024 {
+                recent.retain(|_, until| *until > now);
+            }
+            if recent.len() < 1024 {
+                recent.insert(key, now + CONFIG_COOLDOWN_MS);
+            }
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn test_receiver(&self) -> Option<mpsc::Receiver<Event>> {
         self.receiver

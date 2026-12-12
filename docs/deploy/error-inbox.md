@@ -20,6 +20,37 @@ ZIP build failures, and checker infrastructure failures. Ordinary client errors,
 canceled requests, wrong answers and participant-attributed checker results do
 not create automatic incidents. `4xx` increments `rsctf_http_client_errors_total`.
 
+When a player tries to start an instance without a usable immutable build or
+pull, the API returns `503` with `ChallengeAssetUnavailable`. Open the linked
+challenge and check **Administration → Builds**. The client stops automatic
+retries for this error.
+
+## Competition configuration
+
+**Docker blocks allowEgress=true for A&D and KotH** identifies the game
+and challenge. Check **Readiness** for all affected challenges. Docker requires
+`ad.allowEgress: false`. **Challenge runtime profile unavailable** means the
+selected profile could not be resolved on the responsible deployment.
+Use the approved maintenance workflow for runtime edits once scoring starts.
+
+RSCTF skips incompatible launches and records at most one occurrence per
+configuration reason, game and challenge in 15 minutes across replicas.
+The cooldown applies only to reporting. A corrected challenge can qualify at
+the next applicable reconciliation. Existing scoring boundaries still apply.
+
+## Player challenge reports
+
+Accepted participants can select **Report challenge** below the description
+of a visible challenge during the event or in practice. No solve is required.
+The player describes what went wrong and can add an expected result and allow
+contact. **Send report** shows an `ERR-` reference after the report is saved.
+Retrying the same draft in the same session reuses the reference.
+
+Open **Player challenge report** in **Administration → Errors**. Reports are
+grouped by game and challenge. Each description appears under **Participant
+feedback** with its own reference. For a failure that already has an automatic
+reference, choose **Add more details** to keep the feedback on that issue.
+
 ## Privacy and feedback
 
 Automatic events contain fixed categories, code-authored route templates and

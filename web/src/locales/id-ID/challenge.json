@@ -1,4 +1,14 @@
 {
+  "report": {
+    "title": "Laporkan soal",
+    "problem": "Apa kendalanya?",
+    "expected": "Apa yang Anda harapkan?",
+    "privacy": "Administrator akan melihat deskripsi Anda. Jangan sertakan flag, kredensial, solusi, atau kode privat.",
+    "contact": "Administrator boleh menghubungi saya terkait laporan ini",
+    "send": "Kirim laporan",
+    "success": "Laporan terkirim ke administrator. Simpan nomor referensi ini untuk tindak lanjut.",
+    "failure": "Laporan gagal terkirim. Coba lagi sebentar lagi."
+  },
   "bonus": {
     "first_blood": "first Blood",
     "second_blood": "second blood",

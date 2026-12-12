@@ -81,6 +81,9 @@
       "info": "Informasi"
     },
     "checks": {
+      "vpn": "VPN A&D",
+      "egress": "Akses keluar Docker",
+      "profile": "Profil runtime",
       "schedule": "Jadwal event",
       "freeze": "Pembekuan scoreboard",
       "writeup": "Batas waktu writeup",
@@ -88,6 +91,9 @@
       "builds": "Hasil build terakhir"
     },
     "reasons": {
+      "vpn_disabled": "VPN A&D dinonaktifkan. Unduhan WireGuard dan pengaturan BYOC tidak tersedia. Periksa RSCTF_AD_VPN_ENABLED bersama administrator platform sebelum kompetisi.",
+      "DockerEgressUnsupported": "Docker memblokir allowEgress=true untuk A&D dan KotH. Atur ad.allowEgress ke false sebelum kompetisi. Challenge terdampak ({{count}})",
+      "RuntimeProfileUnavailable": "Pilih profil runtime yang tersedia. Challenge terdampak ({{count}})",
       "schedule_ok": "Waktu mulai tersimpan mendahului waktu selesai. Pastikan tanggal dan zona waktu yang diinginkan di Informasi.",
       "schedule_invalid": "Atur waktu mulai yang valid dan waktu selesai setelahnya.",
       "freeze_off": "Pembekuan scoreboard tidak dikonfigurasi.",
