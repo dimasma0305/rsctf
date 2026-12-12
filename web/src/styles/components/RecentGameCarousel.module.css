@@ -56,11 +56,11 @@
 
 .carousel :global(.mantine-Carousel-indicator[data-active])::after {
   width: 1.8rem;
-  background: var(--mantine-primary-color-filled);
+  background: var(--app-action-fill);
 }
 
 .carousel :global(.mantine-Carousel-indicator:focus-visible) {
-  outline: 2px solid var(--app-focus-ring);
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
   outline-offset: -4px;
 }
 

@@ -122,7 +122,7 @@
     ]
   },
   "file_type": {
-    "local": "Hébergé soi-même",
+    "local": "Fichier local",
     "none": "Aucun",
     "remote": "URL distante"
   },

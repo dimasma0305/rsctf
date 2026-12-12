@@ -133,9 +133,9 @@
     ]
   },
   "file_type": {
-    "local": "Hosting sendiri",
+    "local": "File lokal",
     "none": "Tidak ada",
-    "remote": "Remot Url"
+    "remote": "URL eksternal"
   },
   "notification": {
     "flag": {

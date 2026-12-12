@@ -71,7 +71,7 @@
 
 .closeButton:focus-visible,
 .actionButton:focus-visible {
-  outline: 3px solid var(--verdict-accent);
+  outline: var(--app-focus-width) solid var(--verdict-accent);
   outline-offset: 3px;
 }
 

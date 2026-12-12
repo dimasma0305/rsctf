@@ -1,34 +1,28 @@
 import {
-  ActionIcon,
   Anchor,
   Button,
   Group,
-  Pagination,
   SegmentedControl,
-  SimpleGrid,
   Skeleton,
   Stack,
   Text,
-  TextInput,
   Title,
   VisuallyHidden,
-  useMantineColorScheme,
-  useMantineTheme,
 } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
-import { mdiClose, mdiMagnify } from '@mdi/js'
-import { Icon } from '@mdi/react'
 import { FC, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { Empty } from '@Components/Empty'
-import { GameCard, GameColorMap, GameStatus, getGameStatusLabel } from '@Components/GameCard'
+import { GameCard, GameStatus, gameStatusColor, getGameStatusLabel } from '@Components/GameCard'
 import { PageHeader } from '@Components/PageHeader'
 import { WithNavBar } from '@Components/WithNavbar'
 import { GanttTimeLine } from '@Components/charts/GanttTimeline'
+import { ResultPagination } from '@Components/ui/ResultPagination'
+import { RetryButton } from '@Components/ui/RetryButton'
+import { SearchInput } from '@Components/ui/SearchInput'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { useServerNow } from '@Utils/ServerClock'
-import { useIsMobile } from '@Utils/ThemeOverride'
 import { getGameStatus, toLimitTag, useGameTimingSWRConfig, useRecentGames } from '@Hooks/useGame'
 import { usePageTitle } from '@Hooks/usePageTitle'
 import { useUser } from '@Hooks/useUser'
@@ -47,9 +41,6 @@ const Games: FC = () => {
   const [membership, setMembership] = useState<GameMembershipFilter>(GameMembershipFilter.All)
   const [debouncedSearch] = useDebouncedValue(search.trim(), 300)
   const searchInput = useRef<HTMLInputElement>(null)
-  const isMobile = useIsMobile()
-  const theme = useMantineTheme()
-  const { colorScheme } = useMantineColorScheme()
   const { user } = useUser()
   const timingConfig = useGameTimingSWRConfig()
 
@@ -80,8 +71,6 @@ const Games: FC = () => {
   const recents =
     recentGames?.map((game) => {
       const { startTime, endTime, status } = getGameStatus(game, now)
-      const color = GameColorMap.get(status) ?? 'gray'
-      const colorHex = theme.colors[color][colorScheme === 'dark' ? 5 : 6]
       const title = game.title || t('game.content.untitled', 'Untitled event')
       const statusLabel = getGameStatusLabel(t, status)
 
@@ -89,7 +78,7 @@ const Games: FC = () => {
         id: game.id,
         textTitle: title,
         statusLabel,
-        color: colorHex,
+        color: gameStatusColor[status],
         title: (
           <Link
             className={ganttClasses.eventLabel}
@@ -133,6 +122,7 @@ const Games: FC = () => {
     <WithNavBar withFooter withHeader stickyHeader>
       <PageHeader
         title={t('interface.navigation.events')}
+        inlineActions
         actions={
           <Text size="sm" c="dimmed" aria-live="polite">
             {games ? t('game.content.events_total', '{{count}} events', { count: games.total }) : '\u00a0'}
@@ -141,27 +131,30 @@ const Games: FC = () => {
       />
 
       <Stack gap="md" className={classes.catalog} data-event-catalog>
-        <Group justify="space-between" gap="sm" wrap="wrap">
-          <nav
-            className={classes.lifecycleOverview}
-            aria-label={t('game.content.lifecycle.summary', 'Events by status on this page')}
-            aria-busy={!games && !gamesError}
-          >
-            {lifecycleSections.map((section) => (
-              <Anchor
-                key={section.status}
-                href={section.events.length ? `#lifecycle-${section.status}` : undefined}
-                aria-disabled={!section.events.length || undefined}
-                className={classes.lifecycleCount}
-                data-status={section.status}
-              >
-                <span className={classes.lifecycleDot} aria-hidden="true" />
-                <span>{section.title}</span>
-                <strong>{games ? section.events.length : '—'}</strong>
-              </Anchor>
-            ))}
-          </nav>
-        </Group>
+        <nav
+          className={classes.lifecycleOverview}
+          aria-label={t('game.content.lifecycle.summary', 'Events by status on this page')}
+          aria-busy={!games && !gamesError}
+        >
+          {lifecycleSections.map((section) => (
+            <Anchor
+              key={section.status}
+              href={section.events.length ? `#lifecycle-${section.status}` : undefined}
+              aria-disabled={!section.events.length || undefined}
+              className={classes.lifecycleCount}
+              c="var(--event-link-color)"
+              data-status={section.status}
+            >
+              <span
+                className={classes.lifecycleDot}
+                style={{ backgroundColor: gameStatusColor[section.status] }}
+                aria-hidden="true"
+              />
+              <span>{section.title}</span>
+              <strong>{games ? section.events.length : '—'}</strong>
+            </Anchor>
+          ))}
+        </nav>
 
         <form
           role="search"
@@ -169,8 +162,10 @@ const Games: FC = () => {
           data-guide="games-search"
           onSubmit={(event) => event.preventDefault()}
         >
-          <TextInput
-            ref={searchInput}
+          <SearchInput
+            inputRef={searchInput}
+            visibleLabel
+            clearLabel={t('game.content.clear_search', 'Clear event search')}
             className={classes.searchInput}
             size="sm"
             label={t('game.content.search_label', 'Search events')}
@@ -178,33 +173,15 @@ const Games: FC = () => {
             value={search}
             maxLength={100}
             enterKeyHint="search"
-            leftSection={<Icon path={mdiMagnify} size={0.78} aria-hidden="true" />}
-            rightSection={
-              search ? (
-                <ActionIcon
-                  type="button"
-                  size="md"
-                  color="gray"
-                  aria-label={t('game.content.clear_search', 'Clear event search')}
-                  onClick={clearSearch}
-                >
-                  <Icon path={mdiClose} size={0.74} aria-hidden="true" />
-                </ActionIcon>
-              ) : undefined
-            }
-            rightSectionPointerEvents="all"
             aria-controls="event-catalog-results"
-            onChange={(event) => {
-              setSearch(event.currentTarget.value)
+            onChange={(value) => {
+              setSearch(value)
               setPage(1)
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape' && search) clearSearch()
             }}
           />
           {user && (
-            <Stack gap={5} className={classes.membershipFilter}>
-              <Text component="span" size="sm" fw={500} id="event-membership-filter-label">
+            <Stack gap={4} className={classes.membershipFilter}>
+              <Text component="span" size="sm" fw={600} id="event-membership-filter-label">
                 {t('game.content.membership_filter', 'Participation')}
               </Text>
               <SegmentedControl
@@ -246,9 +223,9 @@ const Games: FC = () => {
                 : t('game.content.load_failed', 'Events could not be loaded')
             }
             action={
-              <Button variant="default" loading={isValidating} onClick={() => void mutate().catch(() => undefined)}>
+              <RetryButton loading={isValidating} onRetry={() => mutate()}>
                 {t('common.button.retry', 'Retry')}
-              </Button>
+              </RetryButton>
             }
           >
             <Text size="sm">
@@ -271,11 +248,11 @@ const Games: FC = () => {
         >
           {games === undefined ? (
             !gamesError && (
-              <SimpleGrid cols={{ base: 1, md: 2, xl: 3, w24: 4 }} spacing="lg" verticalSpacing="lg">
+              <Stack gap="sm">
                 {Array.from({ length: ITEM_PER_PAGE }).map((_, index) => (
-                  <Skeleton key={index} h="13.25rem" radius="lg" />
+                  <Skeleton key={index} className={classes.loadingRow} radius="lg" />
                 ))}
-              </SimpleGrid>
+              </Stack>
             )
           ) : games.data.length === 0 ? (
             <Empty
@@ -310,7 +287,7 @@ const Games: FC = () => {
                     aria-labelledby={`lifecycle-${section.status}`}
                     className={classes.lifecycleSection}
                   >
-                    <Group justify="space-between" align="center" gap="md" className={classes.sectionHeader}>
+                    <Group align="center" gap="sm" className={classes.sectionHeader}>
                       <Title order={2} size="h4" id={`lifecycle-${section.status}`} className={classes.sectionTitle}>
                         {section.title}
                       </Title>
@@ -331,17 +308,14 @@ const Games: FC = () => {
         </div>
 
         {pageCount > 1 && (
-          <nav aria-label={t('game.content.pagination_label', 'Event result pages')} className={classes.paginationNav}>
-            <Pagination.Root total={pageCount} siblings={isMobile ? 0 : 2} value={activePage} onChange={setPage}>
-              <Group gap={5} justify={isMobile ? 'center' : 'flex-end'}>
-                {!isMobile && <Pagination.First aria-label={t('common.pagination.first', 'First page')} />}
-                <Pagination.Previous aria-label={t('common.pagination.previous', 'Previous page')} />
-                <Pagination.Items />
-                <Pagination.Next aria-label={t('common.pagination.next', 'Next page')} />
-                {!isMobile && <Pagination.Last aria-label={t('common.pagination.last', 'Last page')} />}
-              </Group>
-            </Pagination.Root>
-          </nav>
+          <ResultPagination
+            label={t('game.content.pagination_label', 'Event result pages')}
+            value={activePage}
+            total={pageCount}
+            onChange={setPage}
+            className={classes.paginationNav}
+            withEdges
+          />
         )}
       </Stack>
 

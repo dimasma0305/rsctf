@@ -4,6 +4,8 @@
     "solves": "penyelesaian"
   },
   "workspace": {
+    "team_service": "Satu layanan per tim",
+    "shared_hill": "Satu bukit untuk semua tim",
     "player": "Area pemain",
     "admin": "Administrasi",
     "dashboard": "Dasbor",
@@ -25,6 +27,10 @@
     "quick_navigation": "Buka halaman",
     "search_label": "Cari halaman",
     "clear_search": "Hapus pencarian",
+    "no_matches": "Tidak ada hasil yang cocok",
+    "no_users": "Belum ada pengguna yang terdaftar",
+    "no_teams": "Belum ada tim yang terdaftar",
+    "no_events": "Belum ada event",
     "navigate": "Navigasi",
     "open_page": "Buka halaman",
     "search_placeholder": "Event, tim, pengaturan…",
@@ -69,6 +75,12 @@
     "uploading": "Mengunggah avatar"
   },
   "button": {
+    "show_value": "Tampilkan nilai",
+    "hide_value": "Sembunyikan nilai",
+    "dismiss_notification": "Tutup notifikasi",
+    "copy_reference": "Salin nomor referensi",
+    "reference_copied": "Nomor referensi disalin",
+    "clear_selection": "Hapus pilihan",
     "browse_events": "Lihat daftar event",
     "add": "Tambah",
     "copy": "Salin ke Papan Klip",
@@ -213,6 +225,21 @@
     "try_later": "Silakan coba beberapa saat lagi",
     "unknown": "Kesalahan tidak diketahui"
   },
+  "error_report": {
+    "title": "Terjadi kesalahan",
+    "dismiss": "Tutup pemberitahuan laporan kesalahan",
+    "reference": "Nomor referensi:",
+    "reported": "Kesalahan ini sudah dilaporkan secara otomatis.",
+    "reporting": "Sedang melaporkan kesalahan ini…",
+    "failed": "Pelaporan otomatis gagal.",
+    "retry": "Coba laporkan lagi",
+    "details": "Tambahkan detail",
+    "trying": "Apa yang ingin kamu lakukan saat itu?",
+    "sent": "Detail ditambahkan. Terima kasih.",
+    "failure": "Gagal menambahkan detail. Coba lagi nanti.",
+    "anonymous": "Masuk untuk mengizinkan admin menghubungi kamu. Kamu tetap bisa mengirim masukan tanpa masuk.",
+    "send": "Kirim detail"
+  },
   "label": {
     "action": "Aksi",
     "challenge": "Tantangan",
@@ -267,6 +294,7 @@
     "about": "Tentang"
   },
   "pagination": {
+    "jump": "Buka halaman",
     "label": "Navigasi halaman",
     "previous": "Halaman sebelumnya",
     "next": "Halaman berikutnya",

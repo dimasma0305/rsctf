@@ -8,20 +8,16 @@
   border-radius: var(--mantine-radius-lg);
   background: var(--app-raised-surface);
   box-shadow: none;
-  transition:
-    transform 160ms ease,
-    border-color 160ms ease,
-    box-shadow 160ms ease;
+  transition: border-color 130ms ease;
 
   @mixin hover {
     border-color: var(--app-accent-border);
-    box-shadow: var(--mantine-shadow-sm);
   }
 }
 
 .root:has(.link:focus-visible) {
-  outline: 3px solid var(--app-focus-ring);
-  outline-offset: 3px;
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
+  outline-offset: 2px;
 }
 
 .link {
@@ -51,7 +47,7 @@
   height: 100%;
   min-height: 13.25rem;
   object-fit: cover;
-  transition: transform 300ms ease;
+  transition: transform 150ms ease;
 }
 
 .root:hover .visual img {
@@ -155,15 +151,6 @@
   height: 0.45rem;
   flex: 0 0 auto;
   border-radius: 50%;
-  background: var(--mantine-color-blue-6);
-}
-
-.status[data-status='ongoing'] .statusDot {
-  background: var(--mantine-color-green-6);
-}
-
-.status[data-status='coming'] .statusDot {
-  background: var(--mantine-color-yellow-6);
 }
 
 .content {
@@ -209,6 +196,7 @@
 
 .scheduleDates {
   min-width: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .scheduleDates time {
@@ -221,11 +209,22 @@
 
 .metadata {
   margin-top: 0.75rem;
+  color: var(--app-text-muted);
+  font-size: var(--mantine-font-size-xs);
+  row-gap: 0.25rem;
 }
 
-.metadata :global(.mantine-Badge-root) {
-  max-width: 100%;
-  text-transform: none;
+.metadata > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  overflow-wrap: anywhere;
+}
+.metadata svg {
+  flex-shrink: 0;
+}
+.membership[data-membership='accepted'] {
+  color: var(--app-accent-text);
 }
 
 @media (max-width: $mantine-breakpoint-xs) {
@@ -281,7 +280,7 @@
   min-height: 0;
 }
 .root[data-layout='row'] .link {
-  grid-template-columns: 5rem minmax(0, 1fr);
+  grid-template-columns: 7rem minmax(0, 1fr);
   grid-template-rows: auto;
 }
 .root[data-layout='row'] .visual img {
@@ -294,7 +293,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(13rem, auto);
   column-gap: 1.25rem;
-  padding: 0.85rem 1rem;
+  padding: 1rem 1.25rem;
 }
 .root[data-layout='row'] .stateRow,
 .root[data-layout='row'] .copy {
@@ -308,13 +307,21 @@
 }
 .root[data-layout='row'] .schedule {
   grid-column: 2;
-  grid-row: 1 / span 2;
+  grid-row: 1 / span 3;
+  align-self: center;
   margin-top: 0;
   padding-top: 0;
+  padding-inline-start: 1.25rem;
   border: 0;
+  border-inline-start: 1px solid var(--app-border);
+}
+.root[data-layout='row'] .scheduleDates time {
+  font-size: 0.8125rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .root[data-layout='row'] .metadata {
-  grid-column: 1 / -1;
+  grid-column: 1;
   margin-top: 0.6rem;
 }
 @media (max-width: 48em) {
@@ -328,7 +335,7 @@
   }
   .root[data-layout='row'] .content {
     display: flex;
-    padding: 0.7rem;
+    padding: 0.75rem;
   }
   .root[data-layout='row'] .posterSignal {
     width: 2rem;
@@ -339,6 +346,9 @@
     font-size: 0.5rem;
   }
   .root[data-layout='row'] .schedule {
+    align-self: stretch;
     margin-top: 0.5rem;
+    padding-inline-start: 0;
+    border: 0;
   }
 }

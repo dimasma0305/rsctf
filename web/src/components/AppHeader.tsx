@@ -1,12 +1,10 @@
 import {
-  ActionIcon,
   AppShell,
   Avatar,
   Burger,
   Divider,
   Drawer,
   Group,
-  Menu,
   Stack,
   Text,
   UnstyledButton,
@@ -18,7 +16,6 @@ import {
   mdiLogout,
   mdiMenu,
   mdiPalette,
-  mdiTranslate,
   mdiWeatherNight,
   mdiWeatherSunny,
 } from '@mdi/js'
@@ -26,6 +23,7 @@ import { Icon } from '@mdi/react'
 import { FC, Fragment, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router'
+import { LanguageMenu } from '@Components/LanguageMenu'
 import { LogoHeader } from '@Components/LogoHeader'
 import { AppControlProps } from '@Components/WithNavbar'
 import { WsrxManager } from '@Components/WsrxManager'
@@ -37,11 +35,11 @@ import {
   navigationGroup,
 } from '@Components/navigation'
 import { clearLocalCache } from '@Utils/Cache'
-import { LanguageMap, SupportedLanguages, useLanguage } from '@Utils/I18n'
 import { useConfig } from '@Hooks/useConfig'
 import { useLogOut, useUser } from '@Hooks/useUser'
 import { ContainerPortMappingType } from '@Api'
 import classes from '@Styles/AppHeader.module.css'
+import rail from '@Styles/AppNavbar.module.css'
 
 export const AppHeader: FC<AppControlProps> = ({ openColorModal }) => {
   const [opened, setOpened] = useState(false)
@@ -51,7 +49,6 @@ export const AppHeader: FC<AppControlProps> = ({ openColorModal }) => {
   const { config } = useConfig()
   const logout = useLogOut()
   const { t } = useTranslation()
-  const { language, setLanguage, supportedLanguages } = useLanguage()
   const loggedIn = Boolean(user && !error)
 
   const close = () => setOpened(false)
@@ -74,21 +71,7 @@ export const AppHeader: FC<AppControlProps> = ({ openColorModal }) => {
             <LogoHeader />
           </Link>
           <Group justify="flex-end" wrap="nowrap" gap="xs">
-            <Menu position="bottom-end" offset={14} width={190}>
-              <Menu.Target>
-                <ActionIcon size="xl" className={classes.button} aria-label={t('common.tab.language', 'Language')}>
-                  <Icon path={mdiTranslate} size={0.9} />
-                </ActionIcon>
-              </Menu.Target>
-              <Menu.Dropdown>
-                <Menu.Label>{LanguageMap[language] ?? language}</Menu.Label>
-                {supportedLanguages.map((lang: SupportedLanguages) => (
-                  <Menu.Item key={lang} fw={500} onClick={() => setLanguage(lang)}>
-                    {LanguageMap[lang] ?? lang}
-                  </Menu.Item>
-                ))}
-              </Menu.Dropdown>
-            </Menu>
+            <LanguageMenu placement="header" />
             <Burger
               className={classes.burger}
               opened={opened}
@@ -118,7 +101,7 @@ export const AppHeader: FC<AppControlProps> = ({ openColorModal }) => {
               <nav aria-label={t('common.tab.navigation', 'Primary navigation')}>
                 <Stack gap={4}>
                   {location.pathname.startsWith('/admin/') && (
-                    <UnstyledButton component={Link} to="/games" onClick={close} className={classes.navLink}>
+                    <UnstyledButton component={Link} to="/games" onClick={close} className={rail.link}>
                       {t('common.workspace.back_to_player', 'Back to player workspace')}
                     </UnstyledButton>
                   )}
@@ -147,9 +130,9 @@ export const AppHeader: FC<AppControlProps> = ({ openColorModal }) => {
                                   ? 'guide-navigation'
                                   : undefined
                         }
-                        className={classes.navLink}
+                        className={rail.link}
                       >
-                        <span className={classes.navIcon} aria-hidden="true">
+                        <span className={rail.linkIcon} aria-hidden="true">
                           <Icon path={item.icon} size={0.95} />
                         </span>
                         <Text component="span" fw={650}>
@@ -185,13 +168,13 @@ export const AppHeader: FC<AppControlProps> = ({ openColorModal }) => {
                       </Stack>
                     </UnstyledButton>
                     <UnstyledButton
-                      className={classes.navLink}
+                      className={rail.link}
                       onClick={() => {
                         close()
                         void logout()
                       }}
                     >
-                      <span className={classes.navIcon} aria-hidden="true">
+                      <span className={rail.linkIcon} aria-hidden="true">
                         <Icon path={mdiLogout} size={0.95} />
                       </span>
                       <Text component="span" fw={650}>
@@ -204,10 +187,10 @@ export const AppHeader: FC<AppControlProps> = ({ openColorModal }) => {
                     component={Link}
                     to={`/account/login?from=${encodeURIComponent(location.pathname + location.search + location.hash)}`}
                     onClick={close}
-                    className={classes.navLink}
+                    className={rail.link}
                     data-guide="account-login"
                   >
-                    <span className={classes.navIcon} aria-hidden="true">
+                    <span className={rail.linkIcon} aria-hidden="true">
                       <Icon path={mdiLogin} size={0.95} />
                     </span>
                     <Text component="span" fw={650}>
@@ -220,8 +203,8 @@ export const AppHeader: FC<AppControlProps> = ({ openColorModal }) => {
               <Divider label={t('common.tab.preferences', 'Preferences')} labelPosition="left" />
               {config.portMapping === ContainerPortMappingType.PlatformProxy && <WsrxManager />}
               <Stack gap={4}>
-                <UnstyledButton className={classes.navLink} onClick={() => toggleColorScheme()}>
-                  <span className={classes.navIcon} aria-hidden="true">
+                <UnstyledButton className={rail.link} onClick={() => toggleColorScheme()}>
+                  <span className={rail.linkIcon} aria-hidden="true">
                     <Icon path={colorScheme === 'dark' ? mdiWeatherSunny : mdiWeatherNight} size={0.95} />
                   </span>
                   <Stack gap={0}>
@@ -236,13 +219,13 @@ export const AppHeader: FC<AppControlProps> = ({ openColorModal }) => {
                   </Stack>
                 </UnstyledButton>
                 <UnstyledButton
-                  className={classes.navLink}
+                  className={rail.link}
                   onClick={() => {
                     clearLocalCache()
                     close()
                   }}
                 >
-                  <span className={classes.navIcon} aria-hidden="true">
+                  <span className={rail.linkIcon} aria-hidden="true">
                     <Icon path={mdiCached} size={0.95} />
                   </span>
                   <Text component="span" fw={650}>
@@ -250,13 +233,13 @@ export const AppHeader: FC<AppControlProps> = ({ openColorModal }) => {
                   </Text>
                 </UnstyledButton>
                 <UnstyledButton
-                  className={classes.navLink}
+                  className={rail.link}
                   onClick={() => {
                     openColorModal()
                     close()
                   }}
                 >
-                  <span className={classes.navIcon} aria-hidden="true">
+                  <span className={rail.linkIcon} aria-hidden="true">
                     <Icon path={mdiPalette} size={0.95} />
                   </span>
                   <Text component="span" fw={650}>
@@ -271,7 +254,8 @@ export const AppHeader: FC<AppControlProps> = ({ openColorModal }) => {
 
       <nav
         className={classes.dock}
-        style={{ gridTemplateColumns: `repeat(${dockItems.length + 1}, minmax(0, 1fr))` }}
+        data-player-dock={!adminWorkspace && dockItems.length === 4 ? true : undefined}
+        data-admin-dock={adminWorkspace && dockItems.length === 4 ? true : undefined}
         aria-label={t('common.tab.mobile_navigation', 'Mobile navigation')}
         data-guide-boundary="mobile-dock"
       >

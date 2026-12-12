@@ -1,23 +1,18 @@
 .mobileList {
+  min-width: 0;
   padding: 2px;
 }
 
 .card {
-  position: relative;
-  overflow: hidden;
+  min-width: 0;
   border: 1px solid var(--app-surface-border);
-  background:
-    linear-gradient(135deg, color-mix(in srgb, var(--mantine-primary-color-5) 7%, transparent), transparent 48%),
-    var(--app-raised-surface);
-  box-shadow: var(--mantine-shadow-xs);
+  border-radius: var(--mantine-radius-lg);
+  background: var(--app-raised-surface);
+  box-shadow: none;
 }
 
-.card::before {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 3px;
-  content: '';
-  background: var(--mantine-primary-color-filled);
+.card:focus-within {
+  border-color: var(--app-accent-border);
 }
 
 .identity {
@@ -43,7 +38,7 @@
 .publicLink {
   display: flex;
   min-width: 0;
-  min-height: 44px;
+  min-height: var(--app-touch-target);
   align-items: center;
   border-radius: var(--mantine-radius-md);
   color: inherit;
@@ -72,10 +67,7 @@
 
 .detail {
   min-width: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--app-surface-border);
-  border-radius: var(--mantine-radius-md);
-  background: var(--app-subtle-surface);
+  padding-block: 0.25rem;
 }
 
 .detailWide {
@@ -87,9 +79,8 @@
   color: var(--app-text-muted);
   font-size: var(--mantine-font-size-xs);
   font-weight: 700;
-  letter-spacing: 0.055em;
   line-height: 1.25;
-  text-transform: uppercase;
+  overflow-wrap: anywhere;
 }
 
 .detailValue {
@@ -117,27 +108,44 @@
 }
 
 .actionCell :where(button, a) {
-  min-width: 44px;
-  min-height: 44px;
+  min-width: var(--app-touch-target);
+  min-height: var(--app-touch-target);
 }
 
 .actionLabel {
   max-width: 100%;
   color: var(--app-text-muted);
-  font-size: 0.68rem;
+  font-size: var(--mantine-font-size-xs);
   font-weight: 650;
   line-height: 1.2;
   overflow-wrap: anywhere;
 }
 
-.gameActions {
+.gameActions,
+.reviewActions {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
   gap: var(--mantine-spacing-xs);
 }
 
-.gameActions :where(button, a) {
-  min-height: 44px;
+.reviewActions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: auto;
+  padding-top: var(--mantine-spacing-xs);
+  border-top: 1px solid var(--app-border-subtle);
+}
+
+:is(.gameActions, .reviewActions) :global(.mantine-Button-root) {
+  min-width: 0;
+  min-height: var(--app-touch-target);
+  height: auto;
+  padding: 0.5rem var(--mantine-spacing-xs);
+}
+
+:is(.gameActions, .reviewActions) :global(.mantine-Button-label) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
 }
 
 @media (max-width: 25rem) {
@@ -147,10 +155,6 @@
 
   .detailWide {
     grid-column: auto;
-  }
-
-  .actionLabel {
-    font-size: 0.68rem;
   }
 
   .actionGrid {

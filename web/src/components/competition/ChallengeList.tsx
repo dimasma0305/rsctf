@@ -1,10 +1,11 @@
-import { Group, Pagination, Select, Text } from '@mantine/core'
+import { Group, Select, Text } from '@mantine/core'
 import { mdiCheckCircleOutline, mdiCircleOutline } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { memo, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { DisclosureNeededBadge } from '@Components/DisclosureNeededBadge'
+import { ResultPagination } from '@Components/ui/ResultPagination'
 import { useChallengeCategoryLabelMap } from '@Utils/Shared'
 import { ChallengeType, type ChallengeInfo } from '@Api'
 import classes from './Competition.module.css'
@@ -114,16 +115,11 @@ export const ChallengeList = memo(
               total: challenges.length,
             })}
           </Text>
-          <Pagination
-            autoContrast
-            getControlProps={(control) => ({ 'aria-label': t(`common.pagination.${control}`) })}
-            getItemProps={(page) => ({ 'aria-label': t('common.pagination.page', { page }) })}
+          <ResultPagination
+            label={t('challenge.catalog.pagination', 'Challenge result pages')}
             total={result.pages}
             value={result.current}
             onChange={setPage}
-            size="sm"
-            siblings={0}
-            boundaries={1}
           />
           <Select
             aria-label={t('game.arena.page_size', 'Challenges per page')}

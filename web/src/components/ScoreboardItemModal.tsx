@@ -1,27 +1,13 @@
-import {
-  ActionIcon,
-  Avatar,
-  Badge,
-  Center,
-  Group,
-  Modal,
-  ModalProps,
-  Progress,
-  ScrollArea,
-  Stack,
-  Table,
-  Text,
-  Tooltip,
-  useMantineTheme,
-} from '@mantine/core'
-import { mdiAccountArrowLeft, mdiAccountOutline, mdiClose, mdiTrophyVariantOutline } from '@mdi/js'
+import { Button, Center, Group, Modal, ModalProps, Stack, Table, Text, useMantineTheme } from '@mantine/core'
+import { mdiAccountOutline, mdiArrowLeft, mdiTrophyVariantOutline } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
-import { FC, useEffect, useMemo, useState } from 'react'
+import { FC, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { MemberContributionPie } from '@Components/charts/MemberContributionPie'
-import { MemberContributionPieProps } from '@Components/charts/MemberContributionPie'
+import { ScoreboardSummary, ScoreboardTitle } from '@Components/ScoreboardSummary'
+import { MemberContributionPie, MemberContributionPieProps } from '@Components/charts/MemberContributionPie'
 import { TeamRadarMap, TeamRadarMapProps } from '@Components/charts/TeamRadarMap'
+import { TableViewport } from '@Components/ui/TableViewport'
 import { useLanguage } from '@Utils/I18n'
 import { BloodsTypes, BonusLabel } from '@Utils/Shared'
 import { filterJeopardyChallenges } from '@Utils/scoreboard'
@@ -97,12 +83,18 @@ export const ScoreboardItemModal: FC<ScoreboardItemModalProps> = (props) => {
 
   const valid = item && challenges && challengeIdMap
 
-  // ── Per-user drill-down ──────────────────────────────────────────────────
-  const [selectedUser, setSelectedUser] = useState<string | null>(null)
+  // The original control unmounts in member view. Remember its key for focus on return.
+  const [detail, setDetail] = useState<{ name: string | null; origin: string } | null>(null)
+  const selectedUser = detail?.name ?? null
+  const focusTarget = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
-    setSelectedUser(null)
+    setDetail(null)
   }, [item?.id])
+
+  useEffect(() => {
+    if (detail) focusTarget.current?.focus()
+  }, [detail])
 
   const userChallenges = useMemo(
     () => (item?.solvedChallenges ?? []).filter((c) => c.userName === selectedUser),
@@ -122,9 +114,6 @@ export const ScoreboardItemModal: FC<ScoreboardItemModalProps> = (props) => {
     [selectedUser, item, userChallenges]
   )
 
-  const teamSolveRatio = (item?.solvedCount ?? 0) / (challengeCount || 1)
-  const userSolveRatio = userChallenges.length / (challengeCount || 1)
-
   const radarData = useMemo(() => {
     if (!valid) return null
     return calculateScoreRadar(challenges, challengeIdMap, radarItem ?? undefined)
@@ -137,7 +126,7 @@ export const ScoreboardItemModal: FC<ScoreboardItemModalProps> = (props) => {
 
   // All distinct members who contributed a solve
   const members = useMemo(
-    () => [...new Set((item?.solvedChallenges ?? []).map((c) => c.userName).filter(Boolean))],
+    () => [...new Set((item?.solvedChallenges ?? []).map((c) => c.userName).filter((name): name is string => !!name))],
     [item?.solvedChallenges]
   )
 
@@ -149,30 +138,7 @@ export const ScoreboardItemModal: FC<ScoreboardItemModalProps> = (props) => {
     <Modal
       {...modalProps}
       classNames={{ header: modalClasses.header, title: modalClasses.titleBar }}
-      title={
-        <Group justify="left" gap="md" wrap="nowrap" className={modalClasses.titleGroup}>
-          <Avatar alt="" aria-hidden="true" src={item?.avatar} size={50} radius="md" className={modalClasses.avatar}>
-            {item?.name?.slice(0, 1) ?? 'T'}
-          </Avatar>
-          <Stack gap={0} className={modalClasses.infoWrap}>
-            <Group gap={4} wrap="nowrap" className={modalClasses.nameRow}>
-              <ScrollingText
-                text={item?.name ?? 'Team'}
-                size="lg"
-                fw="bold"
-                className={modalClasses.teamName}
-                miw="5rem"
-              />
-              {item?.divisionId && (
-                <Badge size="sm" variant="outline" className={modalClasses.divisionBadge}>
-                  {divisionMap.get(item.divisionId) ?? t('common.placeholder.unknown_division', 'Unknown')}
-                </Badge>
-              )}
-            </Group>
-            <ScrollingText text={item?.bio || t('team.placeholder.bio')} size="sm" className={modalClasses.bioText} />
-          </Stack>
-        </Group>
-      }
+      title={<ScoreboardTitle item={item} divisionMap={divisionMap} />}
     >
       <Stack align="center" gap="xs">
         <Stack w="100%" miw={0} gap="xs">
@@ -193,146 +159,59 @@ export const ScoreboardItemModal: FC<ScoreboardItemModalProps> = (props) => {
               ))}
           </Center>
 
-          {/* ── User drill-down banner ──────────────────────────────────── */}
-          {selectedUser ? (
-            <Group
-              justify="space-between"
-              px="sm"
-              py={6}
-              style={{
-                borderRadius: theme.radius.sm,
-                border: `1px solid ${theme.colors.blue[5]}`,
-                backgroundColor: 'var(--mantine-color-blue-light)',
-              }}
-            >
-              <Group gap="xs">
-                <Icon path={mdiAccountOutline} size={0.85} color={theme.colors.blue[5]} />
-                <Text size="sm" fw={700} c="blue">
-                  {selectedUser}
-                </Text>
-              </Group>
-              <Tooltip label={t('common.button.back', 'Back to team view')}>
-                <ActionIcon
-                  size="xl"
-                  color="blue"
-                  aria-label={t('common.button.back', 'Back to team view')}
-                  onClick={() => setSelectedUser(null)}
-                >
-                  <Icon path={mdiClose} size={0.75} />
-                </ActionIcon>
-              </Tooltip>
+          {selectedUser && detail ? (
+            <Group className={modalClasses.memberBar} gap="xs" wrap="nowrap">
+              <Icon path={mdiAccountOutline} size={0.85} aria-hidden="true" />
+              <Text size="sm" fw={650} className={modalClasses.memberName}>
+                {selectedUser}
+              </Text>
+              <Button
+                ref={focusTarget}
+                type="button"
+                variant="default"
+                size="xs"
+                leftSection={<Icon path={mdiArrowLeft} size={0.75} aria-hidden="true" />}
+                onClick={() => setDetail({ ...detail, name: null })}
+              >
+                {t('common.button.back', 'Back to team view')}
+              </Button>
             </Group>
           ) : (
-            // Member chips — click to drill into a user
             members.length > 1 && (
-              <Group gap={6} justify="center" wrap="wrap">
+              <Group gap="xs" justify="center" wrap="wrap">
                 {members.map((name) => (
-                  <Badge
+                  <Button
                     key={name}
-                    component="button"
+                    ref={detail?.origin === `member-${name}` ? focusTarget : undefined}
                     type="button"
-                    variant="light"
-                    color="gray"
-                    size="sm"
-                    h={44}
-                    leftSection={<Icon path={mdiAccountArrowLeft} size={0.55} />}
-                    onClick={() => setSelectedUser(name!)}
+                    variant="default"
+                    size="xs"
+                    className={modalClasses.memberButton}
+                    leftSection={<Icon path={mdiAccountOutline} size={0.75} aria-hidden="true" />}
+                    onClick={() => setDetail({ name, origin: `member-${name}` })}
                   >
                     {name}
-                  </Badge>
+                  </Button>
                 ))}
               </Group>
             )
           )}
 
-          {/* ── Stats bar ──────────────────────────────────────────────── */}
-          <Group grow ta="center">
-            {selectedUser ? (
-              <>
-                <Stack gap={2}>
-                  <Text fw="bold" size="sm" ff="monospace">
-                    {userScore}
-                  </Text>
-                  <Text size="xs" fw={500}>
-                    {t('game.label.score_table.score')}
-                  </Text>
-                </Stack>
-                <Stack gap={2}>
-                  <Text fw="bold" size="sm" ff="monospace">
-                    {userChallenges.length}
-                  </Text>
-                  <Text size="xs" fw={500}>
-                    {t('game.label.score_table.solved_count')}
-                  </Text>
-                </Stack>
-                {userFirstBloods > 0 && (
-                  <Stack gap={2}>
-                    <Text fw="bold" size="sm" ff="monospace" c="orange">
-                      {userFirstBloods}
-                    </Text>
-                    <Text size="xs" fw={500}>
-                      {t('game.label.score_table.bloods', 'Bloods')}
-                    </Text>
-                  </Stack>
-                )}
-                <Stack gap={2}>
-                  <Text fw="bold" size="sm" ff="monospace">
-                    {item?.score ? `${Math.round((userScore / item.score) * 100)}%` : '-'}
-                  </Text>
-                  <Text size="xs" fw={500}>
-                    {t('game.label.score_table.contribution', 'Contribution')}
-                  </Text>
-                </Stack>
-              </>
-            ) : (
-              <>
-                <Stack gap={2}>
-                  <Text fw="bold" size="sm" ff="monospace">
-                    {item?.rank || '-'}
-                  </Text>
-                  <Text size="xs" fw={500}>
-                    {t('game.label.score_table.rank_total')}
-                  </Text>
-                </Stack>
-                {item?.divisionId && (
-                  <Stack gap={2}>
-                    <Text fw="bold" size="sm" ff="monospace">
-                      {item?.divisionRank || '-'}
-                    </Text>
-                    <Text size="xs" fw={500}>
-                      {t('game.label.score_table.rank_division')}
-                    </Text>
-                  </Stack>
-                )}
-                <Stack gap={2}>
-                  <Text fw="bold" size="sm" ff="monospace">
-                    {item?.score}
-                  </Text>
-                  <Text size="xs" fw={500}>
-                    {t('game.label.score_table.score')}
-                  </Text>
-                </Stack>
-                <Stack gap={2}>
-                  <Text fw="bold" size="sm" ff="monospace">
-                    {item?.solvedCount}
-                  </Text>
-                  <Text size="xs" fw={500}>
-                    {t('game.label.score_table.solved_count')}
-                  </Text>
-                </Stack>
-              </>
-            )}
-          </Group>
-
-          <Progress
-            value={(selectedUser ? userSolveRatio : teamSolveRatio) * 100}
-            color={selectedUser ? 'blue' : undefined}
+          <ScoreboardSummary
+            item={item}
+            challengeCount={challengeCount}
+            member={
+              selectedUser ? { score: userScore, solved: userChallenges.length, bloods: userFirstBloods } : undefined
+            }
           />
         </Stack>
 
-        {/* ── Solve table ────────────────────────────────────────────────── */}
-        {item?.solvedCount && item?.solvedCount > 0 ? (
-          <ScrollArea scrollbarSize={6} h="12rem" w="100%" scrollbars="y">
+        {item?.solvedCount && item.solvedCount > 0 ? (
+          <TableViewport
+            label={t('game.label.score_table.solve_history', 'Solved challenge history')}
+            h="12rem"
+            w="100%"
+          >
             <Table
               className={tableClasses.table}
               aria-label={t('game.label.score_table.solve_history', 'Solved challenge history')}
@@ -340,11 +219,7 @@ export const ScoreboardItemModal: FC<ScoreboardItemModalProps> = (props) => {
               <Table.Thead>
                 <Table.Tr>
                   {!selectedUser && (
-                    <Table.Th scope="col">
-                      <Text size="xs" c="dimmed" fs="italic">
-                        {t('common.label.user')}
-                      </Text>
-                    </Table.Th>
+                    <Table.Th scope="col">{t('common.label.user')}</Table.Th>
                   )}
                   <Table.Th scope="col">{t('common.label.challenge')}</Table.Th>
                   <Table.Th scope="col">{t('game.label.score_table.type')}</Table.Th>
@@ -361,31 +236,22 @@ export const ScoreboardItemModal: FC<ScoreboardItemModalProps> = (props) => {
                       <Table.Tr key={`${chal.id}-${idx}`}>
                         {!selectedUser && (
                           <Table.Td>
-                            <Text
-                              component="button"
-                              type="button"
-                              size="sm"
-                              fw={600}
-                              c="blue"
-                              maw="8rem"
-                              truncate
-                              aria-label={t('game.label.score_table.open_user_detail', {
-                                defaultValue: 'Show contribution from {{user}}',
-                                user: chal.userName ?? '',
-                              })}
-                              style={{
-                                cursor: 'pointer',
-                                minHeight: 44,
-                                padding: 0,
-                                border: 0,
-                                background: 'transparent',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                              }}
-                              onClick={() => setSelectedUser(chal.userName ?? null)}
-                            >
-                              {chal.userName ?? ''}
-                            </Text>
+                            {chal.userName && (
+                              <Button
+                                ref={detail?.origin === `solve-${chal.id}` ? focusTarget : undefined}
+                                type="button"
+                                size="xs"
+                                variant="subtle"
+                                className={modalClasses.solverButton}
+                                aria-label={t('game.label.score_table.open_user_detail', {
+                                  defaultValue: 'Show contribution from {{user}}',
+                                  user: chal.userName,
+                                })}
+                                onClick={() => setDetail({ name: chal.userName ?? null, origin: `solve-${chal.id}` })}
+                              >
+                                {chal.userName}
+                              </Button>
+                            )}
                           </Table.Td>
                         )}
                         <Table.Td>
@@ -413,7 +279,7 @@ export const ScoreboardItemModal: FC<ScoreboardItemModalProps> = (props) => {
                   })}
               </Table.Tbody>
             </Table>
-          </ScrollArea>
+          </TableViewport>
         ) : (
           <Text py="1rem" fw="bold">
             {t('game.placeholder.no_solved')}

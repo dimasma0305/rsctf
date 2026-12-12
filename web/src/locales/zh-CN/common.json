@@ -1,4 +1,13 @@
 {
+  "workspace": {
+    "team_service": "每支队伍一个服务",
+    "shared_hill": "所有队伍共享一个据点",
+    "clear_search": "清空搜索",
+    "no_matches": "未找到匹配项",
+    "no_users": "暂无注册用户",
+    "no_teams": "暂无注册队伍",
+    "no_events": "暂无赛事"
+  },
   "avatar": {
     "save": "保存头像",
     "upload_failed": "头像更新失败",
@@ -6,6 +15,12 @@
     "uploading": "正在上传头像"
   },
   "button": {
+    "show_value": "显示值",
+    "hide_value": "隐藏值",
+    "dismiss_notification": "关闭通知",
+    "copy_reference": "复制报告编号",
+    "reference_copied": "已复制报告编号",
+    "clear_selection": "清除选择",
     "add": "添加",
     "copy": "复制到剪贴板",
     "reset": "重置",
@@ -99,6 +114,21 @@
     "try_later": "请稍后再试",
     "unknown": "未知错误"
   },
+  "error_report": {
+    "title": "出了点问题",
+    "dismiss": "关闭错误报告通知",
+    "reference": "报告编号：",
+    "reported": "此错误已自动上报。",
+    "reporting": "正在上报此错误…",
+    "failed": "自动上报失败。",
+    "retry": "重新上报",
+    "details": "补充详细信息",
+    "trying": "当时你想做什么？",
+    "sent": "已补充详细信息，谢谢！",
+    "failure": "无法补充详细信息，请稍后重试。",
+    "anonymous": "登录后，你可以允许管理员联系你。无需登录也能提交反馈。",
+    "send": "发送详细信息"
+  },
   "label": {
     "action": "操作",
     "challenge": "题目",
@@ -149,6 +179,7 @@
     "about": "关于"
   },
   "pagination": {
+    "jump": "跳转到页",
     "label": "分页导航",
     "previous": "上一页",
     "next": "下一页",

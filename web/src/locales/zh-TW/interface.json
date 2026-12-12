@@ -40,6 +40,8 @@
     "keep_draft": "保留草稿"
   },
   "home": {
+    "open_event": "檢視賽事",
+    "open_challenges": "開啟題目",
     "recent_events": "近期賽事",
     "view_all": "檢視全部",
     "player_guide": "選手指南",

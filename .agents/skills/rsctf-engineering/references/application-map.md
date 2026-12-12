@@ -67,7 +67,7 @@ authorities. A merged manifest does not prove a live setting was applied.
 | Jeopardy, A&D, KotH, and Overall scoring | [Jeopardy](../../../../docs/players/jeopardy.md), [A&D](../../../../docs/players/attack-defense.md), [KotH](../../../../docs/players/koth-scoring-handbook.md), [Overall](../../../../docs/players/overall-scoreboard.md); backend owners in the feature table |
 | Live scoring lock and authorized maintenance | [Maintenance guide](../../../../docs/organizers/live-maintenance.md), [patch-only reconciliation](../../../../src/services/git_sync/patch_reconciliation/mod.rs); preserve services/history and use the supported admin API |
 | Metrics, health, scaling, incident diagnosis | [Monitoring](../../../../docs/deploy/monitoring.md), [scaling](../../../../docs/deploy/scaling.md), [troubleshooting](../../../../docs/reference/troubleshooting.md), [runtime map](runtime-map.md) |
-| UI/theme/accessibility and release workflow | [Frontend quality](frontend-quality.md), [checks](checks-map.md), [verification/release](verification-release.md) |
+| UI/theme/accessibility and release workflow | [UI/UX standard](../../../../docs/reference/ui-ux.md), [frontend quality](frontend-quality.md), [checks](checks-map.md), [verification/release](verification-release.md) |
 
 ## Start from a symptom
 

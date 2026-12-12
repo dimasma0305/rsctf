@@ -1,21 +1,18 @@
 import {
-  ActionIcon,
   Badge,
   Button,
   Group,
   Modal,
-  Pagination,
   SegmentedControl,
   Select,
   SimpleGrid,
   Skeleton,
   Stack,
   Text,
-  TextInput,
   VisuallyHidden,
 } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
-import { mdiClose, mdiMagnify, mdiRefresh } from '@mdi/js'
+import { mdiClose, mdiRefresh } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -25,9 +22,10 @@ import { Empty } from '@Components/Empty'
 import { GameChallengeModal } from '@Components/GameChallengeModal'
 import { PageHeader } from '@Components/PageHeader'
 import { WithNavBar } from '@Components/WithNavbar'
+import { ResultPagination } from '@Components/ui/ResultPagination'
+import { SearchInput } from '@Components/ui/SearchInput'
 import { catalogChallengeHash, catalogChallengeIdFromHash, eventChallengeHash } from '@Utils/ChallengeLinks'
 import { ChallengeCategoryList, SubmissionTypeIconMap, useChallengeCategoryLabelMap } from '@Utils/Shared'
-import { useIsMobile } from '@Utils/ThemeOverride'
 import { useGame, useGameStatus } from '@Hooks/useGame'
 import { usePageTitle } from '@Hooks/usePageTitle'
 import { useUser } from '@Hooks/useUser'
@@ -103,7 +101,6 @@ const ChallengeCatalog: FC = () => {
   const location = useLocation()
   const navigate = useNavigate()
   const categoryMap = useChallengeCategoryLabelMap()
-  const isMobile = useIsMobile()
   const searchInput = useRef<HTMLInputElement>(null)
   const openerRef = useRef<HTMLAnchorElement | null>(null)
   const [page, setPage] = useState(1)
@@ -215,35 +212,19 @@ const ChallengeCatalog: FC = () => {
           data-guide="challenge-filters"
           onSubmit={(event) => event.preventDefault()}
         >
-          <TextInput
-            ref={searchInput}
+          <SearchInput
+            inputRef={searchInput}
+            visibleLabel
+            clearLabel={t('challenge.catalog.clear_search', 'Clear challenge search')}
             className={classes.search}
             label={t('challenge.catalog.search_label', 'Search challenges')}
             placeholder={t('challenge.catalog.search_placeholder', 'Challenge, event, or exact ID')}
             value={search}
             maxLength={100}
             enterKeyHint="search"
-            leftSection={<Icon path={mdiMagnify} size={0.78} aria-hidden="true" />}
-            rightSection={
-              search ? (
-                <ActionIcon
-                  type="button"
-                  size="md"
-                  aria-label={t('challenge.catalog.clear_search', 'Clear challenge search')}
-                  onClick={() => {
-                    setSearch('')
-                    resetPage()
-                    searchInput.current?.focus()
-                  }}
-                >
-                  <Icon path={mdiClose} size={0.72} aria-hidden="true" />
-                </ActionIcon>
-              ) : undefined
-            }
-            rightSectionPointerEvents="all"
             aria-controls="challenge-catalog-results"
-            onChange={(event) => {
-              setSearch(event.currentTarget.value)
+            onChange={(value) => {
+              setSearch(value)
               resetPage()
             }}
           />
@@ -300,7 +281,6 @@ const ChallengeCatalog: FC = () => {
           {filtersActive && (
             <Button
               variant="subtle"
-              color="gray"
               leftSection={<Icon path={mdiClose} size={0.7} />}
               onClick={clearFilters}
             >
@@ -373,15 +353,12 @@ const ChallengeCatalog: FC = () => {
         </div>
 
         {pageCount > 1 && (
-          <nav aria-label={t('challenge.catalog.pagination', 'Challenge result pages')} className={classes.pagination}>
-            <Pagination.Root total={pageCount} siblings={isMobile ? 0 : 2} value={page} onChange={setPage}>
-              <Group gap={5} justify="flex-end">
-                <Pagination.Previous aria-label={t('common.pagination.previous', 'Previous page')} />
-                <Pagination.Items />
-                <Pagination.Next aria-label={t('common.pagination.next', 'Next page')} />
-              </Group>
-            </Pagination.Root>
-          </nav>
+          <ResultPagination
+            label={t('challenge.catalog.pagination', 'Challenge result pages')}
+            value={page}
+            total={pageCount}
+            onChange={setPage}
+          />
         )}
       </Stack>
       {selectedChallenge && (

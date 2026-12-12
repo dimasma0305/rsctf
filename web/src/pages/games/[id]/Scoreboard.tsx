@@ -227,7 +227,7 @@ const Scoreboard: FC = () => {
             value: 'overall',
             label: (
               <Center style={{ gap: 4 }}>
-                <Icon path={mdiScaleBalance} size={0.8} color="var(--mantine-color-yellow-7)" aria-hidden="true" />
+                <Icon path={mdiScaleBalance} size={0.8} aria-hidden="true" />
                 <span>{t('game.content.scoreboard.tab.overall', 'Overall')}</span>
               </Center>
             ),
@@ -238,7 +238,7 @@ const Scoreboard: FC = () => {
                   value: 'jeopardy',
                   label: (
                     <Center style={{ gap: 4 }}>
-                      <Icon path={mdiFlagOutline} size={0.8} color="var(--mantine-color-blue-6)" aria-hidden="true" />
+                      <Icon path={mdiFlagOutline} size={0.8} aria-hidden="true" />
                       <span>{t('game.content.scoreboard.tab.jeopardy', 'Jeopardy')}</span>
                     </Center>
                   ),
@@ -251,7 +251,7 @@ const Scoreboard: FC = () => {
                   value: 'ad',
                   label: (
                     <Center style={{ gap: 4 }}>
-                      <Icon path={mdiSwordCross} size={0.8} color="var(--mantine-color-red-6)" aria-hidden="true" />
+                      <Icon path={mdiSwordCross} size={0.8} aria-hidden="true" />
                       <span className={classes.fullBoardLabel}>
                         {t('game.content.scoreboard.tab.ad', 'Attack & Defense')}
                       </span>
@@ -269,7 +269,7 @@ const Scoreboard: FC = () => {
                   value: 'koth',
                   label: (
                     <Center style={{ gap: 4 }}>
-                      <Icon path={mdiCrown} size={0.8} color="var(--mantine-color-violet-6)" aria-hidden="true" />
+                      <Icon path={mdiCrown} size={0.8} aria-hidden="true" />
                       <span className={classes.fullBoardLabel}>
                         {t('game.content.scoreboard.tab.koth', 'King of the Hill')}
                       </span>

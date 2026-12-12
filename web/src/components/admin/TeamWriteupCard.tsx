@@ -1,15 +1,4 @@
-import {
-  ActionIcon,
-  Avatar,
-  Badge,
-  Card,
-  Group,
-  CardProps,
-  Stack,
-  Text,
-  useMantineColorScheme,
-  useMantineTheme,
-} from '@mantine/core'
+import { ActionIcon, Avatar, Badge, Card, Group, CardProps, Stack, Text } from '@mantine/core'
 import { mdiCheckCircle, mdiCircleOutline, mdiDownload } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
@@ -29,11 +18,9 @@ interface TeamWriteupCardProps extends CardProps {
 }
 
 export const TeamWriteupCard: FC<TeamWriteupCardProps> = ({ writeup, selected, divisionName, onClick, ...props }) => {
-  const { colorScheme } = useMantineColorScheme()
   const { locale } = useLanguage()
   const { t } = useTranslation()
-  const theme = useMantineTheme()
-  const borderColor = selected ? theme.colors[theme.primaryColor][colorScheme === 'dark' ? 8 : 6] : 'transparent'
+  const borderColor = selected ? 'var(--app-accent-border)' : 'transparent'
 
   return (
     <Card
@@ -75,7 +62,7 @@ export const TeamWriteupCard: FC<TeamWriteupCardProps> = ({ writeup, selected, d
         </Group>
         <Group gap={4} wrap="nowrap">
           <ActionIcon
-            color={selected ? 'brand' : 'gray'}
+            color={selected ? undefined : 'gray'}
             aria-pressed={selected}
             aria-label={t('admin.button.writeups.select', 'Select {{team}} writeup', {
               team: writeup.team?.name ?? '',

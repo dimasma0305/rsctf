@@ -394,7 +394,7 @@ const FileDetail: FC<{ gameId: number; sid: number; path: string; onBack: () => 
     <Stack gap="sm">
       <Group justify="space-between" wrap="nowrap" gap="sm">
         <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
-          <ActionIcon size="xl" color="gray" aria-label={t('common.button.back', 'Back to file list')} onClick={onBack}>
+          <ActionIcon size="xl" aria-label={t('common.button.back', 'Back to file list')} onClick={onBack}>
             <Icon path={mdiArrowLeft} size={0.9} />
           </ActionIcon>
           <Text className={misc.ffmono} size="sm" fw="bold" style={{ wordBreak: 'break-all' }}>
@@ -723,12 +723,7 @@ const SnapshotModal: FC<{
               multiline
               w={240}
             >
-              <Button
-                color="grape"
-                loading={spawning}
-                leftSection={<Icon path={mdiConsole} size={0.9} />}
-                onClick={openShell}
-              >
+              <Button loading={spawning} leftSection={<Icon path={mdiConsole} size={0.9} />} onClick={openShell}>
                 {containerGuid
                   ? t('admin.button.ad_ops.shell', 'Open shell')
                   : t('admin.button.ad_ops.shell_spawn', 'Spawn inspector')}
@@ -744,11 +739,7 @@ const SnapshotModal: FC<{
             </Text>
             <HoverCard width={360} shadow="md" withArrow position="bottom-end" openDelay={100}>
               <HoverCard.Target>
-                <ActionIcon
-                  size="xl"
-                  color="gray"
-                  aria-label={t('admin.tooltip.ad_ops.filter_info', 'File filter help')}
-                >
+                <ActionIcon size="xl" aria-label={t('admin.tooltip.ad_ops.filter_info', 'File filter help')}>
                   <Icon path={mdiInformationOutline} size={0.75} />
                 </ActionIcon>
               </HoverCard.Target>
@@ -1769,7 +1760,6 @@ const AdOps: FC = () => {
                                       >
                                         <ActionIcon
                                           size="xl"
-                                          color="blue"
                                           aria-label={t('admin.tooltip.ad_ops.shell', 'Open a shell in this container')}
                                           onClick={() =>
                                             setExecTarget({
@@ -1792,7 +1782,7 @@ const AdOps: FC = () => {
                                       >
                                         <ActionIcon
                                           size="xl"
-                                          color="gray"
+                                          color="red"
                                           loading={resettingServices.has(cell.adTeamServiceId)}
                                           disabled={resettingServices.has(cell.adTeamServiceId)}
                                           aria-label={t(
@@ -1826,7 +1816,6 @@ const AdOps: FC = () => {
                                         >
                                           <ActionIcon
                                             size="xl"
-                                            color="grape"
                                             aria-label={t('admin.tooltip.ad_ops.snapshot', 'Open file snapshot')}
                                             onClick={() => openSnapshot(cell)}
                                           >

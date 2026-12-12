@@ -1,6 +1,7 @@
 import { Modal, ModalProps } from '@mantine/core'
 import { FC } from 'react'
 import { useTranslation } from 'react-i18next'
+import { DIALOG_DEFAULTS } from '@Utils/Motion'
 
 export type AccessibleModalProps = Omit<ModalProps, 'stackId'>
 
@@ -17,15 +18,15 @@ export const AccessibleModal: FC<AccessibleModalProps> = ({
   withCloseButton = true,
   closeButtonProps,
   children,
-  radius,
+  radius = DIALOG_DEFAULTS.radius,
   ...rootProps
 }) => {
   const { t } = useTranslation()
   const hasHeader = Boolean(title) || withCloseButton
 
   return (
-    <Modal.Root radius={radius} {...rootProps}>
-      {withOverlay && <Modal.Overlay {...overlayProps} />}
+    <Modal.Root centered={DIALOG_DEFAULTS.centered} radius={radius} {...rootProps}>
+      {withOverlay && <Modal.Overlay {...DIALOG_DEFAULTS.overlayProps} {...overlayProps} />}
       <Modal.Content radius={radius}>
         {hasHeader && (
           <Modal.Header role="presentation">

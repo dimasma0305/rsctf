@@ -1,31 +1,92 @@
 .toolbar {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0.75rem 1.25rem;
+  gap: 8px var(--mantine-spacing-sm);
   min-width: 0;
 }
 
-.tabs {
-  flex: 1 1 28rem;
+.toolbar .tabList {
+  flex-wrap: wrap;
+  gap: 4px;
   min-width: 0;
+  padding: 4px;
   overflow-x: auto;
-  padding: 3px;
+  scroll-padding-inline: 4px;
+  border-radius: var(--mantine-radius-lg);
+  background: var(--app-subtle-surface);
 }
 
-.tabList {
-  flex-wrap: nowrap;
-  width: max-content;
-  min-width: 100%;
+.tabList .tab {
+  min-height: var(--app-control-height);
+  padding: 6px var(--mantine-spacing-sm);
+  font-weight: 600;
 }
 
-.exportButton {
-  flex-shrink: 0;
-  min-height: 44px;
+.tabList .tab:not([data-active]) {
+  color: var(--app-text-secondary);
 }
 
-@media (max-width: 36em) {
-  .exportButton {
+.tab .icon {
+  flex: none;
+  margin-inline-end: 6px;
+}
+
+.tab .label,
+.exportButton :global(.mantine-Button-label) {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+.toolbar .exportButton {
+  max-width: 16rem;
+  height: auto;
+  min-height: var(--app-control-height);
+  padding-block: 6px;
+}
+
+/* Keep opt-in sections in the same keyboard sequence as the four core sections. */
+@container (min-width: 32rem) and (max-width: 58rem) {
+  .tabList:has(> :nth-child(5)) .tab {
+    flex: 1 1 calc(100% / 3 - 4px);
+  }
+}
+
+@container (max-width: 45rem) {
+  .toolbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tabList .tab {
+    flex: 1 1 calc(25% - 4px);
+  }
+
+  .toolbar .exportButton {
+    justify-self: end;
+    max-width: 100%;
+  }
+}
+
+@container (max-width: 31.99rem) {
+  .tabList .tab {
+    flex-basis: calc(50% - 4px);
+    min-height: var(--app-touch-target);
+    padding-inline: 6px;
+  }
+
+  .tab .label {
+    text-align: start;
+  }
+
+  .toolbar .exportButton {
     width: 100%;
+  }
+}
+
+@media (forced-colors: active) {
+  .tabList .tab[data-active] {
+    border-block-end: 2px solid Highlight;
   }
 }

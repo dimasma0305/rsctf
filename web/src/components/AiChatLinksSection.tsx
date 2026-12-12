@@ -450,11 +450,7 @@ export const AiChatLinksSection: FC<AiChatLinksSectionProps> = ({ gameId, challe
                       </Stack>
                       <Group gap={2} wrap="nowrap">
                         <Tooltip label={t('challenge.ai_chat.copy', 'Copy link')}>
-                          <ActionIcon
-                            color="gray"
-                            aria-label={t('challenge.ai_chat.copy', 'Copy link')}
-                            onClick={() => onCopy(url)}
-                          >
+                          <ActionIcon aria-label={t('challenge.ai_chat.copy', 'Copy link')} onClick={() => onCopy(url)}>
                             <Icon path={mdiContentCopy} size={0.75} aria-hidden="true" />
                           </ActionIcon>
                         </Tooltip>
@@ -465,7 +461,6 @@ export const AiChatLinksSection: FC<AiChatLinksSectionProps> = ({ gameId, challe
                               href={href}
                               target="_blank"
                               rel="noopener noreferrer nofollow"
-                              color="gray"
                               aria-label={t('challenge.ai_chat.open', 'Open link in a new tab')}
                             >
                               <Icon path={mdiOpenInNew} size={0.75} aria-hidden="true" />

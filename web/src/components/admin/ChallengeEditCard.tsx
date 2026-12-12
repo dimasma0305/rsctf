@@ -168,7 +168,7 @@ export const ChallengeEditCard: FC<ChallengeEditCardProps> = ({
       <Group wrap="wrap" gap="xs" pos="relative" align="center" style={{ zIndex: 1 }}>
         {selectable && (
           <Checkbox
-            size="lg"
+            size="md"
             checked={!!selected}
             onChange={(e) => onSelectChange?.(e.currentTarget.checked)}
             aria-label={t('admin.button.challenges.select_named', {
@@ -178,7 +178,6 @@ export const ChallengeEditCard: FC<ChallengeEditCardProps> = ({
           />
         )}
         <Switch
-          color={color}
           disabled={disabled}
           checked={challenge.isEnabled}
           onChange={() => onToggle(challenge, setDisabled)}
@@ -191,7 +190,7 @@ export const ChallengeEditCard: FC<ChallengeEditCardProps> = ({
           )}
         />
 
-        <Stack gap={0} style={{ flex: '1 1 12rem', minWidth: 0 }}>
+        <Stack gap={0} style={{ flex: '1 1 11rem', minWidth: 0 }}>
           <Group gap={6} wrap="nowrap">
             <Text truncate fw="bold" style={{ flex: 1, minWidth: 0 }}>
               {challenge.title}
@@ -311,7 +310,6 @@ export const ChallengeEditCard: FC<ChallengeEditCardProps> = ({
               classNames={classes}
             >
               <ActionIcon
-                c={color}
                 disabled={building || inFlightBuild}
                 aria-label={
                   inFlightBuild ? t('admin.button.challenges.build_in_flight') : t('admin.button.challenges.build_now')
@@ -324,7 +322,6 @@ export const ChallengeEditCard: FC<ChallengeEditCardProps> = ({
           )}
           <Tooltip label={t('admin.button.challenges.edit')} position="left" offset={10} classNames={classes}>
             <ActionIcon
-              c={color}
               component={Link}
               to={`/admin/games/${id}/challenges/${challenge.id}`}
               aria-label={t('admin.button.challenges.edit')}
@@ -340,7 +337,6 @@ export const ChallengeEditCard: FC<ChallengeEditCardProps> = ({
             classNames={classes}
           >
             <ActionIcon
-              c={color}
               component={Link}
               to={`/admin/games/${id}/challenges/${challenge.id}/flags`}
               aria-label={t('admin.button.challenges.edit_more')}

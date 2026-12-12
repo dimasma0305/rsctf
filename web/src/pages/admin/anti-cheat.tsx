@@ -97,7 +97,7 @@ const AntiCheat: FC = () => {
               variant="light"
               title={t('admin.content.anti_cheat.load_failed_title', 'Failed to load anti-cheat blocks')}
               action={
-                <Button size="xs" variant="subtle" color="red" onClick={() => void mutate()}>
+                <Button size="xs" variant="subtle" onClick={() => void mutate()}>
                   {t('admin.button.anti_cheat.retry', 'Retry')}
                 </Button>
               }
@@ -211,7 +211,6 @@ const AntiCheat: FC = () => {
                           <Table.Td align="right">
                             <ActionIconWithConfirm
                               iconPath={mdiShieldCheck}
-                              color="teal"
                               message={t(
                                 exemptionState === 'active'
                                   ? 'admin.content.anti_cheat.exemption.already_active'

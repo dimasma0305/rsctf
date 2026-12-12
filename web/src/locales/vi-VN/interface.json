@@ -40,6 +40,8 @@
     "keep_draft": "Giữ bản nháp"
   },
   "home": {
+    "open_event": "Xem sự kiện",
+    "open_challenges": "Mở thử thách",
     "recent_events": "Sự kiện gần đây",
     "view_all": "Xem tất cả",
     "player_guide": "Hướng dẫn người chơi",

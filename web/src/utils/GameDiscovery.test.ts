@@ -12,7 +12,7 @@ test('event discovery provides retry and filter reset instead of indefinite load
   assert.match(page, /gamesError &&/)
   assert.match(page, /<StatusAlert\s+tone="error"/)
   assert.match(page, /!gamesError &&/)
-  assert.match(page, /mutate\(\)\.catch/)
+  assert.match(page, /<RetryButton loading=\{isValidating\} onRetry=\{\(\) => mutate\(\)\}/)
   assert.match(page, /game\.content\.reset_filters/)
   assert.match(page, /setMembership\(GameMembershipFilter\.All\)/)
 })

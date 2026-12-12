@@ -20,6 +20,9 @@
 .workspace[data-detail-open] {
   grid-template-columns: minmax(0, 1fr) 26rem;
 }
+.workspace[data-detail-open][data-live-detail] {
+  grid-template-columns: minmax(0, 1fr) clamp(29rem, 38%, 35rem);
+}
 .panel {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -32,8 +35,9 @@
   min-width: 0;
 }
 .toolbar {
+  --app-control-height: var(--app-control-compact);
   min-width: 0;
-  padding: 0.85rem 1rem;
+  padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
   border: 1px solid var(--app-border);
   border-radius: var(--mantine-radius-md);
   background: var(--app-raised-surface);
@@ -42,7 +46,7 @@
   display: flex;
   align-items: flex-end;
   flex-wrap: wrap;
-  gap: 0.6rem;
+  gap: var(--mantine-spacing-xs);
 }
 .search {
   flex: 1 1 12rem;
@@ -81,23 +85,24 @@
 }
 .tabList {
   flex-wrap: wrap;
-  gap: 0.2rem;
-  padding: 3px;
+  gap: 0.25rem;
+  padding: 0;
 }
 .tab {
-  min-height: 40px;
+  min-height: var(--app-control-height);
   padding: 0.35rem 0.65rem;
   border: 1px solid transparent;
   color: var(--app-text-secondary);
   &[data-active='true'] {
     background: var(--app-accent-surface);
     color: var(--app-accent-surface-text);
-    border-color: var(--app-accent-border);
+    box-shadow: inset 0 -2px var(--app-accent-border);
   }
 }
 .categoryCount {
   margin-inline-start: 0.25rem;
-  font-size: 0.7rem;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--app-text-secondary);
   font-variant-numeric: tabular-nums;
 }
 .resultCount {
@@ -107,7 +112,6 @@
   margin-inline-end: 0.5rem;
 }
 .unsolvedSwitch :global(.mantine-Switch-body) {
-  min-height: 36px;
   align-items: center;
 }
 .unsolvedSwitch :global(.mantine-Switch-label) {
@@ -128,6 +132,18 @@
   grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr));
   width: 100%;
   gap: var(--mantine-spacing-md);
+}
+/* A mixed game with just one card per mode can share a row. */
+@container (min-width: 37rem) {
+  .panel .singletons {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+    align-items: start;
+    gap: var(--mantine-spacing-md);
+  }
+  .singletons .challengeGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .skeletonGrid {
   position: relative;
@@ -183,5 +199,25 @@
     width: 100%;
     justify-content: space-between;
     min-height: 36px;
+  }
+}
+@container (max-width: 22rem) {
+  .toolbarSecondary {
+    margin-top: 0;
+  }
+  .toolbarMain {
+    gap: 0.35rem;
+  }
+  .search :global(.mantine-Input-section[data-position='left']) {
+    width: 1.75rem;
+  }
+  .search input {
+    padding-inline-start: 1.75rem;
+  }
+  .filterButton :global(.mantine-Button-section) {
+    display: none;
+  }
+  .filterButton {
+    padding-inline: 0.65rem;
   }
 }

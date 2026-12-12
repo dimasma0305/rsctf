@@ -59,7 +59,6 @@ export const DivisionCard: FC<DivisionCardProps> = ({
           </Group>
           <Group gap="sm" wrap="nowrap">
             <ActionIcon
-              color="blue"
               aria-label={t('common.button.edit', 'Edit {{name}}', { name: division.name })}
               onClick={() => onEdit(division)}
             >

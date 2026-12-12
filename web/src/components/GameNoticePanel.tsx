@@ -208,10 +208,7 @@ export const GameNoticePanel: FC<{ compact?: boolean }> = ({ compact = false }) 
           <SegmentedControl
             value={filter}
             aria-label={t('game.label.notice_type.filter', 'Filter notices by type')}
-            color={theme.primaryColor}
             size="xs"
-            bg="transparent"
-            fw={500}
             onChange={(value) => setFilter(value as NoticeFilter)}
             data={[
               { value: NoticeFilter.All, label: t('game.label.notice_type.all') },

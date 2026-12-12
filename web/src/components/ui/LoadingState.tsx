@@ -1,6 +1,8 @@
 import { Center, Group, Loader, MantineSize, Stack, Text, VisuallyHidden } from '@mantine/core'
+import { useReducedMotion } from '@mantine/hooks'
 import { FC, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import classes from '@Styles/LoadingState.module.css'
 
 export interface LoadingStateProps {
   /** What is loading. Announced to screen readers; shown when `showLabel` is set. */
@@ -10,7 +12,7 @@ export interface LoadingStateProps {
    * page: fills most of the viewport while a whole page loads.
    */
   variant?: 'section' | 'inline' | 'page'
-  /** Show the label next to the spinner instead of only announcing it. */
+  /** Always show the label on pages, and by default in sections with reduced motion. */
   showLabel?: boolean
   /** Fixed height for a section placeholder, so content below does not jump. */
   height?: number | string
@@ -32,42 +34,42 @@ const LOADER_SIZE: Record<NonNullable<LoadingStateProps['variant']>, MantineSize
 export const LoadingState: FC<LoadingStateProps> = ({
   label,
   variant = 'section',
-  showLabel = variant === 'page',
+  showLabel,
   height,
   color,
   children,
 }) => {
   const { t } = useTranslation()
-  const text = label ?? t('common.content.loading', 'Loading')
-  const spinner = <Loader size={LOADER_SIZE[variant]} color={color} aria-hidden="true" />
-  const caption = showLabel ? (
-    <Text size="sm" c="dimmed">
-      {text}
-    </Text>
-  ) : (
-    <VisuallyHidden>{text}</VisuallyHidden>
-  )
-
-  if (variant === 'inline') {
-    return (
-      <Group gap="xs" wrap="nowrap" role="status" aria-live="polite" data-loading-state="inline">
-        {spinner}
-        {caption}
-      </Group>
-    )
-  }
-
-  return (
-    <Center
+  const reducedMotion = useReducedMotion()
+  const visible = showLabel ?? (variant === 'page' || (variant === 'section' && reducedMotion))
+  const text = label?.trim() || t('common.content.loading', 'Loading')
+  const status = (
+    <Group
+      gap="xs"
+      wrap="nowrap"
       role="status"
       aria-live="polite"
+      aria-atomic="true"
       data-loading-state={variant}
-      py={height === undefined ? 'xl' : undefined}
-      h={height ?? (variant === 'page' ? '60vh' : undefined)}
+      className={classes.status}
     >
-      <Stack align="center" gap="sm">
-        {spinner}
-        {caption}
+      <Loader className={classes.spinner} size={LOADER_SIZE[variant]} color={color} aria-hidden="true" />
+      {visible ? (
+        <Text component="span" size="sm" className={classes.label}>
+          {text}
+        </Text>
+      ) : (
+        <VisuallyHidden>{text}</VisuallyHidden>
+      )}
+    </Group>
+  )
+
+  if (variant === 'inline') return status
+
+  return (
+    <Center py={height === undefined ? 'lg' : undefined} h={height ?? (variant === 'page' ? '60vh' : undefined)}>
+      <Stack align="center" gap="sm" className={classes.content}>
+        {status}
         {children}
       </Stack>
     </Center>

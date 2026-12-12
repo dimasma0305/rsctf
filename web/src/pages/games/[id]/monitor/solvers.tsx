@@ -1,28 +1,21 @@
-import { ActionIcon, Badge, Button, Card, Group, Select, Stack, Text, Title, Tooltip } from '@mantine/core'
-import { mdiAccountGroupOutline, mdiArrowLeftBold, mdiArrowRightBold, mdiCodeBraces, mdiDownload } from '@mdi/js'
+import { ActionIcon, Badge, Card, Group, Stack, Text, Title, Tooltip } from '@mantine/core'
+import { mdiCodeBraces, mdiDownload } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
-import { FC, useMemo, useState } from 'react'
+import { FC, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { Empty } from '@Components/Empty'
 import { WithGameMonitor } from '@Components/WithGameMonitor'
 import { aiChatDelayLabel } from '@Components/monitor/AiChatHistoryModal'
-import { StatusAlert } from '@Components/ui/StatusAlert'
+import { RecordFilters, RecordHeading, RecordResults } from '@Components/monitor/MonitorRecords'
+import classes from '@Components/monitor/MonitorRecords.module.css'
 import { downloadBlob } from '@Utils/ApiHelper'
 import { useLanguage } from '@Utils/I18n'
-import { HunamizeSize, tryGetErrorMsg } from '@Utils/Shared'
-import { useGameScoreboardRead } from '@Hooks/useGame'
-import api, { ChallengeType, SolverUploadRecord, SolverUploadVersion } from '@Api'
+import { HunamizeSize } from '@Utils/Shared'
+import api, { SolverUploadRecord, SolverUploadVersion } from '@Api'
 
 const ITEM_COUNT_PER_PAGE = 50
-
-const JEOPARDY_TYPES: ReadonlySet<ChallengeType> = new Set([
-  ChallengeType.StaticAttachment,
-  ChallengeType.StaticContainer,
-  ChallengeType.DynamicAttachment,
-  ChallengeType.DynamicContainer,
-])
 
 const Solvers: FC = () => {
   const { id } = useParams()
@@ -38,26 +31,9 @@ const Solvers: FC = () => {
   const { data, error, isLoading, mutate } = api.game.useGameListSolverUploads(
     numId,
     { count: ITEM_COUNT_PER_PAGE, skip: (activePage - 1) * ITEM_COUNT_PER_PAGE, challengeId },
-    { refreshInterval: 0, revalidateOnFocus: false, keepPreviousData: true },
+    { refreshInterval: 0, revalidateOnFocus: false, keepPreviousData: false },
     numId > 0
   )
-  const { scoreboard } = useGameScoreboardRead(numId)
-
-  const challengeOptions = useMemo(() => {
-    const options = new Map<string, string>()
-    for (const [category, challenges] of Object.entries(scoreboard?.challenges ?? {})) {
-      for (const challenge of challenges) {
-        if (JEOPARDY_TYPES.has(challenge.type)) options.set(String(challenge.id), `${challenge.title} · ${category}`)
-      }
-    }
-    for (const item of data?.items ?? []) {
-      options.set(String(item.challengeId), `${item.challengeTitle} · ${item.category}`)
-    }
-    if (challengeFilter && !options.has(challengeFilter)) options.set(challengeFilter, `#${challengeFilter}`)
-    return [...options.entries()]
-      .map(([value, label]) => ({ value, label }))
-      .sort((a, b) => a.label.localeCompare(b.label, locale))
-  }, [challengeFilter, data?.items, locale, scoreboard?.challenges])
 
   const total = data?.total ?? 0
   const totalPages = Math.max(1, Math.ceil(total / ITEM_COUNT_PER_PAGE))
@@ -73,31 +49,32 @@ const Solvers: FC = () => {
     )
 
   const versionRow = (record: SolverUploadRecord, version: SolverUploadVersion) => (
-    <Group key={version.id} component="li" gap="xs" wrap="nowrap" justify="space-between" align="flex-start">
-      <Stack gap={2} style={{ minWidth: 0, flex: 1 }}>
-        <Group gap={6} wrap="wrap">
+    <li key={version.id} className={classes.entry}>
+      <Stack gap={4} miw={0}>
+        <Group gap={6}>
           <Badge size="sm" variant="light" tt="none">
             {t('game.solver.version', 'v{{version}}', { version: version.version })}
           </Badge>
-          <Text size="sm" fw={600} style={{ overflowWrap: 'anywhere', minWidth: 0 }}>
+          <Text size="sm" fw={600} miw={0}>
             {version.fileName}
           </Text>
           <Text size="xs" c="dimmed">
             {HunamizeSize(version.sizeBytes)}
           </Text>
         </Group>
-        <Text size="xs" c="dimmed">
+        <div className={classes.metadata}>
           <time dateTime={new Date(version.uploadedAt).toISOString()}>{formatTime(version.uploadedAt)}</time>
-          {version.uploadedBy && ` · ${t('game.solver.uploaded_by', 'by {{user}}', { user: version.uploadedBy })}`}
-          {version.secondsSinceSolve !== null && ` · ${aiChatDelayLabel(t, version.secondsSinceSolve)}`}
-        </Text>
-        <Text size="xs" c="dimmed" ff="monospace" style={{ overflowWrap: 'anywhere' }}>
+          {version.uploadedBy && (
+            <span>{t('game.solver.uploaded_by', 'by {{user}}', { user: version.uploadedBy })}</span>
+          )}
+          {version.secondsSinceSolve !== null && <span>{aiChatDelayLabel(t, version.secondsSinceSolve)}</span>}
+        </div>
+        <Text size="xs" ff="monospace" className={classes.literal}>
           SHA-256 {version.sha256}
         </Text>
       </Stack>
       <Tooltip label={t('game.solver.download', 'Download')}>
         <ActionIcon
-          color="gray"
           disabled={downloading}
           aria-label={t('game.solver.download_label', 'Download {{file}} version {{version}}', {
             file: version.fileName,
@@ -108,142 +85,106 @@ const Solvers: FC = () => {
           <Icon path={mdiDownload} size={0.75} aria-hidden="true" />
         </ActionIcon>
       </Tooltip>
-    </Group>
+    </li>
   )
 
   const recordCard = (record: SolverUploadRecord) => (
-    <Card key={`${record.participationId}:${record.challengeId}`} shadow="sm" p="sm" component="li" data-solver-record>
-      <Stack gap="xs">
-        <Group justify="space-between" gap="xs" wrap="wrap" align="flex-start">
-          <Stack gap={2} style={{ minWidth: 0, flex: '1 1 14rem' }}>
-            <Text fw={650} style={{ overflowWrap: 'anywhere' }}>
-              {record.challengeTitle}
+    <Card
+      key={`${record.participationId}:${record.challengeId}`}
+      withBorder
+      p="md"
+      component="li"
+      className={classes.record}
+      data-solver-record
+    >
+      <Stack gap="sm">
+        <Group gap="xs" align="flex-start" justify="space-between">
+          <RecordHeading record={record} teamLabel={t('game.solver.team', 'Team')} />
+          {record.solvedAt !== null && (
+            <Text size="xs" c="var(--app-text-muted)">
+              {t('game.solver.solved_at', 'Solved {{time}}', { time: formatTime(record.solvedAt) })}
             </Text>
-            <Group gap={6} wrap="wrap">
-              <Badge size="sm" variant="light" tt="none">
-                {record.category}
-              </Badge>
-              <Group gap={4} wrap="nowrap" style={{ minWidth: 0 }}>
-                <Icon path={mdiAccountGroupOutline} size={0.7} aria-hidden="true" />
-                <Text size="sm" fw={600} style={{ overflowWrap: 'anywhere' }}>
-                  <Text span size="sm" c="dimmed">
-                    {t('game.solver.team', 'Team')}:{' '}
-                  </Text>
-                  {record.teamName}
-                </Text>
-              </Group>
-            </Group>
-          </Stack>
-          <Stack gap={2} align="flex-end">
-            <Badge size="sm" variant="light" color="teal" tt="none">
-              {t('game.solver.version_count', '{{count}} versions', { count: record.versions.length })}
-            </Badge>
-            {record.solvedAt !== null && (
-              <Text size="xs" c="dimmed">
-                {t('game.solver.solved_at', 'Solved {{time}}', { time: formatTime(record.solvedAt) })}
-              </Text>
-            )}
-          </Stack>
+          )}
+          <Badge size="sm" variant="light" tt="none">
+            {t('game.solver.version_count', '{{count}} versions', { count: record.versions.length })}
+          </Badge>
         </Group>
-        <Stack gap={8} component="ul" m={0} p={0} style={{ listStyle: 'none' }}>
-          {record.versions.map((version) => versionRow(record, version))}
-        </Stack>
+        <ul className={classes.entries}>{record.versions.map((version) => versionRow(record, version))}</ul>
       </Stack>
     </Card>
   )
 
   return (
-    <WithGameMonitor isLoading={isLoading && !data}>
-      <Stack gap="md" w="100%">
-        <Group justify="space-between" align="flex-end" gap="sm" wrap="wrap">
-          <Stack gap={2} style={{ minWidth: 0, flex: '1 1 16rem' }}>
-            <Title order={2}>{t('game.solver.title', 'Solver uploads')}</Title>
-            <Text size="xs" c="dimmed">
-              {t(
-                'game.solver.subtitle',
-                'Solvers teams uploaded after solving, most recent first. Every version is kept; files download as attachments and are never opened in the browser.'
-              )}
-            </Text>
-          </Stack>
-          <Select
-            label={t('game.solver.challenge_filter', 'Challenge')}
-            placeholder={t('game.solver.all_challenges', 'All challenges')}
-            data={challengeOptions}
-            value={challengeFilter}
-            searchable
-            clearable
-            nothingFoundMessage={t('game.solver.no_challenge_match', 'No matching challenge')}
-            onChange={(value) => {
-              setChallengeFilter(value)
-              setPage(1)
-            }}
-            w={{ base: '100%', xs: 280 }}
-          />
-        </Group>
-
-        {error && (
-          <StatusAlert tone="error">
-            <Group justify="space-between" gap="sm">
-              <Text size="sm">{tryGetErrorMsg(error, t)}</Text>
-              <Button size="xs" variant="default" onClick={() => void mutate()}>
-                {t('common.button.retry', 'Retry')}
-              </Button>
-            </Group>
-          </StatusAlert>
-        )}
-
-        {data && data.items.length === 0 ? (
-          <Empty
-            bordered
-            mdiPath={mdiCodeBraces}
-            title={t('game.solver.empty_title', 'No solvers uploaded yet')}
-            description={
-              challengeFilter
-                ? t('game.solver.empty_filtered', 'No records match this filter.')
-                : t(
-                    'game.solver.empty_description',
-                    'Solvers appear here after teams upload them to solved challenges.'
-                  )
-            }
-          />
-        ) : (
-          <Stack
-            gap="xs"
-            component="ul"
-            m={0}
-            p={0}
-            style={{ listStyle: 'none' }}
-            aria-label={t('game.solver.list_label', 'Solver upload records')}
-          >
-            {(data?.items ?? []).map(recordCard)}
-          </Stack>
-        )}
-
-        <Group justify="space-between" gap="sm" wrap="wrap">
-          <Text size="sm" c="dimmed" role="status" aria-live="polite">
-            {t('game.solver.page_status', 'Page {{page}} of {{pages}} · {{total}} records', {
-              page: activePage,
-              pages: totalPages,
-              total,
-            })}
+    <WithGameMonitor>
+      <Stack gap="sm" w="100%" miw={0}>
+        <header>
+          <Title order={2} size="h3">
+            {t('game.solver.title', 'Solver uploads')}
+          </Title>
+          <Text size="sm" c="var(--app-text-secondary)">
+            {t(
+              'game.solver.subtitle',
+              'Solvers teams uploaded after solving, most recent first. Every version is kept; files download as attachments and are never opened in the browser.'
+            )}
           </Text>
-          <Group gap="xs">
-            <ActionIcon
-              aria-label={t('common.pagination.previous', 'Previous page')}
-              disabled={activePage <= 1}
-              onClick={() => setPage(activePage - 1)}
-            >
-              <Icon path={mdiArrowLeftBold} size={1} aria-hidden="true" />
-            </ActionIcon>
-            <ActionIcon
-              aria-label={t('common.pagination.next', 'Next page')}
-              disabled={activePage >= totalPages}
-              onClick={() => setPage(activePage + 1)}
-            >
-              <Icon path={mdiArrowRightBold} size={1} aria-hidden="true" />
-            </ActionIcon>
-          </Group>
-        </Group>
+        </header>
+        <RecordFilters
+          gameId={numId}
+          items={data?.items}
+          challenge={challengeFilter}
+          label={t('game.solver.challenge_filter', 'Challenge')}
+          placeholder={t('game.solver.all_challenges', 'All challenges')}
+          noMatch={t('game.solver.no_challenge_match', 'No matching challenge')}
+          onChallengeChange={(value) => {
+            setChallengeFilter(value)
+            setPage(1)
+          }}
+          reset={
+            challengeFilter
+              ? () => {
+                  setChallengeFilter(null)
+                  setPage(1)
+                }
+              : undefined
+          }
+        />
+        <RecordResults
+          label={t('game.solver.list_label', 'Solver upload records')}
+          status={t('game.solver.page_status', 'Page {{page}} of {{pages}} · {{total}} records', {
+            page: activePage,
+            pages: totalPages,
+            total,
+          })}
+          page={activePage}
+          pages={totalPages}
+          onPageChange={setPage}
+          loading={isLoading && !data}
+          error={error}
+          retry={() => mutate()}
+          empty={
+            data?.items.length === 0 && (
+              <Empty
+                bordered
+                mdiPath={mdiCodeBraces}
+                title={
+                  challengeFilter
+                    ? t('common.workspace.no_matches')
+                    : t('game.solver.empty_title', 'No solvers uploaded yet')
+                }
+                description={
+                  challengeFilter
+                    ? t('game.solver.empty_filtered', 'No records match this filter.')
+                    : t(
+                        'game.solver.empty_description',
+                        'Solvers appear here after teams upload them to solved challenges.'
+                      )
+                }
+              />
+            )
+          }
+        >
+          {data?.items.map(recordCard)}
+        </RecordResults>
       </Stack>
     </WithGameMonitor>
   )

@@ -304,7 +304,7 @@ const Configs: FC = () => {
 
   const SectionHelp: FC<{ description: string }> = ({ description }) => (
     <Tooltip label={description} multiline w={320} withArrow position="right">
-      <ActionIcon color="gray" size="xl" aria-label={description}>
+      <ActionIcon size="xl" aria-label={description}>
         <Icon path={mdiInformationOutline} size={0.7} />
       </ActionIcon>
     </Tooltip>
@@ -561,9 +561,6 @@ const Configs: FC = () => {
           <Select
             id="settings-section-picker"
             label={t('interface.settings.section')}
-            withScrollArea={false}
-            attributes={{ options: { tabIndex: 0 } }}
-            styles={{ options: { maxHeight: 220, overflowY: 'auto' } }}
             value={activeSection}
             allowDeselect={false}
             searchable
@@ -701,10 +698,6 @@ const Configs: FC = () => {
                     disabled={disabled}
                     value={color ?? ''}
                     onChange={setColor}
-                    eyeDropperButtonProps={{
-                      'aria-label': t('common.content.color.eye_dropper', 'Pick a color from the screen'),
-                      title: t('common.content.color.eye_dropper', 'Pick a color from the screen'),
-                    }}
                   />
                 </Grid.Col>
                 <Grid.Col span={{ base: 4, sm: 2, lg: 1 }}>

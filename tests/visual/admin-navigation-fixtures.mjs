@@ -24,6 +24,7 @@ export function fixture(path, method = 'GET', role = 'Admin') {
     '/api/admin/users': { data: [], total: 0, length: 0 },
     '/api/admin/teams': [],
     '/api/admin/dashboard': { systemStats: { userCount: 18, teamCount: 6, activeContainerCount: 0 }, topGames: [game] },
+    '/api/admin/runtime/docker-bridge': { warning: false },
     '/api/admin/submissiontrend': [], '/api/admin/reviews': [], '/api/admin/writeups': [], '/api/admin/cheat-reports': [],
     '/api/edit/games': { data: [game], total: 1, length: 1 },
     '/api/edit/games/19': game,

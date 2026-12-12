@@ -4,6 +4,8 @@
     "edit": "Edit Post",
     "goto": "Go to Post",
     "new": "New Post",
+    "pin": "Pin post",
+    "unpin": "Unpin post",
     "save": "Save Post"
   },
   "content": {

@@ -129,9 +129,10 @@
           "create": "Créez des drapeaux. Plusieurs drapeaux doivent être séparés par des lignes, un drapeau par ligne.<br/> Chaque défi peut avoir plusieurs drapeaux. Tous les drapeaux configurés peuvent être acceptés.",
           "delete": "Êtes-vous sûr de vouloir supprimer ce drapeau ?",
           "empty": {
-            "description": "Veuillez ajouter un drapeau via le coin supérieur droit",
+            "description": "Utilisez les commandes ci-dessus pour ajouter le premier drapeau.",
             "title": "La liste des drapeaux est vide"
           },
+          "load_failed": "Impossible de charger les drapeaux.",
           "instructions": {
             "both": "Si vous devez activer le drapeau leet avec <1>[TEAM_HASH]</1>, ajoutez l'étiquette <2>[LEET]</2> <strong> avant </strong> la chaîne de modèle de drapeau. L'entropie de la chaîne de modèle de drapeau ne sera pas vérifiée.",
             "complex": "Si vous devez activer des caractères spéciaux dans la génération de drapeaux, utilisez <1>[CLEET]</1> au lieu de <2>[LEET]</2> au début de la chaîne. Cela peut entraîner des problèmes d'injection.",
@@ -152,6 +153,7 @@
           "label": "Limite de mémoire (MB)"
         },
         "min_score_radio": {
+          "invalid": "Saisissez un pourcentage entre 0 et 100.",
           "description": "Score min: {{min_score}} pts",
           "label": "Ratio du score minimum"
         },

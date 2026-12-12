@@ -1,43 +1,95 @@
-import {
-  ActionIcon,
-  Button,
-  Center,
-  Divider,
-  Grid,
-  Group,
-  Paper,
-  rem,
-  Stack,
-  Text,
-  Title,
-  Tooltip,
-  useMantineColorScheme,
-  useMantineTheme,
-} from '@mantine/core'
+import { ActionIcon, Button, Group, Paper, Text, Title, Tooltip } from '@mantine/core'
 import { useModals } from '@mantine/modals'
 import { showNotification } from '@mantine/notifications'
 import { mdiCheck, mdiClose, mdiDeleteForeverOutline, mdiDownloadMultiple } from '@mdi/js'
 import { Icon } from '@mdi/react'
-import { CSSProperties, FC, useEffect, useRef, useState } from 'react'
+import { FC, ReactNode, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams, useSearchParams } from 'react-router'
-import { ScrollSelect } from '@Components/ScrollSelect'
+import { Empty } from '@Components/Empty'
+import { ScrollSelect, type ScrollSelectProps } from '@Components/ScrollSelect'
 import { ChallengeItem, FileItem, TeamItem } from '@Components/TrafficItems'
 import { WithGameMonitor } from '@Components/WithGameMonitor'
 import { FlowInspector } from '@Components/traffic/FlowInspector'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { RetryButton } from '@Components/ui/RetryButton'
 import { StatusAlert } from '@Components/ui/StatusAlert'
+import { tableScrollProps } from '@Components/ui/TableViewport'
+import { confirmationProps } from '@Components/ui/confirmationProps'
 import { runDownloadSingleFlight } from '@Utils/DownloadSingleFlight'
 import { useLanguage } from '@Utils/I18n'
-import { showErrorMsg } from '@Utils/Shared'
-import { HunamizeSize } from '@Utils/Shared'
-import { tryGetErrorMsg } from '@Utils/Shared'
-import { useIsMobile } from '@Utils/ThemeOverride'
+import { HunamizeSize, showErrorMsg, tryGetErrorMsg } from '@Utils/Shared'
 import { useTrafficInventory } from '@Hooks/useTrafficInventory'
 import api, { ChallengeTrafficModel, FileRecord, TeamTrafficModel } from '@Api'
+import classes from './Traffic.module.css'
 
 const challengeTrafficKey = (item: ChallengeTrafficModel) => String(item.id)
 const teamTrafficKey = (item: TeamTrafficModel) => String(item.id)
 const fileTrafficKey = (item: FileRecord) => item.fileName ?? ''
+
+interface InventoryPaneProps extends ScrollSelectProps {
+  step: number
+  title: string
+  loading: boolean
+  hasMore: boolean
+  loadMore: () => Promise<void>
+  details?: ReactNode
+  actions?: ReactNode
+}
+
+const InventoryPane: FC<InventoryPaneProps> = ({
+  step,
+  title,
+  loading,
+  hasMore,
+  loadMore,
+  details,
+  actions,
+  emptyPlaceholder,
+  ...list
+}) => {
+  const { t } = useTranslation()
+  const more = t('common.action.load_more', 'Load more')
+
+  return (
+    <section className={classes.pane}>
+      <header className={classes.header}>
+        <Title order={2} size="sm" className={classes.title}>
+          <span className={classes.step} aria-hidden="true">
+            {step}
+          </span>
+          {title}
+          {details}
+        </Title>
+        {actions}
+      </header>
+      <ScrollSelect
+        {...tableScrollProps}
+        {...list}
+        h={list.items?.length ? 'var(--inventory-height)' : 'auto'}
+        viewportProps={{
+          role: 'region',
+          tabIndex: list.items?.length ? 0 : undefined,
+          'aria-label': title,
+          'aria-busy': loading,
+        }}
+        emptyPlaceholder={loading ? <LoadingState showLabel /> : emptyPlaceholder}
+      />
+      {hasMore && (
+        <Button
+          variant="subtle"
+          className={classes.more}
+          loading={loading}
+          aria-busy={loading}
+          aria-label={`${more} · ${title}`}
+          onClick={() => void loadMore()}
+        >
+          {more}
+        </Button>
+      )}
+    </section>
+  )
+}
 
 const trafficArchiveFailure = async (response: Response): Promise<Error> => {
   const fallback = `Traffic archive download failed (${response.status})`
@@ -116,13 +168,10 @@ const Traffic: FC = () => {
   const downloadAllRequest = useRef<AbortController | null>(null)
   const downloadAllObjectUrl = useRef<string | null>(null)
   const downloadAllUrlRelease = useRef<number | null>(null)
-  const theme = useMantineTheme()
 
   const { t } = useTranslation()
   const { locale } = useLanguage()
-  const { colorScheme } = useMantineColorScheme()
   const modals = useModals()
-  const isCompact = useIsMobile(1200)
 
   const {
     items: challengeTraffic,
@@ -297,151 +346,112 @@ const Traffic: FC = () => {
     fileRecords.reduce((acc, cur) => acc + (cur?.size ?? 0), 0)
   const inventoryError = challengeError ?? teamError ?? filesError
 
-  const dividerColor = colorScheme === 'dark' ? theme.colors.dark[4] : theme.colors.gray[4]
-  const innerStyle: CSSProperties = isCompact
-    ? { borderBottom: `${rem(1)} solid ${dividerColor}`, paddingBottom: 'var(--mantine-spacing-xs)' }
-    : { borderRight: `${rem(1)} solid ${dividerColor}` }
-
-  const scrollHeight = isCompact ? 'clamp(10rem, 26vh, 15rem)' : 'calc(100vh - 174px)'
-  const fileScrollHeight = isCompact ? 'clamp(14rem, 36vh, 21rem)' : scrollHeight
-  const headerHeight = rem(32)
+  const selectChallenge = t('game.arena.select_challenge', 'Select a challenge')
+  const selectTeam = t('game.arena.select_target', 'Select {{target}}', { target: t('common.label.team') })
 
   return (
     <WithGameMonitor isLoading={challengesLoading && challengeTraffic.length === 0}>
       {inventoryError != null && (
-        <StatusAlert tone="error" mb="sm" title={t('common.error.encountered')}>
+        <StatusAlert
+          tone="error"
+          mb="sm"
+          title={t('common.error.encountered')}
+          action={<RetryButton onRetry={challengeError ? mutateChallenges : teamError ? mutateTeams : mutateTraffic} />}
+        >
           {tryGetErrorMsg(inventoryError, t)}
         </StatusAlert>
       )}
       {challengeTraffic.length === 0 ? (
-        <Center mih={isCompact ? rem(240) : 'calc(100vh - 140px)'}>
-          <Stack gap={0}>
-            <Title order={2}>{t('game.content.no_traffic.title')}</Title>
-            <Text>{t('game.content.no_traffic.comment')}</Text>
-          </Stack>
-        </Center>
+        !challengesLoading &&
+        !challengeError && (
+          <Empty
+            bordered
+            title={t('game.content.no_traffic.title')}
+            description={t('game.content.no_traffic.comment')}
+          />
+        )
       ) : (
-        <Paper shadow="md" p={{ base: 'xs', sm: 'md' }}>
-          <Grid gap={isCompact ? 'sm' : 0} h={isCompact ? 'auto' : 'calc(100vh - 142px)'}>
-            <Grid.Col span={{ base: 12, lg: 3 }} style={innerStyle}>
-              <Group h={headerHeight} pb="3px" px="xs">
-                <Text size="md" fw="bold">
-                  {t('common.label.challenge')}
-                </Text>
-              </Group>
-              <Divider size="sm" />
-              <ScrollSelect
-                itemComponent={ChallengeItem}
-                items={challengeTraffic}
-                selectedId={challengeId}
-                onSelect={(id) => setNav({ chal: id })}
-                h={scrollHeight}
-              />
-              {hasMoreChallenges && (
-                <Button
-                  fullWidth
-                  size="xs"
-                  variant="subtle"
-                  loading={challengesLoading}
-                  onClick={() => void loadMoreChallenges()}
-                >
-                  {t('common.action.load_more', 'Load more')}
-                </Button>
-              )}
-            </Grid.Col>
-            <Grid.Col span={{ base: 12, lg: 3 }} style={innerStyle}>
-              <Group h={headerHeight} pb="3px" px="xs">
-                <Text size="md" fw="bold">
-                  {t('common.label.team')}
-                </Text>
-              </Group>
-              <Divider size="sm" />
-              <ScrollSelect
-                itemComponent={TeamItem}
-                items={teamTraffic}
-                selectedId={participationId}
-                onSelect={(id) => setNav({ team: id })}
-                h={scrollHeight}
-              />
-              {hasMoreTeams && (
-                <Button
-                  fullWidth
-                  size="xs"
-                  variant="subtle"
-                  loading={teamsLoading}
-                  onClick={() => void loadMoreTeams()}
-                >
-                  {t('common.action.load_more', 'Load more')}
-                </Button>
-              )}
-            </Grid.Col>
-            <Grid.Col span={{ base: 12, lg: 6 }}>
-              <Group h={headerHeight} pb="3px" px="xs" justify="space-between" wrap="nowrap">
-                <Text size="md" fw="bold">
-                  {t('game.label.traffic')}
-                  <Text span px="md" fw="bold" size="sm" c="dimmed">
-                    {HunamizeSize(totalFileSize ?? 0)}
-                  </Text>
-                </Text>
-                <Group justify="right" gap="sm" wrap="nowrap">
-                  <Tooltip label={t('game.button.delete.all_traffic')} position="left">
-                    <ActionIcon
-                      size="md"
-                      aria-label={t('game.button.delete.all_traffic', 'Delete all listed traffic')}
-                      onClick={() =>
-                        modals.openConfirmModal({
-                          title: t('game.button.delete.all_traffic'),
-                          children: <Text size="sm">{t('game.content.traffic.deleted_all_confirm')}</Text>,
-                          onConfirm: onDeleteAll,
-                          confirmProps: { color: 'red' },
-                        })
-                      }
-                    >
-                      <Icon path={mdiDeleteForeverOutline} size={1} />
-                    </ActionIcon>
-                  </Tooltip>
+        <Paper withBorder className={classes.browser}>
+          <InventoryPane
+            step={1}
+            title={t('common.label.challenge')}
+            itemComponent={ChallengeItem}
+            items={challengeTraffic}
+            selectedId={challengeId}
+            onSelect={(id) => setNav({ chal: id })}
+            loading={challengesLoading}
+            hasMore={hasMoreChallenges}
+            loadMore={loadMoreChallenges}
+          />
+          <InventoryPane
+            step={2}
+            title={t('common.label.team')}
+            itemComponent={TeamItem}
+            items={teamTraffic}
+            selectedId={participationId}
+            onSelect={(id) => setNav({ team: id })}
+            loading={teamsLoading}
+            hasMore={hasMoreTeams}
+            loadMore={loadMoreTeams}
+            emptyPlaceholder={!teamError && <Empty description={challengeId ? undefined : selectChallenge} />}
+          />
+          <InventoryPane
+            step={3}
+            title={t('game.label.traffic')}
+            details={<span className={classes.size}>{HunamizeSize(totalFileSize ?? 0)}</span>}
+            actions={
+              fileRecords.length > 0 &&
+              participationId != null &&
+              challengeId != null && (
+                <Group gap={4} wrap="nowrap">
                   <Tooltip label={t('game.button.download.all_traffic')} position="left">
                     <ActionIcon
-                      size="md"
+                      variant="default"
                       loading={downloadAllBusy}
                       disabled={disabled || downloadAllBusy}
                       aria-busy={downloadAllBusy}
                       aria-label={t('game.button.download.all_traffic', 'Download all listed traffic')}
                       onClick={() => void onDownloadAll()}
                     >
-                      <Icon path={mdiDownloadMultiple} size={1} />
+                      <Icon path={mdiDownloadMultiple} size={0.9} aria-hidden="true" />
+                    </ActionIcon>
+                  </Tooltip>
+                  <Tooltip label={t('game.button.delete.all_traffic')} position="left">
+                    <ActionIcon
+                      color="red"
+                      disabled={disabled || downloadAllBusy}
+                      aria-label={t('game.button.delete.all_traffic', 'Delete all listed traffic')}
+                      onClick={() =>
+                        modals.openConfirmModal({
+                          ...confirmationProps(t, t('game.button.delete.all_traffic')),
+                          children: <Text size="sm">{t('game.content.traffic.deleted_all_confirm')}</Text>,
+                          onConfirm: onDeleteAll,
+                          confirmProps: { color: 'red' },
+                        })
+                      }
+                    >
+                      <Icon path={mdiDeleteForeverOutline} size={0.9} aria-hidden="true" />
                     </ActionIcon>
                   </Tooltip>
                 </Group>
-              </Group>
-              <Divider size="sm" />
-              <ScrollSelect
-                itemComponent={FileItem}
-                itemKey={fileTrafficKey}
-                itemComponentProps={{
-                  onDownload,
-                  onDelete,
-                  onInspect: (item: FileRecord) => item.fileName && setNav({ file: item.fileName }),
-                  disabled,
-                  t,
-                  locale,
-                }}
-                items={fileRecords}
-                h={fileScrollHeight}
-              />
-              {hasMoreFiles && (
-                <Button
-                  fullWidth
-                  size="xs"
-                  variant="subtle"
-                  loading={filesLoading}
-                  onClick={() => void loadMoreFiles()}
-                >
-                  {t('common.action.load_more', 'Load more')}
-                </Button>
-              )}
-            </Grid.Col>
-          </Grid>
+              )
+            }
+            itemComponent={FileItem}
+            itemKey={fileTrafficKey}
+            itemComponentProps={{
+              onDownload,
+              onDelete,
+              onInspect: (item: FileRecord) => item.fileName && setNav({ file: item.fileName }),
+              disabled,
+              t,
+              locale,
+            }}
+            items={fileRecords}
+            loading={filesLoading}
+            hasMore={hasMoreFiles}
+            loadMore={loadMoreFiles}
+            emptyPlaceholder={!filesError && <Empty description={participationId ? undefined : selectTeam} />}
+          />
         </Paper>
       )}
       <FlowInspector

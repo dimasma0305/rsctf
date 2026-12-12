@@ -1,4 +1,4 @@
-import { Badge, Card, Group, Image, Stack, Text, Title } from '@mantine/core'
+import { Card, Group, Image, Stack, Text, Title } from '@mantine/core'
 import {
   mdiAccountCheckOutline,
   mdiAccountClockOutline,
@@ -30,6 +30,12 @@ export const GameColorMap = new Map<GameStatus, string>([
   [GameStatus.OnGoing, 'green'],
   [GameStatus.Ended, 'blue'],
 ])
+
+export const gameStatusColor: Record<GameStatus, string> = {
+  [GameStatus.OnGoing]: 'var(--app-accent-text)',
+  [GameStatus.Coming]: 'var(--mantine-color-yellow-6)',
+  [GameStatus.Ended]: 'var(--app-text-muted)',
+}
 
 export const getGameStatusLabel = (t: TFunction, status: GameStatus) => {
   switch (status) {
@@ -65,7 +71,6 @@ export const GameCard: FC<GameCardProps> = ({ game, showMembership = false, layo
             count: Math.max(1, durationMinutes),
           })
         : t('interface.event.hours', { count: Math.ceil(durationMinutes / 60) })
-  const color = GameColorMap.get(status) ?? 'gray'
   const statusLabel = getGameStatusLabel(t, status)
   const eventTitle = title || t('game.content.untitled', 'Untitled event')
   const eventHue = (game.id * 47 + 186) % 360
@@ -103,7 +108,11 @@ export const GameCard: FC<GameCardProps> = ({ game, showMembership = false, layo
         <div className={classes.content}>
           <div className={classes.stateRow}>
             <span className={classes.status} data-status={status}>
-              <span className={classes.statusDot} aria-hidden="true" />
+              <span
+                className={classes.statusDot}
+                style={{ backgroundColor: gameStatusColor[status] }}
+                aria-hidden="true"
+              />
               {statusLabel}
             </span>
             {showMembership && (
@@ -153,30 +162,20 @@ export const GameCard: FC<GameCardProps> = ({ game, showMembership = false, layo
             </div>
           </div>
 
-          <Group gap={6} className={classes.metadata}>
-            <Badge size="sm" color={color} variant="light">
-              {toLimitTag(t, limit)}
-            </Badge>
-            <Badge
-              size="sm"
-              color="gray"
-              variant="light"
-              leftSection={<Icon path={mdiClockOutline} size={0.58} aria-hidden="true" />}
-            >
+          <Group gap="sm" className={classes.metadata}>
+            <span>{toLimitTag(t, limit)}</span>
+            <span>
+              <Icon path={mdiClockOutline} size={0.68} aria-hidden="true" />
               {durationLabel}
-            </Badge>
+            </span>
             {(teamCount !== undefined || userCount !== undefined) && (
-              <Badge
-                size="sm"
-                color="gray"
-                variant="light"
-                leftSection={<Icon path={mdiAccountGroupOutline} size={0.58} aria-hidden="true" />}
-              >
+              <span>
+                <Icon path={mdiAccountGroupOutline} size={0.68} aria-hidden="true" />
                 {t('interface.event.participants', {
                   teams: teamCount ?? 0,
                   users: userCount ?? 0,
                 })}
-              </Badge>
+              </span>
             )}
           </Group>
         </div>

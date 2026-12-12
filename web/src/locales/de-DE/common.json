@@ -1,4 +1,13 @@
 {
+  "workspace": {
+    "team_service": "Ein Dienst pro Team",
+    "shared_hill": "Ein Hügel für alle Teams",
+    "clear_search": "Suche löschen",
+    "no_matches": "Keine Treffer gefunden",
+    "no_users": "Noch keine Benutzer registriert",
+    "no_teams": "Noch keine Teams registriert",
+    "no_events": "Noch keine Veranstaltungen"
+  },
   "avatar": {
     "save": "Avatar speichern",
     "upload_failed": "Avatar konnte nicht aktualisiert werden",
@@ -6,6 +15,12 @@
     "uploading": "Avatar wird hochgeladen"
   },
   "button": {
+    "show_value": "Wert anzeigen",
+    "hide_value": "Wert ausblenden",
+    "dismiss_notification": "Benachrichtigung schließen",
+    "copy_reference": "Referenz kopieren",
+    "reference_copied": "Referenz kopiert",
+    "clear_selection": "Auswahl aufheben",
     "add": "Hinzufügen",
     "copy": "In Zwischenablage kopieren",
     "reset": "Zurücksetzen",
@@ -99,6 +114,21 @@
     "try_later": "Bitte versuchen Sie es später noch einmal",
     "unknown": "Unbekannter Fehler"
   },
+  "error_report": {
+    "title": "Etwas ist schiefgelaufen",
+    "dismiss": "Hinweis zur Fehlermeldung schließen",
+    "reference": "Referenz:",
+    "reported": "Dieser Fehler wurde automatisch gemeldet.",
+    "reporting": "Fehler wird gemeldet…",
+    "failed": "Automatische Meldung fehlgeschlagen.",
+    "retry": "Erneut melden",
+    "details": "Details ergänzen",
+    "trying": "Was wollten Sie tun?",
+    "sent": "Details hinzugefügt. Vielen Dank.",
+    "failure": "Details konnten nicht hinzugefügt werden. Versuchen Sie es gleich noch einmal.",
+    "anonymous": "Melden Sie sich an, um Rückfragen über Ihr Konto zu erlauben. Feedback können Sie auch ohne Anmeldung senden.",
+    "send": "Details senden"
+  },
   "label": {
     "action": "Aktion",
     "challenge": "Herausforderung",
@@ -149,6 +179,7 @@
     "about": "Über"
   },
   "pagination": {
+    "jump": "Gehe zu Seite",
     "label": "Seitennavigation",
     "previous": "Vorherige Seite",
     "next": "Nächste Seite",

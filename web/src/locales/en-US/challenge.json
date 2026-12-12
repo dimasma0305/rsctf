@@ -141,9 +141,9 @@
     ]
   },
   "file_type": {
-    "local": "Self Hosted",
+    "local": "Local file",
     "none": "None",
-    "remote": "Remote Url"
+    "remote": "Remote URL"
   },
   "notification": {
     "flag": {

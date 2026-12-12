@@ -1,27 +1,16 @@
-import {
-  Badge,
-  Box,
-  Button,
-  Group,
-  ScrollArea,
-  Stack,
-  Table,
-  Tabs,
-  Text,
-  ThemeIcon,
-  Title,
-  VisuallyHidden,
-} from '@mantine/core'
-import { mdiChartBox, mdiFileSearchOutline, mdiFlagVariant, mdiRefresh, mdiShieldSearch } from '@mdi/js'
+import { Badge, Button, Group, Stack, Table, Tabs, Text, Title, VisuallyHidden } from '@mantine/core'
+import { mdiChartBox, mdiChevronDown, mdiFileSearchOutline, mdiFlagVariant, mdiRefresh, mdiShieldSearch } from '@mdi/js'
 import { Icon } from '@mdi/react'
-import { FC, useState } from 'react'
+import { FC, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { WithGameMonitor } from '@Components/WithGameMonitor'
 import { CheatInfo } from '@Components/monitor/CheatInfo'
 import { CheatSubmissionLog } from '@Components/monitor/CheatSubmissionLog'
+import { initialFilters, type IncidentTeam } from '@Components/monitor/reviewQueue'
 import { LoadingState } from '@Components/ui/LoadingState'
-import { StatusAlert } from '@Components/ui/StatusAlert'
+import { STATUS_TONES, StatusAlert, type StatusTone } from '@Components/ui/StatusAlert'
+import { TableViewport } from '@Components/ui/TableViewport'
 import { isCheatReportStale } from '@Utils/AntiCheat'
 import { showErrorMsg, showSuccessMsg, tryGetErrorMsg } from '@Utils/Shared'
 import { useIsMobile } from '@Utils/ThemeOverride'
@@ -29,12 +18,13 @@ import { useAntiCheatReport } from '@Hooks/useAntiCheatReport'
 import { useUrlTab } from '@Hooks/useUrlTab'
 import { useUser } from '@Hooks/useUser'
 import api, { DetectorCapability, Role } from '@Api'
+import classes from './CheatCheck.module.css'
 
-const DETECTOR_STATUS_COLORS: Record<DetectorCapability['status'], string> = {
-  active: 'green',
-  background: 'blue',
-  telemetryOnly: 'yellow',
-  unimplemented: 'gray',
+const detectorTones: Record<DetectorCapability['status'], StatusTone> = {
+  active: 'success',
+  background: 'info',
+  telemetryOnly: 'warning',
+  unimplemented: 'neutral',
 }
 
 const detectorStatusFallback: Record<DetectorCapability['status'], string> = {
@@ -53,12 +43,25 @@ const detectorScopeFallback: Record<DetectorCapability['scope'], string> = {
 
 const CheatCheck: FC = () => {
   const { id } = useParams()
-  const numId = parseInt(id!)
+  return <GameReview key={id} numId={parseInt(id!)} />
+}
+
+const GameReview: FC<{ numId: number }> = ({ numId }) => {
   const { t, i18n } = useTranslation()
   const { user } = useUser()
   const isMobile = useIsMobile()
   const [activeTab, handleTabChange] = useUrlTab('tab', ['analysis', 'submissions'], 'analysis')
   const [rescanning, setRescanning] = useState(false)
+  // Keep filters in this event's workspace. No search terms or participant identifiers go in the URL.
+  const [globalSearch, setGlobalSearch] = useState('')
+  const [filters, setFilters] = useState(initialFilters)
+  const [teamFilter, setTeamFilter] = useState<IncidentTeam | null>(null)
+  const incidentTab = useRef<HTMLButtonElement>(null)
+  const openIncidents = (team: IncidentTeam) => {
+    setTeamFilter(team)
+    handleTabChange('submissions')
+    requestAnimationFrame(() => incidentTab.current?.focus())
+  }
 
   // Admin-only: rescan every solver upload and writeup for agent traces with
   // the current signature list. Runs in the background on the server.
@@ -105,90 +108,69 @@ const CheatCheck: FC = () => {
     { active: 0, background: 0, telemetryOnly: 0, unimplemented: 0 }
   )
 
-  if (isLoading && !report)
-    return (
-      <WithGameMonitor>
-        <LoadingState variant="page" label={t('game.content.cheat.loading', 'Loading cheat analysis…')} />
-      </WithGameMonitor>
-    )
-
-  if (error && !report)
-    return (
-      <WithGameMonitor>
-        <StatusAlert
-          tone="error"
-          title={t('game.content.cheat.load_failed', 'Failed to load report')}
-          action={
-            <Button size="xs" variant="subtle" color="red" onClick={refresh} loading={isValidating}>
-              {t('common.button.retry', 'Retry')}
-            </Button>
-          }
-        >
-          <Text size="sm">{tryGetErrorMsg(error, t)}</Text>
-        </StatusAlert>
-      </WithGameMonitor>
-    )
-
   return (
     <WithGameMonitor>
-      <Stack gap="md" w="100%">
-        {/* ── Page header ──────────────────────── */}
-        <Group justify="space-between" align="flex-start" gap="md" wrap="wrap">
-          <Group gap="sm" align="center">
-            <ThemeIcon size="lg" radius="md" variant="light" color="alert">
-              <Icon path={mdiShieldSearch} size={0.9} aria-hidden />
-            </ThemeIcon>
-            <Box>
-              <Title order={2}>{t('game.title.cheat_check', 'Cheat Analysis')}</Title>
-              <Text size="xs" c="dimmed">
-                {t(
-                  'game.content.cheat.subtitle',
-                  'Evidence signals for organizer review; no single heuristic proves cheating.'
-                )}
-              </Text>
-            </Box>
-          </Group>
-          <Group gap="sm" align="center">
-            {report?.sealedAt != null && (
-              <Badge color="green" variant="light">
-                {t('game.content.cheat.final_sealed', 'Final evidence sealed')}
-              </Badge>
-            )}
-            {finalizing && (
-              <Badge color="yellow" variant="light">
-                {t('game.content.cheat.finalizing', 'Final reconciliation pending')}
-              </Badge>
-            )}
-            <Text size="xs" c={reportIsStale ? 'yellow' : 'dimmed'} role="status" aria-live="polite" aria-atomic="true">
-              {t('game.content.cheat.last_evaluated', 'Last evaluated: {{time}}', { time: lastEvaluated })}
+      <Stack gap="sm" w="100%" miw={0}>
+        <header className={classes.header}>
+          <div className={classes.heading}>
+            <Group gap="xs">
+              <Title order={2} size="h3" id="cheat-report-title">
+                {t('game.title.cheat_check', 'Cheat Analysis')}
+              </Title>
+              {report?.sealedAt != null && (
+                <Badge color={STATUS_TONES.success.color} variant="light">
+                  {t('game.content.cheat.final_sealed', 'Final evidence sealed')}
+                </Badge>
+              )}
+              {finalizing && (
+                <Badge color={STATUS_TONES.warning.color} variant="light">
+                  {t('game.content.cheat.finalizing', 'Final reconciliation pending')}
+                </Badge>
+              )}
+            </Group>
+            <Text size="sm" c="var(--app-text-secondary)">
+              {t('game.content.cheat.subtitle', 'No single signal proves cheating. Review the evidence before acting.')}
             </Text>
-            <Button
-              size="xs"
-              variant="default"
-              leftSection={<Icon path={mdiRefresh} size={0.7} aria-hidden />}
-              onClick={refresh}
-              loading={isValidating}
-            >
-              {t('common.button.refresh', 'Refresh')}
-            </Button>
-            {user?.role === Role.Admin && (
+          </div>
+          {activeTab === 'analysis' && (
+            <div className={classes.actions}>
+              <Text
+                size="xs"
+                c={reportIsStale ? 'var(--app-warning-text)' : 'var(--app-text-muted)'}
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+              >
+                {t('game.content.cheat.last_evaluated', 'Last evaluated: {{time}}', { time: lastEvaluated })}
+              </Text>
               <Button
                 size="xs"
                 variant="default"
-                leftSection={<Icon path={mdiFileSearchOutline} size={0.7} aria-hidden />}
-                onClick={() => void rescanUploads()}
-                loading={rescanning}
-                title={t(
-                  'game.content.cheat.rescan_hint',
-                  'Scan every solver upload and writeup of this event for AI agent traces with the current signatures'
-                )}
-                data-agent-rescan
+                leftSection={<Icon path={mdiRefresh} size={0.7} aria-hidden />}
+                onClick={refresh}
+                loading={isValidating}
               >
-                {t('game.content.cheat.rescan', 'Rescan uploads')}
+                {t('common.button.refresh', 'Refresh')}
               </Button>
-            )}
-          </Group>
-        </Group>
+              {user?.role === Role.Admin && (
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  leftSection={<Icon path={mdiFileSearchOutline} size={0.7} aria-hidden />}
+                  onClick={() => void rescanUploads()}
+                  loading={rescanning}
+                  title={t(
+                    'game.content.cheat.rescan_hint',
+                    'Scan every solver upload and writeup of this event for AI agent traces with the current signatures'
+                  )}
+                  data-agent-rescan
+                >
+                  {t('game.content.cheat.rescan', 'Rescan uploads')}
+                </Button>
+              )}
+            </div>
+          )}
+        </header>
 
         {error && report && (
           <StatusAlert
@@ -250,53 +232,48 @@ const CheatCheck: FC = () => {
         )}
 
         {capabilityCounts && (
-          <StatusAlert
-            tone={capabilityCounts.unimplemented > 0 || capabilityCounts.telemetryOnly > 0 ? 'warning' : 'info'}
-            title={t('game.content.cheat.detector_coverage', 'Detector coverage')}
-            iconPath={mdiShieldSearch}
-          >
-            <Group gap="xs" wrap="wrap">
-              <Badge color="green" variant="light">
-                {t('game.content.cheat.detectors_active', '{{count}} active', { count: capabilityCounts.active })}
-              </Badge>
-              <Badge color="blue" variant="light">
-                {t('game.content.cheat.detectors_background', '{{count}} background', {
-                  count: capabilityCounts.background,
-                })}
-              </Badge>
-              <Badge color="yellow" variant="light">
-                {t('game.content.cheat.detectors_telemetry', '{{count}} telemetry only', {
-                  count: capabilityCounts.telemetryOnly,
-                })}
-              </Badge>
-              <Badge color="gray" variant="light">
-                {t('game.content.cheat.detectors_unavailable', '{{count}} unavailable', {
-                  count: capabilityCounts.unimplemented,
-                })}
-              </Badge>
-            </Group>
-            <Text size="xs" mt="xs">
-              {t(
-                'game.content.cheat.detector_coverage_note',
-                'Telemetry-only and unavailable rules cannot produce scored evidence in this report.'
-              )}
-            </Text>
-            <details style={{ marginTop: 'var(--mantine-spacing-xs)' }}>
-              <summary style={{ cursor: 'pointer' }}>
-                <Text component="span" size="xs" fw={600}>
-                  {t('game.content.cheat.detector_inventory_toggle', 'View detector inventory')}
-                </Text>
-              </summary>
-              <ScrollArea
-                h={260}
-                mt="xs"
-                viewportProps={{
-                  role: 'region',
-                  tabIndex: 0,
-                  'aria-label': t('game.content.cheat.detector_inventory_region', 'Detector inventory'),
-                }}
+          <details className={classes.coverage}>
+            <summary className={classes.summary}>
+              <span className={classes.coverageTitle}>
+                {t('game.content.cheat.detector_coverage', 'Detector coverage')}
+              </span>
+              <span className={classes.counts}>
+                <span>
+                  {t('game.content.cheat.detectors_active', '{{count}} active', { count: capabilityCounts.active })}
+                </span>
+                <span>
+                  {t('game.content.cheat.detectors_background', '{{count}} background', {
+                    count: capabilityCounts.background,
+                  })}
+                </span>
+                <span data-limited={capabilityCounts.telemetryOnly > 0 || undefined}>
+                  {t('game.content.cheat.detectors_telemetry', '{{count}} telemetry only', {
+                    count: capabilityCounts.telemetryOnly,
+                  })}
+                </span>
+                <span data-limited={capabilityCounts.unimplemented > 0 || undefined}>
+                  {t('game.content.cheat.detectors_unavailable', '{{count}} unavailable', {
+                    count: capabilityCounts.unimplemented,
+                  })}
+                </span>
+              </span>
+              <span className={classes.toggle}>
+                <span>{t('game.content.cheat.detector_inventory_toggle', 'View detector inventory')}</span>
+                <Icon path={mdiChevronDown} size={0.8} aria-hidden />
+              </span>
+            </summary>
+            <Stack gap="xs" p="sm">
+              <Text size="sm" c="var(--app-text-secondary)">
+                {t(
+                  'game.content.cheat.detector_coverage_note',
+                  'Telemetry-only and unavailable rules cannot produce scored evidence in this report.'
+                )}
+              </Text>
+              <TableViewport
+                className={classes.inventoryScroll}
+                label={t('game.content.cheat.detector_inventory_region', 'Detector inventory')}
               >
-                <Table striped withTableBorder miw="48rem">
+                <Table className={classes.inventory}>
                   <Table.Caption>
                     <VisuallyHidden>
                       {t(
@@ -322,7 +299,7 @@ const CheatCheck: FC = () => {
                           </Text>
                         </Table.Td>
                         <Table.Td>
-                          <Badge size="xs" variant="light" color={DETECTOR_STATUS_COLORS[detector.status]}>
+                          <Badge size="sm" variant="light" color={STATUS_TONES[detectorTones[detector.status]]?.color}>
                             {t(
                               `game.content.cheat.detector_status_value.${detector.status}`,
                               detectorStatusFallback[detector.status]
@@ -346,40 +323,63 @@ const CheatCheck: FC = () => {
                     ))}
                   </Table.Tbody>
                 </Table>
-              </ScrollArea>
-            </details>
-          </StatusAlert>
+              </TableViewport>
+            </Stack>
+          </details>
         )}
 
-        {/* ── Top-level tabs ────────────────────── */}
         <Tabs value={activeTab} onChange={handleTabChange} variant="pills" radius="md" keepMounted={false}>
-          <Tabs.List
-            grow
-            style={{
-              borderBottom: '1px solid light-dark(var(--mantine-color-gray-2), var(--mantine-color-dark-5))',
-              flexWrap: 'nowrap',
-              paddingBottom: 4,
-              marginBottom: 8,
-            }}
-          >
-            <Tabs.Tab value="analysis" leftSection={<Icon path={mdiChartBox} size={0.85} />}>
+          <Tabs.List className={classes.tabs} aria-labelledby="cheat-report-title">
+            <Tabs.Tab value="analysis" leftSection={<Icon path={mdiChartBox} size={0.8} aria-hidden />}>
               {isMobile
                 ? t('game.tab.cheat.analysis_short', 'Analysis')
                 : t('game.tab.cheat.analysis', 'Anomaly Analysis')}
             </Tabs.Tab>
-            <Tabs.Tab value="submissions" leftSection={<Icon path={mdiFlagVariant} size={0.85} />}>
-              {isMobile
-                ? t('game.tab.cheat.submissions_short', 'Submissions')
-                : t('game.tab.cheat.submissions', 'Submissions & Flags')}
+            <Tabs.Tab
+              ref={incidentTab}
+              value="submissions"
+              leftSection={<Icon path={mdiFlagVariant} size={0.8} aria-hidden />}
+            >
+              {t('game.cheat_analysis.incidents', 'Flag incidents')}
             </Tabs.Tab>
           </Tabs.List>
 
-          <Tabs.Panel value="analysis" pt="xs">
-            <CheatInfo report={report || null} mutate={mutate} canManageParticipations={user?.role === Role.Admin} />
+          <Tabs.Panel value="analysis" pt="sm">
+            {isLoading && !report ? (
+              <LoadingState variant="page" label={t('game.content.cheat.loading', 'Loading cheat analysis…')} />
+            ) : error && !report ? (
+              <StatusAlert
+                tone="error"
+                title={t('game.content.cheat.load_failed', 'Failed to load report')}
+                action={
+                  <Button size="xs" variant="subtle" onClick={refresh} loading={isValidating}>
+                    {t('common.button.retry', 'Retry')}
+                  </Button>
+                }
+              >
+                <Text size="sm">{tryGetErrorMsg(error, t)}</Text>
+              </StatusAlert>
+            ) : (
+              <CheatInfo
+                report={report || null}
+                mutate={mutate}
+                canManageParticipations={user?.role === Role.Admin}
+                globalSearch={globalSearch}
+                setGlobalSearch={setGlobalSearch}
+                filters={filters}
+                setFilters={setFilters}
+                onShowIncidents={openIncidents}
+              />
+            )}
           </Tabs.Panel>
 
-          <Tabs.Panel value="submissions" pt="xs">
-            <CheatSubmissionLog gameId={numId} active={activeTab === 'submissions'} />
+          <Tabs.Panel value="submissions" pt="sm">
+            <CheatSubmissionLog
+              gameId={numId}
+              active={activeTab === 'submissions'}
+              teamFilter={teamFilter}
+              clearTeam={() => setTeamFilter(null)}
+            />
           </Tabs.Panel>
         </Tabs>
       </Stack>

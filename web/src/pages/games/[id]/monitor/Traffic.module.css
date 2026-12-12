@@ -1,0 +1,86 @@
+.browser {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.6fr);
+  min-width: 0;
+  --inventory-height: clamp(16rem, 60dvh, 46rem);
+}
+
+.pane {
+  container: traffic-pane / inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 0.25rem;
+  padding: 0.375rem;
+  overflow-wrap: anywhere;
+}
+
+.pane + .pane {
+  border-inline-start: 1px solid var(--app-border);
+}
+
+.header,
+.title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.header {
+  justify-content: space-between;
+  min-height: calc(var(--app-touch-target) + 0.5rem);
+  padding: 0.25rem 0.5rem 0.5rem;
+  border-bottom: 1px solid var(--app-border-subtle);
+}
+
+.step {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: var(--mantine-radius-sm);
+  color: var(--app-accent-surface-text);
+  background: var(--app-accent-surface);
+  font-size: var(--mantine-font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.size {
+  color: var(--app-text-muted);
+  font-family: var(--mantine-font-family-monospace);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 500;
+}
+
+.more {
+  width: 100%;
+  min-height: var(--app-control-height);
+}
+
+/* Use the space available under the monitor tabs, including in split views. */
+@container (max-width: 60rem) {
+  .browser {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    --inventory-height: clamp(10rem, 28dvh, 16rem);
+  }
+
+  .browser .pane:last-child {
+    grid-column: 1 / -1;
+    border-inline-start: 0;
+    border-top: 1px solid var(--app-border);
+    --inventory-height: clamp(14rem, 42dvh, 24rem);
+  }
+}
+
+@container (max-width: 34rem) {
+  .browser {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pane + .pane {
+    border-inline-start: 0;
+    border-top: 1px solid var(--app-border);
+  }
+}

@@ -11,7 +11,6 @@ import {
   Group,
   Paper,
   Progress,
-  ScrollArea,
   SimpleGrid,
   Stack,
   Switch,
@@ -24,8 +23,6 @@ import {
 } from '@mantine/core'
 import { showNotification } from '@mantine/notifications'
 import {
-  mdiArrowLeftBold,
-  mdiArrowRightBold,
   mdiCheck,
   mdiContentDuplicate,
   mdiDatabaseImportOutline,
@@ -39,11 +36,16 @@ import dayjs from 'dayjs'
 import { FC, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
+import { Empty } from '@Components/Empty'
 import { GameColorMap } from '@Components/GameCard'
+import { RequestError } from '@Components/RequestError'
 import { AdminPage } from '@Components/admin/AdminPage'
 import { CloneGameModal } from '@Components/admin/CloneGameModal'
+import { DirectoryPager } from '@Components/admin/DirectoryControls'
 import { GameCreateModal } from '@Components/admin/GameCreateModal'
 import { SampleGameButton } from '@Components/admin/SampleGameButton'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { TableViewport } from '@Components/ui/TableViewport'
 import { useServerNow } from '@Utils/ServerClock'
 import { showErrorMsg } from '@Utils/Shared'
 import { useIsMobile } from '@Utils/ThemeOverride'
@@ -60,6 +62,7 @@ const ITEM_COUNT_PER_PAGE = 15
 
 const Games: FC = () => {
   const [page, setPage] = useState(1)
+  const [knownTotal, setKnownTotal] = useState(0)
   const [createOpened, setCreateOpened] = useState(false)
   const [cloneTarget, setCloneTarget] = useState<GameInfoModel | null>(null)
   const [disabled, setDisabled] = useState(false)
@@ -77,6 +80,7 @@ const Games: FC = () => {
   const {
     data: gamePage,
     error: gamesError,
+    isValidating,
     mutate: mutateGames,
   } = api.edit.useEditGetGames(
     {
@@ -91,12 +95,16 @@ const Games: FC = () => {
     }
   )
   const games = gamePage?.data
-  const total = gamePage?.total ?? 0
-  const current = (page - 1) * ITEM_COUNT_PER_PAGE + (games?.length ?? 0)
+  // Keep navigation available on failed page changes without keeping old row actions.
+  const total = gamePage?.total ?? knownTotal
+  const pages = Math.max(1, Math.ceil(total / ITEM_COUNT_PER_PAGE))
+  const current = Math.min(total, (page - 1) * ITEM_COUNT_PER_PAGE + (games?.length ?? 0))
 
   useEffect(() => {
-    if (gamesError) showErrorMsg(gamesError, t)
-  }, [gamesError, t])
+    if (!gamePage) return
+    setKnownTotal(total)
+    if (page > pages) setPage(pages)
+  }, [gamePage, page, pages, total])
 
   const onToggleHidden = async (game: GameInfoModel) => {
     if (!game.id) return
@@ -214,14 +222,14 @@ const Games: FC = () => {
 
   return (
     <AdminPage
-      isLoading={!gamePage && !gamesError}
       headProps={{ justify: 'space-between' }}
       head={
         <>
           {user?.role === Role.Admin && (
             <Group
               gap="sm"
-              wrap="nowrap"
+              wrap="wrap"
+              maw="100%"
               w={{ base: '100%', sm: 'auto' }}
               style={isNarrow ? { flexDirection: 'column', alignItems: 'stretch' } : { flexShrink: 0 }}
             >
@@ -241,7 +249,6 @@ const Games: FC = () => {
                     leftSection={<Icon path={mdiUpload} size={1} />}
                     className={uploadClasses.button}
                     disabled={disabled}
-                    color={progress !== 0 ? 'cyan' : theme.primaryColor}
                     variant="subtle"
                     h={44}
                     w={isNarrow ? '100%' : undefined}
@@ -252,6 +259,7 @@ const Games: FC = () => {
                     {progress !== 0 && (
                       <Progress
                         value={progress}
+                        aria-label={t('admin.button.games.import')}
                         className={uploadClasses.progress}
                         color={alpha(theme.colors[theme.primaryColor][2], 0.35)}
                         radius="sm"
@@ -267,7 +275,6 @@ const Games: FC = () => {
                     leftSection={<Icon path={mdiDatabaseImportOutline} size={1} />}
                     className={uploadClasses.button}
                     disabled={disabled}
-                    color={dataProgress !== 0 ? 'cyan' : theme.primaryColor}
                     variant="subtle"
                     h={44}
                     w={isNarrow ? '100%' : undefined}
@@ -280,6 +287,7 @@ const Games: FC = () => {
                     {dataProgress !== 0 && (
                       <Progress
                         value={dataProgress}
+                        aria-label={t('admin.button.games.import_data')}
                         className={uploadClasses.progress}
                         color={alpha(theme.colors[theme.primaryColor][2], 0.35)}
                         radius="sm"
@@ -290,8 +298,8 @@ const Games: FC = () => {
               </FileButton>
             </Group>
           )}
-          <Group w={{ base: '100%', sm: 'auto' }} justify="space-between" gap="sm">
-            <Text fw="bold" size="sm">
+          <Group w={{ base: '100%', sm: 'auto' }} miw={0} justify="space-between" gap="sm">
+            <Text fw="bold" size="sm" hidden={!gamePage} aria-live="polite" aria-atomic="true">
               <Trans
                 i18nKey="admin.content.games.stats"
                 values={{
@@ -302,34 +310,28 @@ const Games: FC = () => {
                 _<Code>_</Code>_
               </Trans>
             </Text>
-            <Group role="group" gap="xs" wrap="nowrap" aria-label={t('common.pagination.label', 'Pagination')}>
-              <ActionIcon
-                size="xl"
-                disabled={page <= 1}
-                aria-label={t('common.pagination.previous', 'Previous page')}
-                onClick={() => setPage(page - 1)}
-              >
-                <Icon path={mdiArrowLeftBold} size={1} />
-              </ActionIcon>
-              <Text fw="bold" size="sm" aria-live="polite">
-                {page}
-              </Text>
-              <ActionIcon
-                size="xl"
-                disabled={page * ITEM_COUNT_PER_PAGE >= total}
-                aria-label={t('common.pagination.next', 'Next page')}
-                onClick={() => setPage(page + 1)}
-              >
-                <Icon path={mdiArrowRightBold} size={1} />
-              </ActionIcon>
-            </Group>
+            <DirectoryPager page={page} pages={pages} onChange={setPage} />
           </Group>
         </>
       }
     >
-      <Paper shadow="md" p="md" w="100%">
+      {gamesError != null && (
+        <RequestError
+          name={t('admin.content.games.table_caption', 'Games')}
+          stale={Boolean(gamePage)}
+          retrying={isValidating}
+          onRetry={() => mutateGames()}
+        />
+      )}
+      {!gamePage && !gamesError && <LoadingState height="8rem" />}
+      {games?.length === 0 && !gamesError && <Empty title={t('common.workspace.no_events', 'No events yet')} />}
+      {/* Paper sets display: block, which overrides the browser's hidden style. */}
+      <Paper withBorder p="md" w="100%" display={games?.length ? undefined : 'none'}>
         <Box visibleFrom="lg">
-          <ScrollArea offsetScrollbars h="calc(100vh - 190px)">
+          <TableViewport
+            label={t('admin.content.games.table_caption', 'Games')}
+            h="max(12rem, calc(100dvh - 190px))"
+          >
             <Table className={tableClasses.table}>
               <Table.Caption className="app-sr-only">{t('admin.content.games.table_caption', 'Games')}</Table.Caption>
               <Table.Thead>
@@ -410,7 +412,6 @@ const Games: FC = () => {
                           <Group justify="right" gap="xs">
                             {user?.role === Role.Admin && (
                               <ActionIcon
-                                color="cyan"
                                 aria-label={t('admin.button.games.clone', 'Clone {{name}}', { name: game.title })}
                                 onClick={() => setCloneTarget(game)}
                               >
@@ -431,7 +432,7 @@ const Games: FC = () => {
                   })}
               </Table.Tbody>
             </Table>
-          </ScrollArea>
+          </TableViewport>
         </Box>
         <SimpleGrid hiddenFrom="lg" cols={{ base: 1, sm: 2 }} spacing="sm" className={mobileClasses.mobileList}>
           {games?.map((game) => {
@@ -540,7 +541,6 @@ const Games: FC = () => {
                       <Button
                         h={44}
                         variant="subtle"
-                        color="cyan"
                         leftSection={<Icon path={mdiContentDuplicate} size={0.85} />}
                         aria-label={t('admin.button.games.clone', 'Clone {{name}}', { name: gameTitle })}
                         onClick={() => setCloneTarget(game)}

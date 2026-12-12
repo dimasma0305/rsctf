@@ -1,4 +1,13 @@
 {
+  "workspace": {
+    "team_service": "Un servicio por equipo",
+    "shared_hill": "Una colina para todos los equipos",
+    "clear_search": "Borrar búsqueda",
+    "no_matches": "No se encontraron coincidencias",
+    "no_users": "Aún no hay usuarios registrados",
+    "no_teams": "Aún no hay equipos registrados",
+    "no_events": "Aún no hay eventos"
+  },
   "avatar": {
     "save": "Guardar Avatar",
     "upload_failed": "Error al actualizar el avatar",
@@ -6,6 +15,12 @@
     "uploading": "Subiendo avatar"
   },
   "button": {
+    "show_value": "Mostrar valor",
+    "hide_value": "Ocultar valor",
+    "dismiss_notification": "Cerrar notificación",
+    "copy_reference": "Copiar referencia",
+    "reference_copied": "Referencia copiada",
+    "clear_selection": "Borrar selección",
     "add": "Añadir",
     "copy": "Copiar al Portapapeles",
     "reset": "Restablecer",
@@ -99,6 +114,21 @@
     "try_later": "Por favor, intenta de nuevo más tarde",
     "unknown": "Error desconocido"
   },
+  "error_report": {
+    "title": "Algo ha salido mal",
+    "dismiss": "Cerrar aviso del informe de error",
+    "reference": "Referencia:",
+    "reported": "Este error se ha notificado automáticamente.",
+    "reporting": "Notificando el error…",
+    "failed": "No se ha podido notificar el error automáticamente.",
+    "retry": "Volver a notificar el error",
+    "details": "Añadir más detalles",
+    "trying": "¿Qué intentabas hacer?",
+    "sent": "Se han añadido los detalles. Gracias.",
+    "failure": "No se han podido añadir los detalles. Inténtalo de nuevo en unos instantes.",
+    "anonymous": "Inicia sesión para permitir que te contacten a través de tu cuenta. Puedes enviar comentarios sin iniciar sesión.",
+    "send": "Enviar detalles"
+  },
   "label": {
     "action": "Acción",
     "challenge": "Desafío",
@@ -149,6 +179,7 @@
     "about": "Acerca de"
   },
   "pagination": {
+    "jump": "Ir a la página",
     "label": "Paginación",
     "previous": "Página anterior",
     "next": "Página siguiente",

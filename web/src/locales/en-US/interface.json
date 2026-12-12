@@ -40,6 +40,8 @@
     "keep_draft": "Keep draft"
   },
   "home": {
+    "open_event": "View event",
+    "open_challenges": "Open challenges",
     "recent_events": "Recent events",
     "view_all": "View all",
     "player_guide": "Player guide",

@@ -2,7 +2,6 @@ import {
   Badge,
   Button,
   Group,
-  Pagination,
   Paper,
   Progress,
   Select,
@@ -19,6 +18,7 @@ import { PDFViewer } from '@Components/admin/PDFViewer'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
 import { WriteupGradeRow } from '@Components/admin/WriteupGradeRow'
 import { LoadingState } from '@Components/ui/LoadingState'
+import { ResultPagination } from '@Components/ui/ResultPagination'
 import { SectionCard } from '@Components/ui/SectionCard'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { downloadBlob } from '@Utils/ApiHelper'
@@ -368,13 +368,11 @@ export default function GameWriteups() {
                     </Table>
                   </div>
                   {pageCount > 1 && (
-                    <Pagination
+                    <ResultPagination
                       total={pageCount}
                       value={currentPage}
                       onChange={setPage}
-                      siblings={0}
-                      boundaries={1}
-                      aria-label={t('admin.grading.pages', 'Ranking pages')}
+                      label={t('admin.grading.pages', 'Ranking pages')}
                     />
                   )}
                 </Stack>

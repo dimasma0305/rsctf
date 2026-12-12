@@ -458,9 +458,10 @@
           "create": "Buat flag. Beberapa flag harus dipisahkan dengan baris, satu bendera per baris.<br/> Setiap tantangan dapat memiliki beberapa flag. Semua flag yang dikonfigurasi dapat diterima.",
           "delete": "Apakah kamu yakin ingin menghapus flag ini?",
           "empty": {
-            "description": "Silakan tambahkan flag melalui pojok kanan atas",
+            "description": "Gunakan tombol di atas untuk menambahkan flag pertama.",
             "title": "Daftar flag kosong"
           },
+          "load_failed": "Gagal memuat flag.",
           "instructions": {
             "both": "Jika kamu perlu mengaktifkan flag leet dengan <1>[TEAM_HASH]</1>, tambahkan tag <2>[LEET]</2> <strong> sebelum </strong> string template flag. Entropi dari string template flag tidak akan diperiksa.",
             "complex": "Jika kamu perlu mengaktifkan karakter khusus dalam pembuatan flag, gunakan <1>[CLEET]</1> sebagai pengganti <2>[LEET]</2> di awal string. Hal ini dapat menyebabkan masalah injection.",
@@ -485,6 +486,7 @@
           "label": "Memory Limit (MB)"
         },
         "min_score_radio": {
+          "invalid": "Masukkan persentase dari 0 hingga 100.",
           "description": "Skor minimum: {{min_score}}pts",
           "label": "Rasio skor minimum"
         },

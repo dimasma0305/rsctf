@@ -1,24 +1,13 @@
-import {
-  Avatar,
-  Badge,
-  Center,
-  Group,
-  LoadingOverlay,
-  Modal,
-  Progress,
-  ScrollArea,
-  Stack,
-  Table,
-  Text,
-  Title,
-} from '@mantine/core'
+import { Center, LoadingOverlay, Modal, Stack, Table, Text } from '@mantine/core'
 import dayjs from 'dayjs'
 import { FC, useMemo } from 'react'
 import React from 'react'
 import { useTranslation } from 'react-i18next'
-import { ScoreboardItemModalProps } from '@Components/ScoreboardItemModal'
+import type { ScoreboardItemModalProps } from '@Components/ScoreboardItemModal'
+import { ScoreboardSummary, ScoreboardTitle } from '@Components/ScoreboardSummary'
 import { ScrollingText } from '@Components/ScrollingText'
 import { TeamRadarMap } from '@Components/charts/TeamRadarMap'
+import { TableViewport } from '@Components/ui/TableViewport'
 import { useLanguage } from '@Utils/I18n'
 import { filterJeopardyChallenges } from '@Utils/scoreboard'
 import { ChallengeInfo } from '@Api'
@@ -45,8 +34,6 @@ export const MobileScoreboardItemModal: FC<ScoreboardItemModalProps> = React.mem
   const challengeCount = challenges
     ? Object.values(challenges).reduce((sum, list) => sum + list.length, 0)
     : (scoreboard?.challengeCount ?? 0)
-  const solved = (item?.solvedCount ?? 0) / (challengeCount || 1)
-
   const indicator = useMemo(() => {
     if (!challenges) return []
     return Object.keys(challenges).map((cate) => ({
@@ -69,40 +56,14 @@ export const MobileScoreboardItemModal: FC<ScoreboardItemModalProps> = React.mem
 
   const sortedSolvedChallenges = useMemo(() => {
     if (!item?.solvedChallenges) return []
-    return item.solvedChallenges.sort((a, b) => dayjs(b.time).diff(dayjs(a.time)))
+    return item.solvedChallenges.slice().sort((a, b) => dayjs(b.time).diff(dayjs(a.time)))
   }, [item?.solvedChallenges])
 
   return (
     <Modal
       {...modalProps}
       classNames={{ header: modalClasses.header, title: modalClasses.titleBar }}
-      title={
-        <Group justify="left" gap="md" wrap="nowrap" w="100%" className={modalClasses.titleGroup}>
-          <Avatar alt="" aria-hidden="true" src={item?.avatar} size={50} radius="md" className={modalClasses.avatar}>
-            {item?.name?.slice(0, 1) ?? 'T'}
-          </Avatar>
-          <Stack gap={0} className={modalClasses.infoWrap}>
-            <Group gap={4} wrap="nowrap" className={modalClasses.nameRow}>
-              <Title order={4} lineClamp={1} className={modalClasses.teamName} title={item?.name ?? 'Team'}>
-                {item?.name ?? 'Team'}
-              </Title>
-              {item?.divisionId && (
-                <Badge size="sm" variant="outline" className={modalClasses.divisionBadge}>
-                  {divisionMap.get(item.divisionId) ?? 'Unknown'}
-                </Badge>
-              )}
-            </Group>
-            <Text
-              size="sm"
-              lineClamp={1}
-              className={modalClasses.bioText}
-              title={item?.bio || t('team.placeholder.bio')}
-            >
-              {item?.bio || t('team.placeholder.bio')}
-            </Text>
-          </Stack>
-        </Group>
-      }
+      title={<ScoreboardTitle item={item} divisionMap={divisionMap} />}
     >
       <Stack align="center" gap="xs">
         <Stack w="100%" miw={0}>
@@ -112,38 +73,14 @@ export const MobileScoreboardItemModal: FC<ScoreboardItemModalProps> = React.mem
               <TeamRadarMap indicator={indicator} value={values} name={item?.name ?? ''} />
             )}
           </Center>
-          <Group grow ta="center">
-            <Stack gap={1}>
-              <Text fw="bold" size="sm" ff="monospace">
-                {item?.rank || '-'}
-              </Text>
-              <Text size="xs">{t('game.label.score_table.rank_total')}</Text>
-            </Stack>
-            {item?.divisionId && (
-              <Stack gap={1}>
-                <Text fw="bold" size="sm" ff="monospace">
-                  {item?.divisionRank || '-'}
-                </Text>
-                <Text size="xs">{t('game.label.score_table.rank_division')}</Text>
-              </Stack>
-            )}
-            <Stack gap={1}>
-              <Text fw="bold" size="sm" ff="monospace">
-                {item?.score}
-              </Text>
-              <Text size="xs">{t('game.label.score_table.score')}</Text>
-            </Stack>
-            <Stack gap={1}>
-              <Text fw="bold" size="sm" ff="monospace">
-                {item?.solvedCount}
-              </Text>
-              <Text size="xs">{t('game.label.score_table.solved_count')}</Text>
-            </Stack>
-          </Group>
-          <Progress value={solved * 100} size="sm" />
+          <ScoreboardSummary item={item} challengeCount={challengeCount} />
         </Stack>
-        {item?.solvedCount && item?.solvedCount > 0 ? (
-          <ScrollArea scrollbarSize={6} h="12rem" w="100%">
+        {item?.solvedCount && item.solvedCount > 0 ? (
+          <TableViewport
+            label={t('game.label.score_table.solve_history', 'Solved challenge history')}
+            h="12rem"
+            w="100%"
+          >
             <Table
               className={tableClasses.table}
               fz="sm"
@@ -173,7 +110,7 @@ export const MobileScoreboardItemModal: FC<ScoreboardItemModalProps> = React.mem
                   })}
               </Table.Tbody>
             </Table>
-          </ScrollArea>
+          </TableViewport>
         ) : (
           <Text py="1rem" fw="bold">
             {t('game.placeholder.no_solved')}

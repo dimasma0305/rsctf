@@ -1,7 +1,8 @@
 import { ActionIcon, CloseButton, TextInput, TextInputProps } from '@mantine/core'
+import { useMergedRef } from '@mantine/hooks'
 import { mdiMagnify } from '@mdi/js'
 import { Icon } from '@mdi/react'
-import { FC, useRef } from 'react'
+import { FC, Ref, RefObject, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 export interface SearchInputProps extends Omit<TextInputProps, 'leftSection' | 'onChange' | 'value'> {
@@ -11,6 +12,10 @@ export interface SearchInputProps extends Omit<TextInputProps, 'leftSection' | '
   onChange: (value: string) => void
   /** Show a clear button while the field has text. Defaults to true. */
   clearable?: boolean
+  clearLabel?: string
+  inputRef?: RefObject<HTMLInputElement | null>
+  /** Forward a composite control's target ref without losing the clear button's focus target. */
+  ref?: Ref<HTMLInputElement>
   /** Use the search icon to submit the enclosing form. */
   submitButton?: boolean
   /** Render `label` as a visible field label (for forms and filter rows) instead of only naming the field. */
@@ -26,6 +31,9 @@ export const SearchInput: FC<SearchInputProps> = ({
   value,
   onChange,
   clearable = true,
+  clearLabel,
+  inputRef,
+  ref: targetRef,
   submitButton = false,
   visibleLabel = false,
   placeholder,
@@ -33,18 +41,37 @@ export const SearchInput: FC<SearchInputProps> = ({
   ...props
 }) => {
   const { t } = useTranslation()
-  const inputRef = useRef<HTMLInputElement>(null)
+  const localRef = useRef<HTMLInputElement>(null)
+  const ref = inputRef ?? localRef
+  const mergedRef = useMergedRef(ref, targetRef)
+  const canClear = clearable && !!value && !props.readOnly && !props.disabled
+  const clear = () => {
+    onChange('')
+    ref.current?.focus()
+  }
   return (
     <TextInput
       {...props}
-      ref={inputRef}
+      ref={mergedRef}
+      data-search-field
+      data-mantine-stop-propagation={canClear || undefined}
       type={type}
       value={value}
       onChange={(event) => onChange(event.currentTarget.value)}
+      onKeyDown={(event) => {
+        props.onKeyDown?.(event)
+        if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || !canClear) return
+        event.preventDefault()
+        event.stopPropagation()
+        clear()
+      }}
       label={visibleLabel ? label : undefined}
       aria-label={visibleLabel ? undefined : label}
       placeholder={placeholder ?? (visibleLabel ? undefined : label)}
       leftSectionPointerEvents={submitButton ? 'auto' : props.leftSectionPointerEvents}
+      leftSectionWidth={submitButton ? 'var(--app-control-height)' : undefined}
+      rightSectionWidth="var(--app-control-height)"
+      rightSectionPointerEvents="auto"
       leftSection={
         submitButton ? (
           <ActionIcon type="submit" size="md" disabled={props.disabled} aria-label={label}>
@@ -55,15 +82,13 @@ export const SearchInput: FC<SearchInputProps> = ({
         )
       }
       rightSection={
-        clearable && value && !props.readOnly && !props.disabled ? (
+        canClear ? (
           <CloseButton
             type="button"
             size="sm"
-            aria-label={t('common.workspace.clear_search', 'Clear search')}
-            onClick={() => {
-              onChange('')
-              inputRef.current?.focus()
-            }}
+            iconSize="1.125rem"
+            aria-label={clearLabel ?? t('common.workspace.clear_search', 'Clear search')}
+            onClick={clear}
           />
         ) : undefined
       }

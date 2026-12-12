@@ -122,9 +122,9 @@
     ]
   },
   "file_type": {
-    "local": "Tự lưu trữ",
+    "local": "Tệp cục bộ",
     "none": "Không có",
-    "remote": "Remote Url"
+    "remote": "URL bên ngoài"
   },
   "notification": {
     "flag": {

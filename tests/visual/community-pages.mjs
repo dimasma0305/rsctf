@@ -34,7 +34,7 @@ const rows = Array.from({ length: 21 }, (_, i) => ({
         : 'A short update from the organizers, with [more information](/guide) in the player guide.',
   authorName: i === 2 ? 'a-very-long-organizer-name-that-must-wrap-on-a-small-screen' : 'Challenge organizers',
   time: Date.UTC(2026, 8, 7 - i, 8, 30),
-  tags: i === 0 ? ['announcement', 'warmup'] : [],
+  tags: i === 0 ? ['announcement', 'warmup'] : i === 2 ? ['competition'.repeat(7)] : [],
   isPinned: i === 0,
   authorAvatar: null,
 }))
@@ -60,11 +60,11 @@ const wait = async (expression) => {
   }
   throw new Error('Timed out: ' + expression + '; ' + (await evaluate('document.body.innerText.slice(-1200)')))
 }
-const fulfill = (requestId, value, status = 200) =>
+const fulfill = (requestId, value, status = 200, headers = []) =>
   cdp.send('Fetch.fulfillRequest', {
     requestId,
     responseCode: status,
-    responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+    responseHeaders: [{ name: 'Content-Type', value: 'application/json' }, ...headers],
     body: Buffer.from(JSON.stringify(value)).toString('base64'),
   })
 const audit = async (name) => {
@@ -104,7 +104,12 @@ try {
         heldRequest = requestId
         return
       }
-      if (scenario === 'error') return fulfill(requestId, { title: 'Fixture unavailable' }, 503)
+      // Model a server-recorded failure. A duplicate browser report would violate the no-writes check.
+      if (scenario === 'error')
+        return fulfill(requestId, { title: 'Fixture unavailable' }, 503, [
+          { name: 'X-RSCTF-Request-Id', value: 'ERR-018f47d2-0c9a-4b31-8d1f-a1976639466f' },
+          { name: 'X-RSCTF-Error-Reported', value: '1' },
+        ])
       return fulfill(
         requestId,
         scenario === 'empty' ? { data: [], total: 0 } : { data: rows.slice(skip, skip + count), total: rows.length }
@@ -143,6 +148,10 @@ try {
     assert.equal(await evaluate(`document.querySelectorAll('[data-post-card] h3 a[href]').length`), 10)
     assert.equal(await evaluate(`document.querySelectorAll('[data-post-card][data-pinned]').length`), 1)
     assert.equal(await evaluate(`!!document.querySelector('a[href="/posts/new/edit"]')`), false)
+    assert.equal(await evaluate(`!!document.querySelector('[data-post-card] :is(button, a[href$="/edit"])')`), false)
+    assert.ok(await evaluate(`!!document.querySelector('[data-post-card] a[href="/guide"]')`))
+    assert.ok(await evaluate(`Array.from(document.querySelectorAll('[data-post-card]')).every(card =>
+      card.scrollWidth <= card.clientWidth + 1 && card.querySelector('h3 a').getBoundingClientRect().height >= 44)`))
     assert.equal(await evaluate(`document.querySelectorAll('[data-post-card] time[datetime]').length`), 10)
     assert.equal(await evaluate(`document.querySelectorAll('[data-post-card][data-layout="feed"]').length`), 10)
     assert.equal(await evaluate(`!!document.querySelector('[data-posts-workspace] aside')`), false)
@@ -180,13 +189,13 @@ try {
         ? `document.querySelector('[data-posts-loading]')`
         : state === 'empty'
           ? `document.body.innerText.includes('The notice board is quiet')`
-          : `document.querySelector('[role="alert"]')`
+          : `document.querySelector('[data-posts-workspace] [role="alert"]')`
     )
     await audit('compact-posts-' + state)
     assert.equal(await evaluate(`document.querySelectorAll('[data-post-card]').length`), 0)
     if (state === 'error') {
       scenario = 'populated'
-      await evaluate(`document.querySelector('[role="alert"] button').focus()`)
+      await evaluate(`document.querySelector('[data-posts-workspace] [role="alert"] button').focus()`)
       for (const type of ['keyDown', 'keyUp'])
         await cdp.send('Input.dispatchKeyEvent', {
           type,
@@ -195,7 +204,7 @@ try {
           ...(type === 'keyDown' ? { text: '\r' } : {}),
         })
       await wait(`document.querySelectorAll('[data-post-card]').length===10`)
-      assert.equal(await evaluate(`!!document.querySelector('[role="alert"]')`), false)
+      assert.equal(await evaluate(`!!document.querySelector('[data-posts-workspace] [role="alert"]')`), false)
     }
   }
   scenario = 'pagination'
@@ -217,8 +226,8 @@ try {
   await wait(`document.querySelector('[data-post-card="00000011"]')`)
   await audit('compact-posts-page-two')
   assert.equal(
-    await evaluate(`document.querySelector('nav[aria-label="News result pages"] [aria-current="page"]').textContent`),
-    '2'
+    await evaluate(`document.querySelector('nav[aria-label="News result pages"] button[aria-label="2 / 3, Go to page"]')?.checkVisibility()`),
+    true
   )
   role = 'Admin'
   scenario = 'populated'
@@ -227,6 +236,24 @@ try {
     `document.querySelector('a[href="/posts/new/edit"]') && document.querySelectorAll('[data-post-card]').length===10`
   )
   assert.equal(await evaluate(`document.querySelectorAll('[data-post-card] a[href$="/edit"]').length`), 10)
+  // The title must keep the full text column even when both admin actions appear at 320 px.
+  assert.ok(await evaluate(`Array.from(document.querySelectorAll('[data-post-card]')).every(card => {
+    const heading = card.querySelector('h3').getBoundingClientRect()
+    const pin = card.querySelector('button')
+    const edit = card.querySelector('a[href$="/edit"]')
+    const title = card.querySelector('h3 a').textContent
+    return heading.width >= card.clientWidth - 32 && [pin, edit].every(control => {
+      const rect = control.getBoundingClientRect()
+      return rect.top >= heading.bottom && rect.height >= 44 && rect.width >= 44 &&
+        control.getAttribute('aria-label').includes(title)
+    })
+  })`), 'admin actions follow the headline, identify their post and keep full tap targets')
+  await evaluate(`document.querySelector('[data-post-card] h3 a').focus()`)
+  for (const next of ['a[href="/posts/00000001"][aria-label]', 'button[aria-label^="Unpin post"]', 'a[href$="/edit"]']) {
+    for (const type of ['keyDown', 'keyUp'])
+      await cdp.send('Input.dispatchKeyEvent', { type, key: 'Tab', windowsVirtualKeyCode: 9 })
+    assert.ok(await evaluate(`document.activeElement.matches('[data-post-card="00000001"] ${next}:focus-visible')`), next)
+  }
   await audit('compact-posts-admin')
   assert.deepEqual([...unknown], [])
   assert.deepEqual(mutations, [])

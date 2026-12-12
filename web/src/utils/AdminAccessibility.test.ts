@@ -22,9 +22,11 @@ test('dense operational history uses responsive cards and named controls', () =>
   assert.match(builds, /<BuildHistoryCard/)
   assert.match(builds, /visibleFrom="lg"/)
   assert.match(builds, /hiddenFrom="lg"/)
-  assert.match(builds, /getItemProps=\{\(itemPage\) => \(\{/)
-  assert.match(builds, /<Pagination\.Previous[\s\S]*?aria-label=/)
-  assert.match(builds, /<Pagination\.Next[\s\S]*?aria-label=/)
+  const pager = builds.match(/<ResultPagination\b[\s\S]*?\/>/)?.[0] ?? ''
+  assert.match(pager, /value=\{safePage\}/)
+  assert.match(pager, /onChange=\{setPage\}/)
+  assert.match(pager, /total=\{pageCount\}/)
+  assert.match(pager, /label=\{t\('admin\.content\.builds\.pagination_label'/)
   assert.match(buildPresentation, /BUILD_STATUS_VARIANT = 'light'/)
 
   assert.match(logs, /visibleFrom="md"/)
@@ -34,16 +36,21 @@ test('dense operational history uses responsive cards and named controls', () =>
   assert.equal((bindings.match(/<AccessibleModal/g) ?? []).length, 3)
 })
 
-test('repository binding pagination stays compact and mounted while history pages load', () => {
+test('repository bindings and scan history keep their own pagers mounted while pages load', () => {
   const bindings = readFileSync('src/pages/admin/repo-bindings.tsx', 'utf8')
   const loadHistory = bindings.slice(bindings.indexOf('const loadHistory'), bindings.indexOf('const onOpenHistory'))
 
-  assert.equal((bindings.match(/<ResponsivePagination\s+value=/g) ?? []).length, 2)
-  assert.match(bindings, /useMediaQuery\('\(max-width: 35\.99em\)'/)
-  assert.match(bindings, /compact \? \([\s\S]*?common\.pagination\.page_of[\s\S]*?: \([\s\S]*?<Pagination\.Items/)
+  const pagers = bindings.match(/<ResultPagination\b[\s\S]*?\/>/g) ?? []
+  assert.equal(pagers.length, 2)
+  assert.match(bindings, /bindingKnownPageCount !== undefined && bindingKnownPageCount > 1 && \(\s*<ResultPagination/)
+  assert.match(pagers[0], /value=\{bindingPage\}/)
+  assert.match(pagers[0], /onChange=\{setBindingPage\}/)
+  assert.match(pagers[0], /total=\{bindingKnownPageCount\}/)
+  assert.match(bindings, /historyPaginated && historyTotal > HISTORY_PAGE_SIZE && historyTarget && \(\s*<ResultPagination/)
+  assert.match(pagers[1], /value=\{historyPage\}/)
+  assert.match(pagers[1], /onChange=\{\(page\) => void loadHistory\(historyTarget, page\)\}/)
   assert.match(loadHistory, /setHistoryLoading\(true\)/)
   assert.doesNotMatch(loadHistory, /setHistory\(null\)/)
-  assert.match(bindings, /bindingKnownPageCount !== undefined && bindingKnownPageCount > 1/)
   assert.match(loadHistory, /setHistoryRequestedPage\(page\)/)
   assert.equal((bindings.match(/setHistoryPage\(page\)/g) ?? []).length, 1)
   assert.match(bindings, /loadHistory\(historyTarget, historyRequestedPage\)/)

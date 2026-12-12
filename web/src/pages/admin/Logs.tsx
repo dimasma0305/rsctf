@@ -9,7 +9,6 @@ import {
   Stack,
   Table,
   Text,
-  useMantineTheme,
 } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
 import { showNotification } from '@mantine/notifications'
@@ -21,6 +20,7 @@ import { FC, useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AdminPage } from '@Components/admin/AdminPage'
 import { SearchInput } from '@Components/ui/SearchInput'
+import { tableScrollProps } from '@Components/ui/TableViewport'
 import {
   ADMIN_LOG_PAGE_SIZE,
   adminLogFilterScope,
@@ -72,7 +72,6 @@ const Logs: FC = () => {
   const queryScope = adminLogQueryScope(query)
   const liveScope = adminLogFilterScope(query)
   const queryReady = normalizedSearch === query.search
-  const theme = useMantineTheme()
 
   const [, update] = useState(0)
   const newLogs = useRef<ListSnapshot<LogMessageModel>>({ scope: liveScope, rows: [] })
@@ -221,9 +220,7 @@ const Logs: FC = () => {
         <>
           <SegmentedControl
             aria-label={t('admin.label.logs.level_filter', 'Filter logs by level')}
-            color={theme.primaryColor}
             value={level}
-            bg="transparent"
             onChange={(value) => dispatchQuery({ type: 'level', level: value as LogLevel })}
             data={Object.entries(LogLevel).map((role) => ({
               value: role[1],
@@ -258,13 +255,13 @@ const Logs: FC = () => {
         </>
       }
     >
-      <Paper shadow="md" p="md" w="100%" visibleFrom="md" className={classes.tablePaper}>
+      <Paper withBorder p="md" w="100%" visibleFrom="md" className={classes.tablePaper}>
         <ScrollArea
+          {...tableScrollProps}
           viewportRef={viewport}
-          offsetScrollbars
-          scrollbarSize={8}
-          h="calc(100vh - 190px)"
+          h="max(12rem, calc(100dvh - 190px))"
           viewportProps={{
+            role: 'region',
             tabIndex: 0,
             'aria-label': t('admin.content.logs.scroll_label', 'Scrollable administrative activity logs'),
           }}

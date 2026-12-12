@@ -13,7 +13,7 @@
   backdrop-filter: blur(18px) saturate(1.2);
 }
 
-.formContent :global(.mantine-NumberInput-wrapper) {
+.formContent :global(.mantine-NumberInput-wrapper):has(:global(.mantine-NumberInput-controls)) {
   --input-height: 48px !important;
   --section-y: 0;
 }
@@ -30,7 +30,7 @@
 }
 
 @media (max-width: $mantine-breakpoint-sm) {
-  .formContent :global(.mantine-NumberInput-wrapper) {
+  .formContent :global(.mantine-NumberInput-wrapper):has(:global(.mantine-NumberInput-controls)) {
     --input-height: 44px !important;
     --input-right-section-width: 88px !important;
     --section-y: 0;

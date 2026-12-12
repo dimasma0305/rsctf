@@ -35,6 +35,9 @@ test('overview fixtures block writes and do not expose admin data to guests or p
 })
 
 test('overview fixtures honor search, membership, and empty/loading/error states', () => {
+  assert.ok(fixture('/api/game/recent').body.every(event => !event.joined && event.participationStatus === null))
+  assert.equal(fixture('/api/game?membership=joined').body.data[0].participationStatus, 'Accepted')
+  assert.equal(fixture('/api/game?membership=joined', 'GET', 'pending').body.data[0].participationStatus, 'Pending')
   assert.equal(fixture('/api/game?search=Packet').body.total, 1)
   assert.equal(fixture('/api/game?membership=joined').body.total, 2)
   assert.equal(fixture('/api/game?membership=notJoined').body.total, 1)

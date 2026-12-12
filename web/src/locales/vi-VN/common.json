@@ -1,4 +1,13 @@
 {
+  "workspace": {
+    "team_service": "Mỗi đội một dịch vụ",
+    "shared_hill": "Một đồi chung cho tất cả các đội",
+    "clear_search": "Xóa nội dung tìm kiếm",
+    "no_matches": "Không tìm thấy kết quả phù hợp",
+    "no_users": "Chưa có người dùng nào đăng ký",
+    "no_teams": "Chưa có đội nào đăng ký",
+    "no_events": "Chưa có sự kiện nào"
+  },
   "avatar": {
     "save": "Lưu ảnh đại diện",
     "upload_failed": "Cập nhật ảnh đại diện thất bại",
@@ -6,6 +15,12 @@
     "uploading": "Đang tải ảnh đại diện"
   },
   "button": {
+    "show_value": "Hiện giá trị",
+    "hide_value": "Ẩn giá trị",
+    "dismiss_notification": "Đóng thông báo",
+    "copy_reference": "Sao chép mã tham chiếu",
+    "reference_copied": "Đã sao chép mã tham chiếu",
+    "clear_selection": "Bỏ chọn",
     "add": "Thêm",
     "copy": "Sao chép vào khay nhớ tạm",
     "reset": "Đặt lại",
@@ -99,6 +114,21 @@
     "try_later": "Vui lòng thử lại sau",
     "unknown": "Lỗi không xác định"
   },
+  "error_report": {
+    "title": "Đã xảy ra lỗi",
+    "dismiss": "Đóng thông báo về báo cáo lỗi",
+    "reference": "Mã tham chiếu:",
+    "reported": "Lỗi này đã được báo cáo tự động.",
+    "reporting": "Đang báo cáo lỗi…",
+    "failed": "Không thể tự động báo cáo lỗi.",
+    "retry": "Thử báo cáo lại",
+    "details": "Bổ sung chi tiết",
+    "trying": "Bạn đang định làm gì khi gặp lỗi?",
+    "sent": "Đã bổ sung chi tiết. Cảm ơn bạn.",
+    "failure": "Không thể bổ sung chi tiết. Vui lòng thử lại sau ít phút.",
+    "anonymous": "Đăng nhập để cho phép quản trị viên liên hệ với bạn. Bạn vẫn có thể gửi phản hồi mà không cần đăng nhập.",
+    "send": "Gửi chi tiết"
+  },
   "label": {
     "action": "Hành động",
     "challenge": "Thử thách",
@@ -149,6 +179,7 @@
     "about": "Giới thiệu"
   },
   "pagination": {
+    "jump": "Đi tới trang",
     "label": "Chuyển trang",
     "previous": "Trang trước",
     "next": "Trang sau",

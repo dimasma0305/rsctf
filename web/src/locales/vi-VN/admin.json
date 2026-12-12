@@ -134,9 +134,10 @@
           "create": "Tạo flag. Nhiều flag ngăn cách với nhau bằng dấu xuống dòng, mỗi flag một dòng.<br/> Mỗi thử thách có thể có nhiều flag, miễn là flag đó đã được cấu hình.",
           "delete": "Bạn có chắc chắn muốn xóa flag này?",
           "empty": {
-            "description": "Xin hãy thêm flag thông qua góc phía trên bên phải",
+            "description": "Dùng các nút ở trên để thêm flag đầu tiên.",
             "title": "Danh sách flag trống"
           },
+          "load_failed": "Không thể tải danh sách flag.",
           "instructions": {
             "both": "Nếu bạn cần sử dụng leet flag kiểu <1>[TEAM_HASH]</1>, hãy thêm tag <2>[LEET]</2> vào <strong> trước </strong> chuỗi flag mẫu. Entropy của chuỗi flag mẫu sẽ không bị kiểm tra nữa.",
             "complex": "Nếu bạn cần sử dụng các ký tự đặc biệt trong quá trình sinh flag, sử dụng tag <1>[CLEET]</1> thay cho <2>[LEET]</2> ở phần đầu của chuỗi. Việc này có thể tạo ra lỗ hổng xâm nhập.",
@@ -157,6 +158,7 @@
           "label": "Giới hạn Bộ nhớ (MB)"
         },
         "min_score_radio": {
+          "invalid": "Nhập tỷ lệ phần trăm từ 0 đến 100.",
           "description": "Điểm tối thiểu: {{min_score}} pts",
           "label": "Tỉ lệ Điểm Tối thiểu"
         },

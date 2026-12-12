@@ -27,15 +27,15 @@ export const readableMetricColor = (color: string, dark: boolean) => `${color}.$
 /** The shared number-with-label display used by scoreboards, dashboards, and summaries. */
 export const Metric: FC<MetricProps> = ({ label, value, helper, color, icon, variant = 'compact', className }) => {
   const dark = useComputedColorScheme('dark') === 'dark'
-  const valueColor = color ? readableMetricColor(color, dark) : undefined
+  const valueColor = color ? readableMetricColor(color, dark) : 'var(--app-text-primary)'
 
   if (variant === 'compact') {
     return (
       <Stack gap={1} ta="center" className={cx(classes.compact, className)}>
-        <Text size="sm" fw={800} c={valueColor} className={classes.value}>
+        <Text size="sm" fw={700} c={valueColor} className={classes.value}>
           {value}
         </Text>
-        <Text size="xs" c="dimmed">
+        <Text size="xs" c="var(--app-text-muted)">
           {label}
         </Text>
       </Stack>
@@ -43,27 +43,27 @@ export const Metric: FC<MetricProps> = ({ label, value, helper, color, icon, var
   }
 
   return (
-    <Paper component="article" withBorder p="md" radius="md" className={cx(classes.card, className)}>
-      <Group justify="space-between" align="flex-start" wrap="nowrap">
-        <Stack gap={2} miw={0}>
-          <Text size="xs" fw={750} tt="uppercase" c="dimmed" className={classes.label}>
+    <Paper component="article" withBorder p="md" radius="lg" className={cx(classes.card, className)}>
+      <Stack gap={4}>
+        <Group justify="space-between" gap="xs" wrap="nowrap">
+          <Text size="sm" fw={600} c="var(--app-text-secondary)">
             {label}
           </Text>
-          <Text c={valueColor} className={classes.cardValue}>
-            {value}
-          </Text>
-          {helper && (
-            <Text size="xs" c="dimmed">
-              {helper}
-            </Text>
+          {icon && (
+            <ThemeIcon color={color} variant="light" size="md" radius="sm" className={classes.icon}>
+              <Icon path={icon} size={0.8} aria-hidden="true" />
+            </ThemeIcon>
           )}
-        </Stack>
-        {icon && (
-          <ThemeIcon color={color} variant="light" size={42} radius="md">
-            <Icon path={icon} size={1.05} aria-hidden="true" />
-          </ThemeIcon>
+        </Group>
+        <Text c={valueColor} className={classes.cardValue} data-text={typeof value === 'string' || undefined}>
+          {value}
+        </Text>
+        {helper && (
+          <Text size="xs" c="var(--app-text-muted)">
+            {helper}
+          </Text>
         )}
-      </Group>
+      </Stack>
     </Paper>
   )
 }

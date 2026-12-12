@@ -16,6 +16,7 @@ import classes from '@Styles/ChallengeCard.module.css'
 interface ChallengeCardProps {
   challenge: ChallengeInfo
   solved?: boolean
+  selected?: boolean
   href: string
   contextLabel?: string
   iconMap: Map<SubmissionType, PartialIconProps | undefined>
@@ -29,6 +30,7 @@ interface ChallengeCardProps {
 const ChallengeCardContent: FC<ChallengeCardProps & { deadlinePassed: boolean }> = ({
   challenge,
   solved,
+  selected,
   href,
   contextLabel,
   iconMap,
@@ -71,6 +73,7 @@ const ChallengeCardContent: FC<ChallengeCardProps & { deadlinePassed: boolean }>
         <Link
           to={href}
           preventScrollReset
+          aria-current={selected ? 'true' : undefined}
           className={classes.openButton}
           aria-label={t('challenge.button.open', 'Open challenge: {{title}}', { title: challenge.title })}
           aria-haspopup="dialog"
@@ -104,7 +107,9 @@ const ChallengeCardContent: FC<ChallengeCardProps & { deadlinePassed: boolean }>
         <div className={classes.liveScore}>
           <Text fw={600}>{t('common.workspace.live_scoring', 'Live scoring')}</Text>
           <Text size="xs" c="dimmed">
-            {t('common.workspace.continuous_scoring', 'Scored during play')}
+            {isKoth
+              ? t('common.workspace.shared_hill', 'One hill for all teams')
+              : t('common.workspace.team_service', 'One service per team')}
           </Text>
         </div>
       ) : (

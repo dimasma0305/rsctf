@@ -1,18 +1,22 @@
-import { ActionIcon, Box, Group, Text } from '@mantine/core'
-import { mdiArrowLeftBold, mdiArrowRightBold } from '@mdi/js'
-import { Icon } from '@mdi/react'
+import { Box, Button } from '@mantine/core'
+import { mdiMagnify } from '@mdi/js'
+import type { RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Empty } from '@Components/Empty'
+import { ResultPagination } from '@Components/ui/ResultPagination'
 import { SearchInput } from '@Components/ui/SearchInput'
 
 interface SearchProps {
   id?: string
+  inputRef: RefObject<HTMLInputElement | null>
   label: string
+  placeholder: string
   value: string
   onChange: (value: string) => void
   onSubmit: () => void
 }
 
-export function DirectorySearch({ id, label, value, onChange, onSubmit }: SearchProps) {
+export function DirectorySearch({ id, inputRef, label, placeholder, value, onChange, onSubmit }: SearchProps) {
   return (
     <Box
       component="form"
@@ -23,7 +27,17 @@ export function DirectorySearch({ id, label, value, onChange, onSubmit }: Search
         onSubmit()
       }}
     >
-      <SearchInput id={id} label={label} value={value} onChange={onChange} submitButton />
+      <SearchInput
+        id={id}
+        inputRef={inputRef}
+        label={label}
+        visibleLabel
+        placeholder={placeholder}
+        value={value}
+        onChange={onChange}
+        submitButton
+        enterKeyHint="search"
+      />
     </Box>
   )
 }
@@ -40,28 +54,33 @@ export function DirectoryPager({
   const { t } = useTranslation()
   if (pages <= 1) return null
   return (
-    <Box component="nav" aria-label={t('common.pagination.label', 'Pagination')}>
-      <Group gap="xs" wrap="nowrap">
-        <ActionIcon
-          size="xl"
-          disabled={page <= 1}
-          aria-label={t('common.pagination.previous', 'Previous page')}
-          onClick={() => onChange(page - 1)}
-        >
-          <Icon path={mdiArrowLeftBold} size={1} aria-hidden="true" />
-        </ActionIcon>
-        <Text size="sm" aria-live="polite">
-          {t('common.pagination.page_of', { defaultValue: 'Page {{page}} of {{total}}', page, total: pages })}
-        </Text>
-        <ActionIcon
-          size="xl"
-          disabled={page >= pages}
-          aria-label={t('common.pagination.next', 'Next page')}
-          onClick={() => onChange(page + 1)}
-        >
-          <Icon path={mdiArrowRightBold} size={1} aria-hidden="true" />
-        </ActionIcon>
-      </Group>
-    </Box>
+    <ResultPagination
+      label={t('common.pagination.label', 'Pagination')}
+      value={page}
+      total={pages}
+      onChange={onChange}
+    />
+  )
+}
+
+interface DirectoryEmptyProps {
+  filtered: boolean
+  emptyLabel: string
+  onClear: () => void
+}
+
+export function DirectoryEmpty({ filtered, emptyLabel, onClear }: DirectoryEmptyProps) {
+  const { t } = useTranslation()
+  if (!filtered) return <Empty title={emptyLabel} />
+  return (
+    <Empty
+      title={t('common.workspace.no_matches', 'No matches found')}
+      mdiPath={mdiMagnify}
+      action={
+        <Button type="button" variant="default" onClick={onClear}>
+          {t('common.workspace.clear_search', 'Clear search')}
+        </Button>
+      }
+    />
   )
 }

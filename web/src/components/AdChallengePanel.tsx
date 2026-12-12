@@ -1,4 +1,4 @@
-import { Badge, Button, CopyButton, Group, Stack, Text, Tooltip } from '@mantine/core'
+import { Button, Group, Stack, Text, Tooltip } from '@mantine/core'
 import { showNotification } from '@mantine/notifications'
 import { mdiConsole, mdiDownload, mdiRefresh, mdiRestart, mdiServerNetwork } from '@mdi/js'
 import { Icon } from '@mdi/react'
@@ -9,6 +9,8 @@ import { SnapshotDownloadButton } from '@Components/SnapshotDownloadButton'
 import { VpnAvailability } from '@Components/VpnAvailability'
 import { AdPatchPreviewPanel, type PatchUnlockResult } from '@Components/competition/AdPatchPreviewPanel'
 import { ByocSourceHistory } from '@Components/competition/ByocSourceHistory'
+import { CompetitionPanelHeader } from '@Components/competition/CompetitionPanelHeader'
+import { CompetitionValue } from '@Components/competition/CompetitionValue'
 import { FlagDeliveryNotice } from '@Components/competition/FlagDeliveryNotice'
 import { LoadingState } from '@Components/ui/LoadingState'
 import { StatusAlert } from '@Components/ui/StatusAlert'
@@ -26,22 +28,7 @@ import api, {
   AdStateModel,
   AdTeamServiceStateModel,
 } from '@Api'
-import misc from '@Styles/Misc.module.css'
-
-const statusColor = (s?: string | null) => {
-  switch (s) {
-    case 'Ok':
-      return 'teal'
-    case 'Mumble':
-      return 'yellow'
-    case 'Offline':
-      return 'red'
-    case 'InternalError':
-      return 'gray'
-    default:
-      return 'gray'
-  }
-}
+import panel from '@Styles/CompetitionPanel.module.css'
 
 interface AdChallengePanelProps {
   gameId: number
@@ -180,13 +167,7 @@ const ByocEnrollment: FC<ByocEnrollmentProps> = ({ gameId, challengeId, state })
                 'Save compose.yaml in a folder for this challenge. Run docker compose up -d in that folder to start your service and agent.'
               )}
             >
-              <Button
-                onClick={() => download('Compose')}
-                disabled={downloadBusy}
-                size="xs"
-                variant="subtle"
-                color="gray"
-              >
+              <Button onClick={() => download('Compose')} disabled={downloadBusy} size="xs" variant="subtle">
                 {t('game.button.ad.byoc.byo', 'Bring your own service')}
               </Button>
             </Tooltip>
@@ -340,51 +321,25 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
     const [host, port] = sshKey.jumpHost.split(':')
     const cmd = `ssh ${challengeId}@${host} -p ${port ?? '22022'}`
     return (
-      <Group gap={6} align="center" wrap="nowrap">
-        <Tooltip
-          label={
-            sshKey.exists
-              ? t('game.tooltip.ad.ssh_key_registered', 'Your SSH key is registered')
-              : t('game.tooltip.ad.ssh_not_ready', 'Register an SSH key in the Toolkit first')
-          }
-        >
-          <Group gap={4} wrap="nowrap" style={{ opacity: sshKey.exists ? 1 : 0.5 }}>
-            <Icon path={mdiConsole} size={0.6} />
-            <Text size="xs" c="dimmed">
-              SSH:
-            </Text>
-          </Group>
-        </Tooltip>
-        <CopyButton value={cmd}>
-          {({ copied, copy }) => (
-            <Tooltip
-              label={
-                copied ? t('game.tooltip.copy.copied', 'Copied') : t('game.tooltip.copy.ssh_cmd', 'Copy ssh command')
-              }
-            >
-              <Text
-                className={misc.ffmono}
-                size="xs"
-                c={sshKey.exists ? undefined : 'dimmed'}
-                truncate
-                role="button"
-                tabIndex={0}
-                aria-label={t('game.tooltip.copy.ssh_cmd', 'Copy ssh command')}
-                style={{ cursor: 'pointer' }}
-                onClick={copy}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    copy()
-                  }
-                }}
-              >
-                {cmd}
-              </Text>
-            </Tooltip>
-          )}
-        </CopyButton>
-      </Group>
+      <CompetitionValue
+        value={cmd}
+        copyLabel={t('game.tooltip.copy.ssh_cmd', 'Copy ssh command')}
+        muted={!sshKey.exists}
+        label={
+          <Tooltip
+            label={
+              sshKey.exists
+                ? t('game.tooltip.ad.ssh_key_registered', 'Your SSH key is registered')
+                : t('game.tooltip.ad.ssh_not_ready', 'Register an SSH key in the Toolkit first')
+            }
+          >
+            <span className={panel.row}>
+              <Icon path={mdiConsole} size={0.7} aria-hidden="true" />
+              SSH
+            </span>
+          </Tooltip>
+        }
+      />
     )
   }
 
@@ -483,217 +438,142 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
   }
 
   return (
-    <Stack gap={4}>
+    <div className={panel.root}>
       {stateFailure}
-      <Group justify="space-between" gap="xs" wrap="wrap" align="center">
-        <Group gap="xs" wrap="wrap">
-          <Text fw="bold" size="sm">
-            {t('game.content.ad.defend_target', 'Your service')}
-          </Text>
-          <Badge
-            size="sm"
-            color={statusColor(service.lastCheckStatus)}
-            variant={service.lastCheckStatus ? 'filled' : 'light'}
-            style={{ flexShrink: 0 }}
-          >
-            {service.lastCheckStatus === 'InternalError'
-              ? t('game.content.ad.checker_error', 'Checker error')
-              : service.lastCheckStatus ?? t('game.content.ad.no_checks_yet', 'no checks yet')}
-          </Badge>
-          {serviceNormalization && (
-            <Tooltip
-              withinPortal
-              multiline
-              maw={320}
-              label={t('game.content.ad.multiplier_tooltip', {
-                defaultValue:
-                  'Scoring multiplier: the field’s best local score on this challenge is {{best}}, so every team’s local score is scaled ×{{multiplier}} (cap ×{{cap}}) before the {{weight}} challenge weight applies. It changes as the field improves.',
-                best: (serviceNormalization.settledFieldBest ?? 0).toFixed(1),
-                multiplier: (serviceNormalization.settledMultiplier ?? 1).toFixed(2),
-                cap: adScoreboard?.maxFieldBestMultiplier ?? 4,
-                weight: (serviceNormalization.serviceWeight ?? 1).toFixed(2),
-              })}
-            >
-              <Badge
-                size="sm"
-                color="grape"
-                variant={(serviceNormalization.settledMultiplier ?? 1) > 1.005 ? 'filled' : 'light'}
-                style={{ fontFamily: 'var(--mantine-font-family-monospace)', flexShrink: 0 }}
-              >
-                {t('game.content.ad.multiplier_badge', {
-                  defaultValue: 'Score ×{{multiplier}}',
-                  multiplier: (serviceNormalization.settledMultiplier ?? 1).toFixed(2),
-                })}
-              </Badge>
-            </Tooltip>
-          )}
-        </Group>
-        {!isSelfHosted && service.previousImageAvailable && (
-          <Button
-            size="xs"
-            variant="default"
-            style={{ flexShrink: 0 }}
-            loading={resetting === 'previous'}
-            disabled={!service.canReset || resetting !== null}
-            onClick={() => void onReset('previous')}
-          >
-            {t('game.button.ad.rollback_previous', 'Restore previous image')}
-          </Button>
-        )}
-        {/* Reset rebuilds an RSCTF-hosted container. For self-hosted (BYOC) the
-            real container lives on the team's machine — they reset it there — so
-            the relay reset would only confuse; hide it. */}
-        {!isSelfHosted && (
-          <Tooltip
-            label={
-              !service.canReset && service.resetCooldownSecondsRemaining
-                ? t('game.tooltip.ad.reset_cooldown', {
-                    seconds: service.resetCooldownSecondsRemaining,
-                    defaultValue: 'On cooldown — {{seconds}}s remaining',
-                  })
-                : t('game.tooltip.ad.reset', 'Rebuild this container to baseline (you lose SLA during the rebuild)')
-            }
-          >
-            <Button
-              size="xs"
-              variant="default"
-              style={{ flexShrink: 0 }}
-              aria-label={t('game.button.ad.reset', 'Reset')}
-              leftSection={<Icon path={mdiRestart} size={0.7} />}
-              loading={resetting === 'starter'}
-              disabled={!service.canReset || resetting !== null}
-              onClick={() => void onReset('starter')}
-            >
-              {!service.canReset && service.resetCooldownSecondsRemaining
-                ? `${service.resetCooldownSecondsRemaining}s`
-                : t('game.button.ad.reset', 'Reset')}
-            </Button>
-          </Tooltip>
-        )}
-      </Group>
-
-      {isSelfHosted && (
-        <ByocEnrollment
-          gameId={gameId}
-          challengeId={challengeId}
-          state={adServicePresentationState(service, true) as ByocEnrollmentProps['state']}
-        />
-      )}
-
-      {service.containerIp && (
-        <Group gap={6} align="center" wrap="nowrap">
-          <Text size="xs" c="dimmed">
-            {t('game.content.ad.target', 'Target')}:
-          </Text>
-          <CopyButton value={`${service.containerIp}:${service.containerPort ?? ''}`}>
-            {({ copied, copy }) => (
+      <section className={panel.section}>
+        <CompetitionPanelHeader
+          title={t('game.content.ad.defend_target', 'Your service')}
+          icon={mdiServerNetwork}
+          status={service.lastCheckStatus}
+          score={serviceNormalization && {
+            label: t('game.content.ad.multiplier_badge', {
+              defaultValue: 'Score ×{{multiplier}}',
+              multiplier: (serviceNormalization.settledMultiplier ?? 1).toFixed(2),
+            }),
+            help: t('game.content.ad.multiplier_tooltip', {
+              defaultValue:
+                'Scoring multiplier: the field’s best local score on this challenge is {{best}}, so every team’s local score is scaled ×{{multiplier}} (cap ×{{cap}}) before the {{weight}} challenge weight applies. It changes as the field improves.',
+              best: (serviceNormalization.settledFieldBest ?? 0).toFixed(1),
+              multiplier: (serviceNormalization.settledMultiplier ?? 1).toFixed(2),
+              cap: adScoreboard?.maxFieldBestMultiplier ?? 4,
+              weight: (serviceNormalization.serviceWeight ?? 1).toFixed(2),
+            }),
+          }}
+        >
+          {!isSelfHosted && (
+            <div className={panel.row}>
+              {service.previousImageAvailable && (
+                <Button
+                  size="xs"
+                  variant="default"
+                  loading={resetting === 'previous'}
+                  disabled={!service.canReset || resetting !== null}
+                  onClick={() => void onReset('previous')}
+                >
+                  {t('game.button.ad.rollback_previous', 'Restore previous image')}
+                </Button>
+              )}
               <Tooltip
                 label={
-                  copied ? t('game.tooltip.copy.copied', 'Copied') : t('game.tooltip.copy.ip_port', 'Copy IP:port')
+                  !service.canReset && service.resetCooldownSecondsRemaining
+                    ? t('game.tooltip.ad.reset_cooldown', {
+                        seconds: service.resetCooldownSecondsRemaining,
+                        defaultValue: 'On cooldown — {{seconds}}s remaining',
+                      })
+                    : t('game.tooltip.ad.reset', 'Rebuild this container to baseline (you lose SLA during the rebuild)')
                 }
               >
-                <Text
-                  className={misc.ffmono}
-                  size="sm"
-                  role="button"
-                  tabIndex={0}
-                  aria-label={t('game.tooltip.copy.ip_port', 'Copy IP:port')}
-                  style={{ cursor: 'pointer' }}
-                  onClick={copy}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      copy()
-                    }
-                  }}
-                >
-                  {service.containerIp}:{service.containerPort}
-                </Text>
-              </Tooltip>
-            )}
-          </CopyButton>
-        </Group>
-      )}
-
-      {!adState.flagsReady && adState.currentRound > 0 && (
-        <LoadingState
-          variant="inline"
-          showLabel
-          color="yellow"
-          label={t(
-            'game.content.ad.flags_syncing.description',
-            'This round’s flags are still syncing. Wait before attacking or updating your defended flag.'
-          )}
-        />
-      )}
-
-      {adState.flagsReady && adState.flagDeliveryFailures > 0 && (
-        <StatusAlert tone="warning" role="status">
-          <FlagDeliveryNotice count={adState.flagDeliveryFailures} round={adState.currentRound} />
-        </StatusAlert>
-      )}
-
-      {adState.flagsReady && service.currentFlag && (
-        <Group gap={6} align="flex-start" wrap="nowrap">
-          <Text size="xs" c="dimmed">
-            {t('game.content.ad.flag_to_defend', 'Defending')}:
-          </Text>
-          <CopyButton value={service.currentFlag}>
-            {({ copied, copy }) => (
-              <Tooltip
-                label={copied ? t('game.tooltip.copy.copied', 'Copied') : t('game.tooltip.copy.flag', 'Copy flag')}
-              >
-                <Text
-                  className={misc.ffmono}
+                <Button
                   size="xs"
-                  c="dimmed"
-                  truncate
-                  role="button"
-                  tabIndex={0}
-                  aria-label={t('game.tooltip.copy.flag', 'Copy flag')}
-                  style={{ cursor: 'pointer' }}
-                  onClick={copy}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      copy()
-                    }
-                  }}
+                  variant="default"
+                  aria-label={t('game.button.ad.reset', 'Reset')}
+                  leftSection={<Icon path={mdiRestart} size={0.75} aria-hidden="true" />}
+                  loading={resetting === 'starter'}
+                  disabled={!service.canReset || resetting !== null}
+                  onClick={() => void onReset('starter')}
                 >
-                  {service.currentFlag}
-                </Text>
+                  {!service.canReset && service.resetCooldownSecondsRemaining
+                    ? `${service.resetCooldownSecondsRemaining}s`
+                    : t('game.button.ad.reset', 'Reset')}
+                </Button>
               </Tooltip>
-            )}
-          </CopyButton>
-        </Group>
-      )}
+            </div>
+          )}
+        </CompetitionPanelHeader>
 
-      {/* SSH-jump reaches the RSCTF-hosted container; for self-hosted (BYOC) there
-          is none (the team's service is on their own machine), so hide the hint. */}
-      {!isSelfHosted &&
-        (service.zipPatchEnabled ? (
-          <Text size="xs" c="dimmed">
+        {isSelfHosted && (
+          <ByocEnrollment
+            gameId={gameId}
+            challengeId={challengeId}
+            state={adServicePresentationState(service, true) as ByocEnrollmentProps['state']}
+          />
+        )}
+        {service.containerIp && (
+          <CompetitionValue
+            label={t('game.content.ad.target', 'Target')}
+            value={`${service.containerIp}:${service.containerPort ?? ''}`}
+            displayValue={service.containerPort ? `${service.containerIp}:${service.containerPort}` : service.containerIp}
+            copyLabel={t('game.tooltip.copy.ip_port', 'Copy IP:port')}
+          />
+        )}
+        {!adState.flagsReady && adState.currentRound > 0 && (
+          <LoadingState
+            variant="inline"
+            showLabel
+            color="yellow"
+            label={t(
+              'game.content.ad.flags_syncing.description',
+              'This round’s flags are still syncing. Wait before attacking or updating your defended flag.'
+            )}
+          />
+        )}
+        {adState.flagsReady && adState.flagDeliveryFailures > 0 && (
+          <StatusAlert tone="warning" role="status">
+            <FlagDeliveryNotice count={adState.flagDeliveryFailures} round={adState.currentRound} />
+          </StatusAlert>
+        )}
+        {adState.flagsReady && service.currentFlag && (
+          <CompetitionValue
+            sensitive
+            label={t('game.content.ad.flag_to_defend', 'Defending')}
+            value={service.currentFlag}
+            copyLabel={t('game.tooltip.copy.flag', 'Copy flag')}
+          />
+        )}
+
+        {!isSelfHosted && !service.zipPatchEnabled && renderSshHint()}
+        {active && !service.zipPatchEnabled && service.sshRequiresFlag && (
+          <Text size="sm">
             {t(
-              'game.ad.patch.ssh_disabled',
-              'SSH is disabled for this challenge. Use ZIP patches to edit your service.'
+              'game.ad.patch.ssh_proof',
+              'Toolkit SSH requires a registered team key and an accepted flag submission for this challenge. Access expires when the flag expires.'
             )}
           </Text>
-        ) : (
-          renderSshHint()
-        ))}
-      {active && !service.zipPatchEnabled && service.sshRequiresFlag && (
-        <Text size="sm">{t('game.ad.patch.ssh_proof', 'Toolkit SSH requires a registered team key and an accepted flag submission for this challenge. Access expires when the flag expires.')}</Text>
-      )}
-      {active && !isSelfHosted && !stateFailure && (
-        <ByocSourceHistory hostedSsh gameId={gameId} challengeId={challengeId} />
-      )}
+        )}
+        {!isSelfHosted && service.zipPatchEnabled && (
+          <div className={`${panel.divider} ${panel.label}`}>
+            {t('game.ad.patch.ssh_disabled', 'SSH is disabled for this challenge. Use ZIP patches to edit your service.')}
+          </div>
+        )}
+      </section>
 
       {active && !isSelfHosted && !stateFailure && (
-        <AdPatchPreviewPanel key={`${gameId}:${service.adTeamServiceId}`} gameId={gameId} challengeId={challengeId}
-          serviceId={service.adTeamServiceId} onUnlockResult={onPatchUnlockResult} focusAfterUnlock={focusAfterPatchUnlock} />
+        <>
+          <AdPatchPreviewPanel
+            key={`${gameId}:${service.adTeamServiceId}`}
+            gameId={gameId}
+            challengeId={challengeId}
+            serviceId={service.adTeamServiceId}
+            onUnlockResult={onPatchUnlockResult}
+            focusAfterUnlock={focusAfterPatchUnlock}
+          />
+          {/* History can still contain recoverable edits after a switch to ZIP mode. */}
+          <div className={panel.row}>
+            <ByocSourceHistory hostedSsh gameId={gameId} challengeId={challengeId} />
+          </div>
+        </>
       )}
-
       {snapshotDownload}
-    </Stack>
+    </div>
   )
 }

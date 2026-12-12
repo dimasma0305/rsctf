@@ -31,9 +31,11 @@ test('semantic accents remain contrast-safe for arbitrary configured colors', ()
     for (const surface of ['#f5f7fb', '#eef2f7', '#f8fafc']) {
       assert.ok(contrastRatio(semantic[0], surface) >= 4.5, `${color} text on ${surface}`)
     }
-    assert.ok(contrastRatio(semantic[1], DARK_SURFACE) >= 4.5, `${color} dark text`)
+    for (const surface of [DARK_SURFACE, '#1b283b', '#1e293b']) {
+      assert.ok(contrastRatio(semantic[1], surface) >= 4.5, `${color} dark text on ${surface}`)
+      assert.ok(contrastRatio(semantic[3], surface) >= 3, `${color} dark border on ${surface}`)
+    }
     assert.ok(contrastRatio(semantic[2], LIGHT_SURFACE) >= 3, `${color} light border`)
-    assert.ok(contrastRatio(semantic[3], DARK_SURFACE) >= 3, `${color} dark border`)
   }
 })
 
@@ -145,7 +147,7 @@ test('active tabs and notification controls retain accessible defaults', () => {
 
   assert.ok(notificationDefaults, 'global notification defaults exist')
   assert.match(notificationDefaults, /closeButtonProps:/)
-  assert.match(notificationDefaults, /'aria-label':\s*'Dismiss notification'/)
+  assert.match(notificationDefaults, /'aria-label':\s*t\('common.button.dismiss_notification', 'Dismiss notification'\)/)
 })
 
 test('workspace surfaces have visible boundaries and semantic accent variables resolve', () => {

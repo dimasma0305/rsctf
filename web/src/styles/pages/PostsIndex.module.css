@@ -1,12 +1,12 @@
 .workspace {
   max-width: 64rem;
-  padding-block: 1rem 2rem;
+  padding-bottom: 2rem;
 }
 .feed {
   min-width: 0;
 }
 .feedHeader {
-  padding-bottom: 0.75rem;
+  min-height: var(--app-touch-target);
   border-bottom: 1px solid var(--app-border);
 }
 .feedTitle {
@@ -15,26 +15,10 @@
   scroll-margin-top: 6rem;
 }
 .feedTitle:focus-visible {
-  outline: 2px solid var(--mantine-primary-color-filled);
-  outline-offset: 4px;
-}
-.count {
-  text-transform: none;
-}
-.skeleton {
-  padding-block: 1.5rem;
-  border-bottom: 1px solid var(--app-border-subtle);
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
+  outline-offset: 2px;
 }
 .paginationNav {
   width: 100%;
   margin-top: 1.5rem;
-}
-.paginationNav :global(.mantine-Pagination-control) {
-  min-width: 2.75rem;
-  min-height: 2.75rem;
-}
-@media (max-width: $mantine-breakpoint-xs) {
-  .paginationNav :global(.mantine-Group-root) {
-    width: 100%;
-  }
 }

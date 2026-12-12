@@ -1,4 +1,4 @@
-import { Badge, Button, Group, Pagination, Skeleton, Stack, Text, Title } from '@mantine/core'
+import { Button, Group, Stack, Text, Title } from '@mantine/core'
 import { mdiNewspaperVariantOutline, mdiPlus } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useEffect, useMemo, useRef, useState } from 'react'
@@ -7,13 +7,14 @@ import { Link } from 'react-router'
 import { useSWRConfig } from 'swr'
 import { Empty } from '@Components/Empty'
 import { PageHeader } from '@Components/PageHeader'
-import { PostCard } from '@Components/PostCard'
+import { PostCard, PostFeedSkeleton } from '@Components/PostCard'
 import { WithNavBar } from '@Components/WithNavbar'
 import { RequireRole } from '@Components/WithRole'
+import { ResultPagination } from '@Components/ui/ResultPagination'
+import { RetryButton } from '@Components/ui/RetryButton'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { invalidatePostPageCaches } from '@Utils/PostFeed'
 import { showErrorMsg } from '@Utils/Shared'
-import { useIsMobile } from '@Utils/ThemeOverride'
 import { OnceSWRConfig } from '@Hooks/useConfig'
 import { usePageTitle } from '@Hooks/usePageTitle'
 import { useUserRole } from '@Hooks/useUser'
@@ -31,7 +32,6 @@ const Posts: FC = () => {
   const posts = postPage?.data
   const pageCount = Math.max(1, Math.ceil((postPage?.total ?? 0) / ITEMS_PER_PAGE))
 
-  const isMobile = useIsMobile()
   const { role } = useUserRole()
 
   const { t } = useTranslation()
@@ -67,31 +67,31 @@ const Posts: FC = () => {
 
   return (
     <WithNavBar withFooter>
-      <PageHeader
-        title={t('post.title.index')}
-        description={t('post.content.index_description', 'Announcements, guides, and updates from the organizers.')}
-        actions={
-          RequireRole(Role.Admin, role) && (
-            <Button
-              component={Link}
-              to="/posts/new/edit"
-              leftSection={<Icon path={mdiPlus} size={0.8} aria-hidden="true" />}
-            >
-              {t('post.button.new')}
-            </Button>
-          )
-        }
-      />
       <div className={classes.workspace} data-posts-workspace>
+        <PageHeader
+          title={t('post.title.index')}
+          inlineActions
+          actions={
+            RequireRole(Role.Admin, role) && (
+              <Button
+                component={Link}
+                to="/posts/new/edit"
+                leftSection={<Icon path={mdiPlus} size={0.8} aria-hidden="true" />}
+              >
+                {t('post.button.new')}
+              </Button>
+            )
+          }
+        />
         <section className={classes.feed} aria-labelledby="post-feed-title" aria-busy={!postPage && !error}>
           <Group justify="space-between" gap="sm" className={classes.feedHeader}>
             <Title order={2} ref={feedHeading} tabIndex={-1} id="post-feed-title" className={classes.feedTitle}>
               {t('post.content.latest', 'Latest updates')}
             </Title>
             {postPage && (
-              <Badge variant="light" color="gray" className={classes.count}>
+              <Text size="sm" c="dimmed">
                 {t('post.content.total', '{{count}} posts', { count: postPage.total })}
-              </Badge>
+              </Text>
             )}
           </Group>
           {error && (
@@ -99,25 +99,16 @@ const Posts: FC = () => {
               tone="error"
               title={t('post.content.load_error', 'Posts could not be loaded')}
               action={
-                <Button variant="subtle" color="red" size="xs" loading={isValidating} onClick={() => void mutate()}>
+                <RetryButton loading={isValidating} onRetry={() => mutate()}>
                   {t('common.button.retry', 'Try again')}
-                </Button>
+                </RetryButton>
               }
             >
               <Text size="sm">{t('post.content.retry_hint', 'Your place is saved. Try loading this page again.')}</Text>
             </StatusAlert>
           )}
           {!postPage && !error ? (
-            <Stack role="status" aria-label={t('post.content.loading', 'Loading posts')} data-posts-loading>
-              {[0, 1, 2].map((item) => (
-                <div key={item} className={classes.skeleton} aria-hidden="true">
-                  <Skeleton height={16} width="34%" animate={false} />
-                  <Skeleton height={24} width="80%" mt="md" animate={false} />
-                  <Skeleton height={12} mt="lg" animate={false} />
-                  <Skeleton height={12} width="65%" mt="xs" animate={false} />
-                </div>
-              ))}
-            </Stack>
+            <PostFeedSkeleton />
           ) : posts?.length === 0 ? (
             <Empty
               bordered
@@ -138,17 +129,14 @@ const Posts: FC = () => {
             </Stack>
           )}
           {postPage && pageCount > 1 && (
-            <nav aria-label={t('post.content.pagination_label', 'News result pages')} className={classes.paginationNav}>
-              <Pagination.Root total={pageCount} siblings={isMobile ? 0 : 2} value={activePage} onChange={changePage}>
-                <Group gap={5} justify={isMobile ? 'center' : 'flex-end'}>
-                  {!isMobile && <Pagination.First aria-label={t('common.pagination.first', 'First page')} />}
-                  <Pagination.Previous aria-label={t('common.pagination.previous', 'Previous page')} />
-                  <Pagination.Items />
-                  <Pagination.Next aria-label={t('common.pagination.next', 'Next page')} />
-                  {!isMobile && <Pagination.Last aria-label={t('common.pagination.last', 'Last page')} />}
-                </Group>
-              </Pagination.Root>
-            </nav>
+            <ResultPagination
+              label={t('post.content.pagination_label', 'News result pages')}
+              value={activePage}
+              total={pageCount}
+              onChange={changePage}
+              className={classes.paginationNav}
+              withEdges
+            />
           )}
         </section>
       </div>

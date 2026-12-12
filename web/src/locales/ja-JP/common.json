@@ -1,4 +1,13 @@
 {
+  "workspace": {
+    "team_service": "チームごとに1つのサービス",
+    "shared_hill": "全チームで1つの拠点を共有",
+    "clear_search": "検索をクリア",
+    "no_matches": "一致する結果がありません",
+    "no_users": "登録済みのユーザーはまだいません",
+    "no_teams": "登録済みのチームはまだありません",
+    "no_events": "イベントはまだありません"
+  },
   "avatar": {
     "save": "アイコンを保存する",
     "upload_failed": "アイコンを更新できませんでした",
@@ -6,6 +15,12 @@
     "uploading": "アイコンをアップロードしています"
   },
   "button": {
+    "show_value": "値を表示",
+    "hide_value": "値を非表示",
+    "dismiss_notification": "通知を閉じる",
+    "copy_reference": "参照番号をコピー",
+    "reference_copied": "参照番号をコピーしました",
+    "clear_selection": "選択を解除",
     "add": "追加",
     "copy": "クリップボードにコピー",
     "reset": "リセット",
@@ -99,6 +114,21 @@
     "try_later": "しばらくしてからもう一度お試しください",
     "unknown": "不明なエラー"
   },
+  "error_report": {
+    "title": "エラーが発生しました",
+    "dismiss": "エラー報告の通知を閉じる",
+    "reference": "参照番号：",
+    "reported": "このエラーは自動的に報告されました。",
+    "reporting": "エラーを報告しています…",
+    "failed": "エラーの自動報告に失敗しました。",
+    "retry": "もう一度報告する",
+    "details": "詳細を追加",
+    "trying": "何をしようとしていましたか？",
+    "sent": "詳細を追加しました。ご協力ありがとうございます。",
+    "failure": "詳細を追加できませんでした。しばらくしてからもう一度お試しください。",
+    "anonymous": "管理者からの連絡を許可するにはログインしてください。フィードバックはログインせずに送信できます。",
+    "send": "詳細を送信"
+  },
   "label": {
     "action": "アクション",
     "challenge": "チャレンジ",
@@ -149,6 +179,7 @@
     "about": "プラットフォーム情報"
   },
   "pagination": {
+    "jump": "ページに移動",
     "label": "ページ切り替え",
     "previous": "前のページ",
     "next": "次のページ",

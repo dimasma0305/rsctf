@@ -23,6 +23,7 @@ import relativeTime from 'dayjs/plugin/relativeTime'
 import { FC, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingState } from '@Components/ui/LoadingState'
+import { tableScrollProps } from '@Components/ui/TableViewport'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { showErrorMsg } from '@Utils/Shared'
 import { CompletionPollSWRConfig, useCompletionPolling } from '@Hooks/useCompletionPolling'
@@ -286,7 +287,12 @@ export const BuildImagesPanel: FC = () => {
       ) : (
         <Paper p="xs" withBorder>
           <ScrollArea
-            viewportProps={{ tabIndex: 0, 'aria-label': t('admin.content.builds.images.title', 'Images on disk') }}
+            {...tableScrollProps}
+            viewportProps={{
+              role: 'region',
+              tabIndex: 0,
+              'aria-label': t('admin.content.builds.images.title', 'Images on disk'),
+            }}
           >
             <Table
               withTableBorder
@@ -351,7 +357,7 @@ export const BuildImagesPanel: FC = () => {
                             >
                               <ActionIcon
                                 size="md"
-                                color={copied ? 'teal' : 'gray'}
+                                color={copied ? 'teal' : undefined}
                                 aria-label={
                                   copied
                                     ? t('admin.button.builds.copied', 'Copied')

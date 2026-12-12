@@ -4,6 +4,7 @@ import { Icon } from '@mdi/react'
 import { FC, PropsWithChildren, ReactNode, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
+import { EventSummit } from '@Components/EventSummit'
 import { LogoHeader } from '@Components/LogoHeader'
 import { useConfig } from '@Hooks/useConfig'
 import classes from '@Styles/AccountView.module.css'
@@ -23,7 +24,7 @@ export const AccountView: FC<AccountViewProps> = ({ title, description, onSubmit
     <main id="main-content" tabIndex={-1} className={classes.shell}>
       <Box component="aside" className={classes.context} aria-label={t('common.content.platform', 'Platform')}>
         <Link to="/" className={classes.brandLink}>
-          <LogoHeader />
+          <LogoHeader logoSize="2.75rem" />
         </Link>
         <Stack gap="md" className={classes.contextCopy}>
           <Text className={classes.eyebrow}>{t('common.content.competition_workspace', 'Competition workspace')}</Text>
@@ -34,24 +35,8 @@ export const AccountView: FC<AccountViewProps> = ({ title, description, onSubmit
               'Sign in to join your team, solve challenges, and follow the competition in real time.'
             )}
           </Text>
-          <ol className={classes.steps}>
-            <li>
-              <span>01</span>
-              {t('common.workspace.account_step_team', 'Get your team together')}
-            </li>
-            <li>
-              <span>02</span>
-              {t('common.workspace.account_step_event', 'Join an event')}
-            </li>
-            <li>
-              <span>03</span>
-              {t('common.workspace.account_step_play', 'Solve, compete, and follow your progress')}
-            </li>
-          </ol>
         </Stack>
-        <Text size="xs" className={classes.contextFooter}>
-          {config?.title?.trim() || 'RS::CTF'}
-        </Text>
+        <EventSummit />
       </Box>
 
       <section className={classes.formPanel} aria-labelledby={titleId}>
@@ -62,7 +47,7 @@ export const AccountView: FC<AccountViewProps> = ({ title, description, onSubmit
           </Anchor>
 
           <div className={classes.mobileBrand}>
-            <LogoHeader />
+            <LogoHeader logoSize="2.25rem" />
           </div>
 
           <Stack gap={5} mb="lg">

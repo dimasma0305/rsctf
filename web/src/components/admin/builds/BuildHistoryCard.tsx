@@ -154,7 +154,7 @@ export const BuildHistoryCard: FC<BuildHistoryCardProps> = ({
                   <Tooltip label={copied ? copiedLabel : copyLabel}>
                     <ActionIcon
                       variant="default"
-                      color={copied ? 'teal' : 'gray'}
+                      color={copied ? 'teal' : undefined}
                       aria-label={copied ? copiedLabel : copyLabel}
                       onClick={copy}
                     >
@@ -195,7 +195,6 @@ export const BuildHistoryCard: FC<BuildHistoryCardProps> = ({
           {(build.status === 'Failed' || build.status === 'MissingDockerfile') && (
             <Button
               variant="subtle"
-              color="blue"
               leftSection={<Icon path={mdiRefresh} size={0.8} />}
               disabled={busy}
               onClick={onReenqueue}

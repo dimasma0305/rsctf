@@ -149,12 +149,6 @@
   flex: 1 1 7rem;
 }
 
-.paginationStatus {
-  min-width: 7.5rem;
-  color: var(--app-text-secondary);
-  text-align: center;
-}
-
 @media (max-width: $mantine-breakpoint-sm) {
   .pageContainer {
     padding-inline: 0;

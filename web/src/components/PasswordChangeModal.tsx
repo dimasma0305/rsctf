@@ -131,7 +131,7 @@ export const PasswordChangeModal: FC<ModalProps> = (props) => {
           >
             {t('common.modal.cancel')}
           </Button>
-          <Button color="orange" onClick={onChangePwd} loading={pending} disabled={pending}>
+          <Button onClick={onChangePwd} loading={pending} disabled={pending}>
             {t('common.modal.confirm_update')}
           </Button>
         </Group>

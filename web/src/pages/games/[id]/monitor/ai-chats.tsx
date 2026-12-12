@@ -6,57 +6,35 @@ import {
   Group,
   Input,
   SegmentedControl,
-  Select,
   Stack,
   Text,
   Title,
   Tooltip,
-  useComputedColorScheme,
 } from '@mantine/core'
 import { useClipboard } from '@mantine/hooks'
 import { showNotification } from '@mantine/notifications'
-import {
-  mdiAccountGroupOutline,
-  mdiAccountOutline,
-  mdiAlertOutline,
-  mdiArrowLeftBold,
-  mdiArrowRightBold,
-  mdiCheck,
-  mdiContentCopy,
-  mdiHistory,
-  mdiOpenInNew,
-  mdiRobotOutline,
-} from '@mdi/js'
+import { mdiAlertOutline, mdiCheck, mdiContentCopy, mdiHistory, mdiOpenInNew, mdiRobotOutline } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
-import { FC, useMemo, useState } from 'react'
+import { FC, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { Empty } from '@Components/Empty'
 import { WithGameMonitor } from '@Components/WithGameMonitor'
 import { AiChatHistoryModal, aiChatDelayLabel } from '@Components/monitor/AiChatHistoryModal'
-import { StatusAlert } from '@Components/ui/StatusAlert'
+import { RecordFilters, RecordHeading, RecordResults } from '@Components/monitor/MonitorRecords'
+import classes from '@Components/monitor/MonitorRecords.module.css'
+import { STATUS_TONES } from '@Components/ui/StatusAlert'
 import { aiChatHostname, safeAiChatHref } from '@Utils/AiChatLinks'
 import { useLanguage } from '@Utils/I18n'
-import { tryGetErrorMsg } from '@Utils/Shared'
-import { useGameScoreboardRead } from '@Hooks/useGame'
-import api, { AiChatLinkRecord, AiChatLinkStatus, ChallengeType } from '@Api'
+import api, { AiChatLinkRecord, AiChatLinkStatus } from '@Api'
 
 const ITEM_COUNT_PER_PAGE = 50
-
-const JEOPARDY_TYPES: ReadonlySet<ChallengeType> = new Set([
-  ChallengeType.StaticAttachment,
-  ChallengeType.StaticContainer,
-  ChallengeType.DynamicAttachment,
-  ChallengeType.DynamicContainer,
-])
 
 const AiChats: FC = () => {
   const { id } = useParams()
   const numId = parseInt(id ?? '-1')
   const { t } = useTranslation()
-  // Orange stays below 4.5:1 on white at badge sizes; red.9 reaches 5.5:1.
-  const blockedColor = useComputedColorScheme('dark') === 'dark' ? 'orange' : 'red.9'
   const { locale } = useLanguage()
   const clipboard = useClipboard({ timeout: 1500 })
 
@@ -70,27 +48,10 @@ const AiChats: FC = () => {
   const { data, error, isLoading, mutate } = api.game.useGameListAiChatLinks(
     numId,
     { count: ITEM_COUNT_PER_PAGE, skip: (activePage - 1) * ITEM_COUNT_PER_PAGE, challengeId, status },
-    { refreshInterval: 0, revalidateOnFocus: false, keepPreviousData: true },
+    { refreshInterval: 0, revalidateOnFocus: false, keepPreviousData: false },
     numId > 0
   )
-  // One read of the monitor-visible scoreboard catalog supplies the filter.
-  const { scoreboard } = useGameScoreboardRead(numId)
-
-  const challengeOptions = useMemo(() => {
-    const options = new Map<string, string>()
-    for (const [category, challenges] of Object.entries(scoreboard?.challenges ?? {})) {
-      for (const challenge of challenges) {
-        if (JEOPARDY_TYPES.has(challenge.type)) options.set(String(challenge.id), `${challenge.title} · ${category}`)
-      }
-    }
-    for (const item of data?.items ?? []) {
-      options.set(String(item.challengeId), `${item.challengeTitle} · ${item.category}`)
-    }
-    if (challengeFilter && !options.has(challengeFilter)) options.set(challengeFilter, `#${challengeFilter}`)
-    return [...options.entries()]
-      .map(([value, label]) => ({ value, label }))
-      .sort((a, b) => a.label.localeCompare(b.label, locale))
-  }, [challengeFilter, data?.items, locale, scoreboard?.challenges])
+  const filtered = Boolean(challengeFilter || status)
 
   const total = data?.total ?? 0
   const totalPages = Math.max(1, Math.ceil(total / ITEM_COUNT_PER_PAGE))
@@ -98,7 +59,7 @@ const AiChats: FC = () => {
   const onCopy = (url: string) => {
     clipboard.copy(url)
     showNotification({
-      color: 'teal',
+      color: STATUS_TONES.success.color,
       message: t('game.ai_chat.copied', 'Link copied'),
       icon: <Icon path={mdiCheck} size={1} />,
     })
@@ -110,19 +71,19 @@ const AiChats: FC = () => {
     record.status === 'Missing' ? (
       <Badge
         size="sm"
-        variant="outline"
-        color={blockedColor}
+        variant="light"
+        color={STATUS_TONES.warning.color}
         tt="none"
         leftSection={<Icon path={mdiAlertOutline} size={0.55} aria-hidden="true" />}
       >
         {t('game.ai_chat.status.missing', 'Missing')}
       </Badge>
     ) : record.status === 'NoAi' ? (
-      <Badge size="sm" variant="light" color="gray" tt="none">
+      <Badge size="sm" variant="light" color={STATUS_TONES.neutral.color} tt="none">
         {t('game.ai_chat.status.no_ai', 'No AI used')}
       </Badge>
     ) : (
-      <Badge size="sm" variant="light" color="teal" tt="none">
+      <Badge size="sm" variant="light" color={STATUS_TONES.success.color} tt="none">
         {t('game.ai_chat.status.links', 'Links')}
       </Badge>
     )
@@ -130,77 +91,16 @@ const AiChats: FC = () => {
   const recordCard = (record: AiChatLinkRecord) => (
     <Card
       key={`${record.participationId}:${record.challengeId}`}
-      shadow="sm"
-      p="sm"
+      withBorder
+      p="md"
       component="li"
+      className={classes.record}
       data-ai-chat-record={record.status}
     >
-      <Stack gap="xs">
-        <Group justify="space-between" gap="xs" wrap="wrap" align="flex-start">
-          <Stack gap={2} style={{ minWidth: 0, flex: '1 1 14rem' }}>
-            <Text fw={650} style={{ overflowWrap: 'anywhere' }}>
-              {record.challengeTitle}
-            </Text>
-            <Group gap={6} wrap="wrap">
-              <Badge size="sm" variant="light" tt="none">
-                {record.category}
-              </Badge>
-              <Group gap={4} wrap="nowrap" style={{ minWidth: 0 }}>
-                <Icon path={mdiAccountGroupOutline} size={0.7} aria-hidden="true" />
-                <Text size="sm" fw={600} style={{ overflowWrap: 'anywhere' }}>
-                  <Text span size="sm" c="dimmed">
-                    {t('game.ai_chat.team', 'Team')}:{' '}
-                  </Text>
-                  {record.teamName}
-                </Text>
-              </Group>
-            </Group>
-          </Stack>
-          <Stack gap={2} align="flex-end">
-            {statusBadge(record)}
-            {record.updatedAt !== null && (
-              <Text size="xs" c="dimmed">
-                <time dateTime={new Date(record.updatedAt).toISOString()}>{formatTime(record.updatedAt)}</time>
-              </Text>
-            )}
-            {record.submittedBy && (
-              <Group gap={4} wrap="nowrap">
-                <Icon path={mdiAccountOutline} size={0.6} aria-hidden="true" />
-                <Text size="xs" c="dimmed">
-                  {t('game.ai_chat.submitted_by', 'Saved by {{user}}', { user: record.submittedBy })}
-                </Text>
-              </Group>
-            )}
-          </Stack>
-        </Group>
-        <Group gap="xs" wrap="wrap" justify="space-between" align="center">
-          <Group gap={4} wrap="wrap" style={{ minWidth: 0 }}>
-            {record.solvedAt !== null && (
-              <Text size="xs" c="dimmed">
-                {t('game.ai_chat.solved_at', 'Solved {{time}}', { time: formatTime(record.solvedAt) })}
-              </Text>
-            )}
-            {record.firstDisclosedAt !== null && (
-              <Text size="xs" c="dimmed">
-                {'· '}
-                {t('game.ai_chat.first_disclosed_at', 'first disclosed {{time}}', {
-                  time: formatTime(record.firstDisclosedAt),
-                })}
-              </Text>
-            )}
-            {record.delaySeconds !== null && (
-              <Text size="xs" c="dimmed">
-                {'· '}
-                {aiChatDelayLabel(t, record.delaySeconds)}
-              </Text>
-            )}
-            {record.editCount > 0 && (
-              <Text size="xs" c="dimmed">
-                {'· '}
-                {t('game.ai_chat.edit_count', 'edited {{count}}×', { count: record.editCount })}
-              </Text>
-            )}
-          </Group>
+      <Stack gap="sm">
+        <Group gap="xs" align="flex-start" justify="space-between">
+          <RecordHeading record={record} teamLabel={t('game.ai_chat.team', 'Team')} />
+          {statusBadge(record)}
           {record.eventCount > 0 && (
             <Button
               size="xs"
@@ -217,47 +117,59 @@ const AiChats: FC = () => {
             </Button>
           )}
         </Group>
-        {record.status === 'Missing' && (
-          <Text size="sm" fw={600}>
-            {t('game.ai_chat.no_disclosure', 'No disclosure')}
-          </Text>
-        )}
-        {record.status === 'NoAi' && (
-          <Text size="sm" fw={600}>
-            {t('game.ai_chat.declared_no_ai', 'Declared: no AI used')}
-          </Text>
-        )}
+        <div className={classes.metadata}>
+          {record.solvedAt !== null && (
+            <span>{t('game.ai_chat.solved_at', 'Solved {{time}}', { time: formatTime(record.solvedAt) })}</span>
+          )}
+          {record.firstDisclosedAt !== null && (
+            <span>
+              {t('game.ai_chat.first_disclosed_at', 'first disclosed {{time}}', {
+                time: formatTime(record.firstDisclosedAt),
+              })}
+            </span>
+          )}
+          {record.delaySeconds !== null && <span>{aiChatDelayLabel(t, record.delaySeconds)}</span>}
+          {record.editCount > 0 && (
+            <span>{t('game.ai_chat.edit_count', 'edited {{count}}×', { count: record.editCount })}</span>
+          )}
+          {record.submittedBy && (
+            <span>{t('game.ai_chat.submitted_by', 'Saved by {{user}}', { user: record.submittedBy })}</span>
+          )}
+          {record.updatedAt !== null && (
+            <time dateTime={new Date(record.updatedAt).toISOString()}>{formatTime(record.updatedAt)}</time>
+          )}
+          {record.status === 'Missing' && (
+            <strong className={classes.warning}>{t('game.ai_chat.no_disclosure', 'No disclosure')}</strong>
+          )}
+          {record.status === 'NoAi' && <strong>{t('game.ai_chat.declared_no_ai', 'Declared: no AI used')}</strong>}
+        </div>
         {record.links.length > 0 && (
-          <Stack gap={6} component="ul" m={0} p={0} style={{ listStyle: 'none' }}>
+          <ul className={classes.entries}>
             {record.links.map((link) => {
               const href = safeAiChatHref(link.url)
               return (
-                <Group key={link.url} component="li" gap="xs" wrap="nowrap" justify="space-between" align="flex-start">
-                  <Stack gap={2} style={{ minWidth: 0, flex: 1 }}>
-                    <Group gap={6} wrap="wrap">
-                      <Badge size="sm" variant="light" color={link.providerActive ? 'teal' : 'gray'} tt="none">
+                <li key={link.url} className={classes.entry}>
+                  <Stack gap={4} miw={0}>
+                    <Group gap={6}>
+                      <Badge size="sm" variant="light" tt="none">
                         {link.providerLabel}
                       </Badge>
                       {!link.providerActive && (
-                        <Badge size="sm" variant="outline" color={blockedColor} tt="none">
+                        <Badge size="sm" variant="light" color={STATUS_TONES.warning.color} tt="none">
                           {t('game.ai_chat.provider_blocked', 'Provider now blocked')}
                         </Badge>
                       )}
-                      <Text size="sm" fw={600} style={{ overflowWrap: 'anywhere' }}>
+                      <Text size="sm" fw={600}>
                         {aiChatHostname(link.url)}
                       </Text>
                     </Group>
-                    <Text size="xs" c="dimmed" ff="monospace" style={{ overflowWrap: 'anywhere' }}>
+                    <Text size="xs" ff="monospace" className={classes.literal}>
                       {link.url}
                     </Text>
                   </Stack>
-                  <Group gap={2} wrap="nowrap">
+                  <Group gap={4} wrap="nowrap">
                     <Tooltip label={t('game.ai_chat.copy', 'Copy link')}>
-                      <ActionIcon
-                        color="gray"
-                        aria-label={t('game.ai_chat.copy', 'Copy link')}
-                        onClick={() => onCopy(link.url)}
-                      >
+                      <ActionIcon aria-label={t('game.ai_chat.copy', 'Copy link')} onClick={() => onCopy(link.url)}>
                         <Icon path={mdiContentCopy} size={0.75} aria-hidden="true" />
                       </ActionIcon>
                     </Tooltip>
@@ -268,7 +180,6 @@ const AiChats: FC = () => {
                           href={href}
                           target="_blank"
                           rel="noopener noreferrer nofollow"
-                          color="gray"
                           aria-label={t('game.ai_chat.open', 'Open link in a new tab')}
                         >
                           <Icon path={mdiOpenInNew} size={0.75} aria-hidden="true" />
@@ -276,28 +187,55 @@ const AiChats: FC = () => {
                       </Tooltip>
                     )}
                   </Group>
-                </Group>
+                </li>
               )
             })}
-          </Stack>
+          </ul>
         )}
       </Stack>
     </Card>
   )
 
   return (
-    <WithGameMonitor isLoading={isLoading && !data}>
-      <Stack gap="md" w="100%">
-        <Group justify="space-between" align="flex-end" gap="sm" wrap="wrap">
-          <Stack gap={2} style={{ minWidth: 0, flex: '1 1 16rem' }}>
-            <Title order={2}>{t('game.ai_chat.title', 'AI chat links')}</Title>
-            <Text size="xs" c="dimmed">
-              {t(
-                'game.ai_chat.subtitle',
-                'Share links teams attached to solved challenges, newest first. Links open in a new tab.'
-              )}
+    <WithGameMonitor>
+      <Stack gap="sm" w="100%" miw={0}>
+        <header>
+          <Title order={2} size="h3">
+            {t('game.ai_chat.title', 'AI chat links')}
+          </Title>
+          <Text size="sm" c="var(--app-text-secondary)">
+            {t(
+              'game.ai_chat.subtitle',
+              'Share links teams attached to solved challenges, newest first. Links open in a new tab.'
+            )}
+          </Text>
+          {data?.required && (
+            <Text size="sm" fw={600} data-ai-chat-required-note>
+              {t('game.ai_chat.required_note', 'This event requires a disclosure after every solve.')}
             </Text>
-          </Stack>
+          )}
+        </header>
+        <RecordFilters
+          gameId={numId}
+          items={data?.items}
+          challenge={challengeFilter}
+          label={t('game.ai_chat.challenge_filter', 'Challenge')}
+          placeholder={t('game.ai_chat.all_challenges', 'All challenges')}
+          noMatch={t('game.ai_chat.no_challenge_match', 'No matching challenge')}
+          onChallengeChange={(value) => {
+            setChallengeFilter(value)
+            setPage(1)
+          }}
+          reset={
+            filtered
+              ? () => {
+                  setChallengeFilter(null)
+                  setStatusFilter('All')
+                  setPage(1)
+                }
+              : undefined
+          }
+        >
           <Input.Wrapper label={t('game.ai_chat.status_filter', 'Status')}>
             <SegmentedControl
               aria-label={t('game.ai_chat.status_filter', 'Status')}
@@ -315,88 +253,42 @@ const AiChats: FC = () => {
               data-ai-chat-status-filter
             />
           </Input.Wrapper>
-          <Select
-            label={t('game.ai_chat.challenge_filter', 'Challenge')}
-            placeholder={t('game.ai_chat.all_challenges', 'All challenges')}
-            data={challengeOptions}
-            value={challengeFilter}
-            searchable
-            clearable
-            nothingFoundMessage={t('game.ai_chat.no_challenge_match', 'No matching challenge')}
-            onChange={(value) => {
-              setChallengeFilter(value)
-              setPage(1)
-            }}
-            w={{ base: '100%', xs: 280 }}
-          />
-        </Group>
-
-        {data?.required && (
-          <Text size="sm" c="dimmed" data-ai-chat-required-note>
-            {t('game.ai_chat.required_note', 'This event requires a disclosure after every solve.')}
-          </Text>
-        )}
-
-        {error && (
-          <StatusAlert tone="error">
-            <Group justify="space-between" gap="sm">
-              <Text size="sm">{tryGetErrorMsg(error, t)}</Text>
-              <Button size="xs" variant="default" onClick={() => void mutate()}>
-                {t('common.button.retry', 'Retry')}
-              </Button>
-            </Group>
-          </StatusAlert>
-        )}
-
-        {data && data.items.length === 0 ? (
-          <Empty
-            bordered
-            mdiPath={mdiRobotOutline}
-            title={t('game.ai_chat.empty_title', 'No AI chat links yet')}
-            description={
-              challengeFilter || status
-                ? t('game.ai_chat.empty_filtered', 'No records match these filters.')
-                : t('game.ai_chat.empty_description', 'Links appear here after teams attach them to solved challenges.')
-            }
-          />
-        ) : (
-          <Stack
-            gap="xs"
-            component="ul"
-            m={0}
-            p={0}
-            style={{ listStyle: 'none' }}
-            aria-label={t('game.ai_chat.list_label', 'AI chat link records')}
-          >
-            {(data?.items ?? []).map(recordCard)}
-          </Stack>
-        )}
-
-        <Group justify="space-between" gap="sm" wrap="wrap">
-          <Text size="sm" c="dimmed" role="status" aria-live="polite">
-            {t('game.ai_chat.page_status', 'Page {{page}} of {{pages}} · {{total}} records', {
-              page: activePage,
-              pages: totalPages,
-              total,
-            })}
-          </Text>
-          <Group gap="xs">
-            <ActionIcon
-              aria-label={t('common.pagination.previous', 'Previous page')}
-              disabled={activePage <= 1}
-              onClick={() => setPage(activePage - 1)}
-            >
-              <Icon path={mdiArrowLeftBold} size={1} aria-hidden="true" />
-            </ActionIcon>
-            <ActionIcon
-              aria-label={t('common.pagination.next', 'Next page')}
-              disabled={activePage >= totalPages}
-              onClick={() => setPage(activePage + 1)}
-            >
-              <Icon path={mdiArrowRightBold} size={1} aria-hidden="true" />
-            </ActionIcon>
-          </Group>
-        </Group>
+        </RecordFilters>
+        <RecordResults
+          label={t('game.ai_chat.list_label', 'AI chat link records')}
+          status={t('game.ai_chat.page_status', 'Page {{page}} of {{pages}} · {{total}} records', {
+            page: activePage,
+            pages: totalPages,
+            total,
+          })}
+          page={activePage}
+          pages={totalPages}
+          onPageChange={setPage}
+          loading={isLoading && !data}
+          error={error}
+          retry={() => mutate()}
+          empty={
+            data?.items.length === 0 && (
+              <Empty
+                bordered
+                mdiPath={mdiRobotOutline}
+                title={
+                  filtered ? t('common.workspace.no_matches') : t('game.ai_chat.empty_title', 'No AI chat links yet')
+                }
+                description={
+                  filtered
+                    ? t('game.ai_chat.empty_filtered', 'No records match these filters.')
+                    : t(
+                        'game.ai_chat.empty_description',
+                        'Links appear here after teams attach them to solved challenges.'
+                      )
+                }
+              />
+            )
+          }
+        >
+          {data?.items.map(recordCard)}
+        </RecordResults>
       </Stack>
       <AiChatHistoryModal gameId={numId} record={historyRecord} onClose={() => setHistoryRecord(null)} />
     </WithGameMonitor>

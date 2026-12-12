@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import useSWR from 'swr'
 import { requireApiCollection } from '@Utils/ApiCollection'
 import type { ArrayResponse } from '@Hooks/useArrayResponse'
@@ -15,6 +15,7 @@ export function useAdminDirectory<T>({ name, pageSize, list, search }: Directory
   const [page, setPage] = useState(1)
   const [draft, setDraft] = useState('')
   const [term, setTerm] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
   const { data, error, isValidating, mutate } = useSWR(
     [`/api/admin/${name}`, 'directory', term, page] as const,
     async ([, , hint, pageNumber]) => {
@@ -23,7 +24,9 @@ export function useAdminDirectory<T>({ name, pageSize, list, search }: Directory
         : await list({ count: pageSize, skip: (pageNumber - 1) * pageSize })
       return requireApiCollection<T>(response.data, { label: name })
     },
-    { ...OnceSWRConfig, keepPreviousData: false }
+    // A quick return to page one must revalidate even if its last request
+    // completed while a different search was on screen.
+    { ...OnceSWRConfig, keepPreviousData: false, dedupingInterval: 0 }
   )
   const [rosterTotal, setRosterTotal] = useState(0)
   const total = data?.total ?? (term ? 0 : rosterTotal)
@@ -58,7 +61,13 @@ export function useAdminDirectory<T>({ name, pageSize, list, search }: Directory
     error,
     loading: isValidating,
     refresh: () => mutate(),
-    search: { value: draft, onChange: changeDraft, onSubmit: submit },
+    // An unsubmitted draft does not describe the rows on screen.
+    filtered: term.length > 0,
+    clearSearch: () => {
+      changeDraft('')
+      inputRef.current?.focus()
+    },
+    search: { inputRef, value: draft, onChange: changeDraft, onSubmit: submit },
     pager: { page, pages, onChange: setPage },
   }
 }

@@ -1,9 +1,14 @@
 .tools {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
+  align-items: end;
   width: 100%;
   gap: 0.5rem;
+}
+@media (max-width: 30em) {
+  .tools {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .footer {
   padding: 1rem 0.25rem 0;

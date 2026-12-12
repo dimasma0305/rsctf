@@ -26,6 +26,10 @@
 :global([data-competition-workspace]) .root:hover {
   box-shadow: inset 3px 0 var(--card-category);
 }
+:global([data-competition-workspace]) .root:has(.openButton[aria-current='true']) {
+  border-color: var(--app-accent-border);
+  box-shadow: inset 3px 0 var(--app-accent-text);
+}
 .watermark {
   position: absolute;
   z-index: -1;
@@ -74,8 +78,8 @@
   outline: none;
 }
 .root:has(.openButton:focus-visible) {
-  outline: 3px solid var(--app-focus-ring);
-  outline-offset: 3px;
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
+  outline-offset: 2px;
 }
 .metadata {
   display: flex;
@@ -197,7 +201,7 @@
   border-radius: 4px;
 }
 .blood:focus-visible {
-  outline: 2px solid var(--app-focus-ring);
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
   outline-offset: 2px;
 }
 .blood > svg {

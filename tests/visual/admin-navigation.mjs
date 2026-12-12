@@ -31,6 +31,10 @@ const visit = async (path, expected) => {
   await wait(`!window.__rsctfOldNavigationDocument && document.querySelector('h1') && document.body.innerText.includes(${JSON.stringify(expected)})`)
 }
 const audit = async (name) => {
+  // The title can render before the translated controls and their labels finish layout.
+  // Match the overview audit and let the page paint before sampling its accessibility tree.
+  await evaluate('document.fonts.ready')
+  await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
   await evaluate('Promise.all(document.getAnimations().filter(a=>a.effect?.getComputedTiming().endTime!==Infinity).map(a=>a.finished.catch(()=>{})))')
   await evaluate(readFileSync('node_modules/axe-core/axe.min.js', 'utf8'))
   const r = await evaluate(`(async()=>({path:location.pathname+location.search,overflow:document.documentElement.scrollWidth>innerWidth+1,headings:document.querySelectorAll('h1').length,violations:(await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}})).violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>({target:n.target,summary:n.failureSummary}))}))}))()`)

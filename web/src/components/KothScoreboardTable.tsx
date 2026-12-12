@@ -804,7 +804,7 @@ export const KothScoreboardTable: FC<KothScoreboardTableProps> = ({ numId, score
   }
 
   if (!scoreboard) {
-    return <LoadingState color="violet" />
+    return <LoadingState />
   }
 
   if (scoreboard.hills.length === 0) {
@@ -863,7 +863,6 @@ export const KothScoreboardTable: FC<KothScoreboardTableProps> = ({ numId, score
                   <ActionIcon
                     type="button"
                     size="xl"
-                    color="violet"
                     radius="xl"
                     aria-haspopup="dialog"
                     aria-expanded={scoringInfoOpened}

@@ -1,160 +1,97 @@
 .shell {
   display: grid;
-  grid-template-columns: minmax(320px, 1fr) minmax(480px, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(30rem, 1fr);
   min-height: 100dvh;
   background: var(--app-background);
 }
 
 .context {
-  position: relative;
   display: flex;
   flex-direction: column;
-  min-height: 100dvh;
-  overflow: hidden;
-  padding: clamp(2rem, 5vw, 5rem);
-  color: #f8fafc;
+  min-width: 0;
+  padding: var(--art-bleed) var(--art-bleed) 0;
+  border-inline-end: 1px solid var(--app-border);
   background:
-    radial-gradient(
-      circle at 15% 15%,
-      color-mix(in srgb, var(--mantine-primary-color-4) 26%, transparent),
-      transparent 23rem
-    ),
-    radial-gradient(
-      circle at 90% 90%,
-      color-mix(in srgb, var(--mantine-primary-color-7) 25%, transparent),
-      transparent 26rem
-    ),
-    #0a1220;
-  isolation: isolate;
+    radial-gradient(ellipse at 75% 100%, var(--app-accent-icon-surface), transparent 65%),
+    var(--app-shell-surface);
+  --art-bleed: clamp(2rem, 5vw, 5rem);
 }
 
-.context::before,
-.context::after {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  pointer-events: none;
-}
-
-.context::before {
-  inset: 0;
-  opacity: 0.17;
-  background-image:
-    linear-gradient(rgba(148, 163, 184, 0.22) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(148, 163, 184, 0.22) 1px, transparent 1px);
-  background-size: 34px 34px;
-  mask-image: linear-gradient(to bottom right, black, transparent 72%);
-}
-
-.context::after {
-  right: -8rem;
-  bottom: -8rem;
-  width: 24rem;
-  height: 24rem;
-  border: 1px solid rgba(94, 234, 212, 0.22);
-  border-radius: 50%;
-  box-shadow:
-    0 0 0 3rem rgba(94, 234, 212, 0.025),
-    0 0 0 6rem rgba(94, 234, 212, 0.02);
+.context > svg {
+  align-self: flex-end;
+  width: calc(100% + 2 * var(--art-bleed));
+  margin-inline: calc(-1 * var(--art-bleed));
+  height: min(42dvh, 34vw);
+  color: var(--app-accent-text);
+  mask-image: linear-gradient(to right, transparent, black 35%);
 }
 
 .brandLink {
+  max-width: 100%;
   align-self: flex-start;
-  color: inherit;
   text-decoration: none;
   border-radius: var(--mantine-radius-md);
 }
 
-.brandLink :global(.mantine-Title-root) {
-  color: #f8fafc;
+.brandLink :global(.mantine-Title-root),
+.mobileBrand :global(.mantine-Title-root) {
+  color: var(--app-text-primary);
+  font-size: var(--mantine-font-size-xl);
 }
 
 .contextCopy {
-  width: min(100%, 34rem);
-  margin: auto 0;
+  margin-block: auto;
+  padding-top: var(--mantine-spacing-xl);
+  overflow-wrap: anywhere;
 }
 
 .eyebrow {
-  color: #99f6e4;
+  color: var(--app-accent-text);
   font-size: var(--mantine-font-size-xs);
-  font-weight: 750;
-  letter-spacing: 0.12em;
+  font-weight: 650;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 
 .statement {
-  max-width: 13ch;
-  color: #f8fafc;
-  font-size: clamp(2rem, 3.5vw, 3.5rem);
-  font-weight: 760;
-  line-height: 1.02;
-  letter-spacing: -0.045em;
+  max-width: 18ch;
+  color: var(--app-text-primary);
+  font-family: var(--mantine-font-family-headings);
+  font-size: clamp(2rem, 3.25vw, 3.5rem);
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
   text-wrap: balance;
 }
 
 .contextDescription {
-  max-width: 34rem;
-  color: #cbd5e1;
-  line-height: 1.7;
-}
-
-.contextFooter {
-  color: #94a3b8;
-  font-family: var(--mantine-font-family-monospace);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  max-width: 46ch;
+  color: var(--app-text-secondary);
+  line-height: 1.6;
 }
 
 .formPanel {
   display: grid;
   min-width: 0;
   padding: clamp(1rem, 4vw, 4rem);
-  justify-items: center;
-  align-items: start;
-}
-
-.steps {
-  list-style: none;
-  padding: 0;
-  margin: 1.5rem 0 0;
-  display: grid;
-  gap: 1rem;
-}
-.steps li {
-  display: flex;
-  align-items: center;
-  gap: 0.8rem;
-  font-size: 0.875rem;
-  color: #d7dee8;
-}
-.steps span {
-  display: grid;
   place-items: center;
-  width: 2rem;
-  height: 2rem;
-  flex-shrink: 0;
-  border: 1px solid #556278;
-  border-radius: 6px;
-  font-size: 0.7rem;
-  font-family: var(--mantine-font-family-monospace);
-  color: #99f6e4;
 }
 
 .card {
   width: min(100%, 31rem);
   min-width: 0;
-  border-color: var(--app-surface-border);
-  box-shadow: var(--mantine-shadow-lg);
+  border: 1px solid var(--app-surface-border);
 }
 
 .backLink {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: var(--mantine-spacing-xl);
+  gap: var(--mantine-spacing-xs);
+  min-height: var(--app-control-height);
+  margin-bottom: var(--mantine-spacing-sm);
   color: var(--app-text-muted);
-  font-size: var(--mantine-font-size-xs);
-  font-weight: 650;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 500;
   text-decoration: none;
 }
 
@@ -168,11 +105,17 @@
 
 .title {
   color: var(--app-text-primary);
+  font-size: clamp(1.75rem, 2.25vw, 2rem);
   letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
 }
 
 .form {
   width: 100%;
+}
+
+.form :global(.mantine-Input-wrapper) {
+  --input-height: var(--app-touch-target);
 }
 
 @media (max-width: $mantine-breakpoint-md) {
@@ -184,24 +127,21 @@
     display: none;
   }
 
-  .formPanel {
-    min-height: 100dvh;
-  }
-
   .mobileBrand {
     display: block;
-    margin-bottom: var(--mantine-spacing-lg);
+    margin-bottom: var(--mantine-spacing-md);
   }
 }
 
 @media (max-width: $mantine-breakpoint-xs) {
   .formPanel {
     align-items: start;
-    padding: var(--mantine-spacing-sm);
+    padding: 0;
+    background: var(--app-raised-surface);
   }
 
   .card {
-    margin-top: var(--mantine-spacing-sm);
+    border: 0;
     box-shadow: none;
   }
 }

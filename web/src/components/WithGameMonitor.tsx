@@ -5,8 +5,8 @@ import {
   mdiLightningBolt,
   mdiPackageVariant,
   mdiTableArrowDown,
-  mdiGhost,
   mdiRobotOutline,
+  mdiShieldSearch,
 } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import React, { FC, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -36,7 +36,7 @@ export const WithGameMonitor: FC<WithGameMonitorProps> = ({ children, isLoading 
   const pages = [
     { icon: mdiLightningBolt, title: t('game.tab.monitor.events'), path: 'events' },
     { icon: mdiFlag, title: t('game.tab.monitor.submissions'), path: 'submissions' },
-    { icon: mdiGhost, title: t('game.tab.monitor.cheat'), path: 'cheatcheck' },
+    { icon: mdiShieldSearch, title: t('game.tab.monitor.cheat'), path: 'cheatcheck' },
     { icon: mdiPackageVariant, title: t('game.tab.monitor.traffic'), path: 'traffic' },
     { icon: mdiRobotOutline, title: t('game.tab.monitor.ai_chats', 'AI chats'), path: 'ai-chats' },
     { icon: mdiCodeBraces, title: t('game.tab.monitor.solvers', 'Solvers'), path: 'solvers' },
@@ -49,20 +49,17 @@ export const WithGameMonitor: FC<WithGameMonitorProps> = ({ children, isLoading 
     solvers: game?.solverUploadsEnabled,
   }
 
-  const getTab = (path: string) => pages.find((page) => path.endsWith(page.path))
-
-  const [activeTab, setActiveTab] = useState(getTab(location.pathname)?.path ?? pages[0].path)
-  const [disabled, setDisabled] = useState(false)
+  const routeTab = pages.find((page) => location.pathname.endsWith(page.path))?.path
+  const activeTab = routeTab ?? pages[0].path
+  const visiblePages = pages.filter(
+    (page) => !(page.path in optInTabs) || optInTabs[page.path] === true || activeTab === page.path
+  )
+  const [exporting, setExporting] = useState(false)
   const monitorTabsRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const tab = getTab(location.pathname)
-    if (tab) {
-      setActiveTab(tab.path ?? '')
-    } else {
-      navigate(`/games/${id}/monitor/${pages[0].path}`, { replace: true })
-    }
-  }, [id, location.pathname, navigate])
+    if (!routeTab) navigate(`/games/${id}/monitor/${activeTab}`, { replace: true })
+  }, [activeTab, id, navigate, routeTab])
 
   useLayoutEffect(() => {
     const scroller = monitorTabsRef.current
@@ -78,13 +75,13 @@ export const WithGameMonitor: FC<WithGameMonitorProps> = ({ children, isLoading 
           ? item.right - viewport.right
           : 0
     if (overflow !== 0) scroller.scrollTo({ left: Math.max(0, scroller.scrollLeft + overflow), behavior: 'auto' })
-  }, [activeTab])
+  }, [activeTab, visiblePages.length])
 
   const onDownloadScoreboardSheet = () =>
     downloadBlob(
       `monitor:scoreboard:${numId}`,
       () => api.game.gameScoreboardSheet(numId, { format: 'blob' }),
-      setDisabled,
+      setExporting,
       t,
       `Scoreboard_${numId}_${Date.now()}.xlsx`
     )
@@ -93,32 +90,31 @@ export const WithGameMonitor: FC<WithGameMonitorProps> = ({ children, isLoading 
     <WithNavBar width={GAME_PAGE_CONTENT_WIDTH} competition>
       <WithRole requiredRole={Role.Monitor}>
         <WithGameTab>
-          <Stack gap="md" w="100%">
+          <Tabs
+            variant="pills"
+            radius="md"
+            value={activeTab}
+            activateTabWithKeyboard={false}
+            onChange={(value) => {
+              if (value && value !== activeTab) navigate(`/games/${id}/monitor/${value}`)
+            }}
+            classNames={{ list: classes.tabList, tab: classes.tab, tabLabel: classes.label, tabSection: classes.icon }}
+          >
             <div className={classes.toolbar}>
-              <Tabs
-                ref={monitorTabsRef}
-                value={activeTab}
-                onChange={(value) => value && navigate(`/games/${id}/monitor/${value}`)}
-                classNames={{ root: classes.tabs, list: classes.tabList }}
-              >
-                <Tabs.List aria-label={t('game.tab.monitor.index')}>
-                  {pages
-                    .filter(
-                      (page) => !(page.path in optInTabs) || optInTabs[page.path] === true || activeTab === page.path
-                    )
-                    .map((page) => (
-                      <Tabs.Tab
-                        key={page.path}
-                        leftSection={<Icon path={page.icon} size={0.85} aria-hidden="true" />}
-                        value={page.path}
-                      >
-                        {page.title}
-                      </Tabs.Tab>
-                    ))}
-                </Tabs.List>
-              </Tabs>
+              <Tabs.List ref={monitorTabsRef} aria-label={t('game.tab.monitor.index')}>
+                {visiblePages.map((page) => (
+                  <Tabs.Tab
+                    key={page.path}
+                    leftSection={<Icon path={page.icon} size={0.8} aria-hidden="true" />}
+                    value={page.path}
+                  >
+                    {page.title}
+                  </Tabs.Tab>
+                ))}
+              </Tabs.List>
               <Button
-                disabled={disabled}
+                loading={exporting}
+                aria-busy={exporting}
                 variant="default"
                 className={classes.exportButton}
                 leftSection={<Icon path={mdiTableArrowDown} size={0.85} aria-hidden="true" />}
@@ -127,11 +123,13 @@ export const WithGameMonitor: FC<WithGameMonitorProps> = ({ children, isLoading 
                 {t('game.button.export_scoreboard')}
               </Button>
             </div>
-            <Stack w="100%" pos="relative" style={{ containerType: 'inline-size' }}>
-              <LoadingOverlay visible={isLoading ?? false} overlayProps={DEFAULT_LOADING_OVERLAY} />
-              {children}
-            </Stack>
-          </Stack>
+            <Tabs.Panel value={activeTab} pt="sm" aria-busy={isLoading || undefined}>
+              <Stack w="100%" pos="relative" style={{ containerType: 'inline-size' }}>
+                <LoadingOverlay visible={isLoading ?? false} overlayProps={DEFAULT_LOADING_OVERLAY} />
+                {children}
+              </Stack>
+            </Tabs.Panel>
+          </Tabs>
         </WithGameTab>
       </WithRole>
     </WithNavBar>

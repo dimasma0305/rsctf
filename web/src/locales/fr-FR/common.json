@@ -1,4 +1,13 @@
 {
+  "workspace": {
+    "team_service": "Un service par équipe",
+    "shared_hill": "Une colline pour toutes les équipes",
+    "clear_search": "Effacer la recherche",
+    "no_matches": "Aucun résultat",
+    "no_users": "Aucun utilisateur inscrit pour le moment",
+    "no_teams": "Aucune équipe inscrite pour le moment",
+    "no_events": "Aucun événement pour le moment"
+  },
   "avatar": {
     "save": "Sauvegarder l'avatar",
     "upload_failed": "Échec de la mise à jour de l'avatar",
@@ -6,6 +15,12 @@
     "uploading": "Téléchargement de l'avatar"
   },
   "button": {
+    "show_value": "Afficher la valeur",
+    "hide_value": "Masquer la valeur",
+    "dismiss_notification": "Fermer la notification",
+    "copy_reference": "Copier la référence",
+    "reference_copied": "Référence copiée",
+    "clear_selection": "Effacer la sélection",
     "add": "Ajouter",
     "copy": "Copier dans le presse-papiers",
     "reset": "Réinitialiser",
@@ -99,6 +114,21 @@
     "try_later": "Veuillez réessayer plus tard",
     "unknown": "Erreur inconnue"
   },
+  "error_report": {
+    "title": "Une erreur est survenue",
+    "dismiss": "Fermer la notification de signalement",
+    "reference": "Référence :",
+    "reported": "Cette erreur a été signalée automatiquement.",
+    "reporting": "Signalement de l’erreur en cours…",
+    "failed": "Le signalement automatique a échoué.",
+    "retry": "Réessayer de signaler l’erreur",
+    "details": "Ajouter des précisions",
+    "trying": "Que cherchiez-vous à faire ?",
+    "sent": "Précisions ajoutées. Merci.",
+    "failure": "Impossible d’ajouter vos précisions. Réessayez dans un instant.",
+    "anonymous": "Connectez-vous pour autoriser les administrateurs à vous recontacter. Vous pouvez envoyer vos commentaires sans vous connecter.",
+    "send": "Envoyer les précisions"
+  },
   "label": {
     "action": "Action",
     "challenge": "Défi",
@@ -149,6 +179,7 @@
     "about": "À propos"
   },
   "pagination": {
+    "jump": "Aller à la page",
     "label": "Pagination",
     "previous": "Page précédente",
     "next": "Page suivante",

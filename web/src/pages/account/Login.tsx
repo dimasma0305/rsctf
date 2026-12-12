@@ -201,7 +201,7 @@ const Login: FC = () => {
         data-guide="account-access"
         required
         label={t('account.label.username_or_email')}
-        placeholder="ctfer"
+        autoComplete="username"
         type="text"
         w="100%"
         value={uname}
@@ -216,7 +216,7 @@ const Login: FC = () => {
         required
         label={t('account.label.password')}
         id="your-password"
-        placeholder="P4ssW@rd"
+        autoComplete="current-password"
         rightSectionWidth="2.75rem"
         classNames={{
           input: classes.passwordField,

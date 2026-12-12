@@ -432,7 +432,6 @@ ad:
                     <Button
                       size="xs"
                       variant="subtle"
-                      color="gray"
                       onClick={() => {
                         setFile(null)
                         operationId.current = null

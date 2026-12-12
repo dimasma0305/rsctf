@@ -8,7 +8,6 @@ import {
   Divider,
   Group,
   Paper,
-  ScrollArea,
   Stack,
   Table,
   Text,
@@ -20,13 +19,13 @@ import { Icon } from '@mdi/react'
 import { FC, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { ActionIconWithConfirm } from '@Components/ActionIconWithConfirm'
-import { Empty } from '@Components/Empty'
 import { RequestError } from '@Components/RequestError'
 import { ScrollingText } from '@Components/ScrollingText'
 import { AdminPage } from '@Components/admin/AdminPage'
-import { DirectoryPager, DirectorySearch } from '@Components/admin/DirectoryControls'
+import { DirectoryEmpty, DirectoryPager, DirectorySearch } from '@Components/admin/DirectoryControls'
 import { TeamEditModal } from '@Components/admin/TeamEditModal'
 import { LoadingState } from '@Components/ui/LoadingState'
+import { TableViewport } from '@Components/ui/TableViewport'
 import { showErrorMsg } from '@Utils/Shared'
 import { useAdminDirectory } from '@Hooks/useAdminDirectory'
 import api, { TeamInfoModel } from '@Api'
@@ -104,10 +103,14 @@ const Teams: FC = () => {
       head={
         <>
           <Box w={{ base: '100%', sm: '36%' }}>
-            <DirectorySearch label={t('admin.placeholder.teams.search')} {...directory.search} />
+            <DirectorySearch
+              label={t('admin.placeholder.teams.search')}
+              placeholder={t('team.label.name')}
+              {...directory.search}
+            />
           </Box>
-          <Group justify="right" wrap="wrap">
-            <Text fw="bold" size="sm">
+          <Group justify="flex-end" miw={0} w={{ base: '100%', sm: 'auto' }}>
+            <Text fw="bold" size="sm" aria-live="polite" aria-atomic="true" aria-busy={loading}>
               <Trans
                 i18nKey="admin.content.teams.stats"
                 values={{
@@ -126,15 +129,21 @@ const Teams: FC = () => {
       {readError != null && (
         <RequestError name={t('common.label.team')} stale={Boolean(teams)} retrying={loading} onRetry={refresh} />
       )}
-      <Paper shadow="md" p="md" w="100%" pos="relative" mih="8rem">
-        {loading && !teams && (
-          <Box pos="absolute" inset={0}>
-            <LoadingState height="8rem" />
-          </Box>
+      <Paper withBorder p="md" w="100%" pos="relative" mih="8rem">
+        {loading && !teams && <LoadingState height="8rem" />}
+        {teams?.length === 0 && !readError && (
+          <DirectoryEmpty
+            filtered={directory.filtered}
+            emptyLabel={t('common.workspace.no_teams', 'No registered teams yet')}
+            onClear={directory.clearSearch}
+          />
         )}
-        {teams?.length === 0 && !readError && <Empty />}
-        <Box visibleFrom="sm" display={teams?.length === 0 ? 'none' : undefined}>
-          <ScrollArea viewportRef={viewport} offsetScrollbars scrollbarSize={4} h="calc(100vh - 190px)">
+        <Box visibleFrom="sm" display={teams?.length ? undefined : 'none'}>
+          <TableViewport
+            label={t('admin.content.teams.table_caption', 'Registered teams')}
+            viewportRef={viewport}
+            h="max(12rem, calc(100dvh - 190px))"
+          >
             <Table className={tableClasses.table}>
               <Table.Caption>{t('admin.content.teams.table_caption', 'Registered teams')}</Table.Caption>
               <Table.Thead>
@@ -206,7 +215,6 @@ const Teams: FC = () => {
                         <Table.Td align="right">
                           <Group wrap="nowrap" gap="sm" justify="right">
                             <ActionIcon
-                              color="blue"
                               aria-label={t('admin.button.teams.edit', 'Edit {{name}}', { name: team.name })}
                               onClick={() => {
                                 setActiveTeam(team)
@@ -245,7 +253,7 @@ const Teams: FC = () => {
                   })}
               </Table.Tbody>
             </Table>
-          </ScrollArea>
+          </TableViewport>
         </Box>
 
         <Stack
@@ -341,7 +349,6 @@ const Teams: FC = () => {
                     <Box className={mobileClasses.actionCell}>
                       <ActionIcon
                         size="xl"
-                        color="blue"
                         aria-label={t('admin.button.teams.edit', 'Edit {{name}}', { name: displayName })}
                         onClick={() => {
                           setActiveTeam(team)

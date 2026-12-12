@@ -6,6 +6,8 @@ import test from 'node:test'
 import { createElement, ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { I18nextProvider } from 'react-i18next'
+import interfaceEn from '../../locales/en-US/interface.json'
+import { RequestError } from '../RequestError'
 import { LoadingState } from './LoadingState'
 import { Metric } from './Metric'
 import { SearchInput } from './SearchInput'
@@ -13,7 +15,7 @@ import { SectionCard } from './SectionCard'
 import { STATUS_ICON_SIZE, STATUS_TONES, StatusAlert } from './StatusAlert'
 
 const i18n = i18next.createInstance()
-await i18n.init({ lng: 'en', fallbackLng: 'en', resources: { en: { translation: {} } } })
+await i18n.init({ lng: 'en', fallbackLng: 'en', resources: { en: { translation: { interface: interfaceEn } } } })
 
 const render = (node: ReactNode) =>
   renderToStaticMarkup(createElement(HeadlessMantineProvider, null, createElement(I18nextProvider, { i18n }, node)))
@@ -35,6 +37,31 @@ test('status alerts can drop the icon and override the live role', () => {
   const html = render(createElement(StatusAlert, { tone: 'warning', hideIcon: true, role: 'note' }, 'Heads up'))
   assert.match(html, /role="note"/)
   assert.doesNotMatch(html, /<svg/)
+})
+
+test('dismissible alerts name the close button and respect the caller’s label', () => {
+  for (const closeButtonLabel of [undefined, 'Dismiss reminder']) {
+    const html = render(
+      createElement(StatusAlert, { tone: 'info', withCloseButton: true, closeButtonLabel }, 'Reminder')
+    )
+    assert.match(html, new RegExp(`<button[^>]*aria-label="${closeButtonLabel ?? 'Close'}"`))
+  }
+})
+
+test('failed reads keep one retry action, announce pending retries and distinguish stale data', () => {
+  const props = { name: 'events', onRetry: async () => undefined }
+  const initial = render(createElement(RequestError, props))
+  assert.match(initial, /role="alert"/)
+  assert.match(initial, /Could not load events/)
+  assert.ok(initial.includes(interfaceEn.request.hint))
+  assert.match(initial, /<button[^>]*type="button"/)
+  assert.equal(initial.match(/<button\b/g)?.length, 1)
+
+  const stale = render(createElement(RequestError, { ...props, stale: true, retrying: true }))
+  assert.ok(stale.includes(interfaceEn.request.stale))
+  assert.ok(!stale.includes(interfaceEn.request.hint))
+  assert.match(stale, /<button[^>]*aria-busy="true"/)
+  assert.match(stale, /<button[^>]*disabled/)
 })
 
 test('loading state always announces itself, even when the label is not shown', () => {
@@ -64,6 +91,17 @@ test('search input is named by its label and hides the magnifier icon', () => {
 
   const filled = render(createElement(SearchInput, { label: 'Search teams', value: 'tcp', onChange: () => undefined }))
   assert.match(filled, /aria-label="Clear search"/)
+  const submitted = render(
+    createElement(SearchInput, {
+      label: 'Find a team',
+      clearLabel: 'Clear team search',
+      submitButton: true,
+      value: 'tcp',
+      onChange: () => undefined,
+    })
+  )
+  assert.match(submitted, /<button[^>]*type="submit"[^>]*aria-label="Find a team"/)
+  assert.match(submitted, /<button[^>]*type="button"[^>]*aria-label="Clear team search"/)
   for (const state of [{ readOnly: true }, { disabled: true }]) {
     const locked = render(createElement(SearchInput, { ...state, label: 'Search teams', value: 'tcp', onChange: () => undefined }))
     assert.doesNotMatch(locked, /Clear search/)

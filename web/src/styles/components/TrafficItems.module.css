@@ -1,0 +1,92 @@
+.copy {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+.name {
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.4;
+  color: var(--app-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.division,
+.size {
+  color: var(--app-text-secondary);
+  font-weight: 500;
+}
+
+.indicator,
+.fileIcon {
+  flex-shrink: 0;
+  color: var(--app-text-muted);
+}
+
+[data-active] > .indicator,
+.fileIcon {
+  color: var(--app-accent-text);
+}
+
+[data-active] > .copy .meta,
+[data-active] > .copy .division {
+  color: var(--app-accent-surface-text);
+}
+
+.file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  min-width: 0;
+  align-items: center;
+}
+
+.file + .file {
+  border-top: 1px solid var(--app-border-subtle);
+}
+
+.file[data-disabled] {
+  opacity: 0.6;
+}
+
+.download {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: var(--app-touch-target);
+  padding: 0.5rem;
+  border-radius: var(--mantine-radius-md);
+  text-align: start;
+}
+
+.download:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--app-hover-surface);
+}
+
+.download:is(:hover, :focus-visible) .name {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+@container traffic-pane (max-width: 20rem) {
+  .fileActions {
+    flex-direction: column;
+  }
+
+  .download {
+    align-items: flex-start;
+  }
+}

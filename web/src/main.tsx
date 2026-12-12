@@ -17,6 +17,23 @@ import { convertLanguage, LanguageProvider } from '@Utils/I18n'
 installClipboardPolyfill()
 installBrowserErrorListeners()
 
+// Browsers also match :focus-visible on clicked text fields. Keep the focus
+// treatment stable while typing, including in dialogs rendered outside #root.
+document.addEventListener('pointerdown', () => document.documentElement.setAttribute('data-pointer-focus', ''), true)
+document.addEventListener(
+  'keydown',
+  (event) => {
+    if (event.isComposing || !document.documentElement.hasAttribute('data-pointer-focus')) return
+    if (
+      ['Tab', 'Enter', 'Escape', 'ArrowUp', 'ArrowDown'].includes(event.key) ||
+      ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k')
+    ) {
+      document.documentElement.removeAttribute('data-pointer-focus')
+    }
+  },
+  true
+)
+
 i18n
   .use(LanguageDetector)
   .use(initReactI18next)

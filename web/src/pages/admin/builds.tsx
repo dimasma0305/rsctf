@@ -13,9 +13,7 @@ import {
   CopyButton,
   Group,
   Loader,
-  Pagination,
   Paper,
-  ScrollArea,
   Select,
   Stack,
   Table,
@@ -55,12 +53,14 @@ import {
   formatBuildDuration,
   matchesBuildQuery,
 } from '@Components/admin/builds/buildPresentation'
+import { ResultPagination } from '@Components/ui/ResultPagination'
 import { SearchInput } from '@Components/ui/SearchInput'
 import { StatusAlert } from '@Components/ui/StatusAlert'
+import { TableViewport } from '@Components/ui/TableViewport'
+import { confirmationProps } from '@Components/ui/confirmationProps'
 import { refreshAdminBuildImageViews } from '@Utils/AdminBuildImages'
 import { createOperationId, startControlJob, waitForControlJob } from '@Utils/ControlJobs'
 import { showErrorMsg } from '@Utils/Shared'
-import { useIsMobile } from '@Utils/ThemeOverride'
 import { CompletionPollSWRConfig, useCompletionPolling } from '@Hooks/useCompletionPolling'
 import { useUrlTab } from '@Hooks/useUrlTab'
 import api, { ChallengeBuildAuditModel, ChallengeBuildStatus } from '@Api'
@@ -95,7 +95,6 @@ const PAGE_SIZE = 25
 const Builds: FC = () => {
   const [tab, setTab] = useUrlTab('tab', ['log', 'images'], 'log')
   const { t } = useTranslation()
-  const isMobile = useIsMobile()
   const modals = useModals()
   const clipboard = useClipboard({ timeout: 1500 })
   const { mutate: mutateCache } = useSWRConfig()
@@ -234,8 +233,7 @@ const Builds: FC = () => {
     if (selected.size === 0) return
     const ids = Array.from(selected)
     modals.openConfirmModal({
-      title: t('admin.button.builds.delete_selected'),
-      closeButtonProps: { 'aria-label': t('common.button.close', 'Close') },
+      ...confirmationProps(t, t('admin.button.builds.delete_selected')),
       children: <Text size="sm">{t('admin.content.builds.confirm_bulk_delete', { count: ids.length })}</Text>,
       confirmProps: { color: 'red' },
       onConfirm: async () => {
@@ -260,8 +258,7 @@ const Builds: FC = () => {
 
   const onDelete = (row: ChallengeBuildAuditModel) => {
     modals.openConfirmModal({
-      title: t('admin.button.builds.delete'),
-      closeButtonProps: { 'aria-label': t('common.button.close', 'Close') },
+      ...confirmationProps(t, t('admin.button.builds.delete')),
       children: <Text size="sm">{t('admin.content.builds.confirm_delete', { challenge: row.challengeTitle })}</Text>,
       confirmProps: { color: 'red' },
       onConfirm: async () => {
@@ -313,8 +310,7 @@ const Builds: FC = () => {
   const onPruneFailed = () => {
     if (failedCount === 0) return
     modals.openConfirmModal({
-      title: t('admin.button.builds.prune_failed'),
-      closeButtonProps: { 'aria-label': t('common.button.close', 'Close') },
+      ...confirmationProps(t, t('admin.button.builds.prune_failed')),
       children: <Text size="sm">{t('admin.content.builds.confirm_prune_failed', { count: failedCount })}</Text>,
       confirmProps: { color: 'red' },
       onConfirm: async () => {
@@ -338,8 +334,7 @@ const Builds: FC = () => {
 
   const onPruneImages = () => {
     modals.openConfirmModal({
-      title: t('admin.button.builds.prune_images'),
-      closeButtonProps: { 'aria-label': t('common.button.close', 'Close') },
+      ...confirmationProps(t, t('admin.button.builds.prune_images')),
       children: (
         <Stack gap={4}>
           <Text size="sm">{t('admin.content.builds.confirm_prune_images.line1')}</Text>
@@ -440,7 +435,7 @@ const Builds: FC = () => {
                     value={statusFilter}
                     onChange={(v) => setStatusFilter((v ?? '') as ChallengeBuildStatus | '')}
                     placeholder={t('admin.content.builds.filter.placeholder')}
-                    clearable
+                    clearable={statusFilter !== ''}
                   />
                 </Group>
 
@@ -600,20 +595,11 @@ const Builds: FC = () => {
                   <>
                     <Box visibleFrom="lg">
                       <Paper p="xs" withBorder className={classes.tableFrame}>
-                        <ScrollArea
-                          type="auto"
-                          offsetScrollbars
+                        <TableViewport
                           className={classes.tableScroll}
-                          viewportProps={{
-                            tabIndex: 0,
-                            'aria-label': t(
-                              'admin.content.builds.table_scroll_label',
-                              'Scrollable challenge build history'
-                            ),
-                          }}
+                          label={t('admin.content.builds.table_scroll_label', 'Scrollable challenge build history')}
                         >
-                          {/* Fixed columns contain long references; the result column takes remaining
-                              space and the ScrollArea keeps horizontal scrolling inside the table. */}
+                          {/* Fixed columns contain long references. The result column takes the remaining space. */}
                           <Table
                             withTableBorder
                             striped
@@ -660,7 +646,8 @@ const Builds: FC = () => {
                               {pagedHistory.map((b) => (
                                 <Table.Tr
                                   key={b.id}
-                                  bg={selected.has(b.id) ? 'var(--mantine-color-blue-light)' : undefined}
+                                  data-selected={selected.has(b.id) || undefined}
+                                  bg={selected.has(b.id) ? 'var(--app-accent-surface)' : undefined}
                                 >
                                   <Table.Td>
                                     <Checkbox
@@ -787,7 +774,6 @@ const Builds: FC = () => {
                                       {(b.status === 'Failed' || b.status === 'MissingDockerfile') && (
                                         <Tooltip label={t('admin.button.builds.reenqueue')}>
                                           <ActionIcon
-                                            color="blue"
                                             disabled={busy}
                                             aria-label={t('admin.button.builds.reenqueue')}
                                             onClick={() => onReenqueue(b)}
@@ -812,7 +798,7 @@ const Builds: FC = () => {
                               ))}
                             </Table.Tbody>
                           </Table>
-                        </ScrollArea>
+                        </TableViewport>
                       </Paper>
                     </Box>
 
@@ -834,47 +820,12 @@ const Builds: FC = () => {
                 )}
 
                 {pageCount > 1 && (
-                  <Box
-                    component="nav"
-                    aria-label={t('admin.content.builds.pagination_label', 'Build history pages')}
-                    mt="xs"
-                  >
-                    <Pagination.Root
-                      total={pageCount}
-                      value={safePage}
-                      onChange={setPage}
-                      size="md"
-                      siblings={isMobile ? 0 : 1}
-                      getItemProps={(itemPage) => ({
-                        'aria-label': t('common.pagination.page', {
-                          defaultValue: 'Page {{page}}',
-                          page: itemPage,
-                        }),
-                      })}
-                    >
-                      <Group justify="center" gap="xs" wrap="nowrap">
-                        <Pagination.Previous
-                          aria-label={t('common.pagination.previous', 'Previous page')}
-                          title={t('common.pagination.previous', 'Previous page')}
-                        />
-                        {isMobile ? (
-                          <Text size="sm" fw={700} aria-live="polite" className={classes.paginationStatus}>
-                            {t('common.pagination.page_of', {
-                              defaultValue: 'Page {{page}} of {{total}}',
-                              page: safePage,
-                              total: pageCount,
-                            })}
-                          </Text>
-                        ) : (
-                          <Pagination.Items />
-                        )}
-                        <Pagination.Next
-                          aria-label={t('common.pagination.next', 'Next page')}
-                          title={t('common.pagination.next', 'Next page')}
-                        />
-                      </Group>
-                    </Pagination.Root>
-                  </Box>
+                  <ResultPagination
+                    value={safePage}
+                    onChange={setPage}
+                    total={pageCount}
+                    label={t('admin.content.builds.pagination_label', 'Build history pages')}
+                  />
                 )}
               </Stack>
             </Tabs.Panel>
@@ -955,7 +906,7 @@ const Builds: FC = () => {
                   {({ copied, copy }) => (
                     <ActionIcon
                       size="md"
-                      color={copied ? 'teal' : 'gray'}
+                      color={copied ? 'teal' : undefined}
                       aria-label={copied ? t('admin.button.builds.copied') : t('admin.button.builds.copy')}
                       onClick={copy}
                     >

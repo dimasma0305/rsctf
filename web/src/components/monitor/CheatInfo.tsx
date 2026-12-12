@@ -14,24 +14,17 @@ import {
   Center,
   Modal,
   Stack,
-  TextInput,
+  Input,
   Menu,
   Select,
   Loader,
   Tabs,
   Tooltip,
-  Box,
-  Divider,
-  ActionIcon,
   Progress,
-  Popover,
-  Pagination,
   VisuallyHidden,
   useCombobox,
 } from '@mantine/core'
-import type { StyleProp } from '@mantine/core'
-import { useClipboard, useDebouncedValue, useReducedMotion } from '@mantine/hooks'
-import { useDisclosure } from '@mantine/hooks'
+import { useDisclosure, useReducedMotion } from '@mantine/hooks'
 import { modals } from '@mantine/modals'
 import { showNotification } from '@mantine/notifications'
 import {
@@ -48,29 +41,33 @@ import {
   mdiAccountGroup,
   mdiAlertCircle,
   mdiClockOutline,
-  mdiOpenInNew,
   mdiDownload,
   mdiCubeOutline,
-  mdiContentCopy,
-  mdiCheck,
   mdiFingerprint,
   mdiSwapHorizontal,
   mdiRefresh,
   mdiLockAlert,
   mdiChevronRight,
   mdiClose,
+  mdiFilterVariant,
+  mdiFilterRemoveOutline,
+  mdiFlagVariant,
+  mdiShieldSearch,
 } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
-import type { TFunction } from 'i18next'
 import * as React from 'react'
 import { FC, useState, useMemo, useCallback, useRef, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
-import { ScrollingText } from '@Components/ScrollingText'
 import { LoadingState } from '@Components/ui/LoadingState'
+import { Metric } from '@Components/ui/Metric'
+import { ResultPagination } from '@Components/ui/ResultPagination'
+import { SearchInput } from '@Components/ui/SearchInput'
 import { StatusAlert } from '@Components/ui/StatusAlert'
+import { tableScrollProps } from '@Components/ui/TableViewport'
+import { confirmationProps } from '@Components/ui/confirmationProps'
 import { evidenceContribution } from '@Utils/AntiCheat'
 import { useLanguage } from '@Utils/I18n'
 import { showErrorMsg, tryGetErrorMsg, useParticipationStatusMap } from '@Utils/Shared'
@@ -88,10 +85,20 @@ import type {
   IpAnalysisResult,
 } from '@Api'
 import api, { ParticipationStatus } from '@Api'
-import tableClasses from '@Styles/Table.module.css'
 import classes from './CheatInfo.module.css'
+import { CopyEvidenceValue, ReadableDetails } from './EvidenceFields'
 import { FusedEvidencePanel } from './FusedEvidencePanel'
 import { SuspicionEvidenceReviewPanel } from './SuspicionEvidenceReview'
+import {
+  initialFilters,
+  latestSignal,
+  matchesTeamIdentity,
+  reviewBands,
+  reviewQueue,
+  signalLabel,
+  type IncidentTeam,
+  type ReviewFilters,
+} from './reviewQueue'
 
 dayjs.extend(relativeTime)
 
@@ -99,6 +106,11 @@ interface CheatInfoProps {
   report: CheatReport | null
   mutate?: () => Promise<CheatReport | undefined>
   canManageParticipations?: boolean
+  globalSearch: string
+  setGlobalSearch: (value: string) => void
+  filters: ReviewFilters
+  setFilters: React.Dispatch<React.SetStateAction<ReviewFilters>>
+  onShowIncidents: (team: IncidentTeam) => void
 }
 
 interface SortConfig<T> {
@@ -134,12 +146,12 @@ interface ThSortProps {
 }
 
 function ThSort({ children, reversed, sorted, onSort, w, miw }: ThSortProps) {
-  const IconPath = sorted ? (reversed ? mdiArrowUp : mdiArrowDown) : mdiUnfoldMoreHorizontal
+  const IconPath = sorted ? (reversed ? mdiArrowDown : mdiArrowUp) : mdiUnfoldMoreHorizontal
   return (
     <Table.Th w={w} miw={miw ?? w} scope="col" aria-sort={sorted ? (reversed ? 'descending' : 'ascending') : 'none'}>
       <UnstyledButton onClick={onSort} className={classes.control}>
         <Group justify="space-between">
-          <Text fw={700} fz="sm">
+          <Text fw={700} size="sm">
             {children}
           </Text>
           <Center className={classes.icon}>
@@ -190,11 +202,6 @@ const AnalysisEmptyState: FC<{
   )
 }
 
-interface DetailLine {
-  label?: string
-  value: string
-}
-
 // ── Risk band & evidence tier presentation ──────────────────────────────────
 // The band — derived server-side from the highest evidence tier that fired — is
 // the headline. Network/identity signals land in "context" (gray) and never
@@ -228,104 +235,12 @@ const isRealTime = (t?: string | number | null): boolean => {
   const d = dayjs(t)
   return d.isValid() && d.year() > 2000
 }
-const fmtRelTime = (t?: string | number | null) => (isRealTime(t) ? dayjs(t).fromNow() : '—')
 const fmtAbsTime = (t: string | number | null | undefined, locale?: string | null, fmt = 'YYYY-MM-DD HH:mm:ss') =>
   isRealTime(t)
     ? dayjs(t)
         .locale(locale || 'en')
         .format(fmt)
     : '—'
-
-// Horizontal stacked bar showing the score COMPOSITION (hard / corroboration /
-// strong / behavioral) at absolute scale, so a 2000-point team no longer renders
-// the same as a 100-point one (unlike the old min(score,100) ring).
-const RiskCompositionBar: FC<{ hard?: number; corroboration?: number; strong?: number; behavioral?: number }> = ({
-  hard = 0,
-  corroboration = 0,
-  strong = 0,
-  behavioral = 0,
-}) => {
-  const SCALE = 200 // px-equivalent reference; segments clamp to the track
-  const seg = (v: number, color: string, key: string) =>
-    v > 0 ? (
-      <Box
-        key={key}
-        style={{ flexBasis: `${Math.min((v / SCALE) * 100, 100)}%`, backgroundColor: `var(--mantine-color-${color})` }}
-      />
-    ) : null
-  return (
-    <Box
-      role="img"
-      aria-label={`Risk composition: ${hard} hard, ${corroboration} corroborating, ${strong} strong, ${behavioral} behavioral points`}
-      style={{
-        display: 'flex',
-        width: '100%',
-        height: 12,
-        borderRadius: 6,
-        overflow: 'hidden',
-        backgroundColor: 'var(--mantine-color-default-border)',
-      }}
-    >
-      {seg(hard, 'alert-6', 'h')}
-      {seg(corroboration, 'alert-3', 'c')}
-      {seg(strong, 'orange-5', 's')}
-      {seg(behavioral, 'yellow-5', 'b')}
-      <Box style={{ flexGrow: 1 }} />
-    </Box>
-  )
-}
-
-// Clickable summary stat card — one flat semantic icon, no gradient, no fake bar.
-// `accent` colors the number to draw the eye (used for Hard Evidence).
-const SummaryCard: FC<{
-  label: string
-  value: number
-  sub?: string
-  icon: string
-  color: string
-  accent?: boolean
-  active: boolean
-  onClick: () => void
-}> = ({ label, value, sub, icon, color, accent, active, onClick }) => (
-  <UnstyledButton
-    onClick={onClick}
-    style={{ height: '100%' }}
-    aria-label={`${label}: ${value}${sub ? `. ${sub}` : ''}`}
-    aria-pressed={active}
-  >
-    <Card
-      shadow="sm"
-      padding="md"
-      radius="md"
-      withBorder
-      className={`${classes.summaryCard} ${active ? classes.summaryCardActive : ''}`}
-    >
-      <Group justify="space-between" mb={6} wrap="nowrap">
-        <Text fw={600} size="sm" c="dimmed" tt="uppercase" style={{ letterSpacing: '0.04em' }}>
-          {label}
-        </Text>
-        <ThemeIcon size="md" radius="sm" variant="light" color={color}>
-          <Icon path={icon} size={0.7} />
-        </ThemeIcon>
-      </Group>
-      <Text
-        component="p"
-        size="xl"
-        fw={720}
-        lh={1}
-        c={accent && value > 0 ? color : undefined}
-        style={{ fontVariantNumeric: 'tabular-nums' }}
-      >
-        {value}
-      </Text>
-      {sub && (
-        <Text size="xs" c="dimmed" mt={4}>
-          {sub}
-        </Text>
-      )}
-    </Card>
-  </UnstyledButton>
-)
 
 const IP_TYPE_META: Record<string, { label: string; color: string; icon: string }> = {
   SharedIP: { label: 'Shared IP', color: 'blue', icon: mdiIpNetwork },
@@ -335,154 +250,6 @@ const IP_TYPE_META: Record<string, { label: string; color: string; icon: string 
   CrossTeamIP: { label: 'Cross-Team IP', color: 'blue', icon: mdiSwapHorizontal },
   TokenAbuse: { label: 'Token Abuse', color: 'alert', icon: mdiLockAlert },
 }
-
-const parseDetailLines = (details?: string | null): DetailLine[] => {
-  if (!details) return []
-
-  const rawLines = details.includes('\n')
-    ? details.split('\n')
-    : details.includes(':')
-      ? details.split(/[;|]/)
-      : details.split(/\. (?=[A-Z])/)
-
-  return rawLines
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => {
-      if (/^target\s+/i.test(line)) {
-        return { label: 'Target', value: line.replace(/^target\s+/i, '').trim() }
-      }
-
-      const idx = line.indexOf(':')
-      if (idx > 0) {
-        return {
-          label: line.slice(0, idx).trim(),
-          value: line.slice(idx + 1).trim(),
-        }
-      }
-
-      return { value: line }
-    })
-}
-
-const CopyButton: FC<{ value: string }> = ({ value }) => {
-  const { t } = useTranslation()
-  const clipboard = useClipboard({ timeout: 1500 })
-  return (
-    <Tooltip
-      label={clipboard.copied ? t('common.tab.copied', 'Copied!') : t('common.tab.copy', 'Copy')}
-      withArrow
-      position="top"
-    >
-      <ActionIcon
-        size="xs"
-        color={clipboard.copied ? 'green' : 'gray'}
-        onClick={(e) => {
-          e.stopPropagation()
-          clipboard.copy(value)
-        }}
-        style={{ flexShrink: 0 }}
-        aria-label={clipboard.copied ? t('common.tab.copied', 'Copied!') : t('common.tab.copy_value', 'Copy value')}
-      >
-        <Icon path={clipboard.copied ? mdiCheck : mdiContentCopy} size={0.5} aria-hidden />
-      </ActionIcon>
-    </Tooltip>
-  )
-}
-
-const MemoizedCopyButton = React.memo(CopyButton)
-
-const ReadableDetails: FC<{ details?: string | null; maxRows?: number }> = ({ details, maxRows = 3 }) => {
-  const { t } = useTranslation()
-  const lines = useMemo(() => parseDetailLines(details), [details])
-  if (lines.length === 0)
-    return (
-      <Text size="xs" c="dimmed">
-        —
-      </Text>
-    )
-
-  // Find summary line (first unlabeled or label='Summary')
-  const summaryLine = lines.find((l) => !l.label || l.label.toLowerCase() === 'summary')
-  const kvLines = lines.filter((l) => l !== summaryLine && l.label)
-  const visibleKv = kvLines.slice(0, maxRows)
-  const hiddenKv = kvLines.slice(maxRows)
-  const hasMore = hiddenKv.length > 0
-
-  const renderKvLine = (line: DetailLine, idx: number) => (
-    <Group key={idx} gap={4} align="flex-start" wrap="nowrap" style={{ minWidth: 0 }}>
-      <Text size="xs" fw={600} c="dimmed" style={{ minWidth: 68, flexShrink: 0, lineHeight: 1.4 }}>
-        {line.label}
-      </Text>
-      <Tooltip label={line.value} withArrow multiline maw={340} disabled={line.value.length <= 40}>
-        <Text
-          size="xs"
-          c="dimmed"
-          style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, lineHeight: 1.4 }}
-        >
-          {line.value}
-        </Text>
-      </Tooltip>
-      {line.value.length > 20 && <MemoizedCopyButton value={line.value} />}
-    </Group>
-  )
-
-  return (
-    <Stack gap={2} className={classes.detailsBox} style={{ maxWidth: '100%', overflow: 'hidden' }}>
-      {/* Summary line — prominent */}
-      {summaryLine && (
-        <Text size="xs" fw={700} c="brand.5" style={{ lineHeight: 1.4 }}>
-          {summaryLine.value}
-        </Text>
-      )}
-      {/* Key-value lines */}
-      {visibleKv.map(renderKvLine)}
-      {/* Expand popover for hidden lines */}
-      {hasMore && (
-        <Popover width={400} position="bottom-end" withArrow shadow="lg" withinPortal>
-          <Popover.Target>
-            <UnstyledButton
-              aria-label={t('game.cheat_analysis.show_more_fields', 'Show {{count}} more evidence fields', {
-                count: hiddenKv.length,
-              })}
-            >
-              <Group gap={3} style={{ userSelect: 'none' }} align="center">
-                <Icon path={mdiChevronRight} size={0.55} color="var(--mantine-color-brand-5)" aria-hidden />
-                <Text size="xs" c="brand" fw={600}>
-                  {t('game.cheat_analysis.more_fields', '+{{count}} more fields', { count: hiddenKv.length })}
-                </Text>
-              </Group>
-            </UnstyledButton>
-          </Popover.Target>
-          <Popover.Dropdown p="sm">
-            <Stack gap={6}>
-              <Group
-                justify="space-between"
-                pb={4}
-                mb={2}
-                style={{ borderBottom: '1px solid var(--mantine-color-dark-4)' }}
-              >
-                <Text size="xs" fw={700} c="dimmed">
-                  {t('game.cheat_analysis.all_fields', 'All Fields')}
-                </Text>
-                {summaryLine && (
-                  <Text size="xs" c="brand.5" fw={600}>
-                    {summaryLine.value}
-                  </Text>
-                )}
-              </Group>
-              {kvLines.map(renderKvLine)}
-            </Stack>
-          </Popover.Dropdown>
-        </Popover>
-      )}
-    </Stack>
-  )
-}
-
-const MemoizedReadableDetails = React.memo(ReadableDetails)
-
-// \u2500\u2500 Discord-style smart search \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 
 interface FilterDef {
   field: string
@@ -545,19 +312,12 @@ const COLLUSION_FILTER_DEFS: FilterDef[] = [
   { field: 'details', description: 'Detail text', color: 'gray', icon: mdiInformation, example: 'ring' },
 ]
 
-const SUSPICION_FILTER_DEFS: FilterDef[] = [
-  { field: 'team', description: 'Team name', color: 'blue', icon: mdiAccountGroup, example: 'ggg' },
-  { field: 'band', description: 'Risk band', color: 'alert', icon: mdiAlertCircle, example: 'evidenced' },
-  { field: 'score', description: 'Min risk score (e.g. >80)', color: 'orange', icon: mdiAlertCircle, example: '>80' },
-  { field: 'status', description: 'Participation status', color: 'green', icon: mdiCheckCircle, example: 'approved' },
-]
-
 const GLOBAL_FILTER_DEFS: FilterDef[] = [
   { field: 'team', description: 'Team name (All tabs)', color: 'blue', icon: mdiAccountGroup, example: 'aaa' },
   { field: 'ip', description: 'IP address (IP)', color: 'blue', icon: mdiIpNetwork, example: '192.168' },
   {
     field: 'type',
-    description: 'Anomaly type (IP, Solves)',
+    description: 'Signal type (teams, network, solves)',
     color: 'orange',
     icon: mdiShieldAlert,
     example: 'hoarding',
@@ -582,10 +342,12 @@ const SmartSearch: FC<{
   onChange: (v: string) => void
   placeholder?: string
   filterDefs: FilterDef[]
-  w?: StyleProp<React.CSSProperties['width']>
-}> = ({ value, onChange, placeholder, filterDefs, w = 300 }) => {
+  searchRef?: React.RefObject<HTMLInputElement | null>
+}> = ({ value, onChange, placeholder, filterDefs, searchRef }) => {
   const { t } = useTranslation()
-  const inputRef = useRef<HTMLInputElement>(null)
+  const localRef = useRef<HTMLInputElement>(null)
+  const inputRef = searchRef ?? localRef
+  const id = React.useId()
   const [atQuery, setAtQuery] = useState('')
   const combobox = useCombobox({
     onDropdownClose: () => combobox.resetSelectedOption(),
@@ -596,10 +358,9 @@ const SmartSearch: FC<{
     [filterDefs, atQuery]
   )
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const v = e.currentTarget.value
+  const handleChange = (v: string) => {
     onChange(v)
-    const cursor = e.currentTarget.selectionStart ?? v.length
+    const cursor = inputRef.current?.selectionStart ?? v.length
     const atMatch = v.slice(0, cursor).match(/@(\w*)$/)
     if (atMatch) {
       setAtQuery(atMatch[1])
@@ -613,14 +374,15 @@ const SmartSearch: FC<{
     const cursor = inputRef.current?.selectionStart ?? value.length
     const before = value.slice(0, cursor)
     const after = value.slice(cursor)
-    const atIdx = before.lastIndexOf('@')
-    if (atIdx < 0) return
-    const newVal = before.slice(0, atIdx) + `@${field}:"` + after
+    const atIdx = before.match(/@\w*$/)?.index ?? cursor
+    const prefix = before.slice(0, atIdx)
+    const space = prefix && !/\s$/.test(prefix) ? ' ' : ''
+    const newVal = prefix + space + `@${field}:""` + after
     onChange(newVal)
     combobox.closeDropdown()
     setTimeout(() => {
       if (inputRef.current) {
-        const pos = atIdx + field.length + 3
+        const pos = atIdx + space.length + field.length + 3
         inputRef.current.focus()
         inputRef.current.setSelectionRange(pos, pos)
       }
@@ -639,64 +401,47 @@ const SmartSearch: FC<{
       }
     )
     onChange(withoutFilter.replace(/\s+/g, ' ').trim())
+    inputRef.current?.focus()
   }
 
   const parsed = useMemo(() => parseSearchQuery(value), [value])
 
   return (
-    <Stack gap={4} w={w}>
+    <Stack gap={0} maw="100%" miw={0}>
+      <Input.Label htmlFor={id}>
+        {filterDefs === GLOBAL_FILTER_DEFS
+          ? t('game.cheat_analysis.search_all', 'Search')
+          : t('game.cheat_analysis.refine', 'Refine this list')}
+      </Input.Label>
       <Combobox store={combobox} onOptionSubmit={selectFilter} position="bottom-start" shadow="md" withinPortal>
-        <Combobox.Target>
-          <TextInput
-            ref={inputRef}
-            type="search"
+        <Combobox.Target withExpandedAttribute>
+          <SearchInput
+            id={id}
+            inputRef={inputRef}
             value={value}
             onChange={handleChange}
             placeholder={placeholder}
-            aria-label={t('game.cheat_analysis.search_label', 'Search and filter analysis results')}
-            size="xs"
-            leftSection={<Icon path={mdiMagnify} size={0.8} aria-hidden />}
-            rightSection={
-              value ? (
-                <ActionIcon
-                  size="xs"
-                  color="gray"
-                  onClick={() => {
-                    onChange('')
-                    combobox.closeDropdown()
-                  }}
-                  aria-label={t('game.cheat_analysis.clear_search', 'Clear search')}
-                >
-                  <Icon path={mdiClose} size={0.6} aria-hidden />
-                </ActionIcon>
-              ) : undefined
+            label={
+              filterDefs === GLOBAL_FILTER_DEFS
+                ? t('game.cheat_analysis.search_label', 'Search and filter analysis results')
+                : t('game.cheat_analysis.refine', 'Refine this list')
             }
-            rightSectionPointerEvents="all"
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                combobox.closeDropdown()
-              }
-            }}
             onBlur={() => combobox.closeDropdown()}
-            style={{ width: '100%' }}
           />
         </Combobox.Target>
         <Combobox.Dropdown
-          hidden={matchingDefs.length === 0}
           mah="min(20rem, calc(100dvh - 10rem))"
           style={{ maxWidth: 'calc(100vw - 2rem)', overflowY: 'auto' }}
         >
           <Combobox.Options>
-            <Text
-              size="xs"
-              c="dimmed"
-              px={4}
-              pb={4}
-              mb={2}
-              style={{ borderBottom: '1px solid var(--mantine-color-dark-5)' }}
-            >
+            {matchingDefs.length === 0 && (
+              <Combobox.Empty>
+                {t('game.cheat_analysis.no_filter_matches', 'No results match these filters')}
+              </Combobox.Empty>
+            )}
+            <Text size="xs" c="dimmed" px={4} pb={4} mb={2} style={{ borderBottom: '1px solid var(--app-border)' }}>
               {t('game.cheat_analysis.filter_hint_before', 'Type')}{' '}
-              <Text span ff="monospace" c="brand.4" fw={700}>
+              <Text span ff="monospace" c="var(--app-accent-text)" fw={700}>
                 @field:"value"
               </Text>{' '}
               {t('game.cheat_analysis.filter_hint_after', 'to filter')}
@@ -716,7 +461,7 @@ const SmartSearch: FC<{
                   <Text size="xs" c="dimmed" style={{ flex: 1 }}>
                     {f.description}
                   </Text>
-                  <Text size="xs" c="dark.2" ff="monospace" fs="italic">
+                  <Text size="xs" c="var(--app-text-muted)" ff="monospace" fs="italic">
                     {f.example}
                   </Text>
                 </Group>
@@ -726,134 +471,95 @@ const SmartSearch: FC<{
         </Combobox.Dropdown>
       </Combobox>
       {parsed.filters.length > 0 && (
-        <Group gap={4} wrap="wrap" px={2}>
+        <Group gap={4} wrap="wrap" mt={4}>
           {parsed.filters.map((f, i) => {
-            const def = filterDefs.find((d) => d.field === f.field)
+            const label = `@${f.field}:${f.value || '\u2026'}`
             return (
-              <Badge
+              <Button
                 key={`${f.field}:${f.value}:${i}`}
                 size="xs"
-                color={def?.color ?? 'gray'}
-                variant="filled"
-                rightSection={
-                  <ActionIcon
-                    size="xs"
-                    c="white"
-                    onClick={() => removeFilter(f.field, f.value)}
-                    style={{ marginLeft: 1 }}
-                    aria-label={t('game.cheat_analysis.remove_filter', 'Remove {{field}} filter', { field: f.field })}
-                  >
-                    <Icon path={mdiClose} size={0.35} aria-hidden />
-                  </ActionIcon>
-                }
-                style={{ cursor: 'default', paddingRight: 4 }}
+                maw="100%"
+                variant="default"
+                rightSection={<Icon path={mdiClose} size={0.65} aria-hidden />}
+                onClick={() => removeFilter(f.field, f.value)}
+                aria-label={t('game.cheat_analysis.remove_filter', 'Remove {{field}} filter', { field: label })}
               >
-                @{f.field}:{f.value || '\u2026'}
-              </Badge>
+                <Text span inherit truncate>
+                  {label}
+                </Text>
+              </Button>
             )
           })}
-          <Button variant="subtle" size="xs" color="gray" onClick={() => onChange('')}>
-            <Text size="xs" c="dimmed">
-              {t('game.cheat_analysis.clear_all', 'Clear all')}
-            </Text>
-          </Button>
         </Group>
       )}
     </Stack>
   )
 }
 
-// \u2500\u2500 Filter field definitions per tab \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
-
-// \u2500\u2500 Memoized Row Components \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
-
 const SuspicionRow = React.memo<{
   item: SuspicionRecordResult
-  index: number
+  signal: string | null
   statusMap: ReturnType<typeof useParticipationStatusMap>
   canManageParticipations: boolean
   isChanging: boolean
-  onStatusChange: (participationId: number, status: ParticipationStatus) => void
+  onStatusChange: (participationId: number, status: ParticipationStatus, name: string) => void
   onView: (item: SuspicionRecordResult) => void
-}>(({ item, index, statusMap, canManageParticipations, isChanging, onStatusChange, onView }) => {
+}>(({ item, signal, statusMap, canManageParticipations, isChanging, onStatusChange, onView }) => {
   const { t } = useTranslation()
+  const { locale } = useLanguage()
   const score = item.score ?? 0
   const currentStatus = item.status ?? ParticipationStatus.Pending
   const statusMeta = statusMap.get(currentStatus)
   const band = bandMeta(item.band)
-
-  const strongBand = item.band === 'evidenced' || item.band === 'investigate'
+  const latest = latestSignal(item, signal)
   const teamName = item.teamName || t('common.label.unknown', 'Unknown')
   const openDetails = () => onView(item)
   return (
-    <Table.Tr
-      style={{ cursor: 'pointer' }}
-      onClick={openDetails}
-      tabIndex={0}
-      aria-label={t('game.cheat_analysis.open_team_suspicion', 'Open suspicion details for {{team}}', {
-        team: teamName,
-      })}
-      onKeyDown={(event) => {
-        if (event.currentTarget !== event.target) return
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault()
-          openDetails()
-        }
-      }}
-    >
-      <Table.Td style={{ textAlign: 'center' }}>
-        <Text size="xs" c="dimmed" fw={600}>
-          #{index + 1}
+    <Table.Tr className={classes.teamRow} onClick={openDetails}>
+      <Table.Td className={classes.teamName}>
+        <Text size="sm" fw={700} className={classes.truncate} title={teamName}>
+          {teamName}
         </Text>
-      </Table.Td>
-      <Table.Td miw="14rem" style={{ maxWidth: '18rem', overflow: 'hidden' }}>
-        <Tooltip
-          label={item.teamName || t('common.label.unknown', 'Unknown')}
-          withArrow
-          disabled={(item.teamName || '').length <= 24}
-          multiline
-          maw={280}
-        >
-          <Text size="sm" fw={700} className={classes.truncate} title={teamName}>
-            {item.teamName || t('common.label.unknown', 'Unknown')}
+        {item.teamId != null && (
+          <Text size="xs" c="dimmed" ff="monospace">
+            #{item.teamId}
           </Text>
-        </Tooltip>
+        )}
       </Table.Td>
-      <Table.Td miw="11rem">
+      <Table.Td className={classes.teamBand}>
         <Tooltip
           label={t(`game.cheat_analysis.band_desc.${item.band ?? 'clean'}`, band.desc)}
           withArrow
           multiline
           maw={280}
         >
-          <Group gap={6} wrap="nowrap">
-            <Badge
-              color={band.color}
-              size="md"
-              variant={item.band === 'context' || item.band === 'clean' ? 'light' : 'filled'}
-              leftSection={<Icon path={mdiAlertCircle} size={0.5} />}
-              style={{ minWidth: '6.5rem', textAlign: 'center' }}
-            >
-              {t(`game.cheat_analysis.band.${item.band ?? 'clean'}`, band.label)}
-            </Badge>
-            <Text
-              size="xs"
-              c={strongBand ? band.color : 'dimmed'}
-              fw={700}
-              ff="monospace"
-              style={{ fontVariantNumeric: 'tabular-nums' }}
-            >
-              {score.toLocaleString()}
-            </Text>
-          </Group>
+          <Badge color={band.color} variant="light" className={classes.bandBadge}>
+            {t(`game.cheat_analysis.band.${item.band ?? 'clean'}`, band.label)}
+          </Badge>
         </Tooltip>
       </Table.Td>
-      <Table.Td miw="11rem" onClick={(e) => e.stopPropagation()}>
+      <Table.Td className={classes.teamScore}>
+        <Text size="sm" fw={700} ff="monospace">
+          <span className={classes.compactLabel}>{t('game.cheat_analysis.score', 'Score')} </span>
+          {score.toLocaleString()}
+        </Text>
+      </Table.Td>
+      <Table.Td className={classes.teamSignal}>
+        <Text size="sm" fw={500}>
+          {latest?.type ? signalLabel(latest.type) : '—'}
+        </Text>
+        {latest && (
+          <Text size="xs" c="dimmed" ff="monospace">
+            {fmtAbsTime(latest.time, locale, 'MMM D · HH:mm:ss')}
+          </Text>
+        )}
+      </Table.Td>
+      <Table.Td className={classes.teamStatus} onClick={(e) => e.stopPropagation()}>
         {canManageParticipations && item.participationId !== undefined ? (
           <Menu shadow="md" width={200}>
             <Menu.Target>
               <UnstyledButton
-                style={{ cursor: isChanging ? 'wait' : 'pointer' }}
+                className={classes.statusTrigger}
                 aria-label={t('game.cheat_analysis.change_team_status', 'Change status for {{team}}', {
                   team: teamName,
                 })}
@@ -884,11 +590,11 @@ const SuspicionRow = React.memo<{
                       <Icon
                         path={meta.iconPath}
                         size={0.8}
-                        color={meta.color === 'alert' ? 'red' : meta.color}
+                        color={meta.color === 'alert' ? 'var(--app-danger-text)' : meta.color}
                         aria-hidden
                       />
                     }
-                    onClick={() => onStatusChange(item.participationId!, status)}
+                    onClick={() => onStatusChange(item.participationId!, status, teamName)}
                     disabled={currentStatus === status || isChanging}
                   >
                     {meta.title}
@@ -902,174 +608,161 @@ const SuspicionRow = React.memo<{
           </Badge>
         )}
       </Table.Td>
-      <Table.Td style={{ textAlign: 'center' }}>
-        <Tooltip label={t('game.cheat_analysis.view_suspicion', 'View suspicion details')} withArrow>
-          <ActionIcon
-            color="brand"
-            size="md"
-            onClick={(event) => {
-              event.stopPropagation()
-              openDetails()
-            }}
-            aria-label={t('game.cheat_analysis.open_team_suspicion', 'Open suspicion details for {{team}}', {
-              team: teamName,
-            })}
-          >
-            <Icon path={mdiOpenInNew} size={0.7} aria-hidden />
-          </ActionIcon>
-        </Tooltip>
+      <Table.Td className={classes.teamReview}>
+        <Button
+          size="xs"
+          variant="subtle"
+          rightSection={<Icon path={mdiChevronRight} size={0.75} aria-hidden />}
+          onClick={(event) => {
+            event.stopPropagation()
+            openDetails()
+          }}
+          aria-label={t('game.cheat_analysis.open_team_suspicion', 'Review evidence for {{team}}', {
+            team: teamName,
+          })}
+        >
+          {t('game.cheat_analysis.review', 'Review')}
+        </Button>
       </Table.Td>
     </Table.Tr>
   )
 })
 
-const IpAnalysisRow = React.memo<{
-  item: IpAnalysisResult
-  locale: string | null
-}>(({ item, locale }) => {
+function AnalysisHeading({ title, shown, total }: { title: string; shown: number; total: number }) {
+  const { t } = useTranslation()
+  return (
+    <Group justify="space-between" mb="xs" gap="xs" className={classes.analysisHeading}>
+      <Title order={3} size="h4">
+        {title}
+      </Title>
+      <Text size="sm" c="dimmed" role="status" aria-atomic="true">
+        {t('game.cheat_analysis.result_count', '{{shown}} of {{total}} records', { shown, total })}
+      </Text>
+    </Group>
+  )
+}
+
+interface TeamReviewLink {
+  team?: SuspicionRecordResult
+  onView: (team: SuspicionRecordResult) => void
+}
+
+function SignalTeam({ name, team, onView }: TeamReviewLink & { name?: string }) {
+  const { t } = useTranslation()
+  const label = name || t('common.label.unknown', 'Unknown')
+  return (
+    <Stack gap={0} align="flex-start">
+      <Text size="sm" fw={700}>
+        {label}
+      </Text>
+      {team && (
+        <Button
+          size="xs"
+          variant="subtle"
+          className={classes.quickReview}
+          aria-label={t('game.cheat_analysis.open_team_suspicion', 'Review evidence for {{team}}', { team: label })}
+          rightSection={<Icon path={mdiChevronRight} size={0.7} aria-hidden />}
+          onClick={() => onView(team)}
+        >
+          {t('game.cheat_analysis.review', 'Review')}
+        </Button>
+      )}
+    </Stack>
+  )
+}
+
+function SignalTime({ time, locale }: { time?: number; locale: string | null }) {
+  return (
+    <Text size="xs" ff="monospace" c="dimmed">
+      {fmtAbsTime(time, locale, 'MMM D, YYYY')}
+      {isRealTime(time) && (
+        <>
+          <br />
+          {fmtAbsTime(time, locale, 'HH:mm:ss')}
+        </>
+      )}
+    </Text>
+  )
+}
+
+const IpAnalysisRow = React.memo<
+  TeamReviewLink & {
+    item: IpAnalysisResult
+    locale: string | null
+  }
+>(({ item, locale, team, onView }) => {
   const { t } = useTranslation()
   const meta = (item.type ? IP_TYPE_META[item.type] : undefined) ?? {
-    label: t('common.label.unknown', 'Unknown'),
+    label: item.type ? signalLabel(item.type) : t('common.label.unknown', 'Unknown'),
     color: 'gray',
     icon: mdiInformation,
   }
-  const absTime = useMemo(() => fmtAbsTime(item.time, locale), [item.time, locale])
-  const relTime = useMemo(() => fmtRelTime(item.time), [item.time])
-
   return (
     <Table.Tr>
-      <Table.Td miw="10rem" style={{ maxWidth: '14rem', overflow: 'hidden' }}>
-        <Tooltip
-          label={item.teamName || t('common.label.unknown', 'Unknown')}
-          withArrow
-          disabled={(item.teamName || '').length <= 20}
-          multiline
-          maw={240}
-        >
-          <Text
-            size="sm"
-            fw={700}
-            title={item.teamName || t('common.label.unknown', 'Unknown')}
-            style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-          >
-            {item.teamName || t('common.label.unknown', 'Unknown')}
-          </Text>
-        </Tooltip>
+      <Table.Td>
+        <SignalTeam name={item.teamName} team={team} onView={onView} />
       </Table.Td>
-      <Table.Td w="10rem" miw="10rem">
+      <Table.Td>
         <Badge
           color={meta.color}
-          size="xs"
           variant="light"
-          leftSection={meta.icon ? <Icon path={meta.icon} size={0.45} /> : undefined}
+          className={classes.bandBadge}
+          leftSection={<Icon path={meta.icon} size={0.65} aria-hidden />}
         >
           {t(`game.cheat_analysis.ip_type.${item.type}`, meta.label)}
         </Badge>
       </Table.Td>
-      <Table.Td miw="9rem" style={{ maxWidth: '14rem', overflow: 'hidden' }}>
+      <Table.Td>
         <Group gap={4} wrap="nowrap">
-          <Tooltip label={item.ip || '-'} withArrow disabled={!item.ip || item.ip.length <= 20} multiline maw={360}>
-            <Text
-              ff="monospace"
-              fz="xs"
-              style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}
-            >
-              {item.ip || '-'}
-            </Text>
-          </Tooltip>
-          {item.ip && <MemoizedCopyButton value={item.ip} />}
+          <Text ff="monospace" fz="xs" miw={0}>
+            {item.ip || '—'}
+          </Text>
+          {item.ip && <CopyEvidenceValue value={item.ip} />}
         </Group>
       </Table.Td>
-      <Table.Td miw="9rem">
-        <Tooltip label={absTime} withArrow>
-          <Group gap={4} wrap="nowrap" style={{ cursor: 'default' }}>
-            <Icon path={mdiClockOutline} size={0.6} color="var(--mantine-color-dimmed)" />
-            <Text fz="xs" c="dimmed">
-              {relTime}
-            </Text>
-          </Group>
-        </Tooltip>
+      <Table.Td>
+        <SignalTime time={item.time} locale={locale} />
       </Table.Td>
-      <Table.Td style={{ maxWidth: '28rem', overflow: 'hidden' }}>
-        <MemoizedReadableDetails details={item.details} maxRows={3} />
+      <Table.Td>
+        <ReadableDetails details={item.details} />
       </Table.Td>
     </Table.Tr>
   )
 })
 
-const AbnormalSolveRow = React.memo<{
-  item: AbnormalSolveResult
-  locale: string | null
-  t: TFunction
-}>(({ item, locale, t }) => {
-  const typeColor =
-    item.type === 'Hoarding'
-      ? 'cyan'
-      : item.type === 'NoDownload'
-        ? 'violet'
-        : item.type === 'NoContainer'
-          ? 'indigo'
-          : 'orange'
+const AbnormalSolveRow = React.memo<
+  TeamReviewLink & {
+    item: AbnormalSolveResult
+    locale: string | null
+  }
+>(({ item, locale, team, onView }) => {
+  const { t } = useTranslation()
   const typeIcon = item.type === 'NoDownload' ? mdiDownload : item.type === 'NoContainer' ? mdiCubeOutline : mdiGhost
-  const typeLabel =
-    item.type === 'NoDownload'
-      ? t('game.cheat_analysis.solve_type.NoDownload', 'No Download')
-      : item.type === 'NoContainer'
-        ? t('game.cheat_analysis.solve_type.NoContainer', 'No Container')
-        : item.type
-  const absTime = useMemo(() => fmtAbsTime(item.solveTime, locale), [item.solveTime, locale])
-  const relTime = useMemo(() => fmtRelTime(item.solveTime), [item.solveTime])
-
   return (
     <Table.Tr>
-      <Table.Td miw="10rem" style={{ maxWidth: '14rem', overflow: 'hidden' }}>
-        <Tooltip
-          label={item.teamName || t('common.label.unknown', 'Unknown')}
-          withArrow
-          disabled={(item.teamName || '').length <= 20}
-          multiline
-          maw={240}
-        >
-          <Text
-            size="sm"
-            fw={700}
-            title={item.teamName || t('common.label.unknown', 'Unknown')}
-            style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-          >
-            {item.teamName || t('common.label.unknown', 'Unknown')}
-          </Text>
-        </Tooltip>
+      <Table.Td>
+        <SignalTeam name={item.teamName} team={team} onView={onView} />
       </Table.Td>
-      <Table.Td miw="12rem" style={{ maxWidth: '16rem', overflow: 'hidden' }}>
-        <Tooltip
-          label={item.challengeName || t('common.label.unknown', 'Unknown')}
-          withArrow
-          disabled={(item.challengeName || '').length <= 22}
-          multiline
-          maw={240}
-        >
-          <Text size="sm" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {item.challengeName || t('common.label.unknown', 'Unknown')}
-          </Text>
-        </Tooltip>
+      <Table.Td>
+        <Text size="sm">{item.challengeName || t('common.label.unknown', 'Unknown')}</Text>
       </Table.Td>
-      <Table.Td miw="9rem">
-        <Badge color={typeColor} size="xs" variant="light" leftSection={<Icon path={typeIcon} size={0.5} />}>
-          {typeLabel}
+      <Table.Td>
+        <Badge
+          variant="light"
+          className={classes.bandBadge}
+          color="orange"
+          leftSection={<Icon path={typeIcon} size={0.65} aria-hidden />}
+        >
+          {item.type
+            ? t(`game.cheat_analysis.solve_type.${item.type}`, signalLabel(item.type))
+            : t('common.label.unknown', 'Unknown')}
         </Badge>
       </Table.Td>
-      <Table.Td style={{ maxWidth: '28rem', overflow: 'hidden' }}>
-        <MemoizedReadableDetails details={item.details} maxRows={3} />
+      <Table.Td>
+        <ReadableDetails details={item.details} />
       </Table.Td>
-      <Table.Td miw="9rem">
-        <Tooltip label={absTime} withArrow>
-          <Group gap={4} wrap="nowrap" style={{ cursor: 'default' }}>
-            <Icon path={mdiClockOutline} size={0.6} color="var(--mantine-color-dimmed)" />
-            <Text fz="xs" c="dimmed">
-              {relTime}
-            </Text>
-          </Group>
-        </Tooltip>
+      <Table.Td>
+        <SignalTime time={item.solveTime} locale={locale} />
       </Table.Td>
     </Table.Tr>
   )
@@ -1087,26 +780,16 @@ const CollusionGroupRow = React.memo<{
 
   return (
     <Table.Tr>
-      <Table.Td miw="16rem" style={{ maxWidth: '20rem', overflow: 'hidden' }}>
-        <Stack gap={3}>
-          {item.teams?.map((team: CollusionTeamInfo, idx: number) => (
-            <Group key={team.participationId ?? team.id} gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
-              <Badge size="xs" variant="dot" color={idx === 0 ? 'brand' : 'violet'} />
-              <Tooltip label={team.name} withArrow disabled={(team.name || '').length <= 24} multiline maw={280}>
-                <Text
-                  size="sm"
-                  fw={600}
-                  title={team.name}
-                  style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                >
-                  {team.name}
-                </Text>
-              </Tooltip>
-            </Group>
+      <Table.Td>
+        <Stack gap={4}>
+          {item.teams?.map((team) => (
+            <Text key={team.participationId ?? team.id} size="sm" fw={600}>
+              {team.name}
+            </Text>
           ))}
         </Stack>
       </Table.Td>
-      <Table.Td miw="12rem">
+      <Table.Td>
         <Stack gap={3}>
           <Group gap={6} justify="space-between">
             <Text fz="xs" fw={700} c={rsiColor}>
@@ -1129,72 +812,45 @@ const CollusionGroupRow = React.memo<{
           />
         </Stack>
       </Table.Td>
-      <Table.Td miw="14rem">
-        {commonCount === 0 ? (
-          <Text fz="xs" c="dimmed">
-            \u2014
-          </Text>
-        ) : (
-          <Group gap={4} wrap="wrap">
-            {item.commonSolves?.slice(0, 3).map((s: string, i: number) => (
-              <Badge key={i} size="xs" variant="light" color="violet">
-                {s}
-              </Badge>
-            ))}
-            {commonCount > 3 && (
-              <Popover width={300} position="top" withArrow shadow="md" withinPortal>
-                <Popover.Target>
-                  <UnstyledButton
-                    aria-label={t(
-                      'game.cheat_analysis.show_all_common_challenges',
-                      'Show all {{count}} common challenges',
-                      { count: commonCount }
-                    )}
-                  >
-                    <Badge size="xs" variant="outline" color="violet">
-                      {t('game.cheat_analysis.more', '+{{count}} more', { count: commonCount - 3 })}
-                    </Badge>
-                  </UnstyledButton>
-                </Popover.Target>
-                <Popover.Dropdown>
-                  <Text size="xs" fw={700} c="dimmed" mb={6}>
-                    {t('game.cheat_analysis.all_common_challenges', 'All {{count}} Common Challenges', {
-                      count: commonCount,
-                    })}
-                  </Text>
-                  <Group gap={4} wrap="wrap">
-                    {item.commonSolves?.map((s: string, i: number) => (
-                      <Badge key={i} size="xs" variant="light" color="violet">
-                        {s}
-                      </Badge>
-                    ))}
-                  </Group>
-                </Popover.Dropdown>
-              </Popover>
-            )}
-          </Group>
+      <Table.Td>
+        <Text size="sm">{item.commonSolves?.slice(0, 3).join(', ') || '—'}</Text>
+        {commonCount > 3 && (
+          <details className={classes.moreSolves}>
+            <summary>{t('game.cheat_analysis.more', '+{{count}} more', { count: commonCount - 3 })}</summary>
+            {item.commonSolves?.slice(3).join(', ')}
+          </details>
         )}
       </Table.Td>
-      <Table.Td style={{ maxWidth: '28rem', overflow: 'hidden' }}>
-        <MemoizedReadableDetails details={item.details} maxRows={3} />
+      <Table.Td>
+        <ReadableDetails details={item.details} />
       </Table.Td>
-      <Table.Td style={{ textAlign: 'center' }}>
-        <Tooltip label={t('game.cheat_analysis.view_collusion', 'View similarity details')} withArrow>
-          <ActionIcon
-            color="violet"
-            size="md"
-            onClick={() => onView(item)}
-            aria-label={t('game.cheat_analysis.view_collusion', 'View similarity details')}
-          >
-            <Icon path={mdiOpenInNew} size={0.7} aria-hidden />
-          </ActionIcon>
-        </Tooltip>
+      <Table.Td>
+        <Button
+          variant="default"
+          size="xs"
+          onClick={() => onView(item)}
+          aria-label={[
+            t('game.cheat_analysis.compare', 'Compare'),
+            ...(item.teams ?? []).map((team) => team.name),
+          ].join(' · ')}
+        >
+          {t('game.cheat_analysis.compare', 'Compare')}
+        </Button>
       </Table.Td>
     </Table.Tr>
   )
 })
 
-export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManageParticipations = false }) => {
+export const CheatInfo: FC<CheatInfoProps> = ({
+  report,
+  mutate,
+  canManageParticipations = false,
+  globalSearch,
+  setGlobalSearch,
+  filters,
+  setFilters,
+  onShowIncidents,
+}) => {
   const { t } = useTranslation()
   const { locale } = useLanguage()
   const statusMap = useParticipationStatusMap()
@@ -1227,24 +883,22 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
   }, [closeSus])
 
   // Search states
-  const [globalSearch, setGlobalSearch] = useState('')
   const [ipSearch, setIpSearch] = useState('')
   const [solveSearch, setSolveSearch] = useState('')
   const [collusionSearch, setCollusionSearch] = useState('')
-  const [suspSearch, setSuspSearch] = useState('')
-
-  const [debouncedGlobalSearch] = useDebouncedValue(globalSearch, 300)
-  const [debouncedIpSearch] = useDebouncedValue(ipSearch, 300)
-  const [debouncedSolveSearch] = useDebouncedValue(solveSearch, 300)
-  const [debouncedCollusionSearch] = useDebouncedValue(collusionSearch, 300)
-  const [debouncedSuspSearch] = useDebouncedValue(suspSearch, 300)
-
-  const globalParsed = useMemo(() => parseSearchQuery(debouncedGlobalSearch), [debouncedGlobalSearch])
+  const [refineTab, setRefineTab] = useState<string | null>(null)
+  const [showFilters, setShowFilters] = useState(false)
+  const [eventScope, setEventScope] = useState<'all' | 'scored' | 'unscored'>('all')
+  const [eventType, setEventType] = useState<string | null>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const filtersId = React.useId()
+  const globalParsed = useMemo(() => parseSearchQuery(globalSearch), [globalSearch])
 
   // Pagination states
   const [ipPage, setIpPage] = useState(1)
   const [solvePage, setSolvePage] = useState(1)
   const [collusionPage, setCollusionPage] = useState(1)
+  const [identityPage, setIdentityPage] = useState(1)
   const [suspPage, setSuspPage] = useState(1)
   const ITEMS_PER_PAGE = 50
 
@@ -1264,26 +918,37 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
     const activeItem = scroller?.querySelector<HTMLElement>('[role="tab"][data-active]')
     if (!scroller || !activeItem) return
 
-    const target = activeItem.offsetLeft - (scroller.clientWidth - activeItem.offsetWidth) / 2
+    const left = activeItem.getBoundingClientRect().left - scroller.getBoundingClientRect().left
+    if (left >= 0 && left + activeItem.offsetWidth <= scroller.clientWidth) return
+    const target = scroller.scrollLeft + left - (scroller.clientWidth - activeItem.offsetWidth) / 2
     scroller.scrollTo({ left: Math.max(0, target), behavior: reducedMotion ? 'auto' : 'smooth' })
   }, [activeTab, reducedMotion])
 
+  // Detail lists carry a team ID, but no participation ID. A shortcut is
+  // safe only when that team maps to a single row in this event report.
+  const teamsById = useMemo(() => {
+    const teams = new Map<number, SuspicionRecordResult | undefined>()
+    for (const row of report?.suspicionList ?? []) {
+      if (row.teamId != null) teams.set(row.teamId, teams.has(row.teamId) ? undefined : row)
+    }
+    return teams
+  }, [report?.suspicionList])
+
   useEffect(() => {
     if (!susOpened || !selectedSuspicion) return
-
-    const refreshed = report?.suspicionList?.find(
-      (item) =>
-        (selectedSuspicion.participationId !== undefined &&
-          item.participationId === selectedSuspicion.participationId) ||
-        (selectedSuspicion.teamId !== undefined && item.teamId === selectedSuspicion.teamId)
-    )
+    const refreshed =
+      selectedSuspicion.participationId != null
+        ? report?.suspicionList?.find((item) => item.participationId === selectedSuspicion.participationId)
+        : selectedSuspicion.teamId != null
+          ? teamsById.get(selectedSuspicion.teamId)
+          : undefined
     if (refreshed) {
       setSelectedSuspicion(refreshed)
     } else {
       setSelectedSuspicion(null)
       closeSuspicionDetails()
     }
-  }, [closeSuspicionDetails, report?.suspicionList, selectedSuspicion, susOpened])
+  }, [closeSuspicionDetails, report?.suspicionList, selectedSuspicion, susOpened, teamsById])
 
   // 5. Collusion Group Sort State
   const [collusionSort, setCollusionSort] = useState<SortConfig<CollusionGroupResult>>({
@@ -1297,20 +962,21 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
     setSolvePage(1)
     setCollusionPage(1)
     setSuspPage(1)
-  }, [debouncedGlobalSearch])
+    setIdentityPage(1)
+  }, [globalSearch])
 
   useEffect(() => {
     setIpPage(1)
-  }, [debouncedIpSearch, ipSort])
+  }, [ipSearch, ipSort])
   useEffect(() => {
     setSolvePage(1)
-  }, [debouncedSolveSearch, solveSort])
+  }, [solveSearch, solveSort])
   useEffect(() => {
     setCollusionPage(1)
-  }, [debouncedCollusionSearch, collusionSort])
+  }, [collusionSearch, collusionSort])
   useEffect(() => {
     setSuspPage(1)
-  }, [debouncedSuspSearch, suspSort])
+  }, [filters, suspSort])
 
   const compareRequest = useCallback(
     async (signal: AbortSignal) => {
@@ -1379,10 +1045,12 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
   const handleViewSuspicion = useCallback(
     (item: SuspicionRecordResult) => {
       setReviewEventId(null)
+      setEventScope('all')
+      setEventType(activeTab === 'suspicion' ? filters.signal : null)
       setSelectedSuspicion(item)
       openSus()
     },
-    [openSus]
+    [activeTab, filters.signal, openSus]
   )
 
   const updateParticipationStatus = useCallback(
@@ -1402,15 +1070,23 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
   )
 
   const handleStatusChange = useCallback(
-    (participationId: number, status: ParticipationStatus) => {
+    (participationId: number, status: ParticipationStatus, name: string) => {
       if (!canManageParticipations) return
       const suspending = status === ParticipationStatus.Suspended
       modals.openConfirmModal({
+        ...confirmationProps(
+          t,
+          suspending ? t('game.cheat_analysis.suspend', 'Suspend') : t('game.cheat_analysis.accept', 'Accept')
+        ),
         title: suspending
           ? t('game.cheat_analysis.confirm_suspend_title', 'Suspend this participation?')
           : t('game.cheat_analysis.confirm_accept_title', 'Accept this participation?'),
         children: (
           <Text size="sm">
+            <Text span fw={700} style={{ overflowWrap: 'anywhere' }}>
+              {name}
+            </Text>
+            <br />
             {suspending
               ? t(
                   'game.cheat_analysis.confirm_suspend_body',
@@ -1422,10 +1098,6 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                 )}
           </Text>
         ),
-        labels: {
-          confirm: suspending ? t('game.cheat_analysis.suspend', 'Suspend') : t('game.cheat_analysis.accept', 'Accept'),
-          cancel: t('common.button.cancel', 'Cancel'),
-        },
         confirmProps: { color: suspending ? 'red' : 'green' },
         onConfirm: () => void updateParticipationStatus(participationId, status),
       })
@@ -1433,41 +1105,11 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
     [canManageParticipations, t, updateParticipationStatus]
   )
 
-  const summaryStats = useMemo(() => {
-    const totalTeams = report?.suspicionList?.length ?? 0
-    // "High risk" now means hard evidence (EVIDENCED band), not a raw number.
-    const highRiskTeams = report?.suspicionList?.filter((x) => x.band === 'evidenced').length ?? 0
-    const highRiskPct = totalTeams ? (highRiskTeams / totalTeams) * 100 : 0
-    const automationFlagged = report?.suspicionList?.filter((x) => x.band === 'investigate').length ?? 0
-
-    const ipAnomalies = report?.ipAnalysis?.length ?? 0
-    const abnormalSolves = report?.abnormalSolves?.length ?? 0
-    const collusionGroups = report?.collusionGroups?.length ?? 0
-    const identityOverlaps = report?.identityOverlaps?.length ?? 0
-
-    return {
-      totalTeams,
-      highRiskTeams,
-      highRiskPct,
-      automationFlagged,
-      ipAnomalies,
-      abnormalSolves,
-      collusionGroups,
-      identityOverlaps,
-    }
-  }, [
-    report?.suspicionList,
-    report?.ipAnalysis,
-    report?.abnormalSolves,
-    report?.collusionGroups,
-    report?.identityOverlaps,
-  ])
-
   const sortedIpAnalysis = useMemo(() => {
     if (!report?.ipAnalysis) return []
     let data = report.ipAnalysis
 
-    const localParsed = debouncedIpSearch ? parseSearchQuery(debouncedIpSearch) : { freeText: '', filters: [] }
+    const localParsed = ipSearch ? parseSearchQuery(ipSearch) : { freeText: '', filters: [] }
     const combinedFilters = [...globalParsed.filters, ...localParsed.filters]
 
     if (globalParsed.freeText || localParsed.freeText || combinedFilters.length > 0) {
@@ -1475,7 +1117,7 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
         for (const f of combinedFilters) {
           switch (f.field) {
             case 'team':
-              if (!item.teamName?.toLowerCase().includes(f.value)) return false
+              if (!matchesTeamIdentity(item, f.value)) return false
               break
             case 'type': {
               const label = ((item.type ? IP_TYPE_META[item.type]?.label : '') ?? '').toLowerCase()
@@ -1499,7 +1141,7 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
         }
 
         const checkFreeText = (q: string) =>
-          item.teamName?.toLowerCase().includes(q) ||
+          matchesTeamIdentity(item, q) ||
           item.type?.toLowerCase().includes(q) ||
           item.ip?.toLowerCase().includes(q) ||
           item.details?.toLowerCase().includes(q)
@@ -1510,7 +1152,7 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
       })
     }
     return sortData(data, ipSort)
-  }, [report?.ipAnalysis, debouncedIpSearch, globalParsed, ipSort])
+  }, [report?.ipAnalysis, ipSearch, globalParsed, ipSort])
 
   const paginatedIpAnalysis = useMemo(() => {
     const start = (ipPage - 1) * ITEMS_PER_PAGE
@@ -1521,7 +1163,7 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
     if (!report?.abnormalSolves) return []
     let data = report.abnormalSolves
 
-    const localParsed = debouncedSolveSearch ? parseSearchQuery(debouncedSolveSearch) : { freeText: '', filters: [] }
+    const localParsed = solveSearch ? parseSearchQuery(solveSearch) : { freeText: '', filters: [] }
     const combinedFilters = [...globalParsed.filters, ...localParsed.filters]
 
     if (globalParsed.freeText || localParsed.freeText || combinedFilters.length > 0) {
@@ -1529,7 +1171,7 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
         for (const f of combinedFilters) {
           switch (f.field) {
             case 'team':
-              if (!item.teamName?.toLowerCase().includes(f.value)) return false
+              if (!matchesTeamIdentity(item, f.value)) return false
               break
             case 'type':
               if (!item.type?.toLowerCase().includes(f.value)) return false
@@ -1551,7 +1193,7 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
         }
 
         const checkFreeText = (q: string) =>
-          item.teamName?.toLowerCase().includes(q) ||
+          matchesTeamIdentity(item, q) ||
           item.challengeName?.toLowerCase().includes(q) ||
           item.type?.toLowerCase().includes(q) ||
           item.details?.toLowerCase().includes(q)
@@ -1562,7 +1204,7 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
       })
     }
     return sortData(data, solveSort)
-  }, [report?.abnormalSolves, debouncedSolveSearch, globalParsed, solveSort])
+  }, [report?.abnormalSolves, solveSearch, globalParsed, solveSort])
 
   const paginatedAbnormalSolves = useMemo(() => {
     const start = (solvePage - 1) * ITEMS_PER_PAGE
@@ -1573,9 +1215,7 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
     if (!report?.collusionGroups) return []
     let data = report.collusionGroups
 
-    const localParsed = debouncedCollusionSearch
-      ? parseSearchQuery(debouncedCollusionSearch)
-      : { freeText: '', filters: [] }
+    const localParsed = collusionSearch ? parseSearchQuery(collusionSearch) : { freeText: '', filters: [] }
     const combinedFilters = [...globalParsed.filters, ...localParsed.filters]
 
     if (globalParsed.freeText || localParsed.freeText || combinedFilters.length > 0) {
@@ -1608,49 +1248,19 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
       })
     }
     return sortData(data, collusionSort)
-  }, [report?.collusionGroups, debouncedCollusionSearch, globalParsed, collusionSort])
+  }, [report?.collusionGroups, collusionSearch, globalParsed, collusionSort])
 
   const paginatedCollusionGroups = useMemo(() => {
     const start = (collusionPage - 1) * ITEMS_PER_PAGE
     return sortedCollusionGroups.slice(start, start + ITEMS_PER_PAGE)
   }, [sortedCollusionGroups, collusionPage])
 
+  const queue = useMemo(
+    () => reviewQueue(report?.suspicionList ?? [], globalParsed, filters, statusMap),
+    [report?.suspicionList, globalParsed, filters, statusMap]
+  )
   const sortedSuspicionList = useMemo(() => {
-    if (!report?.suspicionList) return []
-    let data = report.suspicionList
-
-    const localParsed = debouncedSuspSearch ? parseSearchQuery(debouncedSuspSearch) : { freeText: '', filters: [] }
-    const combinedFilters = [...globalParsed.filters, ...localParsed.filters]
-
-    if (globalParsed.freeText || localParsed.freeText || combinedFilters.length > 0) {
-      data = data.filter((item) => {
-        for (const f of combinedFilters) {
-          switch (f.field) {
-            case 'team':
-              if (!item.teamName?.toLowerCase().includes(f.value)) return false
-              break
-            case 'band':
-              if (!(item.band ?? 'clean').toLowerCase().includes(f.value)) return false
-              break
-            case 'score':
-              const m = f.value.match(/^>?(\d+)$/)
-              if (m && (item.score ?? 0) < parseInt(m[1])) return false
-              break
-            case 'status':
-              if (!item.status?.toLowerCase().includes(f.value)) return false
-              break
-            default:
-              return false
-          }
-        }
-
-        const checkFreeText = (q: string) => item.teamName?.toLowerCase().includes(q)
-        if (globalParsed.freeText && !checkFreeText(globalParsed.freeText.toLowerCase())) return false
-        if (localParsed.freeText && !checkFreeText(localParsed.freeText.toLowerCase())) return false
-
-        return true
-      })
-    }
+    const data = queue.results
     const asc = suspSort.direction === 'asc'
     if (suspSort.key === 'teamName') {
       return [...data].sort((a, b) => {
@@ -1667,7 +1277,7 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
     // Default: trust the server's band-first, deterministically tie-broken order
     // (hard evidence always on top); reverse for ascending.
     return asc ? [...data].reverse() : data
-  }, [report?.suspicionList, debouncedSuspSearch, globalParsed, suspSort])
+  }, [queue.results, suspSort])
 
   const paginatedSuspicionList = useMemo(() => {
     const start = (suspPage - 1) * ITEMS_PER_PAGE
@@ -1718,6 +1328,14 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
     })
   }, [globalParsed, report?.identityOverlaps])
 
+  const paginatedIdentityOverlaps = filteredIdentityOverlaps.slice(
+    (identityPage - 1) * ITEMS_PER_PAGE,
+    identityPage * ITEMS_PER_PAGE
+  )
+  useEffect(() => {
+    setIdentityPage((page) => Math.min(page, Math.max(1, Math.ceil(filteredIdentityOverlaps.length / ITEMS_PER_PAGE))))
+  }, [filteredIdentityOverlaps.length])
+
   const handleSort = <T,>(
     setSort: React.Dispatch<React.SetStateAction<SortConfig<T>>>,
     currentSort: SortConfig<T>,
@@ -1727,12 +1345,88 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
     setSort({ key, direction })
   }
 
-  const compactHeight = 'clamp(320px, calc(100vh - 24rem), 72vh)'
-  const roomyHeight = 'clamp(420px, calc(100vh - 20rem), 82vh)'
+  const hasTeamFilters = Boolean(filters.band || filters.status || filters.signal)
+  const refinement =
+    activeTab === 'network-device'
+      ? { value: ipSearch, onChange: setIpSearch, defs: IP_FILTER_DEFS }
+      : activeTab === 'abnormal-solves'
+        ? { value: solveSearch, onChange: setSolveSearch, defs: SOLVE_FILTER_DEFS }
+        : activeTab === 'collusion'
+          ? { value: collusionSearch, onChange: setCollusionSearch, defs: COLLUSION_FILTER_DEFS }
+          : null
+  const resetFilters = () => {
+    setGlobalSearch('')
+    refinement?.onChange('')
+    setRefineTab(null)
+    if (activeTab === 'suspicion') setFilters(initialFilters)
+    searchRef.current?.focus()
+  }
+  const refining = refineTab === activeTab || Boolean(refinement?.value)
+  const isFiltered = Boolean(
+    globalSearch.trim() || refinement?.value.trim() || (activeTab === 'suspicion' && hasTeamFilters)
+  )
+  const eventTypes = useMemo(() => {
+    const types = new Set<string>()
+    for (const event of selectedSuspicion?.events ?? []) if (event.type) types.add(event.type)
+    if (eventType) types.add(eventType)
+    return [...types].sort().map((value) => ({ value, label: signalLabel(value) }))
+  }, [selectedSuspicion, eventType])
+  const matchingEvents = selectedSuspicion?.events?.filter((event) => !eventType || event.type === eventType) ?? []
+  const countedEvents = matchingEvents.filter((event) => event.counted ?? evidenceContribution(event) !== 0)
+  const visibleEvents =
+    eventScope === 'all'
+      ? matchingEvents
+      : eventScope === 'scored'
+        ? countedEvents
+        : matchingEvents.filter((event) => !(event.counted ?? evidenceContribution(event) !== 0))
+  const scopes = [
+    { value: 'all', label: t('game.cheat_analysis.all_events', 'All events'), count: matchingEvents.length },
+    { value: 'scored', label: t('game.cheat_analysis.scored', 'Scored'), count: countedEvents.length },
+    {
+      value: 'unscored',
+      label: t('game.cheat_analysis.unscored', 'Unscored'),
+      count: matchingEvents.length - countedEvents.length,
+    },
+  ] as const
+  const evidenceSections = [
+    {
+      value: 'suspicion',
+      icon: mdiShieldSearch,
+      label: t('game.cheat_analysis.teams', 'Teams'),
+      count: sortedSuspicionList.length,
+    },
+    {
+      value: 'network-device',
+      icon: mdiIpNetwork,
+      label: t('game.cheat_analysis.tab.ip_analysis', 'Network / Device'),
+      count: sortedIpAnalysis.length,
+    },
+    {
+      value: 'abnormal-solves',
+      icon: mdiGhost,
+      label: t('game.cheat_analysis.tab.abnormal_solves', 'Abnormal Solves'),
+      count: sortedAbnormalSolves.length,
+    },
+    {
+      value: 'collusion',
+      icon: mdiAccountGroup,
+      label: t('game.cheat_analysis.tab.collusion', 'Similarity'),
+      count: sortedCollusionGroups.length,
+    },
+    {
+      value: 'identity',
+      icon: mdiFingerprint,
+      label: t('game.cheat_analysis.tab.identity', 'Identity Overlap'),
+      count: filteredIdentityOverlaps.length,
+    },
+  ]
+  const currentSection = evidenceSections.find((section) => section.value === activeTab) ?? evidenceSections[0]
+  const categoryLabel = t('game.cheat_analysis.evidence_categories', 'Evidence categories')
 
   return (
     <>
       <Modal
+        classNames={{ body: classes.reviewBody }}
         opened={opened}
         onClose={closeCollusionDetails}
         title={
@@ -1748,7 +1442,7 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
       >
         {selectedGroup && (
           <Stack>
-            <Group grow align="flex-end">
+            <div className={classes.comparisonFilters}>
               <Select
                 label={t('game.cheat_analysis.team_a', 'Team A')}
                 data={selectedGroup.teams
@@ -1758,7 +1452,7 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                 onChange={(val) => setTeamAId(val ? parseInt(val) : null)}
                 searchable
               />
-              <Center h={60}>
+              <Center className={classes.similarityScore}>
                 <Stack align="center" gap={0}>
                   <Text size="xl" fw={900} c={(activeComparison?.rsi ?? 0) > 0.9 ? 'alert' : 'yellow'}>
                     {activeComparison
@@ -1784,7 +1478,7 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                 onChange={(val) => setTeamBId(val ? parseInt(val) : null)}
                 searchable
               />
-            </Group>
+            </div>
 
             {drillError && (
               <StatusAlert
@@ -1821,29 +1515,30 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
               />
             ) : !drillError && activeComparison?.details && activeComparison.details.length > 0 ? (
               <ScrollArea
-                h={400}
+                {...tableScrollProps}
+                className={classes.teamScroll}
                 viewportProps={{
                   role: 'region',
                   tabIndex: 0,
                   'aria-label': t('game.cheat_analysis.comparison_scroll_region', 'Pair comparison results'),
                 }}
               >
-                <Table striped highlightOnHover miw="46rem">
+                <Table className={classes.comparisonTable} highlightOnHover stickyHeader>
                   <AccessibleTableCaption>
                     {t('game.cheat_analysis.pair_comparison_caption', 'Solve timing comparison between two teams')}
                   </AccessibleTableCaption>
                   <Table.Thead>
                     <Table.Tr>
-                      <Table.Th scope="col" w="14rem" miw="14rem">
+                      <Table.Th scope="col" w="14rem">
                         {t('common.label.challenge', 'Challenge')}
                       </Table.Th>
-                      <Table.Th scope="col" w="11rem" miw="11rem">
+                      <Table.Th scope="col" w="11rem">
                         {t('game.cheat_analysis.time_a', 'Time A')}
                       </Table.Th>
-                      <Table.Th scope="col" w="11rem" miw="11rem">
+                      <Table.Th scope="col" w="11rem">
                         {t('game.cheat_analysis.time_b', 'Time B')}
                       </Table.Th>
-                      <Table.Th scope="col" w="8rem" miw="8rem">
+                      <Table.Th scope="col" w="8rem">
                         {t('game.cheat_analysis.time_diff', 'Diff')}
                       </Table.Th>
                     </Table.Tr>
@@ -1853,27 +1548,29 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                       <Table.Tr
                         key={`${solve.challengeName ?? 'challenge'}:${solve.timeA ?? 'a'}:${solve.timeB ?? 'b'}:${idx}`}
                       >
-                        <Table.Td fw={500} miw="14rem">
-                          <ScrollingText
-                            text={solve.challengeName || t('common.label.unknown', 'Unknown')}
-                            size="sm"
-                            maw={200}
-                          />
-                        </Table.Td>
-                        <Table.Td ff="monospace" fz="sm" miw="11rem">
+                        <Table.Td fw={500}>{solve.challengeName || t('common.label.unknown', 'Unknown')}</Table.Td>
+                        <Table.Td ff="monospace" fz="sm">
+                          <span className={classes.compareLabel}>{t('game.cheat_analysis.time_a', 'Time A')} </span>
                           {fmtAbsTime(solve.timeA, locale, 'MM-DD HH:mm:ss')}
                         </Table.Td>
-                        <Table.Td ff="monospace" fz="sm" miw="11rem">
+                        <Table.Td ff="monospace" fz="sm">
+                          <span className={classes.compareLabel}>{t('game.cheat_analysis.time_b', 'Time B')} </span>
                           {fmtAbsTime(solve.timeB, locale, 'MM-DD HH:mm:ss')}
                         </Table.Td>
-                        <Table.Td miw="8rem">
-                          <Badge
-                            color={
-                              (solve.timeDiff ?? 0) < 60 ? 'alert' : (solve.timeDiff ?? 0) < 300 ? 'yellow' : 'gray'
-                            }
-                          >
-                            {(solve.timeDiff ?? 0).toFixed(0)}s
-                          </Badge>
+                        <Table.Td>
+                          <span className={classes.compareLabel}>{t('game.cheat_analysis.time_diff', 'Diff')} </span>
+                          {solve.timeDiff == null ? (
+                            '—'
+                          ) : (
+                            <Badge
+                              variant="light"
+                              color={
+                                (solve.timeDiff ?? 0) < 60 ? 'alert' : (solve.timeDiff ?? 0) < 300 ? 'yellow' : 'gray'
+                              }
+                            >
+                              {solve.timeDiff.toFixed(0)}s
+                            </Badge>
+                          )}
                         </Table.Td>
                       </Table.Tr>
                     ))}
@@ -1893,14 +1590,23 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
       </Modal>
 
       <Modal
+        classNames={{ body: classes.reviewBody }}
         opened={susOpened}
         onClose={closeSuspicionDetails}
         title={
-          <Group gap="xs">
-            <ThemeIcon size="sm" color="alert" variant="light" radius="sm">
-              <Icon path={mdiShieldAlert} size={0.7} />
-            </ThemeIcon>
-            <Text fw={700}>{t('game.cheat_analysis.suspicion_details', 'Suspicion Details')}</Text>
+          <Group gap="xs" className={classes.reviewTitle}>
+            <Icon path={mdiShieldSearch} size={1} aria-hidden />
+            <Text fw={700}>{t('game.cheat_analysis.team_review', 'Team review')}</Text>
+            <Text span c="dimmed" aria-hidden>
+              {' '}
+              /{' '}
+            </Text>
+            <Text fw={700}>{selectedSuspicion?.teamName || t('common.label.unknown', 'Unknown')}</Text>
+            {selectedSuspicion?.teamId != null && (
+              <Text size="sm" ff="monospace" c="dimmed">
+                #{selectedSuspicion.teamId}
+              </Text>
+            )}
           </Group>
         }
         size="min(96rem, calc(100vw - 1rem))"
@@ -1909,63 +1615,49 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
         centered
       >
         {selectedSuspicion && (
-          <Stack>
-            <Group justify="space-between" align="flex-start">
-              <Box>
-                <Text fw={700} size="lg">
-                  {selectedSuspicion.teamName}
-                </Text>
-                <Text size="xs" c="dimmed">
-                  {t('game.cheat_analysis.score_breakdown', 'Suspicion score breakdown')}
-                </Text>
-              </Box>
-              <Group gap="sm" align="center">
-                <Badge
-                  color={bandMeta(selectedSuspicion.band).color}
-                  size="lg"
-                  variant={
-                    selectedSuspicion.band === 'context' || selectedSuspicion.band === 'clean' ? 'light' : 'filled'
-                  }
-                >
+          <Stack gap="sm" key={selectedSuspicion.participationId ?? selectedSuspicion.teamId}>
+            <section
+              className={classes.scoreSummary}
+              aria-label={t('game.cheat_analysis.score_breakdown', 'Suspicion score breakdown')}
+            >
+              <Group gap="xs" className={classes.scoreTotal}>
+                <Metric label={t('game.cheat_analysis.score', 'Score')} value={selectedSuspicion.score ?? 0} />
+                <Badge color={bandMeta(selectedSuspicion.band).color} variant="light" className={classes.bandBadge}>
                   {t(
                     `game.cheat_analysis.band.${selectedSuspicion.band ?? 'clean'}`,
                     bandMeta(selectedSuspicion.band).label
                   )}
                 </Badge>
-                <Text fw={900} size="xl" c={bandMeta(selectedSuspicion.band).color}>
-                  {selectedSuspicion.score}
-                </Text>
               </Group>
-            </Group>
-            <Box>
-              <RiskCompositionBar
-                hard={selectedSuspicion.hard}
-                corroboration={selectedSuspicion.corroboration}
-                strong={selectedSuspicion.strong}
-                behavioral={selectedSuspicion.behavioral}
-              />
-              <Group gap="md" mt={6}>
-                <Text size="xs" c="dimmed">
-                  {t('game.cheat_analysis.tier.hard', 'Hard')}: <b>{selectedSuspicion.hard ?? 0}</b>
-                </Text>
-                <Text size="xs" c="dimmed">
-                  {t('game.cheat_analysis.corroboration', 'Corroboration')}:{' '}
-                  <b>{selectedSuspicion.corroboration ?? 0}</b>
-                </Text>
-                <Text size="xs" c="dimmed">
-                  {t('game.cheat_analysis.tier.strong', 'Strong')}: <b>{selectedSuspicion.strong ?? 0}</b>
-                </Text>
-                <Text size="xs" c="dimmed">
-                  {t('game.cheat_analysis.tier.behavioral', 'Behavioral')}: <b>{selectedSuspicion.behavioral ?? 0}</b>
-                </Text>
-              </Group>
-              <Text size="xs" c="dimmed" mt={4}>
-                {t(
-                  'game.cheat_analysis.context_note',
-                  'Network / identity (context) signals are shown below but never score on their own.'
-                )}
-              </Text>
-            </Box>
+              <div className={classes.totals}>
+                <Metric label={t('game.cheat_analysis.tier.hard', 'Hard')} value={selectedSuspicion.hard ?? 0} />
+                <Metric
+                  label={t('game.cheat_analysis.corroboration', 'Corroboration')}
+                  value={selectedSuspicion.corroboration ?? 0}
+                />
+                <Metric label={t('game.cheat_analysis.tier.strong', 'Strong')} value={selectedSuspicion.strong ?? 0} />
+                <Metric
+                  label={t('game.cheat_analysis.tier.behavioral', 'Behavioral')}
+                  value={selectedSuspicion.behavioral ?? 0}
+                />
+              </div>
+              {selectedSuspicion.participationId != null && (
+                <Button
+                  variant="default"
+                  size="xs"
+                  leftSection={<Icon path={mdiFlagVariant} size={0.8} aria-hidden />}
+                  onClick={() => {
+                    if (selectedSuspicion.participationId == null) return
+                    onShowIncidents({
+                      participationId: selectedSuspicion.participationId,
+                      name: selectedSuspicion.teamName || t('common.label.unknown', 'Unknown'),
+                    })
+                  }}
+                >
+                  {t('game.cheat_analysis.incidents', 'Flag incidents')}
+                </Button>
+              )}
+            </section>
             <StatusAlert
               tone="info"
               title={t('game.cheat_analysis.triage_not_verdict', 'This score is triage, not a verdict')}
@@ -1973,350 +1665,468 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
               <Text size="sm">
                 {t(
                   'game.cheat_analysis.triage_not_verdict_detail',
-                  'Open Review evidence for each incident and verify its source records. Only a verified direct-evidence source can stand as proof; indicators and context require independent corroboration.'
+                  'Check the source records before acting. Only verified direct evidence can stand alone. Network and identity signals add no points on their own.'
                 )}
               </Text>
             </StatusAlert>
-            {canManageParticipations && selectedSuspicion.participationId !== undefined && (
-              <>
-                <Divider />
-                <FusedEvidencePanel gameId={gameId} participationId={selectedSuspicion.participationId} />
-              </>
-            )}
-            <Divider />
-            <ScrollArea
-              h="min(60dvh, 50rem)"
-              viewportProps={{
-                role: 'region',
-                tabIndex: 0,
-                'aria-label': t('game.cheat_analysis.evidence_scroll_region', 'Evidence events'),
-              }}
-            >
-              <Table striped miw="76rem">
-                <AccessibleTableCaption>
-                  {t('game.cheat_analysis.evidence_events_caption', 'Evidence events for the selected team')}
-                </AccessibleTableCaption>
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th scope="col" w="6rem" miw="6rem">
-                      {t('game.cheat_analysis.event_id', 'Event ID')}
-                    </Table.Th>
-                    <Table.Th scope="col" w="10rem" miw="10rem">
-                      {t('game.cheat_analysis.type', 'Type')}
-                    </Table.Th>
-                    <Table.Th scope="col" w="9rem" miw="9rem">
-                      {t('game.cheat_analysis.tier_label', 'Tier')}
-                    </Table.Th>
-                    <Table.Th scope="col" w="10rem" miw="10rem">
-                      {t('game.cheat_analysis.score_contribution', 'Score contribution')}
-                    </Table.Th>
-                    <Table.Th scope="col" w="11rem" miw="11rem">
-                      {t('common.label.time', 'Time')}
-                    </Table.Th>
-                    <Table.Th scope="col" w="23rem" miw="23rem">
-                      {t('game.cheat_analysis.details', 'Details')}
-                    </Table.Th>
-                    <Table.Th scope="col" w="9rem" miw="9rem">
-                      {t('game.cheat_analysis.evidence_review', 'Evidence review')}
-                    </Table.Th>
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {selectedSuspicion.events?.map((evt, idx) => {
-                    const tm = tierMeta(evt.tier)
-                    const contribution = evidenceContribution(evt)
-                    const counted = evt.counted ?? contribution !== 0
-                    const rawDelta = evt.scoreDelta ?? 0
-                    const rowKey = evt.eventId ?? `${evt.type ?? 'event'}:${evt.time ?? 'time'}:${idx}`
-                    return (
-                      <React.Fragment key={rowKey}>
-                        <Table.Tr style={{ opacity: counted ? 1 : 0.65 }}>
-                          <Table.Td miw="6rem">
-                            <Text size="xs" ff="monospace" c="dimmed">
-                              {evt.eventId == null ? '—' : `#${evt.eventId}`}
-                            </Text>
-                          </Table.Td>
-                          <Table.Td miw="10rem">
-                            <Text size="sm" fw={600}>
-                              {evt.type ?? t('common.label.unknown', 'Unknown')}
-                            </Text>
-                          </Table.Td>
-                          <Table.Td miw="9rem">
-                            <Group gap={4} wrap="nowrap">
-                              <Badge color={tm.color} size="sm" variant={counted ? 'filled' : 'outline'}>
-                                {t(`game.cheat_analysis.tier.${evt.tier ?? 'behavioral'}`, tm.label)}
-                              </Badge>
-                              {!counted && (
-                                <Text size="xs" c="dimmed">
-                                  {evt.tier === 'context'
-                                    ? t('game.cheat_analysis.not_scored', 'context')
-                                    : t('game.cheat_analysis.capped', 'capped')}
+            <Tabs defaultValue="events" keepMounted>
+              <Tabs.List
+                className={classes.reviewTabs}
+                aria-label={t('game.cheat_analysis.team_review', 'Team review')}
+              >
+                <Tabs.Tab
+                  value="events"
+                  rightSection={<span className={classes.count}>{selectedSuspicion.events?.length ?? 0}</span>}
+                >
+                  {t('game.cheat_analysis.evidence_scroll_region', 'Evidence events')}
+                </Tabs.Tab>
+                {canManageParticipations && selectedSuspicion.participationId != null && (
+                  <Tabs.Tab value="findings">{t('game.cheat_analysis.findings', 'Related findings')}</Tabs.Tab>
+                )}
+              </Tabs.List>
+              <Tabs.Panel value="events" pt="sm">
+                <div className={classes.eventToolbar}>
+                  <div
+                    className={classes.eventScopes}
+                    role="group"
+                    aria-label={t('game.cheat_analysis.score_contribution', 'Score contribution')}
+                  >
+                    {scopes.map(({ value, label, count }) => (
+                      <UnstyledButton
+                        key={value}
+                        className={classes.bandFilter}
+                        aria-pressed={eventScope === value}
+                        onClick={() => {
+                          setEventScope(value)
+                          setReviewEventId(null)
+                        }}
+                      >
+                        <span className={classes.bandLabel}>{label}</span>
+                        <span className={classes.count}>{count}</span>
+                      </UnstyledButton>
+                    ))}
+                  </div>
+                  <VisuallyHidden role="status" aria-atomic="true">
+                    {t('game.cheat_analysis.result_count', '{{shown}} of {{total}} records', {
+                      shown: visibleEvents.length,
+                      total: selectedSuspicion.events?.length ?? 0,
+                    })}
+                  </VisuallyHidden>
+                  {(eventTypes.length > 1 || eventType) && (
+                    <Select
+                      aria-label={t('game.cheat_analysis.signal', 'Signal')}
+                      placeholder={t('game.cheat_analysis.all_signals', 'All signals')}
+                      data={eventTypes}
+                      value={eventType}
+                      onChange={(type) => {
+                        setEventType(type)
+                        setReviewEventId(null)
+                      }}
+                      clearable
+                      searchable
+                      nothingFoundMessage={t('game.cheat_analysis.no_filter_matches', 'No results match these filters')}
+                      maw="100%"
+                    />
+                  )}
+                </div>
+                <ScrollArea
+                  {...tableScrollProps}
+                  className={classes.eventScroll}
+                  key={eventScope + ':' + (eventType ?? '')}
+                  mah="min(60dvh, 50rem)"
+                  viewportProps={{
+                    role: 'region',
+                    tabIndex: 0,
+                    'aria-label': t('game.cheat_analysis.evidence_scroll_region', 'Evidence events'),
+                  }}
+                >
+                  <Table className={classes.eventsTable} stickyHeader>
+                    <AccessibleTableCaption>
+                      {t('game.cheat_analysis.evidence_events_caption', 'Evidence events for the selected team')}
+                    </AccessibleTableCaption>
+                    <Table.Thead>
+                      <Table.Tr>
+                        <Table.Th scope="col" w="6rem">
+                          {t('game.cheat_analysis.event_id', 'Event ID')}
+                        </Table.Th>
+                        <Table.Th scope="col" w="10rem">
+                          {t('game.cheat_analysis.type', 'Type')}
+                        </Table.Th>
+                        <Table.Th scope="col" w="9rem">
+                          {t('game.cheat_analysis.tier_label', 'Tier')}
+                        </Table.Th>
+                        <Table.Th scope="col" w="10rem">
+                          {t('game.cheat_analysis.score_contribution', 'Score contribution')}
+                        </Table.Th>
+                        <Table.Th scope="col" w="11rem">
+                          {t('common.label.time', 'Time')}
+                        </Table.Th>
+                        <Table.Th scope="col">{t('game.cheat_analysis.details', 'Details')}</Table.Th>
+                        <Table.Th scope="col" w="10rem">
+                          {t('game.cheat_analysis.evidence_review', 'Evidence review')}
+                        </Table.Th>
+                      </Table.Tr>
+                    </Table.Thead>
+                    <Table.Tbody>
+                      {visibleEvents?.map((evt, idx) => {
+                        const tm = tierMeta(evt.tier)
+                        const contribution = evidenceContribution(evt)
+                        const counted = evt.counted ?? contribution !== 0
+                        const rawDelta = evt.scoreDelta ?? 0
+                        const rowKey = evt.eventId ?? `${evt.type ?? 'event'}:${evt.time ?? 'time'}:${idx}`
+                        return (
+                          <React.Fragment key={rowKey}>
+                            <Table.Tr
+                              className={classes.eventRow}
+                              data-selected={(evt.eventId != null && reviewEventId === evt.eventId) || undefined}
+                            >
+                              <Table.Td>
+                                <Text size="xs" ff="monospace" c="dimmed">
+                                  {evt.eventId == null ? '—' : `#${evt.eventId}`}
                                 </Text>
-                              )}
-                            </Group>
-                          </Table.Td>
-                          <Table.Td miw="10rem">
-                            <Tooltip
-                              withArrow
-                              label={
-                                counted
-                                  ? t(
-                                      'game.cheat_analysis.score_applied_detail',
-                                      'Raw rule weight: {{raw}}. Applied after caps: {{applied}}.',
-                                      { raw: rawDelta, applied: contribution }
+                              </Table.Td>
+                              <Table.Td>
+                                <Text size="sm" fw={600}>
+                                  {evt.type ? signalLabel(evt.type) : t('common.label.unknown', 'Unknown')}
+                                </Text>
+                              </Table.Td>
+                              <Table.Td>
+                                <Group gap={4} wrap="nowrap">
+                                  <Badge className={classes.bandBadge} color={tm.color} variant="light">
+                                    {t(`game.cheat_analysis.tier.${evt.tier ?? 'behavioral'}`, tm.label)}
+                                  </Badge>
+                                  {!counted && evt.tier !== 'context' && (
+                                    <Text size="xs" c="dimmed">
+                                      {t('game.cheat_analysis.capped', 'capped')}
+                                    </Text>
+                                  )}
+                                </Group>
+                              </Table.Td>
+                              <Table.Td>
+                                <Tooltip
+                                  withArrow
+                                  label={
+                                    counted
+                                      ? t(
+                                          'game.cheat_analysis.score_applied_detail',
+                                          'Raw rule weight: {{raw}}. Applied after caps: {{applied}}.',
+                                          { raw: rawDelta, applied: contribution }
+                                        )
+                                      : t(
+                                          'game.cheat_analysis.score_not_applied_detail',
+                                          'Raw rule weight: {{raw}}. This event did not add points.',
+                                          { raw: rawDelta }
+                                        )
+                                  }
+                                >
+                                  <Text
+                                    size="sm"
+                                    ff="monospace"
+                                    fw={counted ? 700 : 500}
+                                    c={counted ? undefined : 'dimmed'}
+                                  >
+                                    {counted
+                                      ? `${contribution > 0 ? '+' : ''}${contribution}`
+                                      : t('game.cheat_analysis.not_counted_score', '0 (not counted)')}
+                                  </Text>
+                                </Tooltip>
+                              </Table.Td>
+                              <Table.Td fz="xs" ff="monospace">
+                                {fmtAbsTime(evt.time, locale, 'MM-DD HH:mm:ss')}
+                              </Table.Td>
+                              <Table.Td>
+                                <ReadableDetails details={evt.details} />
+                              </Table.Td>
+                              <Table.Td>
+                                <Button
+                                  size="xs"
+                                  variant={evt.eventId != null && reviewEventId === evt.eventId ? 'filled' : 'default'}
+                                  disabled={evt.eventId == null}
+                                  aria-label={
+                                    evt.eventId != null
+                                      ? [
+                                          reviewEventId === evt.eventId
+                                            ? t('common.action.hide', 'Hide')
+                                            : t('game.cheat_analysis.review_evidence', 'Review evidence'),
+                                          '#' + evt.eventId,
+                                        ].join(' ')
+                                      : undefined
+                                  }
+                                  onClick={() =>
+                                    evt.eventId != null &&
+                                    setReviewEventId((current) =>
+                                      current === evt.eventId ? null : (evt.eventId ?? null)
                                     )
-                                  : t(
-                                      'game.cheat_analysis.score_not_applied_detail',
-                                      'Raw rule weight: {{raw}}. This event did not add points.',
-                                      { raw: rawDelta }
-                                    )
-                              }
-                            >
-                              <Badge
-                                size="sm"
-                                variant={counted ? 'light' : 'outline'}
-                                color={contribution > 0 ? 'orange' : contribution < 0 ? 'teal' : 'gray'}
-                              >
-                                {counted
-                                  ? `${contribution > 0 ? '+' : ''}${contribution}`
-                                  : t('game.cheat_analysis.not_counted_score', '0 (not counted)')}
-                              </Badge>
-                            </Tooltip>
-                          </Table.Td>
-                          <Table.Td fz="xs" ff="monospace" miw="11rem">
-                            {fmtAbsTime(evt.time, locale, 'MM-DD HH:mm:ss')}
-                          </Table.Td>
-                          <Table.Td miw="23rem">
-                            <ReadableDetails details={evt.details} />
-                          </Table.Td>
-                          <Table.Td miw="9rem">
-                            <Button
-                              size="xs"
-                              variant={reviewEventId === evt.eventId ? 'filled' : 'default'}
-                              color={reviewEventId === evt.eventId ? 'blue' : 'gray'}
-                              disabled={evt.eventId == null}
-                              onClick={() =>
-                                evt.eventId != null &&
-                                setReviewEventId((current) => (current === evt.eventId ? null : (evt.eventId ?? null)))
-                              }
-                              aria-expanded={reviewEventId === evt.eventId}
-                            >
-                              {reviewEventId === evt.eventId
-                                ? t('common.action.hide', 'Hide')
-                                : t('game.cheat_analysis.review_evidence', 'Review evidence')}
-                            </Button>
+                                  }
+                                  aria-expanded={evt.eventId != null && reviewEventId === evt.eventId}
+                                >
+                                  {evt.eventId != null && reviewEventId === evt.eventId
+                                    ? t('common.action.hide', 'Hide')
+                                    : t('game.cheat_analysis.review_evidence', 'Review evidence')}
+                                </Button>
+                              </Table.Td>
+                            </Table.Tr>
+                            {evt.eventId != null && reviewEventId === evt.eventId && (
+                              <Table.Tr>
+                                <Table.Td colSpan={7}>
+                                  <SuspicionEvidenceReviewPanel gameId={gameId} eventId={evt.eventId} />
+                                </Table.Td>
+                              </Table.Tr>
+                            )}
+                          </React.Fragment>
+                        )
+                      })}
+                      {!visibleEvents?.length && (
+                        <Table.Tr>
+                          <Table.Td colSpan={7}>
+                            <Text size="sm" c="dimmed" ta="center" py="md">
+                              {eventType || eventScope !== 'all'
+                                ? t('game.cheat_analysis.no_filter_matches', 'No results match these filters')
+                                : t('game.cheat_analysis.no_evidence_events', 'No event details are available.')}
+                            </Text>
+                            {(eventType || eventScope !== 'all') && (
+                              <Center>
+                                <Button
+                                  size="xs"
+                                  variant="default"
+                                  onClick={() => {
+                                    setEventScope('all')
+                                    setEventType(null)
+                                    setReviewEventId(null)
+                                  }}
+                                >
+                                  {t('common.workspace.reset_filters', 'Reset filters')}
+                                </Button>
+                              </Center>
+                            )}
                           </Table.Td>
                         </Table.Tr>
-                        {evt.eventId != null && reviewEventId === evt.eventId && (
-                          <Table.Tr>
-                            <Table.Td colSpan={7} p="sm">
-                              <SuspicionEvidenceReviewPanel gameId={gameId} eventId={evt.eventId} />
-                            </Table.Td>
-                          </Table.Tr>
-                        )}
-                      </React.Fragment>
-                    )
-                  })}
-                  {!selectedSuspicion.events?.length && (
-                    <Table.Tr>
-                      <Table.Td colSpan={7}>
-                        <Text size="sm" c="dimmed" ta="center" py="md">
-                          {t('game.cheat_analysis.no_evidence_events', 'No event details are available.')}
-                        </Text>
-                      </Table.Td>
-                    </Table.Tr>
-                  )}
-                </Table.Tbody>
-              </Table>
-            </ScrollArea>
+                      )}
+                    </Table.Tbody>
+                  </Table>
+                </ScrollArea>
+              </Tabs.Panel>
+              {canManageParticipations && selectedSuspicion.participationId != null && (
+                <Tabs.Panel value="findings" pt="sm">
+                  <FusedEvidencePanel
+                    key={selectedSuspicion.participationId}
+                    gameId={gameId}
+                    participationId={selectedSuspicion.participationId}
+                  />
+                </Tabs.Panel>
+              )}
+            </Tabs>
           </Stack>
         )}
       </Modal>
 
-      {/* Global search toolbar (page title is owned by the CheatCheck banner) */}
-      <Group justify="flex-end" mb="md" align="center">
-        <SmartSearch
-          value={globalSearch}
-          onChange={setGlobalSearch}
-          placeholder={t(
-            'game.cheat_analysis.global_search_placeholder',
-            'Global search across all tabs... (type @ for filters)'
-          )}
-          filterDefs={GLOBAL_FILTER_DEFS}
-          w={{ base: '100%', sm: 400 }}
-        />
-      </Group>
+      <Paper withBorder radius="lg" className={classes.workspace}>
+        <Tabs value={activeTab} onChange={setActiveTab} keepMounted={false}>
+          <div data-layout-section="cheat-evidence-tabs" data-max-layout-rows="1">
+            <Menu shadow="md" width={260}>
+              <Menu.Target>
+                <UnstyledButton
+                  className={classes.categoryPicker}
+                  aria-label={[categoryLabel, currentSection.label, currentSection.count].join(' · ')}
+                >
+                  <Icon path={currentSection.icon} size={0.85} aria-hidden />
+                  <span>{currentSection.label}</span>
+                  <span className={classes.count}>{currentSection.count}</span>
+                  <Icon path={mdiChevronDown} size={0.85} aria-hidden />
+                </UnstyledButton>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Label>{categoryLabel}</Menu.Label>
+                {evidenceSections.map(({ value, icon, label, count }) => (
+                  <Menu.Item
+                    key={value}
+                    aria-current={value === activeTab ? 'true' : undefined}
+                    leftSection={<Icon path={icon} size={0.8} aria-hidden />}
+                    rightSection={<span className={classes.count}>{count}</span>}
+                    className={classes.categoryOption}
+                    onClick={() => setActiveTab(value)}
+                  >
+                    {label}
+                  </Menu.Item>
+                ))}
+              </Menu.Dropdown>
+            </Menu>
+            <Tabs.List ref={evidenceTabsRef} className={classes.innerTabList} aria-label={categoryLabel}>
+              {evidenceSections.map(({ value, icon, label, count }) => (
+                <Tabs.Tab
+                  key={value}
+                  value={value}
+                  leftSection={<Icon path={icon} size={0.75} aria-hidden />}
+                  rightSection={<span className={classes.count}>{count}</span>}
+                >
+                  {label}
+                </Tabs.Tab>
+              ))}
+            </Tabs.List>
+          </div>
 
-      <Box className={classes.summaryGrid} data-layout-section="cheat-summary" data-min-block-gap="8">
-        <SummaryCard
-          label={t('game.cheat_analysis.card.hard_evidence', 'Hard Evidence')}
-          value={summaryStats.highRiskTeams}
-          sub={t('game.cheat_analysis.card.evidenced_sub', '{{auto}} more flagged for automation', {
-            auto: summaryStats.automationFlagged,
-          })}
-          icon={mdiShieldAlert}
-          color="alert"
-          accent
-          active={activeTab === 'suspicion'}
-          onClick={() => setActiveTab('suspicion')}
-        />
-        <SummaryCard
-          label={t('game.cheat_analysis.card.ip_anomalies', 'Network / Device Signals')}
-          value={summaryStats.ipAnomalies}
-          sub={t('game.cheat_analysis.card.ip_anomalies_sub', 'Probabilistic review context')}
-          icon={mdiIpNetwork}
-          color="cyan"
-          active={activeTab === 'network-device'}
-          onClick={() => setActiveTab('network-device')}
-        />
-        <SummaryCard
-          label={t('game.cheat_analysis.card.abnormal_solves', 'Abnormal Solves')}
-          value={summaryStats.abnormalSolves}
-          sub={t('game.cheat_analysis.card.abnormal_solves_sub', 'Solve-prerequisite signals')}
-          icon={mdiGhost}
-          color="orange"
-          active={activeTab === 'abnormal-solves'}
-          onClick={() => setActiveTab('abnormal-solves')}
-        />
-        <SummaryCard
-          label={t('game.cheat_analysis.card.collusion_groups', 'Similarity Groups')}
-          value={summaryStats.collusionGroups}
-          sub={t('game.cheat_analysis.card.collusion_groups_sub', 'Solve-timing similarity for review')}
-          icon={mdiAccountGroup}
-          color="violet"
-          active={activeTab === 'collusion'}
-          onClick={() => setActiveTab('collusion')}
-        />
-        <SummaryCard
-          label={t('game.cheat_analysis.tab.identity', 'Identity Overlap')}
-          value={summaryStats.identityOverlaps}
-          sub={t('game.cheat_analysis.card.identity_sub', 'Probabilistic correlation only')}
-          icon={mdiFingerprint}
-          color="gray"
-          active={activeTab === 'identity'}
-          onClick={() => setActiveTab('identity')}
-        />
-      </Box>
+          <div className={classes.toolbar}>
+            <SmartSearch
+              searchRef={searchRef}
+              value={globalSearch}
+              onChange={setGlobalSearch}
+              placeholder={
+                activeTab === 'suspicion'
+                  ? t('game.cheat_analysis.search_hint', 'Team, signal or @filter')
+                  : t('game.cheat_analysis.search_placeholder', 'Search or type @ for filters…')
+              }
+              filterDefs={GLOBAL_FILTER_DEFS}
+            />
+            {activeTab === 'suspicion' && (
+              <>
+                <Button
+                  variant="default"
+                  className={classes.filterToggle}
+                  leftSection={<Icon path={mdiFilterVariant} size={0.8} aria-hidden />}
+                  aria-controls={`${filtersId} ${filtersId}-bands`}
+                  aria-expanded={showFilters}
+                  onClick={() => setShowFilters((open) => !open)}
+                >
+                  {t('common.workspace.filters', 'Filters')}
+                  {hasTeamFilters && ` (${Object.values(filters).filter(Boolean).length})`}
+                </Button>
+                <div id={filtersId} className={classes.filters} data-expanded={showFilters || undefined}>
+                  <Select
+                    label={t('game.cheat_analysis.signal', 'Signal')}
+                    placeholder={t('game.cheat_analysis.all_signals', 'All signals')}
+                    data={queue.signals}
+                    value={filters.signal}
+                    onChange={(signal) => setFilters((current) => ({ ...current, signal }))}
+                    clearable
+                    searchable
+                    nothingFoundMessage={t('game.cheat_analysis.no_filter_matches', 'No results match these filters')}
+                  />
+                  <Select
+                    label={t('admin.label.participation_status', 'Status')}
+                    placeholder={t('game.cheat_analysis.all_statuses', 'All statuses')}
+                    data={Array.from(statusMap, ([value, meta]) => ({ value, label: meta.title }))}
+                    value={filters.status}
+                    onChange={(value) => {
+                      const status = Array.from(statusMap.keys()).find((key) => key === value) ?? null
+                      setFilters((current) => ({ ...current, status }))
+                    }}
+                    clearable
+                  />
+                </div>
+              </>
+            )}
+            {refinement && (
+              <>
+                <Button
+                  variant="default"
+                  className={classes.refineToggle}
+                  leftSection={<Icon path={mdiFilterVariant} size={0.8} aria-hidden />}
+                  aria-expanded={refining}
+                  aria-controls={`${filtersId}-refine`}
+                  onClick={() => {
+                    if (refining) {
+                      refinement.onChange('')
+                      setRefineTab(null)
+                      searchRef.current?.focus()
+                    } else {
+                      setRefineTab(activeTab)
+                    }
+                  }}
+                >
+                  {refinement.value
+                    ? t('game.cheat_analysis.clear_refine', 'Clear refinement')
+                    : t('game.cheat_analysis.refine', 'Refine this list')}
+                </Button>
+                <div id={`${filtersId}-refine`} className={classes.refineField} hidden={!refining}>
+                  {refining && (
+                    <SmartSearch
+                      key={activeTab}
+                      value={refinement.value}
+                      onChange={refinement.onChange}
+                      placeholder={t('game.cheat_analysis.search_placeholder', 'Search or type @ for filters…')}
+                      filterDefs={refinement.defs}
+                    />
+                  )}
+                </div>
+              </>
+            )}
+            <Button
+              variant="subtle"
+              className={classes.reset}
+              leftSection={<Icon path={mdiFilterRemoveOutline} size={0.75} aria-hidden />}
+              onClick={resetFilters}
+              disabled={!isFiltered}
+            >
+              {t('common.workspace.reset_filters', 'Reset filters')}
+            </Button>
+          </div>
 
-      <Paper shadow="md" p="md" radius="md">
-        <Tabs value={activeTab} onChange={setActiveTab} variant="pills" radius="sm">
-          <Tabs.List
-            ref={evidenceTabsRef}
-            grow
-            className={classes.innerTabList}
-            pb="xs"
-            mb="xs"
-            aria-label={t('game.cheat_analysis.evidence_categories', 'Evidence categories')}
-            data-layout-section="cheat-evidence-tabs"
-            data-max-layout-rows="1"
-          >
-            <Tabs.Tab
-              value="suspicion"
-              rightSection={
-                <Badge
-                  size="xs"
-                  variant="filled"
-                  color={
-                    (report?.suspicionList?.filter((x) => x.band === 'evidenced' || x.band === 'investigate').length ??
-                      0) > 0
-                      ? 'alert'
-                      : 'gray'
-                  }
-                  circle
-                >
-                  {report?.suspicionList?.length ?? 0}
-                </Badge>
-              }
+          <Tabs.Panel value="suspicion">
+            <div
+              className={classes.summaryGrid}
+              id={`${filtersId}-bands`}
+              data-expanded={showFilters || undefined}
+              role="group"
+              aria-label={t('game.cheat_analysis.risk', 'Risk')}
+              data-layout-section="cheat-summary"
+              data-min-block-gap="8"
             >
-              {t('game.cheat_analysis.tab.suspicion', 'Suspicion')}
-            </Tabs.Tab>
-            <Tabs.Tab
-              value="network-device"
-              rightSection={
-                <Badge
-                  size="xs"
-                  variant="filled"
-                  color={(report?.ipAnalysis?.length ?? 0) > 0 ? 'blue' : 'gray'}
-                  circle
-                >
-                  {report?.ipAnalysis?.length ?? 0}
-                </Badge>
-              }
-            >
-              {t('game.cheat_analysis.tab.ip_analysis', 'Network / Device')}
-            </Tabs.Tab>
-            <Tabs.Tab
-              value="abnormal-solves"
-              rightSection={
-                <Badge
-                  size="xs"
-                  variant="filled"
-                  color={(report?.abnormalSolves?.length ?? 0) > 0 ? 'orange' : 'gray'}
-                  circle
-                >
-                  {report?.abnormalSolves?.length ?? 0}
-                </Badge>
-              }
-            >
-              {t('game.cheat_analysis.tab.abnormal_solves', 'Abnormal Solves')}
-            </Tabs.Tab>
-            <Tabs.Tab
-              value="collusion"
-              rightSection={
-                <Badge
-                  size="xs"
-                  variant="filled"
-                  color={(report?.collusionGroups?.length ?? 0) > 0 ? 'violet' : 'gray'}
-                  circle
-                >
-                  {report?.collusionGroups?.length ?? 0}
-                </Badge>
-              }
-            >
-              {t('game.cheat_analysis.tab.collusion', 'Similarity')}
-            </Tabs.Tab>
-            <Tabs.Tab
-              value="identity"
-              rightSection={
-                <Badge
-                  size="xs"
-                  variant="filled"
-                  color={(report?.identityOverlaps?.length ?? 0) > 0 ? 'violet' : 'gray'}
-                  circle
-                >
-                  {report?.identityOverlaps?.length ?? 0}
-                </Badge>
-              }
-            >
-              {t('game.cheat_analysis.tab.identity', 'Identity Overlap')}
-            </Tabs.Tab>
-          </Tabs.List>
-
-          <Tabs.Panel value="suspicion" pt="md">
-            <Group justify="space-between" mb="md">
-              <Group gap="xs">
-                <Title order={3}>{t('game.cheat_analysis.suspicion_rankings', 'Suspicion Rankings')}</Title>
-                <Badge variant="light" color="alert" role="status" aria-live="polite">
-                  {sortedSuspicionList.length}
-                  {(globalSearch.trim() || suspSearch.trim()) &&
-                    report?.suspicionList?.length !== sortedSuspicionList.length && (
-                      <> / {report?.suspicionList?.length ?? 0}</>
-                    )}
-                </Badge>
-              </Group>
-              <SmartSearch
-                value={suspSearch}
-                onChange={setSuspSearch}
-                placeholder={t('game.cheat_analysis.search_placeholder', 'Search or type @ for filters...')}
-                filterDefs={SUSPICION_FILTER_DEFS}
-                w={320}
-              />
+              {[null, ...reviewBands].map((band) => {
+                const meta = band ? bandMeta(band) : null
+                const selected = filters.band === band
+                return (
+                  <UnstyledButton
+                    key={band ?? 'all'}
+                    className={classes.bandFilter}
+                    aria-pressed={selected}
+                    title={meta ? t(`game.cheat_analysis.band_desc.${band}`, meta.desc) : undefined}
+                    onClick={() => setFilters((current) => ({ ...current, band: selected ? null : band }))}
+                  >
+                    <span className={classes.bandLabel}>
+                      {meta && (
+                        <span
+                          aria-hidden
+                          className={classes.dot}
+                          style={{ backgroundColor: `var(--mantine-color-${meta.color}-6)` }}
+                        />
+                      )}
+                      {meta
+                        ? t(`game.cheat_analysis.band.${band}`, meta.label)
+                        : t('game.cheat_analysis.all_teams', 'All teams')}
+                    </span>
+                    <span className={classes.count}>{band ? (queue.counts.get(band) ?? 0) : queue.total}</span>
+                  </UnstyledButton>
+                )
+              })}
+            </div>
+            <Group justify="space-between" mb="xs" gap="xs">
+              <Title order={3} size="h4">
+                {t('game.cheat_analysis.team_review', 'Team review')}
+              </Title>
+              <Text size="sm" c="dimmed" role="status" aria-atomic="true">
+                {t('game.cheat_analysis.team_count', '{{shown}} of {{total}} teams', {
+                  shown: sortedSuspicionList.length,
+                  total: report?.suspicionList?.length ?? 0,
+                })}
+              </Text>
             </Group>
+            {!showFilters && hasTeamFilters && (
+              <Text className={classes.filterSummary} size="xs" c="dimmed" mb="xs">
+                {[
+                  filters.band && t(`game.cheat_analysis.band.${filters.band}`, bandMeta(filters.band).label),
+                  filters.signal && signalLabel(filters.signal),
+                  filters.status && statusMap.get(filters.status)?.title,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+            )}
             {sortedSuspicionList.length > 0 ? (
               <>
                 <ScrollArea
-                  offsetScrollbars
-                  h={compactHeight}
+                  {...tableScrollProps}
+                  className={classes.teamScroll}
+                  key={suspPage}
                   viewportProps={{
                     role: 'region',
                     tabIndex: 0,
@@ -2324,44 +2134,42 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                   }}
                 >
                   <Table
-                    className={tableClasses.table}
-                    horizontalSpacing="md"
+                    className={classes.teamTable}
+                    horizontalSpacing="sm"
                     verticalSpacing="xs"
-                    striped
                     highlightOnHover
-                    withTableBorder
                     stickyHeader
-                    miw="46rem"
                   >
                     <AccessibleTableCaption>
                       {t('game.cheat_analysis.suspicion_table_caption', 'Team suspicion and participation status')}
                     </AccessibleTableCaption>
                     <Table.Thead>
                       <Table.Tr>
-                        <Table.Th scope="col" w="3rem" miw="3rem" style={{ textAlign: 'center' }}>
-                          #
-                        </Table.Th>
                         <ThSort
                           sorted={suspSort.key === 'teamName'}
                           reversed={suspSort.direction === 'desc'}
                           onSort={() => handleSort(setSuspSort, suspSort, 'teamName')}
-                          w="16rem"
                         >
                           {t('common.label.team', 'Team')}
+                        </ThSort>
+                        <ThSort
+                          sorted={suspSort.key === 'band'}
+                          reversed={suspSort.direction === 'desc'}
+                          onSort={() => handleSort(setSuspSort, suspSort, 'band')}
+                        >
+                          {t('game.cheat_analysis.risk', 'Risk')}
                         </ThSort>
                         <ThSort
                           sorted={suspSort.key === 'score'}
                           reversed={suspSort.direction === 'desc'}
                           onSort={() => handleSort(setSuspSort, suspSort, 'score')}
-                          w="11rem"
                         >
-                          {t('game.cheat_analysis.risk', 'Risk')}
+                          {t('game.cheat_analysis.score', 'Score')}
                         </ThSort>
-                        <Table.Th scope="col" w="11rem" miw="11rem">
-                          {t('admin.label.participation_status', 'Status')}
-                        </Table.Th>
-                        <Table.Th scope="col" w="4rem" miw="4rem" style={{ textAlign: 'center' }}>
-                          {t('game.cheat_analysis.view', 'View')}
+                        <Table.Th scope="col">{t('game.cheat_analysis.latest_signal', 'Latest signal')}</Table.Th>
+                        <Table.Th scope="col">{t('admin.label.participation_status', 'Status')}</Table.Th>
+                        <Table.Th scope="col">
+                          <VisuallyHidden>{t('game.cheat_analysis.view', 'View')}</VisuallyHidden>
                         </Table.Th>
                       </Table.Tr>
                     </Table.Thead>
@@ -2370,7 +2178,7 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                         <SuspicionRow
                           key={item.participationId ?? `${item.teamId ?? 'team'}:${item.teamName ?? index}`}
                           item={item}
-                          index={(suspPage - 1) * ITEMS_PER_PAGE + index}
+                          signal={filters.signal}
                           statusMap={statusMap}
                           canManageParticipations={canManageParticipations}
                           isChanging={changingParticipationId === item.participationId}
@@ -2383,54 +2191,39 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                 </ScrollArea>
                 {sortedSuspicionList.length > ITEMS_PER_PAGE && (
                   <Group justify="center" mt="md">
-                    <Pagination
+                    <ResultPagination
+                      label={t('game.cheat_analysis.suspicion_scroll_region', 'Suspicion rankings')}
                       total={Math.ceil(sortedSuspicionList.length / ITEMS_PER_PAGE)}
                       value={suspPage}
                       onChange={setSuspPage}
-                      size="sm"
-                      radius="xl"
                     />
                   </Group>
                 )}
               </>
             ) : (
               <AnalysisEmptyState
-                filtered={Boolean(globalSearch.trim() || suspSearch.trim())}
+                filtered={Boolean(globalSearch.trim() || hasTeamFilters)}
                 description={t(
                   'game.cheat_analysis.no_suspicion',
                   'No suspicion signals were recorded in this report snapshot.'
                 )}
-                onClearFilters={() => {
-                  setGlobalSearch('')
-                  setSuspSearch('')
-                }}
+                onClearFilters={resetFilters}
               />
             )}
           </Tabs.Panel>
 
-          <Tabs.Panel value="network-device" pt="md">
-            <Group justify="space-between" mb="md">
-              <Group gap="xs">
-                <Title order={3}>{t('game.cheat_analysis.tab.ip_analysis', 'Network / Device Signals')}</Title>
-                <Badge variant="light" color="cyan" role="status" aria-live="polite">
-                  {sortedIpAnalysis.length}
-                  {(globalSearch.trim() || ipSearch.trim()) &&
-                    sortedIpAnalysis.length !== report?.ipAnalysis?.length && <> / {report?.ipAnalysis?.length ?? 0}</>}
-                </Badge>
-              </Group>
-              <SmartSearch
-                value={ipSearch}
-                onChange={setIpSearch}
-                placeholder={t('game.cheat_analysis.search_placeholder', 'Search or type @ for filters...')}
-                filterDefs={IP_FILTER_DEFS}
-                w={320}
-              />
-            </Group>
+          <Tabs.Panel value="network-device">
+            <AnalysisHeading
+              title={t('game.cheat_analysis.ip_scroll_region', 'Network and device signals')}
+              shown={sortedIpAnalysis.length}
+              total={report?.ipAnalysis?.length ?? 0}
+            />
             {sortedIpAnalysis.length > 0 ? (
               <>
                 <ScrollArea
-                  offsetScrollbars
-                  h={roomyHeight}
+                  {...tableScrollProps}
+                  className={classes.teamScroll}
+                  key={ipPage}
                   viewportProps={{
                     role: 'region',
                     tabIndex: 0,
@@ -2438,14 +2231,12 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                   }}
                 >
                   <Table
-                    className={tableClasses.table}
-                    horizontalSpacing="md"
+                    className={classes.signalTable}
+                    data-section="network"
+                    horizontalSpacing="sm"
                     verticalSpacing="xs"
-                    striped
                     highlightOnHover
-                    withTableBorder
                     stickyHeader
-                    miw="76rem"
                   >
                     <AccessibleTableCaption>
                       {t('game.cheat_analysis.ip_table_caption', 'IP and identity anomalies by team')}
@@ -2472,7 +2263,7 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                           sorted={ipSort.key === 'ip'}
                           reversed={ipSort.direction === 'desc'}
                           onSort={() => handleSort(setIpSort, ipSort, 'ip')}
-                          w="9rem"
+                          w="12rem"
                         >
                           {t('game.cheat_analysis.ip', 'IP')}
                         </ThSort>
@@ -2493,6 +2284,8 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                           key={`${item.teamId ?? 'team'}:${item.type ?? 'type'}:${item.time ?? 'time'}:${item.ip ?? index}`}
                           item={item}
                           locale={locale}
+                          team={item.teamId != null ? teamsById.get(item.teamId) : undefined}
+                          onView={handleViewSuspicion}
                         />
                       ))}
                     </Table.Tbody>
@@ -2500,12 +2293,11 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                 </ScrollArea>
                 {sortedIpAnalysis.length > ITEMS_PER_PAGE && (
                   <Group justify="center" mt="md">
-                    <Pagination
+                    <ResultPagination
+                      label={t('game.cheat_analysis.ip_scroll_region', 'Network and device signals')}
                       total={Math.ceil(sortedIpAnalysis.length / ITEMS_PER_PAGE)}
                       value={ipPage}
                       onChange={setIpPage}
-                      size="sm"
-                      radius="xl"
                     />
                   </Group>
                 )}
@@ -2514,42 +2306,26 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
               <AnalysisEmptyState
                 filtered={Boolean(globalSearch.trim() || ipSearch.trim())}
                 description={t(
-                  'game.content.no_cheat.title',
+                  'game.cheat_analysis.no_network',
                   'No network or device correlation signals were recorded in this report snapshot.'
                 )}
-                onClearFilters={() => {
-                  setGlobalSearch('')
-                  setIpSearch('')
-                }}
+                onClearFilters={resetFilters}
               />
             )}
           </Tabs.Panel>
 
-          <Tabs.Panel value="abnormal-solves" pt="md">
-            <Group justify="space-between" mb="md">
-              <Group gap="xs">
-                <Title order={3}>{t('game.cheat_analysis.tab.abnormal_solves', 'Abnormal Solves')}</Title>
-                <Badge variant="light" color="orange" role="status" aria-live="polite">
-                  {sortedAbnormalSolves.length}
-                  {(globalSearch.trim() || solveSearch.trim()) &&
-                    sortedAbnormalSolves.length !== report?.abnormalSolves?.length && (
-                      <> / {report?.abnormalSolves?.length ?? 0}</>
-                    )}
-                </Badge>
-              </Group>
-              <SmartSearch
-                value={solveSearch}
-                onChange={setSolveSearch}
-                placeholder={t('game.cheat_analysis.search_placeholder', 'Search or type @ for filters...')}
-                filterDefs={SOLVE_FILTER_DEFS}
-                w={320}
-              />
-            </Group>
+          <Tabs.Panel value="abnormal-solves">
+            <AnalysisHeading
+              title={t('game.cheat_analysis.solve_scroll_region', 'Abnormal solve signals')}
+              shown={sortedAbnormalSolves.length}
+              total={report?.abnormalSolves?.length ?? 0}
+            />
             {sortedAbnormalSolves.length > 0 ? (
               <>
                 <ScrollArea
-                  offsetScrollbars
-                  h={roomyHeight}
+                  {...tableScrollProps}
+                  className={classes.teamScroll}
+                  key={solvePage}
                   viewportProps={{
                     role: 'region',
                     tabIndex: 0,
@@ -2557,14 +2333,12 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                   }}
                 >
                   <Table
-                    className={tableClasses.table}
-                    horizontalSpacing="md"
+                    className={classes.signalTable}
+                    data-section="solves"
+                    horizontalSpacing="sm"
                     verticalSpacing="xs"
-                    striped
                     highlightOnHover
-                    withTableBorder
                     stickyHeader
-                    miw="68rem"
                   >
                     <AccessibleTableCaption>
                       {t('game.cheat_analysis.solve_table_caption', 'Abnormal challenge solve activity')}
@@ -2612,7 +2386,8 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                           key={`${item.teamId ?? 'team'}:${item.challengeId ?? 'challenge'}:${item.type ?? 'type'}:${item.solveTime ?? index}`}
                           item={item}
                           locale={locale}
-                          t={t}
+                          team={item.teamId != null ? teamsById.get(item.teamId) : undefined}
+                          onView={handleViewSuspicion}
                         />
                       ))}
                     </Table.Tbody>
@@ -2620,12 +2395,11 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                 </ScrollArea>
                 {sortedAbnormalSolves.length > ITEMS_PER_PAGE && (
                   <Group justify="center" mt="md">
-                    <Pagination
+                    <ResultPagination
+                      label={t('game.cheat_analysis.solve_scroll_region', 'Abnormal solve signals')}
                       total={Math.ceil(sortedAbnormalSolves.length / ITEMS_PER_PAGE)}
                       value={solvePage}
                       onChange={setSolvePage}
-                      size="sm"
-                      radius="xl"
                     />
                   </Group>
                 )}
@@ -2634,42 +2408,26 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
               <AnalysisEmptyState
                 filtered={Boolean(globalSearch.trim() || solveSearch.trim())}
                 description={t(
-                  'game.content.no_cheat.comment',
+                  'game.cheat_analysis.no_solves',
                   'No abnormal-solve signals were recorded in this report snapshot.'
                 )}
-                onClearFilters={() => {
-                  setGlobalSearch('')
-                  setSolveSearch('')
-                }}
+                onClearFilters={resetFilters}
               />
             )}
           </Tabs.Panel>
 
-          <Tabs.Panel value="collusion" pt="md">
-            <Group justify="space-between" mb="md">
-              <Group gap="xs">
-                <Title order={3}>{t('game.cheat_analysis.card.collusion_groups', 'Similarity Groups')}</Title>
-                <Badge variant="light" color="violet" role="status" aria-live="polite">
-                  {sortedCollusionGroups.length}
-                  {(globalSearch.trim() || collusionSearch.trim()) &&
-                    sortedCollusionGroups.length !== report?.collusionGroups?.length && (
-                      <> / {report?.collusionGroups?.length ?? 0}</>
-                    )}
-                </Badge>
-              </Group>
-              <SmartSearch
-                value={collusionSearch}
-                onChange={setCollusionSearch}
-                placeholder={t('game.cheat_analysis.search_placeholder', 'Search or type @ for filters...')}
-                filterDefs={COLLUSION_FILTER_DEFS}
-                w={320}
-              />
-            </Group>
+          <Tabs.Panel value="collusion">
+            <AnalysisHeading
+              title={t('game.cheat_analysis.card.collusion_groups', 'Similarity groups')}
+              shown={sortedCollusionGroups.length}
+              total={report?.collusionGroups?.length ?? 0}
+            />
             {sortedCollusionGroups.length > 0 ? (
               <>
                 <ScrollArea
-                  offsetScrollbars
-                  h={roomyHeight}
+                  {...tableScrollProps}
+                  className={classes.teamScroll}
+                  key={collusionPage}
                   viewportProps={{
                     role: 'region',
                     tabIndex: 0,
@@ -2677,21 +2435,19 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                   }}
                 >
                   <Table
-                    className={tableClasses.table}
-                    horizontalSpacing="md"
+                    className={classes.signalTable}
+                    data-section="similarity"
+                    horizontalSpacing="sm"
                     verticalSpacing="xs"
-                    striped
                     highlightOnHover
-                    withTableBorder
                     stickyHeader
-                    miw="72rem"
                   >
                     <AccessibleTableCaption>
                       {t('game.cheat_analysis.collusion_table_caption', 'Team solve-timing similarity groups')}
                     </AccessibleTableCaption>
                     <Table.Thead>
                       <Table.Tr>
-                        <Table.Th scope="col" w="18rem">
+                        <Table.Th scope="col" w="14rem">
                           {t('game.cheat_analysis.teams', 'Teams')}
                         </Table.Th>
                         <ThSort
@@ -2702,12 +2458,12 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                         >
                           {t('game.cheat_analysis.similarity', 'Similarity')}
                         </ThSort>
-                        <Table.Th scope="col" w="14rem" miw="14rem">
+                        <Table.Th scope="col" w="14rem">
                           {t('game.cheat_analysis.common_solves', 'Common Solves')}
                         </Table.Th>
                         <Table.Th scope="col">{t('game.cheat_analysis.details', 'Details')}</Table.Th>
-                        <Table.Th scope="col" w="4rem" miw="4rem" style={{ textAlign: 'center' }}>
-                          {t('game.cheat_analysis.view', 'View')}
+                        <Table.Th scope="col" w="8rem" style={{ textAlign: 'center' }}>
+                          <VisuallyHidden>{t('game.cheat_analysis.view', 'View')}</VisuallyHidden>
                         </Table.Th>
                       </Table.Tr>
                     </Table.Thead>
@@ -2724,12 +2480,11 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                 </ScrollArea>
                 {sortedCollusionGroups.length > ITEMS_PER_PAGE && (
                   <Group justify="center" mt="md">
-                    <Pagination
+                    <ResultPagination
+                      label={t('game.cheat_analysis.collusion_scroll_region', 'Collusion similarity groups')}
                       total={Math.ceil(sortedCollusionGroups.length / ITEMS_PER_PAGE)}
                       value={collusionPage}
                       onChange={setCollusionPage}
-                      size="sm"
-                      radius="xl"
                     />
                   </Group>
                 )}
@@ -2741,26 +2496,17 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                   'game.cheat_analysis.no_collusion',
                   'No solve-timing similarity groups were recorded in this report snapshot.'
                 )}
-                onClearFilters={() => {
-                  setGlobalSearch('')
-                  setCollusionSearch('')
-                }}
+                onClearFilters={resetFilters}
               />
             )}
           </Tabs.Panel>
 
-          <Tabs.Panel value="identity" pt="md">
-            <Group justify="space-between" mb="xs">
-              <Group gap="xs">
-                <Title order={3}>{t('game.cheat_analysis.tab.identity', 'Identity Overlap')}</Title>
-                <Badge variant="light" color="violet" role="status" aria-live="polite">
-                  {filteredIdentityOverlaps.length}
-                  {globalSearch.trim() && filteredIdentityOverlaps.length !== report?.identityOverlaps?.length && (
-                    <> / {report?.identityOverlaps?.length ?? 0}</>
-                  )}
-                </Badge>
-              </Group>
-            </Group>
+          <Tabs.Panel value="identity">
+            <AnalysisHeading
+              title={t('game.cheat_analysis.tab.identity', 'Identity overlap')}
+              shown={filteredIdentityOverlaps.length}
+              total={report?.identityOverlaps?.length ?? 0}
+            />
             <Text size="xs" c="dimmed" mb="md">
               {t(
                 'game.cheat_analysis.identity_note',
@@ -2768,91 +2514,89 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
               )}
             </Text>
             {filteredIdentityOverlaps.length > 0 ? (
-              <ScrollArea
-                offsetScrollbars
-                h={roomyHeight}
-                viewportProps={{
-                  role: 'region',
-                  tabIndex: 0,
-                  'aria-label': t('game.cheat_analysis.identity_scroll_region', 'Identity overlap signals'),
-                }}
-              >
-                <Table
-                  className={tableClasses.table}
-                  horizontalSpacing="md"
-                  verticalSpacing="xs"
-                  striped
-                  highlightOnHover
-                  withTableBorder
-                  stickyHeader
-                  miw="46rem"
+              <>
+                <ScrollArea
+                  {...tableScrollProps}
+                  className={classes.teamScroll}
+                  key={identityPage}
+                  viewportProps={{
+                    role: 'region',
+                    tabIndex: 0,
+                    'aria-label': t('game.cheat_analysis.identity_scroll_region', 'Identity overlap signals'),
+                  }}
                 >
-                  <AccessibleTableCaption>
-                    {t('game.cheat_analysis.identity_table_caption', 'Cross-team browser fingerprint and IP overlap')}
-                  </AccessibleTableCaption>
-                  <Table.Thead>
-                    <Table.Tr>
-                      <Table.Th scope="col" w="8rem" miw="8rem">
-                        {t('game.cheat_analysis.identity_kind', 'Kind')}
-                      </Table.Th>
-                      <Table.Th scope="col" w="14rem" miw="14rem">
-                        {t('game.cheat_analysis.identity_value', 'Masked value')}
-                      </Table.Th>
-                      <Table.Th scope="col" w="5rem" miw="5rem" style={{ textAlign: 'center' }}>
-                        {t('game.cheat_analysis.identity_teams', 'Teams')}
-                      </Table.Th>
-                      <Table.Th scope="col" miw="16rem">
-                        {t('common.label.team', 'Team')}
-                      </Table.Th>
-                    </Table.Tr>
-                  </Table.Thead>
-                  <Table.Tbody>
-                    {filteredIdentityOverlaps.map((ov: IdentityOverlapResult, idx: number) => (
-                      <Table.Tr key={`${ov.kind ?? 'kind'}:${ov.value ?? 'value'}:${ov.teamNames?.join(':') ?? idx}`}>
-                        <Table.Td>
-                          <Badge
-                            size="sm"
-                            variant="light"
-                            color={ov.kind === 'fingerprint' ? 'violet' : 'blue'}
-                            leftSection={
-                              <Icon path={ov.kind === 'fingerprint' ? mdiFingerprint : mdiIpNetwork} size={0.45} />
-                            }
-                          >
-                            {ov.kind === 'fingerprint'
-                              ? t('game.cheat_analysis.identity_fingerprint', 'Fingerprint')
-                              : t('game.cheat_analysis.identity_ip', 'IP')}
-                          </Badge>
-                        </Table.Td>
-                        <Table.Td>
-                          <Text ff="monospace" fz="xs" style={{ wordBreak: 'break-all' }}>
-                            {ov.value}
-                          </Text>
-                        </Table.Td>
-                        <Table.Td style={{ textAlign: 'center' }}>
-                          <Badge
-                            size="sm"
-                            variant="filled"
-                            color={
-                              ov.kind === 'fingerprint'
-                                ? 'violet'
-                                : (ov.teamCount ?? 0) <= 2
-                                  ? 'orange'
-                                  : (ov.teamCount ?? 0) <= 4
-                                    ? 'yellow'
-                                    : 'gray'
-                            }
-                          >
-                            {ov.teamCount}
-                          </Badge>
-                        </Table.Td>
-                        <Table.Td>
-                          <Text size="xs">{(ov.teamNames ?? []).join(', ')}</Text>
-                        </Table.Td>
+                  <Table
+                    className={classes.signalTable}
+                    data-section="identity"
+                    horizontalSpacing="sm"
+                    verticalSpacing="xs"
+                    highlightOnHover
+                    stickyHeader
+                  >
+                    <AccessibleTableCaption>
+                      {t('game.cheat_analysis.identity_table_caption', 'Cross-team browser fingerprint and IP overlap')}
+                    </AccessibleTableCaption>
+                    <Table.Thead>
+                      <Table.Tr>
+                        <Table.Th scope="col" w="11rem">
+                          {t('game.cheat_analysis.identity_kind', 'Kind')}
+                        </Table.Th>
+                        <Table.Th scope="col" w="14rem">
+                          {t('game.cheat_analysis.identity_value', 'Masked value')}
+                        </Table.Th>
+                        <Table.Th scope="col" w="5rem" style={{ textAlign: 'center' }}>
+                          {t('game.cheat_analysis.identity_teams', 'Teams')}
+                        </Table.Th>
+                        <Table.Th scope="col">{t('common.label.team', 'Team')}</Table.Th>
                       </Table.Tr>
-                    ))}
-                  </Table.Tbody>
-                </Table>
-              </ScrollArea>
+                    </Table.Thead>
+                    <Table.Tbody>
+                      {paginatedIdentityOverlaps.map((ov: IdentityOverlapResult, idx: number) => (
+                        <Table.Tr key={`${ov.kind ?? 'kind'}:${ov.value ?? 'value'}:${ov.teamNames?.join(':') ?? idx}`}>
+                          <Table.Td>
+                            <Badge
+                              className={classes.bandBadge}
+                              variant="light"
+                              color="gray"
+                              leftSection={
+                                <Icon path={ov.kind === 'fingerprint' ? mdiFingerprint : mdiIpNetwork} size={0.45} />
+                              }
+                            >
+                              {ov.kind === 'fingerprint'
+                                ? t('game.cheat_analysis.identity_fingerprint', 'Fingerprint')
+                                : t('game.cheat_analysis.identity_ip', 'IP')}
+                            </Badge>
+                          </Table.Td>
+                          <Table.Td>
+                            <Text ff="monospace" fz="xs" style={{ wordBreak: 'break-all' }}>
+                              {ov.value}
+                            </Text>
+                          </Table.Td>
+                          <Table.Td style={{ textAlign: 'center' }}>
+                            <Text size="sm" fw={600} ff="monospace">
+                              <span className={classes.compactLabel}>{t('game.cheat_analysis.teams', 'Teams')} </span>
+                              {ov.teamCount ?? '—'}
+                            </Text>
+                          </Table.Td>
+                          <Table.Td>
+                            <Text size="sm">{(ov.teamNames ?? []).join(', ')}</Text>
+                          </Table.Td>
+                        </Table.Tr>
+                      ))}
+                    </Table.Tbody>
+                  </Table>
+                </ScrollArea>
+                {filteredIdentityOverlaps.length > ITEMS_PER_PAGE && (
+                  <Group justify="center" mt="md">
+                    <ResultPagination
+                      label={t('game.cheat_analysis.identity_scroll_region', 'Identity overlap signals')}
+                      total={Math.ceil(filteredIdentityOverlaps.length / ITEMS_PER_PAGE)}
+                      value={identityPage}
+                      onChange={setIdentityPage}
+                    />
+                  </Group>
+                )}
+              </>
             ) : (
               <AnalysisEmptyState
                 filtered={Boolean(globalSearch.trim())}
@@ -2860,7 +2604,7 @@ export const CheatInfo: FC<CheatInfoProps> = ({ report, mutate, canManagePartici
                   'game.cheat_analysis.no_identity_overlap',
                   'No cross-team identity overlap signals were recorded in this report snapshot.'
                 )}
-                onClearFilters={() => setGlobalSearch('')}
+                onClearFilters={resetFilters}
               />
             )}
           </Tabs.Panel>

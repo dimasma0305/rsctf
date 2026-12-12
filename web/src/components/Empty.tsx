@@ -17,26 +17,33 @@ interface EmptyProps {
 
 export const Empty: FC<EmptyProps> = (props) => {
   const { t } = useTranslation()
+  const description = props.description ?? (props.title ? null : t('common.content.no_data'))
+  const compact = !props.bordered && !props.action && !(props.title && description)
 
   return (
     <Stack
       align="center"
-      role="status"
-      aria-live="polite"
       data-border={props.bordered || undefined}
+      data-compact={compact || undefined}
       className={classes.box}
     >
-      <span className={classes.icon} aria-hidden="true">
-        <Icon path={props.mdiPath ?? mdiInbox} size={props.iconSize ?? 2.6} />
-      </span>
-      {props.title && (
-        <Text fw={720} size="lg" className={classes.title}>
-          {props.title}
-        </Text>
-      )}
-      <Text c="dimmed" size={props.fontSize} ta="center" className={classes.description}>
-        {props.description ?? t('common.content.no_data')}
-      </Text>
+      <div className={classes.summary} role="status" aria-live="polite" aria-atomic="true">
+        <span className={classes.icon} aria-hidden="true">
+          <Icon path={props.mdiPath ?? mdiInbox} size={props.iconSize ?? 1} />
+        </span>
+        <div className={classes.copy}>
+          {props.title && (
+            <Text component="div" size={compact ? 'md' : 'lg'} className={classes.title}>
+              {props.title}
+            </Text>
+          )}
+          {description && (
+            <Text component="div" size={props.fontSize ?? 'sm'} className={classes.description}>
+              {description}
+            </Text>
+          )}
+        </div>
+      </div>
       {props.action && <div className={classes.action}>{props.action}</div>}
     </Stack>
   )

@@ -249,6 +249,9 @@ test('team can see sampled SSH edits to the same registered file', async ({ page
   await expect(dialog.getByText('Modified', { exact: false }).first()).toBeVisible()
   await expect(dialog.getByText('Reports are out of date.', { exact: false })).toHaveCount(0)
   expect(reads).toHaveLength(1)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(open).toBeFocused()
 })
 
 test('admin opens the selected team’s BYOC reports from the operations table', async ({ page }) => {
@@ -273,6 +276,9 @@ test('admin opens the selected team’s BYOC reports from the operations table',
   const dialog = page.getByRole('dialog', { name: 'Source history' })
   await expect(dialog.getByText('No agent reports received yet.')).toBeVisible()
   expect(reads).toEqual(['/api/ad/admin/19/Services/11/ByocSource'])
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(open).toBeFocused()
 })
 
 test('organizer opts into delayed deployment counts before the game', async ({ page }) => {

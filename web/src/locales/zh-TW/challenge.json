@@ -124,7 +124,7 @@
   "file_type": {
     "local": "本地附件",
     "none": "無附件",
-    "remote": "遠程附件"
+    "remote": "遠端附件"
   },
   "notification": {
     "flag": {

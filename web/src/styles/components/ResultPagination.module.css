@@ -1,0 +1,40 @@
+.nav {
+  container-type: inline-size;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+:global(.mantine-Group-root) > .nav {
+  flex: 1 1 16rem;
+}
+
+.nav .track {
+  justify-content: flex-end;
+}
+
+.numbers {
+  display: contents;
+}
+
+.track .jump {
+  display: none;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A footer in a dialog or a split view can be narrow at any viewport width. */
+@container (max-width: 35rem) {
+  .nav .track {
+    justify-content: center;
+  }
+
+  .track .numbers,
+  .track .edge {
+    display: none;
+  }
+
+  .track .jump {
+    display: inline-flex;
+  }
+}

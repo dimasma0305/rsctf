@@ -42,6 +42,7 @@ import { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Metric } from '@Components/ui/Metric'
 import { StatusAlert } from '@Components/ui/StatusAlert'
+import { TableViewport } from '@Components/ui/TableViewport'
 import {
   AdminImportOperation,
   adminImportRequestSignature,
@@ -824,7 +825,7 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                     </Text>
                     <Badge variant="light">{parseCSVInfo(rawText).rowCount} rows total</Badge>
                   </Group>
-                  <ScrollArea>
+                  <TableViewport label={t('admin.content.users.import.preview_caption', 'Imported user preview')}>
                     <Table striped highlightOnHover withTableBorder withColumnBorders fz="xs">
                       <Table.Caption>
                         {t('admin.content.users.import.preview_caption', 'Imported user preview')}
@@ -864,7 +865,7 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                         ))}
                       </Table.Tbody>
                     </Table>
-                  </ScrollArea>
+                  </TableViewport>
                   <Text size="xs" c="dimmed">
                     Proceed to Edit & Review to change individual entries.
                   </Text>
@@ -937,7 +938,11 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
             </StatusAlert>
 
             <Paper withBorder>
-              <ScrollArea h="calc(100vh - 460px)" mih={200}>
+              <TableViewport
+                label={t('admin.content.users.import.edit_caption', 'Users to import')}
+                h="calc(100dvh - 460px)"
+                mih={200}
+              >
                 <Table striped highlightOnHover withColumnBorders fz="xs" style={{ minWidth: 780 }}>
                   <Table.Caption>{t('admin.content.users.import.edit_caption', 'Users to import')}</Table.Caption>
                   <Table.Thead>
@@ -1084,7 +1089,6 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                             <Table.Td>
                               <Tooltip label="Restore row" position="left">
                                 <ActionIcon
-                                  color="teal"
                                   size="md"
                                   aria-label={t('admin.button.users.import.restore_row', 'Restore row')}
                                   onClick={() => restoreRow(row.id)}
@@ -1107,7 +1111,7 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                     )}
                   </Table.Tbody>
                 </Table>
-              </ScrollArea>
+              </TableViewport>
             </Paper>
 
             {/* Pagination */}
@@ -1303,7 +1307,6 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                 ← Back to Edit
               </Button>
               <Button
-                color="green"
                 leftSection={<Icon path={mdiUpload} size={0.9} />}
                 disabled={
                   (opts.teamMode === 'single' && !opts.singleTeamName.trim()) ||
@@ -1429,7 +1432,6 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                             <Button
                               size="xs"
                               variant="subtle"
-                              color="orange"
                               loading={sendingEmail}
                               disabled={sendingEmail}
                               leftSection={<Icon path={mdiEmailOutline} size={0.8} />}
@@ -1450,7 +1452,7 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                       Import Another File
                     </Button>
                     {importResult.skipped > 0 && (
-                      <Button variant="subtle" color="orange" onClick={goFixFailedRows}>
+                      <Button variant="subtle" onClick={goFixFailedRows}>
                         ← Fix Failed Rows ({importResult.skipped})
                       </Button>
                     )}

@@ -59,7 +59,10 @@ export const auditGlobeRotation = async (cdp, evaluate, waitFor, { touch = false
     closeTo(await yaw(), beforeZoom, 'zoom does not rotate the globe')
     for (let gesture = 0; gesture < 4; gesture++) {
       const previous = await yaw()
-      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 })
+      // Move to the starting point with the button up. Chromium can deliver the
+      // previous drag's lostpointercapture on this move.
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, buttons: 0 })
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 })
       for (let step = 1; step <= 8; step++) {
         await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + rect.width * 0.6 * step / 8, y, buttons: 1 })
       }
@@ -74,7 +77,8 @@ export const auditGlobeRotation = async (cdp, evaluate, waitFor, { touch = false
     for (const [dx, dy] of [[0, -rect.height * 0.6], [0, rect.height * 0.6], [rect.width * 0.1, -rect.height * 0.1]]) {
       const previousYaw = await yaw(), previousPitch = await pitch()
       const startX = rect.x + rect.width * 0.05, startY = rect.y + rect.height * (dy < 0 ? 0.8 : 0.2)
-      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x:startX, y:startY, button:'left', clickCount:1 })
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x:startX, y:startY, buttons:0 })
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x:startX, y:startY, button:'left', buttons:1, clickCount:1 })
       for (let step = 1; step <= 8; step++) {
         await cdp.send('Input.dispatchMouseEvent', { type:'mouseMoved', x:startX + dx * step / 8, y:startY + dy * step / 8, buttons:1 })
       }

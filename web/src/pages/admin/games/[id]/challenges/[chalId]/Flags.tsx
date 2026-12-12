@@ -1,6 +1,5 @@
 import {
   Button,
-  Center,
   Chip,
   Code,
   Divider,
@@ -8,30 +7,28 @@ import {
   Group,
   Input,
   List,
-  Overlay,
-  Pagination,
   Progress,
   ScrollArea,
   Stack,
   Text,
   TextInput,
   Title,
-  alpha,
-  useMantineColorScheme,
-  useMantineTheme,
 } from '@mantine/core'
 import { useModals } from '@mantine/modals'
 import { showNotification } from '@mantine/notifications'
-import { mdiCheck, mdiPuzzleEditOutline } from '@mdi/js'
+import { mdiCheck, mdiFlagOutline, mdiPuzzleEditOutline } from '@mdi/js'
 import { Icon } from '@mdi/react'
-import { FC, PropsWithChildren, useEffect, useRef, useState } from 'react'
+import { FC, PropsWithChildren, useEffect, useId, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
+import { Empty } from '@Components/Empty'
 import { AttachmentRemoteEditModal } from '@Components/admin/AttachmentRemoteEditModal'
 import { AttachmentUploadModal } from '@Components/admin/AttachmentUploadModal'
 import { FlagCreateModal } from '@Components/admin/FlagCreateModal'
 import { FlagEditPanel } from '@Components/admin/FlagEditPanel'
 import { WithChallengeEdit } from '@Components/admin/WithChallengeEdit'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { ResultPagination } from '@Components/ui/ResultPagination'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { challengeRevision, ChallengeMutationOperation, prepareChallengeMutation } from '@Utils/ChallengeMutation'
 import { showErrorMsg } from '@Utils/Shared'
@@ -39,7 +36,6 @@ import { useDisplayInputStyles } from '@Utils/ThemeOverride'
 import { useEditChallenge } from '@Hooks/useEdit'
 import api, { Attachment, ChallengeType, FileType, FlagInfoModel, FlagPageModel } from '@Api'
 import misc from '@Styles/Misc.module.css'
-import uploadClasses from '@Styles/Upload.module.css'
 
 interface FlagEditProps {
   onDelete: (flag: FlagInfoModel) => void
@@ -57,11 +53,13 @@ const PagedFlagEditor: FC<
   const { challenge } = useEditChallenge(numId, numCId)
   const [page, setPage] = useState(1)
   const [result, setResult] = useState<FlagPageModel | null>(null)
-  const { colorScheme } = useMantineColorScheme()
+  const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [retry, setRetry] = useState(0)
   const { t } = useTranslation()
 
   useEffect(() => {
     const controller = new AbortController()
+    setPhase('loading')
     void api.edit
       .editGetFlags(
         numId,
@@ -69,12 +67,16 @@ const PagedFlagEditor: FC<
         { offset: (page - 1) * FLAG_PAGE_SIZE, limit: FLAG_PAGE_SIZE },
         { signal: controller.signal }
       )
-      .then((response) => setResult(response.data))
-      .catch((error) => {
-        if (!controller.signal.aborted) showErrorMsg(error, t)
+      .then((response) => {
+        if (controller.signal.aborted) return
+        setResult(response.data)
+        setPhase('ready')
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setPhase('error')
       })
     return () => controller.abort()
-  }, [numCId, numId, page, refreshToken, t])
+  }, [numCId, numId, page, refreshToken, retry])
 
   const flags = result?.items ?? challenge?.flags ?? []
   const pageCount = Math.max(1, Math.ceil((result?.total ?? flags.length) / FLAG_PAGE_SIZE))
@@ -85,7 +87,7 @@ const PagedFlagEditor: FC<
 
   return (
     <Stack gap="sm">
-      {!!result?.violationCount && (
+      {phase === 'ready' && !!result?.violationCount && (
         <StatusAlert tone="error" title={`${result.violationCount} legacy flag policy violation(s)`}>
           The migration detected non-canonical legacy flag data for this challenge. It remains unsafe to enable until
           those rows are corrected. The first {result.violations.length} violation(s) are shown below.
@@ -99,22 +101,39 @@ const PagedFlagEditor: FC<
           </List>
         </StatusAlert>
       )}
-      <ScrollArea h="clamp(18rem, calc(100dvh - 32rem), 52rem)" pos="relative">
-        {!flags.length && (
-          <>
-            <Overlay opacity={0.3} color={colorScheme === 'dark' ? 'black' : 'white'} />
-            <Center mih="18rem">
-              <Stack gap={0}>
-                <Title order={2}>{t('admin.content.games.challenges.flag.empty.title')}</Title>
-                <Text>{t('admin.content.games.challenges.flag.empty.description')}</Text>
-              </Stack>
-            </Center>
-          </>
-        )}
-        <FlagEditPanel flags={flags} onDelete={onDelete} unifiedAttachment={unifiedAttachment} />
-      </ScrollArea>
+      {phase === 'loading' ? (
+        <LoadingState height="10rem" />
+      ) : phase === 'error' ? (
+        <StatusAlert
+          tone="error"
+          title={t('admin.content.games.challenges.flag.load_failed', 'Could not load flags')}
+          action={
+            <Button variant="default" size="xs" onClick={() => setRetry((count) => count + 1)}>
+              {t('common.button.retry')}
+            </Button>
+          }
+        />
+      ) : flags.length ? (
+        <ScrollArea h="clamp(18rem, calc(100dvh - 32rem), 52rem)">
+          <FlagEditPanel flags={flags} onDelete={onDelete} unifiedAttachment={unifiedAttachment} />
+        </ScrollArea>
+      ) : (
+        <Empty
+          bordered
+          mdiPath={mdiFlagOutline}
+          title={t('admin.content.games.challenges.flag.empty.title')}
+          description={t('admin.content.games.challenges.flag.empty.description')}
+        />
+      )}
       {pageCount > 1 && (
-        <Pagination value={page} onChange={setPage} total={pageCount} aria-label="Flag pages" withEdges />
+        <ResultPagination
+          value={page}
+          onChange={setPage}
+          total={pageCount}
+          label={t('admin.content.games.challenges.flag.title')}
+          disabled={phase === 'loading'}
+          withEdges
+        />
       )}
     </Stack>
   )
@@ -124,23 +143,76 @@ const WrappingCode: FC<PropsWithChildren> = ({ children }) => (
   <Code style={{ overflowWrap: 'anywhere', whiteSpace: 'normal' }}>{children}</Code>
 )
 
+interface AttachmentTypeSelectorProps {
+  value: FileType
+  disabled: boolean
+  onChange: (type: FileType) => void
+  onConfirmClear: () => void
+}
+
+const AttachmentTypeSelector: FC<AttachmentTypeSelectorProps> = ({ value, disabled, onChange, onConfirmClear }) => {
+  const { t } = useTranslation()
+  const modals = useModals()
+  const name = useId()
+  const labelId = `${name}-label`
+  const labels = {
+    [FileType.None]: t('challenge.file_type.none'),
+    [FileType.Local]: t('challenge.file_type.local'),
+    [FileType.Remote]: t('challenge.file_type.remote'),
+  }
+
+  const selectType = (next: FileType) => {
+    if (next === FileType.None) {
+      modals.openConfirmModal({
+        title: t('admin.content.games.challenges.attachment.clear.title'),
+        children: <Text size="sm">{t('admin.content.games.challenges.attachment.clear.description')}</Text>,
+        onConfirm: onConfirmClear,
+        confirmProps: { color: 'orange' },
+      })
+    } else {
+      onChange(next)
+    }
+  }
+
+  return (
+    <Input.Wrapper
+      label={t('admin.content.games.challenges.attachment.type')}
+      labelElement="div"
+      labelProps={{ id: labelId }}
+      required
+    >
+      <Chip.Group value={value} onChange={selectType}>
+        <Group role="radiogroup" aria-labelledby={labelId} aria-required="true" gap={6} wrap="wrap">
+          {Object.values(FileType).map((type) => (
+            <Chip key={type} name={name} value={type} disabled={disabled} size="sm">
+              {labels[type]}
+            </Chip>
+          ))}
+        </Group>
+      </Chip.Group>
+    </Input.Wrapper>
+  )
+}
+
 // Single-attachment editor (upload local / set remote / clear), shared by the
 // standard one-attachment challenges and the A&D/KotH path (which has no flag
 // editor of its own — flags are engine-managed — but can still ship a file).
-const AttachmentEditor: FC = () => {
+interface AttachmentEditorProps {
+  disabled: boolean
+  setDisabled: (disabled: boolean) => void
+}
+
+const AttachmentEditor: FC<AttachmentEditorProps> = ({ disabled, setDisabled }) => {
   const { id, chalId } = useParams()
   const [numId, numCId] = [parseInt(id ?? '-1'), parseInt(chalId ?? '-1')]
 
   const { challenge, mutate } = useEditChallenge(numId, numCId)
 
-  const [disabled, setDisabled] = useState(false)
   const [type, setType] = useState<FileType>(challenge?.attachment?.type ?? FileType.None)
   const [remoteUrl, setRemoteUrl] = useState(challenge?.attachment?.url ?? '')
   const [progress, setProgress] = useState(0)
   const uploadOperationRef = useRef<{ fileKey: string; id: string } | null>(null)
 
-  const modals = useModals()
-  const theme = useMantineTheme()
   const { t } = useTranslation()
 
   useEffect(() => {
@@ -149,12 +221,6 @@ const AttachmentEditor: FC = () => {
       setRemoteUrl(challenge.attachment?.url ?? '')
     }
   }, [challenge])
-
-  const FileTypeDesrcMap = new Map<FileType, string>([
-    [FileType.None, t('challenge.file_type.none')],
-    [FileType.Remote, t('challenge.file_type.remote')],
-    [FileType.Local, t('challenge.file_type.local')],
-  ])
 
   const onConfirmClear = async () => {
     setDisabled(true)
@@ -199,8 +265,6 @@ const AttachmentEditor: FC = () => {
           uploadId: remoteFile.uploadId,
         })
         uploadOperationRef.current = null
-        setProgress(0)
-        setDisabled(false)
         mutate()
         showNotification({
           color: 'teal',
@@ -211,6 +275,7 @@ const AttachmentEditor: FC = () => {
     } catch (err) {
       showErrorMsg(err, t)
     } finally {
+      setProgress(0)
       setDisabled(false)
     }
   }
@@ -245,100 +310,57 @@ const AttachmentEditor: FC = () => {
   }
 
   return (
-    <Stack>
-      <Group justify="space-between" wrap="wrap" mt="md">
-        <Title order={2}>{t('admin.content.games.challenges.attachment.title')}</Title>
-        {type !== FileType.Remote ? (
-          <FileButton onChange={onUpload}>
+    <Stack gap="sm" mt="md">
+      <Title order={2}>{t('admin.content.games.challenges.attachment.title')}</Title>
+      <AttachmentTypeSelector value={type} disabled={disabled} onChange={setType} onConfirmClear={onConfirmClear} />
+      {type === FileType.Local && (
+        <Group gap="xs">
+          <FileButton onChange={onUpload} disabled={disabled}>
             {(props) => (
-              <Button
-                {...props}
-                fullWidth
-                className={uploadClasses.button}
-                disabled={type !== FileType.Local}
-                w={{ base: '100%', xs: '122px' }}
-                color={progress !== 0 ? 'cyan' : theme.primaryColor}
-              >
-                <div className={uploadClasses.label}>
-                  {progress !== 0
-                    ? t('admin.button.challenges.attachment.uploading')
-                    : t('admin.button.challenges.attachment.upload')}
-                </div>
-                {progress !== 0 && (
-                  <Progress
-                    value={progress}
-                    className={uploadClasses.progress}
-                    color={alpha(theme.colors[theme.primaryColor][2], 0.35)}
-                    radius="sm"
-                  />
-                )}
+              <Button {...props} disabled={disabled} w={{ base: '100%', xs: 'auto' }}>
+                {progress > 0
+                  ? t('admin.button.challenges.attachment.uploading')
+                  : t('admin.button.challenges.attachment.upload')}
               </Button>
             )}
           </FileButton>
-        ) : (
+          {progress > 0 && (
+            <Progress value={progress} flex={1} aria-label={t('admin.button.challenges.attachment.uploading')} />
+          )}
+          {challenge?.attachment?.type === FileType.Local && challenge.attachment.url && (
+            <Button
+              component="a"
+              variant="default"
+              href={challenge.attachment.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              w={{ base: '100%', xs: 'auto' }}
+            >
+              {t('admin.content.games.challenges.attachment.link')}
+            </Button>
+          )}
+        </Group>
+      )}
+      {type === FileType.Remote && (
+        <Group gap="xs" align="end">
+          <TextInput
+            label={t('admin.content.games.challenges.attachment.link')}
+            type="url"
+            placeholder="https://…"
+            disabled={disabled}
+            value={remoteUrl}
+            style={{ flex: '1 1 24rem', minWidth: 0 }}
+            onChange={(e) => setRemoteUrl(e.target.value)}
+          />
           <Button
             disabled={disabled || !/^https?:\/\//i.test(remoteUrl.trim())}
-            w={{ base: '100%', xs: '122px' }}
+            w={{ base: '100%', xs: 'auto' }}
             onClick={onRemote}
           >
             {t('admin.button.challenges.attachment.save_url')}
           </Button>
-        )}
-      </Group>
-      <Divider />
-      <Group justify="space-between" align="flex-end" wrap="wrap">
-        <Input.Wrapper
-          label={t('admin.content.games.challenges.attachment.type')}
-          required
-          style={{ flex: '1 1 18rem', minWidth: 0 }}
-        >
-          <Chip.Group
-            value={type}
-            onChange={(e) => {
-              if (e === FileType.None) {
-                modals.openConfirmModal({
-                  title: t('admin.content.games.challenges.attachment.clear.title'),
-                  children: <Text size="sm">{t('admin.content.games.challenges.attachment.clear.description')}</Text>,
-                  onConfirm: onConfirmClear,
-                  confirmProps: { color: 'orange' },
-                })
-              } else {
-                setType(e as FileType)
-              }
-            }}
-          >
-            <Group justify="left" gap="sm" mih="2.25rem" wrap="wrap">
-              {Object.entries(FileType).map((ft) => (
-                <Chip key={ft[0]} value={ft[1]} size="sm">
-                  {FileTypeDesrcMap.get(ft[1])}
-                </Chip>
-              ))}
-            </Group>
-          </Chip.Group>
-        </Input.Wrapper>
-        {type !== FileType.Remote ? (
-          <TextInput
-            label={t('admin.content.games.challenges.attachment.link')}
-            readOnly
-            disabled={disabled || type === FileType.None}
-            value={challenge?.attachment?.url ?? ''}
-            style={{ flex: '2 1 24rem', minWidth: 0 }}
-            classNames={{ input: uploadClasses.hover }}
-            onClick={() =>
-              challenge?.attachment?.url && window.open(challenge.attachment.url, '_blank', 'noopener,noreferrer')
-            }
-          />
-        ) : (
-          <TextInput
-            label={t('admin.content.games.challenges.attachment.link')}
-            disabled={disabled}
-            value={remoteUrl}
-            style={{ flex: '2 1 24rem', minWidth: 0 }}
-            classNames={{ input: uploadClasses.hover }}
-            onChange={(e) => setRemoteUrl(e.target.value)}
-          />
-        )}
-      </Group>
+        </Group>
+      )}
     </Stack>
   )
 }
@@ -346,6 +368,7 @@ const AttachmentEditor: FC = () => {
 // A&D / KotH: flags are engine-managed, but the challenge can still ship a
 // downloadable attachment (e.g. the service source to attack + patch).
 const AdEngineAttachment: FC = () => {
+  const [disabled, setDisabled] = useState(false)
   const { t } = useTranslation()
 
   return (
@@ -362,7 +385,7 @@ const AdEngineAttachment: FC = () => {
         </Text>
       </Stack>
       <Divider />
-      <AttachmentEditor />
+      <AttachmentEditor disabled={disabled} setDisabled={setDisabled} />
     </Stack>
   )
 }
@@ -375,132 +398,15 @@ const OneAttachmentWithFlags: FC<FlagEditProps> = ({ onDelete, onFlagsChanged, r
   const { challenge, mutate } = useEditChallenge(numId, numCId)
 
   const [disabled, setDisabled] = useState(false)
-  const [type, setType] = useState<FileType>(challenge?.attachment?.type ?? FileType.None)
-  const [remoteUrl, setRemoteUrl] = useState(challenge?.attachment?.url ?? '')
+  const [flagCreateModalOpen, setFlagCreateModalOpen] = useState(false)
   const [flagTemplate, setFlagTemplate] = useState(challenge?.flagTemplate ?? '')
   const flagTemplateOperation = useRef<ChallengeMutationOperation | null>(null)
 
-  const modals = useModals()
   const { t } = useTranslation()
 
   useEffect(() => {
-    if (challenge) {
-      setType(challenge.attachment?.type ?? FileType.None)
-      setRemoteUrl(challenge.attachment?.url ?? '')
-      setFlagTemplate(challenge.flagTemplate ?? '')
-    }
+    if (challenge) setFlagTemplate(challenge.flagTemplate ?? '')
   }, [challenge])
-
-  const onConfirmClear = async () => {
-    setDisabled(true)
-
-    try {
-      await api.edit.editUpdateAttachment(numId, numCId, { attachmentType: FileType.None })
-      showNotification({
-        color: 'teal',
-        message: t('admin.notification.games.challenges.attachment.updated'),
-        icon: <Icon path={mdiCheck} size={1} />,
-      })
-      setType(FileType.None)
-      if (challenge) {
-        mutate({
-          ...challenge,
-          attachment: null,
-        })
-      }
-    } catch (e) {
-      showErrorMsg(e, t)
-    } finally {
-      setDisabled(false)
-    }
-  }
-
-  const theme = useMantineTheme()
-  const [progress, setProgress] = useState(0)
-  const [flagCreateModalOpen, setFlagCreateModalOpen] = useState(false)
-  const uploadOperationRef = useRef<{ fileKey: string; id: string } | null>(null)
-  const FileTypeDesrcMap = new Map<FileType, string>([
-    [FileType.None, t('challenge.file_type.none')],
-    [FileType.Remote, t('challenge.file_type.remote')],
-    [FileType.Local, t('challenge.file_type.local')],
-  ])
-
-  const onUpload = async (file: File | null) => {
-    if (!file) return
-
-    setProgress(0)
-    setDisabled(true)
-
-    try {
-      const fileKey = `${file.name}:${file.size}:${file.lastModified}`
-      if (uploadOperationRef.current?.fileKey !== fileKey) {
-        uploadOperationRef.current = { fileKey, id: crypto.randomUUID() }
-      }
-      const res = await api.assets.assetsUpload(
-        {
-          files: [file],
-        },
-        { operationId: uploadOperationRef.current.id },
-        {
-          onUploadProgress: (e) => {
-            setProgress((e.loaded / (e.total ?? 1)) * 90)
-          },
-        }
-      )
-      const remoteFile = res.data[0]
-      setProgress(95)
-      if (remoteFile) {
-        await api.edit.editUpdateAttachment(numId, numCId, {
-          attachmentType: FileType.Local,
-          fileHash: remoteFile.hash,
-          uploadId: remoteFile.uploadId,
-        })
-        uploadOperationRef.current = null
-        setProgress(0)
-        setDisabled(false)
-        mutate()
-        showNotification({
-          color: 'teal',
-          message: t('admin.notification.games.challenges.attachment.updated'),
-          icon: <Icon path={mdiCheck} size={1} />,
-        })
-      }
-    } catch (err) {
-      showErrorMsg(err, t)
-    } finally {
-      setDisabled(false)
-    }
-  }
-
-  const onRemote = async () => {
-    if (!/^https?:\/\//i.test(remoteUrl.trim())) {
-      showNotification({
-        color: 'orange',
-        message: t(
-          'admin.notification.games.challenges.attachment.invalid_url',
-          'Please enter a valid URL starting with http:// or https://'
-        ),
-      })
-      return
-    }
-    setDisabled(true)
-
-    try {
-      await api.edit.editUpdateAttachment(numId, numCId, {
-        attachmentType: FileType.Remote,
-        remoteUrl: remoteUrl,
-      })
-      showNotification({
-        color: 'teal',
-        message: t('admin.notification.games.challenges.attachment.updated'),
-        icon: <Icon path={mdiCheck} size={1} />,
-      })
-    } catch (e) {
-      showErrorMsg(e, t)
-    } finally {
-      setDisabled(false)
-    }
-  }
 
   const onChangeFlagTemplate = async () => {
     if (flagTemplate === challenge?.flagTemplate) return
@@ -533,99 +439,7 @@ const OneAttachmentWithFlags: FC<FlagEditProps> = ({ onDelete, onFlagsChanged, r
 
   return (
     <Stack>
-      <Group justify="space-between" wrap="wrap" mt="md">
-        <Title order={2}>{t('admin.content.games.challenges.attachment.title')}</Title>
-        {type !== FileType.Remote ? (
-          <FileButton onChange={onUpload}>
-            {(props) => (
-              <Button
-                {...props}
-                fullWidth
-                className={uploadClasses.button}
-                disabled={type !== FileType.Local}
-                w={{ base: '100%', xs: '122px' }}
-                color={progress !== 0 ? 'cyan' : theme.primaryColor}
-              >
-                <div className={uploadClasses.label}>
-                  {progress !== 0
-                    ? t('admin.button.challenges.attachment.uploading')
-                    : t('admin.button.challenges.attachment.upload')}
-                </div>
-                {progress !== 0 && (
-                  <Progress
-                    value={progress}
-                    className={uploadClasses.progress}
-                    color={alpha(theme.colors[theme.primaryColor][2], 0.35)}
-                    radius="sm"
-                  />
-                )}
-              </Button>
-            )}
-          </FileButton>
-        ) : (
-          <Button
-            disabled={disabled || !/^https?:\/\//i.test(remoteUrl.trim())}
-            w={{ base: '100%', xs: '122px' }}
-            onClick={onRemote}
-          >
-            {t('admin.button.challenges.attachment.save_url')}
-          </Button>
-        )}
-      </Group>
-      <Divider />
-      <Group justify="space-between" align="flex-end" wrap="wrap">
-        <Input.Wrapper
-          label={t('admin.content.games.challenges.attachment.type')}
-          required
-          style={{ flex: '1 1 18rem', minWidth: 0 }}
-        >
-          <Chip.Group
-            value={type}
-            onChange={(e) => {
-              if (e === FileType.None) {
-                modals.openConfirmModal({
-                  title: t('admin.content.games.challenges.attachment.clear.title'),
-                  children: <Text size="sm">{t('admin.content.games.challenges.attachment.clear.description')}</Text>,
-                  onConfirm: onConfirmClear,
-                  confirmProps: { color: 'orange' },
-                })
-              } else {
-                setType(e as FileType)
-              }
-            }}
-          >
-            <Group justify="left" gap="sm" mih="2.25rem" wrap="wrap">
-              {Object.entries(FileType).map((type) => (
-                <Chip key={type[0]} value={type[1]} size="sm">
-                  {FileTypeDesrcMap.get(type[1])}
-                </Chip>
-              ))}
-            </Group>
-          </Chip.Group>
-        </Input.Wrapper>
-        {type !== FileType.Remote ? (
-          <TextInput
-            label={t('admin.content.games.challenges.attachment.link')}
-            readOnly
-            disabled={disabled || type === FileType.None}
-            value={challenge?.attachment?.url ?? ''}
-            style={{ flex: '2 1 24rem', minWidth: 0 }}
-            classNames={{ input: uploadClasses.hover }}
-            onClick={() =>
-              challenge?.attachment?.url && window.open(challenge.attachment.url, '_blank', 'noopener,noreferrer')
-            }
-          />
-        ) : (
-          <TextInput
-            label={t('admin.content.games.challenges.attachment.link')}
-            disabled={disabled}
-            value={remoteUrl}
-            style={{ flex: '2 1 24rem', minWidth: 0 }}
-            classNames={{ input: uploadClasses.hover }}
-            onChange={(e) => setRemoteUrl(e.target.value)}
-          />
-        )}
-      </Group>
+      <AttachmentEditor disabled={disabled} setDisabled={setDisabled} />
       <Group justify="space-between" wrap="wrap" mt="md">
         <Title order={2}>{t('admin.content.games.challenges.flag.title')}</Title>
         {challenge?.type === ChallengeType.DynamicContainer ? (

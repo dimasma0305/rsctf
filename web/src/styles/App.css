@@ -1,3 +1,10 @@
+@import './ChoiceControls.css';
+@import './DateTimePicker.css';
+@import './Dialogs.css';
+@import './Feedback.css';
+@import './NativeScrollbars.css';
+@import './Notifications.css';
+
 /*
  * RSCTF application foundation
  *
@@ -11,11 +18,24 @@
   color-scheme: light dark;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  --app-focus-ring: #0f766e;
+  --app-focus-ring: var(--app-accent-text);
+  --app-focus-width: 2px;
+  --app-focus-glow: 0 0 0 var(--app-focus-width) color-mix(in srgb, var(--app-focus-ring) 12%, transparent);
+  --app-control-height: 2.5rem;
+  --app-control-compact: 2.25rem;
+  --app-touch-target: 2.75rem;
+  /* The semantic accent already clears 4.5:1 on both neutral surfaces.
+     Reverse that pair for filled actions and selected controls. */
+  --app-action-fill: var(--app-accent-text);
+  --app-action-ink: var(--app-shell-surface);
+  --app-action-hover: color-mix(in srgb, var(--app-action-fill) 89%, var(--app-text-primary));
 
   /* Keep the persistent shell below Mantine's modal layer (200). */
   --app-z-shell: var(--mantine-z-index-app, 100);
   --app-z-modal: var(--mantine-z-index-modal, 200);
+  --app-z-notifications: 5000;
+  /* The form can be opened inside a notification or a challenge dialog. */
+  --app-z-feedback: calc(var(--app-z-notifications) + 1);
 }
 
 [data-mantine-color-scheme='light'] {
@@ -35,13 +55,14 @@
   --app-text-primary: #0f172a;
   --app-text-secondary: #334155;
   --app-text-muted: #526176;
+  --app-danger-text: color-mix(in srgb, var(--mantine-color-red-9) 75%, var(--app-text-primary));
+  --app-warning-text: color-mix(in srgb, var(--mantine-color-orange-9) 75%, var(--app-text-primary));
   --app-accent-text: var(--mantine-color-semanticAccent-0);
   --app-accent-surface-text: #0f172a;
   --app-accent-surface: color-mix(in srgb, var(--mantine-primary-color-1) 76%, white);
   --app-accent-icon-surface: color-mix(in srgb, var(--mantine-primary-color-2) 72%, white);
   --app-accent-border: var(--mantine-color-semanticAccent-2);
   --app-grid-line: rgba(15, 23, 42, 0.027);
-  --app-focus-ring: #0f766e;
 }
 
 [data-mantine-color-scheme='dark'] {
@@ -61,13 +82,14 @@
   --app-text-primary: #f1f5f9;
   --app-text-secondary: #d7dee8;
   --app-text-muted: #a9b5c5;
+  --app-danger-text: var(--mantine-color-red-3);
+  --app-warning-text: var(--mantine-color-orange-3);
   --app-accent-text: var(--mantine-color-semanticAccent-1);
   --app-accent-surface-text: #f8fafc;
   --app-accent-surface: color-mix(in srgb, var(--mantine-primary-color-9) 34%, #111a29);
   --app-accent-icon-surface: color-mix(in srgb, var(--mantine-primary-color-8) 42%, #172235);
   --app-accent-border: var(--mantine-color-semanticAccent-3);
   --app-grid-line: rgba(148, 163, 184, 0.027);
-  --app-focus-ring: #5eead4;
 }
 
 *,
@@ -103,11 +125,6 @@ body {
   }
 }
 
-.mantine-DateTimePicker-day[data-outside]:not([data-disabled]) {
-  color: var(--app-text-muted);
-  opacity: 1;
-}
-
 #root {
   min-height: 100dvh;
   isolation: isolate;
@@ -115,7 +132,7 @@ body {
 
 @media (max-width: 48em) {
   .app-notifications[data-position^='bottom-'] {
-    bottom: var(--app-mobile-dock-clearance) !important;
+    bottom: var(--app-mobile-dock-clearance, var(--mantine-spacing-md)) !important;
   }
 }
 
@@ -124,8 +141,8 @@ body {
   background: color-mix(in srgb, var(--mantine-primary-color-4) 38%, transparent);
 }
 
-:where(a, button, input, textarea, select, [tabindex]):focus-visible {
-  outline: 3px solid var(--app-focus-ring);
+:where(a, button, input, textarea, select, summary, [tabindex]):focus-visible {
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
   outline-offset: 2px;
 }
 
@@ -151,11 +168,190 @@ body {
 
 /* Shared Mantine surfaces */
 
+@media (max-width: 36em), (pointer: coarse) {
+  :root {
+    --app-control-height: var(--app-touch-target);
+    --app-control-compact: var(--app-touch-target);
+  }
+}
+
+.mantine-Button-root {
+  --button-height-sm: var(--app-control-height);
+  --button-height-xs: var(--app-control-compact);
+}
+
+.mantine-ActionIcon-root {
+  --ai-size-lg: var(--app-control-height);
+  --ai-size-md: var(--app-control-compact);
+}
+
+:where(.mantine-Button-root, .mantine-ActionIcon-root)[data-variant='default']:where(:not(:disabled, [data-disabled])) {
+  border-color: var(--app-border);
+}
+
+@media (hover: hover) {
+  :where(.mantine-Button-root, .mantine-ActionIcon-root)[data-variant='default']:where(:not(:disabled, [data-disabled])):hover {
+    border-color: var(--app-accent-border);
+  }
+}
+
+.mantine-Input-wrapper {
+  --input-height-sm: var(--app-control-height);
+  --input-height-xs: var(--app-control-compact);
+}
+
+.mantine-Input-wrapper:has([data-search-field]) {
+  --input-height: var(--app-control-height);
+}
+
+.mantine-Input-wrapper:has([data-search-field]) :is(.mantine-CloseButton-root, .mantine-ActionIcon-root) {
+  width: var(--app-control-height);
+  height: var(--app-control-height);
+  color: var(--app-text-secondary);
+  border-radius: var(--mantine-radius-md);
+}
+
+.mantine-Input-wrapper:has([data-search-field]) :is(.mantine-CloseButton-root, .mantine-ActionIcon-root):focus-visible {
+  outline-offset: -4px;
+}
+
+[data-search-field]::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.mantine-Input-wrapper:focus-within .mantine-Input-section {
+  color: var(--app-accent-text);
+}
+
+.mantine-SegmentedControl-root {
+  --sc-color: var(--app-accent-surface);
+  background: var(--app-subtle-surface);
+  box-shadow: inset 0 0 0 1px var(--app-border);
+}
+
+.mantine-SegmentedControl-root .mantine-SegmentedControl-indicator {
+  box-shadow: none;
+}
+
+.mantine-SegmentedControl-root .mantine-SegmentedControl-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(var(--app-control-height) - 8px);
+  font-weight: 500;
+}
+
+.mantine-SegmentedControl-root .mantine-SegmentedControl-label[data-active] {
+  color: var(--sc-label-color, var(--app-accent-surface-text));
+  box-shadow: inset 0 -2px var(--app-accent-border);
+}
+
+.mantine-SegmentedControl-control:has(:focus-visible) .mantine-SegmentedControl-label,
+.mantine-Switch-body:has(:focus-visible) .mantine-Switch-track,
+.mantine-Checkbox-input:focus-visible,
+.mantine-Radio-radio:focus-visible,
+.mantine-Input-input:focus-visible,
+.mantine-Input-input:has(input:focus-visible),
+.mantine-CloseButton-root:focus-visible,
+.mantine-InputClearButton-root:focus-visible,
+.mantine-Slider-thumb:focus-visible,
+.mantine-Pagination-control:focus-visible,
+.mantine-Tabs-tab:focus-visible,
+.mantine-Accordion-control:focus-visible,
+.mantine-Button-root:focus-visible,
+.mantine-ActionIcon-root:focus-visible {
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
+  outline-offset: 2px;
+}
+
+/* Composite fields such as PasswordInput put the border on the wrapper. */
+.mantine-Input-input input:focus-visible {
+  outline: none;
+}
+
+@media (forced-colors: none) {
+  :root[data-pointer-focus] .mantine-Input-input:focus-within {
+    outline: none;
+    box-shadow: var(--app-focus-glow);
+  }
+}
+
+.mantine-Switch-body {
+  align-items: center;
+  min-height: var(--app-control-compact);
+}
+
+.mantine-Switch-body:has([data-switch-copy]) {
+  align-items: flex-start;
+}
+
+.mantine-Switch-track {
+  flex-shrink: 0;
+}
+
+.mantine-Switch-input:not(:checked) + .mantine-Switch-track {
+  --switch-bg: var(--app-subtle-surface);
+  --switch-thumb-bg: var(--app-text-muted);
+  --switch-text-color: var(--app-text-secondary);
+  box-shadow: inset 0 0 0 1px var(--app-control-border);
+}
+
+.mantine-Switch-input:checked:not(:disabled, [data-disabled]) + .mantine-Switch-track {
+  --switch-thumb-bg: var(--app-action-ink);
+  --switch-text-color: var(--app-action-ink);
+}
+
+.mantine-Switch-input:is(:disabled, [data-disabled]) + .mantine-Switch-track {
+  --switch-bg: var(--app-hover-surface);
+  box-shadow: inset 0 0 0 1px var(--app-border);
+}
+
+.mantine-Switch-input:is(:disabled, [data-disabled]) + * > .mantine-Switch-thumb {
+  --switch-thumb-bg: var(--app-control-border);
+}
+
+@media (hover: hover) {
+  .mantine-Switch-body:hover .mantine-Switch-input:not(:checked, :disabled, [data-disabled], [readonly]) + .mantine-Switch-track {
+    box-shadow: inset 0 0 0 1px var(--app-accent-border);
+  }
+}
+
+@media (forced-colors: active) {
+  .mantine-Switch-track {
+    border: 1px solid ButtonText;
+  }
+
+  .mantine-Switch-track .mantine-Switch-thumb {
+    forced-color-adjust: none;
+    background: ButtonText;
+  }
+}
+
+@media (max-width: 36em), (pointer: coarse) {
+  .mantine-SegmentedControl-root .mantine-SegmentedControl-label {
+    min-height: var(--app-touch-target);
+  }
+
+  /* Reserve the space before extending the hit area of an unlabeled box.
+     Its visible square remains aligned with the adjacent switch. */
+  .mantine-Checkbox-body:has(.mantine-Checkbox-labelWrapper:empty) {
+    min-width: var(--app-touch-target);
+    min-height: var(--app-touch-target);
+    align-items: center;
+    justify-content: center;
+  }
+
+  .mantine-Checkbox-body:has(.mantine-Checkbox-labelWrapper:empty) .mantine-Checkbox-input::after {
+    content: '';
+    position: absolute;
+    inset: calc((var(--checkbox-size) - var(--app-touch-target)) / 2);
+  }
+}
+
 .mantine-Card-root,
 .mantine-Paper-root {
   border-color: var(--app-surface-border);
   background-color: var(--app-raised-surface);
-  box-shadow: var(--mantine-shadow-xs);
 }
 
 .mantine-Modal-content,
@@ -172,6 +368,76 @@ body {
   background: var(--app-raised-surface);
 }
 
+:is(.mantine-Select-section, .mantine-MultiSelect-section, .mantine-DateTimePicker-section) .mantine-InputClearButton-root {
+  flex-shrink: 0;
+  width: var(--input-height);
+  height: var(--input-height);
+  color: var(--app-text-secondary);
+  border-radius: var(--mantine-radius-md);
+  outline-offset: calc(-2 * var(--app-focus-width));
+}
+
+:is(.mantine-Select-section, .mantine-MultiSelect-section, .mantine-DateTimePicker-section) .mantine-InputClearButton-root svg {
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0.3125rem;
+  border-radius: var(--mantine-radius-sm);
+}
+
+:is(.mantine-Select-section, .mantine-MultiSelect-section, .mantine-DateTimePicker-section) .mantine-InputClearButton-root:is(:hover, :focus-visible) svg {
+  background: var(--app-accent-surface);
+  color: var(--app-accent-surface-text);
+}
+
+:is(.mantine-Select-options, .mantine-MultiSelect-options) {
+  max-height: min(13.75rem, 50dvh, var(--combobox-floating-options-max-height, 100dvh));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+:is(.mantine-Menu-item, .mantine-Select-option, .mantine-MultiSelect-option) {
+  min-height: var(--app-control-compact);
+  border-radius: var(--mantine-radius-sm);
+  overflow-wrap: anywhere;
+}
+
+.mantine-Menu-item {
+  --menu-item-hover: var(--app-hover-surface);
+}
+
+:is(.mantine-Select-option, .mantine-MultiSelect-option):not([data-combobox-disabled]) {
+  color: var(--app-text-secondary);
+}
+
+:is(.mantine-Select-option, .mantine-MultiSelect-option)[data-combobox-selected] {
+  background-color: var(--app-hover-surface);
+}
+
+@media (hover: hover) {
+  :is(.mantine-Select-option, .mantine-MultiSelect-option):hover:not([data-combobox-disabled]) {
+    background-color: var(--app-hover-surface);
+  }
+}
+
+/* Keep the saved choice visible while the keyboard cursor moves independently. */
+:is(.mantine-Menu-item, .mantine-Select-option, .mantine-MultiSelect-option)[data-checked]:not([data-disabled], [data-combobox-disabled]) {
+  background-color: var(--app-accent-surface);
+  color: var(--app-accent-surface-text);
+  font-weight: 650;
+}
+
+:is(.mantine-Select-option, .mantine-MultiSelect-option)[data-checked] > svg {
+  flex-shrink: 0;
+  color: var(--app-accent-text);
+  opacity: 1;
+}
+
+.mantine-Menu-item:focus-visible,
+:is(.mantine-Select-option, .mantine-MultiSelect-option)[data-combobox-selected] {
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
+  outline-offset: calc(-1 * var(--app-focus-width));
+}
+
 .mantine-Input-input {
   border-color: var(--app-control-border);
   color: var(--app-text-primary);
@@ -182,26 +448,29 @@ body {
     background-color 130ms ease;
 }
 
-.mantine-Input-input:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--app-control-border) 58%, var(--app-text-primary));
+@media (hover: hover) {
+  .mantine-Input-input:hover:where(:not(:disabled, :focus-within, [data-disabled], [data-error])) {
+    border-color: color-mix(in srgb, var(--app-control-border) 78%, var(--app-text-primary));
+  }
 }
 
-.mantine-Checkbox-input,
-.mantine-Radio-radio,
-.mantine-Switch-track {
+:is(.mantine-Checkbox-input, .mantine-Radio-radio):not(:checked, [data-indeterminate], [data-error], :disabled, [data-disabled]) {
   border-color: var(--app-control-border);
+  background-color: var(--app-subtle-surface);
 }
 
-.mantine-Input-input:focus,
 .mantine-Input-input:focus-within {
-  border-color: var(--app-focus-ring);
+  border-color: var(--app-accent-border);
   background: var(--app-raised-surface);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-focus-ring) 22%, transparent);
+}
+
+.mantine-Input-input[data-error] {
+  border-color: var(--mantine-color-error);
 }
 
 .mantine-Input-input::placeholder {
   color: var(--app-text-muted);
-  opacity: 0.88;
+  opacity: 1;
 }
 
 .mantine-InputWrapper-label {
@@ -230,13 +499,24 @@ body {
   transform: translateY(1px);
 }
 
-.mantine-Button-root[data-variant='filled'] {
-  box-shadow: 0 1px 2px rgba(8, 15, 30, 0.16);
-}
-
 .mantine-Table-table {
   border-collapse: separate;
   border-spacing: 0;
+  color: var(--app-text-primary);
+}
+
+[data-mantine-color-scheme] .mantine-Table-table {
+  --table-hover-color: var(--app-hover-surface);
+  --table-striped-color: var(--app-subtle-surface);
+}
+
+/* Separate cells keep sticky columns stable. Row rules belong on the cells. */
+.mantine-Table-thead:not([data-sticky]) > tr[data-with-row-border] > th {
+  border-bottom: 1px solid var(--app-border);
+}
+
+.mantine-Table-tbody > tr[data-with-row-border]:not(:last-child) > :is(th, td) {
+  border-bottom: 1px solid var(--app-border-subtle);
 }
 
 .mantine-Table-th {
@@ -249,7 +529,7 @@ body {
 
 .mantine-Table-tr {
   border-color: var(--app-border-subtle);
-  transition: background-color 110ms ease;
+  transition: background-color 130ms ease;
 }
 
 .mantine-Table-td,
@@ -269,30 +549,23 @@ body {
 .mantine-Table-tbody .mantine-Table-tr:focus-within {
   background: var(--app-hover-surface);
 }
-.mantine-Alert-message,
-.mantine-Modal-title,
-.mantine-Notification-description {
-  overflow-wrap: anywhere;
-}
-.mantine-Modal-title {
-  line-height: 1.35;
-}
-.mantine-Modal-header {
-  border-bottom: 1px solid var(--app-border-subtle);
-  margin-bottom: var(--mantine-spacing-md);
-}
-.mantine-Modal-body {
-  padding-top: var(--mantine-spacing-xs);
-}
 .mantine-Tabs-tab {
-  min-height: 42px;
+  min-height: var(--app-control-height);
+  min-width: var(--app-touch-target);
+}
+
+.mantine-Tabs-tabLabel {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
 }
 .mantine-InputWrapper-root {
   min-width: 0;
 }
 
 .mantine-Tabs-list {
-  border-color: var(--app-border);
+  --tab-border-color: var(--app-border);
+  --tab-hover-color: var(--app-hover-surface);
 }
 
 .mantine-Tabs-tab:not([data-variant='pills']) {
@@ -303,18 +576,91 @@ body {
   color: var(--app-text-primary);
 }
 
-.mantine-Pagination-control {
-  border-color: transparent;
+.mantine-Tabs-tab[data-variant='default'][data-active] {
+  border-color: var(--app-accent-text);
+  background: var(--app-accent-surface);
 }
 
-.mantine-Pagination-control[data-active] {
+.mantine-Tabs-tab[data-variant='pills'][data-active] {
+  background: var(--app-accent-surface);
+  color: var(--app-accent-surface-text);
+  box-shadow: inset 0 -2px var(--app-accent-text);
+}
+
+.mantine-Accordion-root[data-variant='separated'] > .mantine-Accordion-item {
+  background: var(--app-raised-surface);
+  border-color: var(--app-border);
+}
+
+.mantine-Accordion-root[data-variant='separated'] > .mantine-Accordion-item[data-active] {
   border-color: var(--app-accent-border);
 }
 
-.mantine-Notification-root {
-  border: 1px solid var(--app-surface-border);
+.mantine-Accordion-control {
+  min-width: 0;
+  min-height: var(--app-touch-target);
+  color: var(--app-text-primary);
+}
+
+.mantine-Accordion-label {
+  min-width: 0;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.mantine-Accordion-chevron {
+  flex-shrink: 0;
+  color: var(--app-text-muted);
+}
+
+.mantine-Accordion-chevron[data-position='right'] {
+  margin-inline-start: var(--mantine-spacing-xs);
+}
+
+.mantine-Accordion-control[aria-expanded='true'] {
+  background: var(--app-subtle-surface);
+  box-shadow: inset 2px 0 var(--app-accent-text);
+}
+
+.mantine-Accordion-control[aria-expanded='true'] + .mantine-Accordion-panel .mantine-Accordion-content {
+  padding-top: var(--mantine-spacing-sm);
+}
+
+.mantine-Accordion-control[aria-expanded='true'] .mantine-Accordion-chevron {
+  color: var(--app-accent-text);
+}
+
+.mantine-Accordion-control:focus-visible {
+  outline-offset: calc(-2 * var(--app-focus-width));
+}
+
+.mantine-Pagination-control {
+  min-width: var(--app-control-height);
+  min-height: var(--app-control-height);
+  border-color: var(--app-border);
+  color: var(--app-text-secondary);
   background: var(--app-raised-surface);
-  box-shadow: var(--mantine-shadow-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.mantine-Pagination-dots {
+  color: var(--app-text-muted);
+}
+
+@media (hover: hover) {
+  .mantine-Pagination-control:not([data-active], :disabled):hover,
+  .mantine-Accordion-control:not(:disabled):hover {
+    background: var(--app-hover-surface);
+    color: var(--app-text-primary);
+  }
+}
+
+.mantine-Pagination-control[data-active] {
+  color: var(--app-action-ink);
+  background: var(--app-action-fill);
+  border-color: var(--app-action-fill);
 }
 
 .mantine-Skeleton-root::before,
@@ -326,50 +672,70 @@ body {
   border-color: var(--app-border);
 }
 
-/* Scrollbars remain visible so horizontally scrollable scoreboards/tables are discoverable. */
-
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--app-text-muted) transparent;
+[data-mantine-color-scheme] {
+  --app-scroll-thumb: color-mix(in srgb, var(--app-control-border) 70%, var(--app-accent-text));
+  --app-scroll-track-hover: color-mix(in srgb, var(--app-accent-text) 7%, transparent);
 }
 
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+@media (forced-colors: none) {
+  /* Mantine owns visibility, offsets and drag geometry, including compact panels. */
+  .mantine-ScrollArea-corner {
+    background-color: transparent;
+  }
+
+  .mantine-ScrollArea-scrollbar {
+    border-radius: var(--mantine-radius-xl);
+  }
+
+  .mantine-ScrollArea-scrollbar > .mantine-ScrollArea-thumb {
+    /* Inset the paint on full-sized bars only. Keep the entire thumb draggable. */
+    border: clamp(0px, var(--scrollarea-scrollbar-size) - 0.625rem, 1px) solid transparent;
+    background-clip: padding-box;
+    background-color: var(--app-scroll-thumb);
+  }
+
+  .mantine-ScrollArea-scrollbar:is(:hover, :active) {
+    background-color: var(--app-scroll-track-hover);
+  }
+
+  :where(.mantine-ScrollArea-viewport):focus-visible ~ .mantine-ScrollArea-scrollbar > .mantine-ScrollArea-thumb,
+  .mantine-ScrollArea-scrollbar:hover > .mantine-ScrollArea-thumb {
+    background-clip: border-box;
+    background-color: var(--app-accent-text);
+  }
+
+  .mantine-ScrollArea-scrollbar:active > .mantine-ScrollArea-thumb {
+    background-clip: border-box;
+    background-color: var(--app-action-hover);
+  }
 }
 
-::-webkit-scrollbar-thumb {
-  min-height: 32px;
-  border: 3px solid transparent;
-  border-radius: 999px;
-  background: var(--app-text-muted);
-  background-clip: padding-box;
+/* Native scrollbars use system defaults. Keep the custom thumb visible on Canvas. */
+@media (forced-colors: active) {
+  .mantine-ScrollArea-scrollbar > .mantine-ScrollArea-thumb {
+    forced-color-adjust: none;
+    background-color: ButtonText;
+  }
+
+  .mantine-ScrollArea-scrollbar:is(:hover, :active) > .mantine-ScrollArea-thumb {
+    background-color: Highlight;
+  }
 }
 
-::-webkit-scrollbar-thumb:hover {
-  border-width: 2px;
-}
-
-::-webkit-scrollbar-track,
-::-webkit-scrollbar-corner {
-  background: transparent;
+@media (max-width: 48em), (pointer: coarse) {
+  /* Keep iOS from zooming the viewport when a compact form receives focus. */
+  .mantine-Input-input:is(input, textarea, select),
+  .mantine-MultiSelect-inputField {
+    font-size: max(1rem, var(--input-fz, var(--mantine-font-size-sm)));
+  }
 }
 
 @media (max-width: 48em) {
-  /* Keep iOS from zooming the viewport when a compact form receives focus. */
-  .mantine-Input-input {
-    font-size: max(1rem, var(--input-fz, var(--mantine-font-size-sm)));
-  }
-
   body {
     background-size:
       auto,
       24px 24px,
       24px 24px;
-  }
-
-  .mantine-Modal-content {
-    max-height: calc(100dvh - 20px);
   }
 }
 

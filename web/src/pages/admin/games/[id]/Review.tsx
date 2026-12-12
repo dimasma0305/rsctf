@@ -9,7 +9,6 @@ import {
   Grid,
   Group,
   Input,
-  Pagination,
   ScrollArea,
   Select,
   Stack,
@@ -33,7 +32,6 @@ import {
   mdiStar,
 } from '@mdi/js'
 import { Icon } from '@mdi/react'
-import cx from 'clsx'
 import { FC, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router'
@@ -42,6 +40,7 @@ import { ParticipationDivisionEditModal } from '@Components/admin/ParticipationD
 import { ParticipationStatusControl } from '@Components/admin/ParticipationStatusControl'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
 import { LoadingState } from '@Components/ui/LoadingState'
+import { ResultPagination } from '@Components/ui/ResultPagination'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { showErrorMsg, useParticipationStatusMap } from '@Utils/Shared'
 import { OnceSWRConfig } from '@Hooks/useConfig'
@@ -52,7 +51,6 @@ import api, {
   ParticipationStatus,
 } from '@Api'
 import classes from '@Styles/Accordion.module.css'
-import misc from '@Styles/Misc.module.css'
 import reviewClasses from '@Styles/Review.module.css'
 
 interface MemberItemProps {
@@ -233,7 +231,7 @@ const ParticipationItem: FC<ParticipationItemProps> = (props) => {
               tone="error"
               title={t('common.error.fetch_failed', 'Could not load roster')}
               action={
-                <Button size="xs" variant="subtle" color="red" onClick={() => void retryDetail()}>
+                <Button size="xs" variant="subtle" onClick={() => void retryDetail()}>
                   {t('common.button.retry', 'Retry')}
                 </Button>
               }
@@ -422,7 +420,7 @@ const GameTeamReview: FC = () => {
             tone="error"
             title={t('common.error.fetch_failed', 'Could not load participations')}
             action={
-              <Button size="xs" variant="subtle" color="red" onClick={() => void mutateParticipationPage()}>
+              <Button size="xs" variant="subtle" onClick={() => void mutateParticipationPage()}>
                 {t('common.button.retry', 'Retry')}
               </Button>
             }
@@ -464,23 +462,11 @@ const GameTeamReview: FC = () => {
         )}
       </ScrollArea>
       {totalPages > 1 && (
-        <Pagination
+        <ResultPagination
           value={activePage}
           onChange={setPage}
           total={totalPages}
-          getControlProps={(control) => ({
-            'aria-label':
-              control === 'first'
-                ? t('common.pagination.first', 'First page')
-                : control === 'previous'
-                  ? t('common.pagination.previous', 'Previous page')
-                  : control === 'next'
-                    ? t('common.pagination.next', 'Next page')
-                    : t('common.pagination.last', 'Last page'),
-          })}
-          classNames={{
-            root: cx(misc.flex, misc.flexRow, misc.justifyEnd),
-          }}
+          label={t('admin.tab.games.review')}
         />
       )}
       {hasDivisions && curParticipation && (

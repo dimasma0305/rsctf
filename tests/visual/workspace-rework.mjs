@@ -41,6 +41,7 @@ const responses = {
   '/api/admin/users': teams.flatMap((team) => team.members).slice(0, 3).map((member, index) => ({ ...member, id: index === 0 ? profile.userId : `22222222-2222-4222-8222-22222222222${index}`, userName: ['Morgan', 'Alex', 'Riley'][index], email: `player${index}@example.invalid`, role: index === 0 ? 'Admin' : 'User', emailConfirmed: true, registrationTimeUtc: now - 86400000 })),
   '/api/admin/teams': teams,
   '/api/admin/dashboard': { systemStats: { userCount: 24, teamCount: 8, activeContainerCount: 6 }, topGames: [game] },
+  '/api/admin/runtime/docker-bridge': { warning: false },
   '/api/admin/submissiontrend': [], '/api/admin/reviews': [], '/api/admin/writeups': [], '/api/admin/cheat-reports': [],
   '/api/edit/games': { data: [game], total: 1, length: 1 },
   '/api/edit/games/901': { ...game, revision: 1 },

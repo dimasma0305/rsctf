@@ -40,6 +40,8 @@
     "keep_draft": "Оставить черновик"
   },
   "home": {
+    "open_event": "К событию",
+    "open_challenges": "Открыть задачи",
     "recent_events": "Последние соревнования",
     "view_all": "Показать все",
     "player_guide": "Руководство участника",

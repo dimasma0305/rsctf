@@ -1,4 +1,4 @@
-import { Badge, Button, Center, Group, Stack, Table, Text, Textarea, Title } from '@mantine/core'
+import { Badge, Button, Card, Group, SimpleGrid, Stack, Table, Text, Textarea, Title } from '@mantine/core'
 import { useModals } from '@mantine/modals'
 import { showNotification } from '@mantine/notifications'
 import { mdiCheck, mdiClose, mdiDeleteOutline, mdiMagnify } from '@mdi/js'
@@ -8,11 +8,17 @@ import relativeTime from 'dayjs/plugin/relativeTime'
 import { FC, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
+import { Empty } from '@Components/Empty'
+import { RequestError } from '@Components/RequestError'
 import { ChallengeAuditModal } from '@Components/admin/ChallengeAuditModal'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { TableViewport } from '@Components/ui/TableViewport'
+import { confirmationProps } from '@Components/ui/confirmationProps'
 import { showErrorMsg } from '@Utils/Shared'
 import { OnceSWRConfig } from '@Hooks/useConfig'
 import api, { PendingChallengeModel } from '@Api'
+import mobileClasses from '../../AdminMobileList.module.css'
 
 dayjs.extend(relativeTime)
 
@@ -23,7 +29,12 @@ const PendingChallenges: FC = () => {
   const modals = useModals()
   const [busy, setBusy] = useState(false)
 
-  const { data: pending, mutate } = api.edit.useEditListPendingChallenges(gameId, OnceSWRConfig, gameId > 0)
+  const {
+    data: pending,
+    error,
+    isValidating,
+    mutate,
+  } = api.edit.useEditListPendingChallenges(gameId, OnceSWRConfig, gameId > 0)
 
   const [auditTarget, setAuditTarget] = useState<{ id: number; title: string; submitter?: string | null } | null>(null)
 
@@ -47,6 +58,7 @@ const PendingChallenges: FC = () => {
   const onReject = (cId: number, title: string) => {
     let note = ''
     modals.openConfirmModal({
+      ...confirmationProps(t, t('admin.button.review.reject')),
       title: t('admin.content.review.reject_title', { name: title }),
       children: (
         <Textarea
@@ -57,7 +69,6 @@ const PendingChallenges: FC = () => {
           autosize
         />
       ),
-      labels: { confirm: t('admin.button.review.reject'), cancel: t('common.button.cancel') },
       confirmProps: { color: 'red' },
       onConfirm: async () => {
         setBusy(true)
@@ -80,9 +91,9 @@ const PendingChallenges: FC = () => {
 
   const onDelete = (row: PendingChallengeModel) => {
     modals.openConfirmModal({
+      ...confirmationProps(t, t('admin.button.review.delete')),
       title: t('admin.content.review.delete_title', { name: row.title }),
       children: <Text size="sm">{t('admin.content.review.delete_warning')}</Text>,
-      labels: { confirm: t('admin.button.review.delete'), cancel: t('common.button.cancel') },
       confirmProps: { color: 'red' },
       onConfirm: async () => {
         setBusy(true)
@@ -103,104 +114,135 @@ const PendingChallenges: FC = () => {
     })
   }
 
+  const status = (row: PendingChallengeModel) => {
+    const rejected = row.reviewStatus === 'Rejected'
+    return (
+      <Badge size="sm" color={rejected ? 'red' : 'yellow'}>
+        {rejected ? t('admin.content.review.badge.rejected') : t('admin.content.review.badge.pending')}
+      </Badge>
+    )
+  }
+
+  const actions = (row: PendingChallengeModel) => (
+    <>
+      <Button
+        size="xs"
+        variant="default"
+        leftSection={<Icon path={mdiMagnify} size={0.8} aria-hidden="true" />}
+        onClick={() => setAuditTarget({ id: row.id, title: row.title, submitter: row.submittedByUserName })}
+      >
+        {t('admin.button.review.audit')}
+      </Button>
+      <Button size="xs" disabled={busy} onClick={() => onApprove(row.id)}>
+        {t('admin.button.review.approve')}
+      </Button>
+      {row.reviewStatus !== 'Rejected' && (
+        <Button size="xs" color="red" variant="subtle" disabled={busy} onClick={() => onReject(row.id, row.title)}>
+          {t('admin.button.review.reject')}
+        </Button>
+      )}
+      <Button
+        size="xs"
+        color="red"
+        variant="subtle"
+        leftSection={<Icon path={mdiDeleteOutline} size={0.8} aria-hidden="true" />}
+        disabled={busy}
+        onClick={() => onDelete(row)}
+      >
+        {t('admin.button.review.delete')}
+      </Button>
+    </>
+  )
+
+  const caption = t('admin.content.review.table_caption', 'Pending challenge submissions')
   return (
-    <WithGameEditTab isLoading={!pending}>
-      <Stack gap="md" w="100%">
+    <WithGameEditTab>
+      <Stack gap="md" w="100%" miw={0}>
         <Title order={2}>{t('admin.content.review.title')}</Title>
-        {!pending || pending.length === 0 ? (
-          <Center h="40vh">
-            <Stack gap={0} align="center">
-              <Title order={3}>{t('admin.content.review.empty.title')}</Title>
-              <Text c="dimmed">{t('admin.content.review.empty.description')}</Text>
-            </Stack>
-          </Center>
-        ) : (
-          <Table striped highlightOnHover>
-            <Table.Caption>{t('admin.content.review.table_caption', 'Pending challenge submissions')}</Table.Caption>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th scope="col">{t('admin.content.review.column.status')}</Table.Th>
-                <Table.Th scope="col">{t('admin.content.review.column.submitted')}</Table.Th>
-                <Table.Th scope="col">{t('admin.content.review.column.submitter')}</Table.Th>
-                <Table.Th scope="col">{t('admin.content.review.column.title')}</Table.Th>
-                <Table.Th scope="col">{t('admin.content.review.column.category')}</Table.Th>
-                <Table.Th scope="col">{t('admin.content.review.column.type')}</Table.Th>
-                <Table.Th scope="col">{t('admin.content.review.column.actions')}</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {pending.map((row) => {
-                const isRejected = row.reviewStatus === 'Rejected'
-                return (
-                  <Table.Tr key={row.id}>
-                    <Table.Td>
-                      <Badge size="sm" color={isRejected ? 'red' : 'yellow'} variant="filled">
-                        {isRejected
-                          ? t('admin.content.review.badge.rejected')
-                          : t('admin.content.review.badge.pending')}
-                      </Badge>
-                    </Table.Td>
-                    <Table.Td>{row.submittedAtUtc ? dayjs(row.submittedAtUtc).fromNow() : '—'}</Table.Td>
-                    <Table.Td>{row.submittedByUserName ?? '—'}</Table.Td>
-                    <Table.Td>
-                      <Stack gap={0}>
-                        <Text fw="bold">{row.title}</Text>
+        {error != null && (
+          <RequestError name={caption} retrying={isValidating} stale={Boolean(pending)} onRetry={() => mutate()} />
+        )}
+        {!pending && !error && <LoadingState height="12rem" />}
+        {pending?.length === 0 && !error && (
+          <Empty
+            title={t('admin.content.review.empty.title')}
+            description={t('admin.content.review.empty.description')}
+          />
+        )}
+        {pending && pending.length > 0 && (
+          <>
+            <TableViewport label={caption} visibleFrom="lg">
+              <Table striped highlightOnHover miw={900}>
+                <Table.Caption className="app-sr-only">{caption}</Table.Caption>
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th scope="col">{t('admin.content.review.column.title')}</Table.Th>
+                    <Table.Th scope="col">{t('admin.content.review.column.status')}</Table.Th>
+                    <Table.Th scope="col">{t('admin.content.review.column.submitter')}</Table.Th>
+                    <Table.Th scope="col">{t('admin.content.review.column.submitted')}</Table.Th>
+                    <Table.Th scope="col">{t('admin.content.review.column.category')}</Table.Th>
+                    <Table.Th scope="col">{t('admin.content.review.column.type')}</Table.Th>
+                    <Table.Th scope="col">{t('admin.content.review.column.actions')}</Table.Th>
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {pending.map((row) => (
+                    <Table.Tr key={row.id}>
+                      <Table.Td miw="10rem" className={mobileClasses.detailValue}>
+                        <Text fw={600} size="sm">
+                          {row.title}
+                        </Text>
                         {row.reviewNote && (
-                          <Text size="xs" c="dimmed" lineClamp={2}>
+                          <Text size="xs" c="dimmed" lineClamp={2} title={row.reviewNote}>
                             {row.reviewNote}
                           </Text>
                         )}
-                      </Stack>
-                    </Table.Td>
-                    <Table.Td>
-                      <Badge variant="light">{row.category}</Badge>
-                    </Table.Td>
-                    <Table.Td>
-                      <Badge variant="outline">{row.type}</Badge>
-                    </Table.Td>
-                    <Table.Td>
-                      <Group gap="xs" wrap="nowrap">
-                        <Button
-                          size="xs"
-                          variant="default"
-                          leftSection={<Icon path={mdiMagnify} size={0.8} />}
-                          onClick={() =>
-                            setAuditTarget({ id: row.id, title: row.title, submitter: row.submittedByUserName })
-                          }
-                        >
-                          {t('admin.button.review.audit')}
-                        </Button>
-                        <Button size="xs" color="teal" disabled={busy} onClick={() => onApprove(row.id)}>
-                          {t('admin.button.review.approve')}
-                        </Button>
-                        {!isRejected && (
-                          <Button
-                            size="xs"
-                            color="red"
-                            variant="subtle"
-                            disabled={busy}
-                            onClick={() => onReject(row.id, row.title)}
-                          >
-                            {t('admin.button.review.reject')}
-                          </Button>
-                        )}
-                        <Button
-                          size="xs"
-                          color="red"
-                          variant="subtle"
-                          leftSection={<Icon path={mdiDeleteOutline} size={0.8} />}
-                          disabled={busy}
-                          onClick={() => onDelete(row)}
-                        >
-                          {t('admin.button.review.delete')}
-                        </Button>
-                      </Group>
-                    </Table.Td>
-                  </Table.Tr>
-                )
-              })}
-            </Table.Tbody>
-          </Table>
+                      </Table.Td>
+                      <Table.Td>{status(row)}</Table.Td>
+                      <Table.Td className={mobileClasses.detailValue}>{row.submittedByUserName ?? '—'}</Table.Td>
+                      <Table.Td>{row.submittedAtUtc ? dayjs(row.submittedAtUtc).fromNow() : '—'}</Table.Td>
+                      <Table.Td>{row.category}</Table.Td>
+                      <Table.Td>{row.type}</Table.Td>
+                      <Table.Td>
+                        <Group gap="xs" wrap="nowrap" role="group" aria-label={row.title}>
+                          {actions(row)}
+                        </Group>
+                      </Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </Table>
+            </TableViewport>
+            <SimpleGrid hiddenFrom="lg" cols={{ base: 1, sm: 2 }} spacing="sm" className={mobileClasses.mobileList}>
+              {pending.map((row) => (
+                <Card key={row.id} component="article" aria-label={row.title} p="sm" className={mobileClasses.card}>
+                  <Stack gap="sm" h="100%">
+                    <Group gap="xs" justify="space-between">
+                      {status(row)}
+                      <Text size="xs" c="dimmed">
+                        {row.submittedAtUtc ? dayjs(row.submittedAtUtc).fromNow() : '—'}
+                      </Text>
+                    </Group>
+                    <Stack gap={4} className={mobileClasses.detailValue}>
+                      <Title order={3} size="h5">
+                        {row.title}
+                      </Title>
+                      <Text size="sm">
+                        {row.category} · {row.type}
+                      </Text>
+                      <Text size="sm" c="dimmed">
+                        {t('admin.content.review.column.submitter')} · {row.submittedByUserName ?? '—'}
+                      </Text>
+                      {row.reviewNote && <Text size="sm">{row.reviewNote}</Text>}
+                    </Stack>
+                    <div role="group" aria-label={row.title} className={mobileClasses.reviewActions}>
+                      {actions(row)}
+                    </div>
+                  </Stack>
+                </Card>
+              ))}
+            </SimpleGrid>
+          </>
         )}
       </Stack>
       <ChallengeAuditModal

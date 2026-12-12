@@ -79,7 +79,9 @@ export function createArenaGlobe(deps: GlobeDeps) {
   let topology = ''
   let selected: number | null = null
   let teamId: string | null = null
-  let detailSignature = ''
+  // The guide is useful before the first snapshot. Keep the same nodes when
+  // countries arrive so the search controls stay put and the live region is quiet.
+  let detailSignature = JSON.stringify([null, true])
   let filter = 'all'
   const camera = createArenaCamera()
   let stageWidth = stage.clientWidth || 560
@@ -209,6 +211,9 @@ export function createArenaGlobe(deps: GlobeDeps) {
     )
     if (signature === detailSignature) return
     detailSignature = signature
+    renderCountryDetail(t, territories.length === 0)
+  }
+  function renderCountryDetail(t?: Territory, empty = false) {
     const focusedLink = detail.contains(root.activeElement) && root.activeElement?.tagName === 'A'
     detail.replaceChildren()
     const heading = document.createElement('h3')
@@ -260,9 +265,10 @@ export function createArenaGlobe(deps: GlobeDeps) {
       detail.append(link)
       if (focusedLink) link.focus({ preventScroll: true })
     }
-    if (!territories.length) copy.textContent = 'No challenges are available in the current public snapshot.'
+    if (empty) copy.textContent = 'No challenges are available in the current public snapshot.'
     dirty = true
   }
+  renderCountryDetail()
   function paint() {
     if (!dirty || destroyed) return
     dirty = false

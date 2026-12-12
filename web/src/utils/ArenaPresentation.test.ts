@@ -5,8 +5,10 @@ import { arenaTeamInitials, arenaTeamLabel, arenaTeamPosition, initialArenaRanki
 
 test('selected arena controls pair managed accent surfaces with contrast-safe text', () => {
   const css = readFileSync('src/pages/games/[id]/arenaTheme.css', 'utf8')
-  for (const selector of ['.btn.on', '.rank-tabs button.on']) {
-    const rule = css.slice(css.indexOf(`${selector} {`)).split('}')[0]
+  for (const selector of [':is(.btn, .fs-btn)', '.rank-tabs button', '.territory-filters .btn']) {
+    const pressed = `${selector}[aria-pressed='true']`
+    const rule = css.split('}').find((block) => block.split('{')[0].includes(pressed))
+    assert.ok(rule, `missing pressed-state styling for ${selector}`)
     assert.match(rule, /background: var\(--app-accent-surface\)/)
     assert.match(rule, /color: var\(--app-accent-surface-text\)/)
   }

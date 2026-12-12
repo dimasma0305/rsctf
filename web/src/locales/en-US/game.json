@@ -1,4 +1,65 @@
 {
+  "cheat_analysis": {
+    "evidence_categories": "Evidence categories",
+    "result_count": "{{shown}} of {{total}} records",
+    "compare": "Compare",
+    "more_fields": "{{count}} more fields",
+    "more_fields_one": "{{count}} more field",
+    "clear_refine": "Clear refinement",
+    "all_events": "All events",
+    "scored": "Scored",
+    "unscored": "Unscored",
+    "findings": "Related findings",
+    "evidence_scroll_region": "Evidence events",
+    "families": "Evidence families",
+    "family_note": "Review related signals together. The combined score alone cannot prove cheating.",
+    "family_count": "Actionable families ({{count}})",
+    "fused_score": "Combined score {{score}}",
+    "disposition": "Review outcome",
+    "reviewer_note": "Reviewer note",
+    "record_review": "Save review",
+    "review_saved": "Evidence review saved",
+    "no_findings": "No related findings for this team in this event.",
+    "review_evidence": "Review evidence",
+    "triage_not_verdict": "Use the score to prioritize reviews",
+    "triage_not_verdict_detail": "Check the source records before acting. Only verified direct evidence can stand alone. Network and identity signals add no points on their own.",
+    "tier": {
+      "hard": "Hard",
+      "strong": "Strong",
+      "behavioral": "Behavioral",
+      "context": "Context"
+    },
+    "incidents": "Flag incidents",
+    "search_all": "Search",
+    "search_hint": "Team, signal or @filter",
+    "refine": "Refine this list",
+    "signal": "Signal",
+    "all_signals": "All signals",
+    "all_statuses": "All statuses",
+    "all_teams": "All teams",
+    "teams": "Teams",
+    "team_review": "Team review",
+    "team_count": "{{shown}} of {{total}} teams",
+    "review": "Review",
+    "open_team_suspicion": "Review evidence for {{team}}",
+    "risk": "Risk",
+    "score": "Score",
+    "latest_signal": "Latest signal",
+    "band": {
+      "evidenced": "Evidenced",
+      "investigate": "Investigate",
+      "watch": "Watch",
+      "context": "Context",
+      "clean": "No scored signals"
+    },
+    "tab": {
+      "ip_analysis": "Network / Device",
+      "abnormal_solves": "Abnormal solves",
+      "collusion": "Similarity",
+      "identity": "Identity overlap"
+    },
+    "search_label": "Search and filter analysis results"
+  },
   "vpn_unavailable": "WireGuard and BYOC setup are unavailable. Ask the organizer to enable the A&D VPN.",
   "ad": {
     "patch": {
@@ -199,11 +260,16 @@
     "reset_filters": "Clear search and filters",
     "stale_results": "Showing the last loaded events. Check your connection and try again.",
     "clear_search": "Clear event search",
+    "events_total_one": "{{count}} event",
+    "events_total_other": "{{count}} events",
+    "filtered_event_results_one": "{{count}} event shown",
+    "filtered_event_results_other": "{{count}} events shown",
     "no_search_results": "No events match “{{query}}”.",
     "search_description": "Search every event by name, summary, or exact event ID.",
     "search_label": "Search events",
     "search_placeholder": "Enter an event name",
-    "search_results": "{{count}} matching events for “{{query}}”",
+    "search_results_one": "{{count}} matching event for “{{query}}”",
+    "search_results_other": "{{count}} matching events for “{{query}}”",
     "scoreboard": {
       "tab": {
         "jeopardy": "Jeopardy",
@@ -482,8 +548,8 @@
     "start_at": "Starts at",
     "start_time": "Start Time",
     "team_view": {
-      "description": "Display cheating information by teams",
-      "label": "View as Team"
+      "description": "Show each team’s role in matching incidents.",
+      "label": "Group by team"
     },
     "total_duration": "{{hours}}h in total",
     "total_time": "Duration",

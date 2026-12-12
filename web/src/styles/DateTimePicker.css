@@ -1,0 +1,113 @@
+/* Keep all seven columns visible, including on a 320px screen. The trigger
+ * and its portaled calendar use the same control height and color tokens. */
+.mantine-Popover-dropdown[data-dates-dropdown] {
+  padding: var(--mantine-spacing-xs);
+  max-height: calc(100dvh - 20px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 21rem) {
+  .mantine-Popover-dropdown[data-dates-dropdown] {
+    padding-inline: 3px;
+  }
+}
+
+.mantine-DateTimePicker-levelsGroup > * {
+  min-width: 0;
+  flex: 1;
+}
+
+[data-dates-dropdown] :is(.mantine-DateTimePicker-month, .mantine-DateTimePicker-monthsList, .mantine-DateTimePicker-yearsList) {
+  width: 100%;
+  table-layout: fixed;
+}
+
+[data-dates-dropdown] .mantine-DateTimePicker-calendarHeader {
+  --dch-control-size-sm: var(--app-control-height);
+  margin-bottom: var(--mantine-spacing-xs);
+}
+
+[data-dates-dropdown] .mantine-DateTimePicker-weekday {
+  color: var(--app-text-muted);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+}
+
+[data-dates-dropdown] [data-calendar] :is(.mantine-DateTimePicker-day, [data-picker-control]) {
+  width: 100%;
+  height: var(--app-control-height);
+  font-size: var(--mantine-font-size-sm);
+  border-radius: var(--mantine-radius-sm);
+}
+
+.mantine-DateTimePicker-day[data-weekend]:not([data-selected], [data-disabled]) {
+  color: var(--app-danger-text);
+}
+
+.mantine-DateTimePicker-day[data-outside]:not([data-disabled], [data-selected]) {
+  color: var(--app-text-muted);
+  opacity: 1;
+}
+
+.mantine-DateTimePicker-day[data-today][data-highlight-today]:not([data-disabled], [data-selected]) {
+  border-color: var(--app-accent-border);
+  font-weight: 650;
+}
+
+@media (hover: hover) {
+  [data-dates-dropdown] [data-calendar] button:hover:not(:disabled, [data-disabled], [data-selected], [data-in-range]) {
+    background-color: var(--app-hover-surface);
+  }
+}
+
+[data-dates-dropdown] [data-calendar] button[data-selected] {
+  color: var(--app-action-ink);
+  background-color: var(--app-action-fill);
+  font-weight: 650;
+  opacity: 1;
+}
+
+[data-dates-dropdown] [data-calendar] button:focus-visible {
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
+  outline-offset: calc(-2 * var(--app-focus-width));
+}
+
+[data-dates-dropdown] [data-calendar] button[data-selected]:focus-visible {
+  outline-color: var(--app-action-ink);
+}
+
+[data-dates-dropdown] .mantine-DateTimePicker-timeWrapper {
+  margin-top: var(--mantine-spacing-xs);
+  padding-top: var(--mantine-spacing-xs);
+  border-top: 1px solid var(--app-border);
+}
+
+[data-dates-dropdown] .mantine-DateTimePicker-timeInput {
+  margin-inline-end: var(--mantine-spacing-xs);
+}
+
+[data-dates-dropdown] .mantine-TimePicker-fieldsRoot {
+  justify-content: center;
+}
+
+[data-dates-dropdown] .mantine-TimePicker-fieldsGroup {
+  height: 100%;
+  gap: 4px;
+}
+
+[data-dates-dropdown] .mantine-TimePicker-field {
+  width: var(--app-control-height);
+  font-size: var(--mantine-font-size-md);
+  border-radius: var(--mantine-radius-sm);
+}
+
+[data-dates-dropdown] .mantine-TimePicker-field:focus {
+  color: var(--app-action-ink);
+  background-color: var(--app-action-fill);
+}
+
+[data-dates-dropdown] .mantine-TimePicker-field:focus::placeholder {
+  color: inherit;
+}

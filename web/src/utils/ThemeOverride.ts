@@ -11,6 +11,7 @@ import {
   Checkbox,
   Chip,
   Code,
+  ColorInput,
   Drawer,
   Loader,
   MantineThemeOverride,
@@ -23,6 +24,7 @@ import {
   Paper,
   PasswordInput,
   Popover,
+  Radio,
   Select,
   Switch,
   Table,
@@ -37,12 +39,79 @@ import {
 import { DateTimePicker } from '@mantine/dates'
 import { createStyles } from '@mantine/emotion'
 import { useLocalStorage, useMediaQuery } from '@mantine/hooks'
-import { useEffect, useMemo, useState } from 'react'
+import type { TFunction } from 'i18next'
+import { type FormEvent, type MouseEvent, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useConfig } from '@Hooks/useConfig'
 import tooltipClasses from '@Styles/Tooltip.module.css'
-import { DIALOG_TRANSITION, DRAWER_TRANSITION, POPOVER_TRANSITION } from './Motion'
+import { DIALOG_DEFAULTS, DIALOG_TRANSITION, DRAWER_TRANSITION, POPOVER_TRANSITION } from './Motion'
 import { buildSemanticAccentColors } from './ThemeContrast'
+
+// Use the same palette for buttons and icon buttons in both color schemes.
+const actionColors = (variant: string, color?: string) => {
+  // The default dark subtle foreground at shade 7 is almost white, making
+  // destructive and warning actions indistinguishable from ordinary actions.
+  if (variant === 'subtle' && (color === 'red' || color === 'orange')) {
+    const text = color === 'red' ? 'var(--app-danger-text)' : 'var(--app-warning-text)'
+    return { background: 'transparent', text, hover: `var(--mantine-color-${color}-light)`, hoverText: text }
+  }
+  if (color) return
+  switch (variant) {
+    case 'filled':
+      return { background: 'var(--app-action-fill)', text: 'var(--app-action-ink)', hover: 'var(--app-action-hover)' }
+    case 'default':
+      return {
+        background: 'var(--app-subtle-surface)',
+        text: 'var(--app-text-secondary)',
+        hover: 'var(--app-hover-surface)',
+        hoverText: 'var(--app-text-primary)',
+      }
+    case 'subtle':
+      return {
+        background: 'transparent',
+        text: 'var(--app-accent-text)',
+        hover: 'var(--app-accent-surface)',
+        hoverText: 'var(--app-accent-surface-text)',
+      }
+  }
+}
+
+const selectDefaults = (t: TFunction) => ({
+  radius: 'md',
+  checkIconPosition: 'right',
+  spellCheck: false,
+  nothingFoundMessage: t('admin.content.nothing_found', 'Nothing found'),
+  onInput({ target }: FormEvent<HTMLElement>) {
+    // Mantine 9 resets the cursor on search but can leave a reference to a removed option.
+    if (!(target instanceof HTMLInputElement)) return
+    const active = target.getAttribute('aria-activedescendant')
+    if (!active) return
+    requestAnimationFrame(() => {
+      if (target.getAttribute('aria-activedescendant') === active && !target.ownerDocument.getElementById(active)) {
+        target.removeAttribute('aria-activedescendant')
+      }
+    })
+  },
+  clearSectionMode: 'clear',
+  clearButtonProps: {
+    'aria-label': t('common.button.clear_selection', 'Clear selection'),
+    'aria-hidden': false,
+    tabIndex: 0,
+    style: { background: 'transparent' },
+    onClick({ currentTarget }: MouseEvent<HTMLButtonElement>) {
+      // Keyboard activation removes the clear button. Keep focus in this field.
+      if (currentTarget === document.activeElement) {
+        currentTarget.closest('.mantine-Input-wrapper')?.querySelector<HTMLElement>('[role="combobox"]')?.focus()
+      }
+    },
+  },
+  // The input owns keyboard navigation. Scroll the listbox without adding a Tab stop.
+  withScrollArea: false,
+  attributes: {
+    options: { tabIndex: -1 },
+    empty: { role: 'option', 'aria-disabled': true, 'aria-selected': false },
+  },
+} as const)
 
 const CustomTheme: MantineThemeOverride = {
   colors: {
@@ -169,27 +238,14 @@ const CustomTheme: MantineThemeOverride = {
     Switch: Switch.extend({
       defaultProps: {
         size: 'md',
+        withThumbIndicator: false,
       },
-      styles: {
-        body: {
-          alignItems: 'center',
-        },
-        labelWrapper: {
-          display: 'flex',
-        },
-      },
+      vars: (_, { color }) => ({ root: color ? {} : { '--switch-color': 'var(--app-action-fill)' } }),
     }),
     Modal: Modal.extend({
       defaultProps: {
-        centered: true,
-        radius: 'lg',
-        overlayProps: { backgroundOpacity: 0.62 },
+        ...DIALOG_DEFAULTS,
         transitionProps: DIALOG_TRANSITION,
-        styles: {
-          title: {
-            fontWeight: 'bold',
-          },
-        },
       },
     }),
     ModalRoot: Modal.Root.extend({
@@ -214,6 +270,18 @@ const CustomTheme: MantineThemeOverride = {
         variant: 'subtle',
         radius: 'md',
       },
+      vars: (_, { variant = 'subtle', color }) => {
+        const palette = actionColors(variant, color)
+        if (!palette) return { root: {} }
+        return {
+          root: {
+            '--ai-bg': palette.background,
+            '--ai-color': palette.text,
+            '--ai-hover': palette.hover,
+            '--ai-hover-color': palette.hoverText ?? palette.text,
+          },
+        }
+      },
     }),
     Badge: Badge.extend({
       defaultProps: {
@@ -235,6 +303,18 @@ const CustomTheme: MantineThemeOverride = {
       defaultProps: {
         radius: 'md',
         autoContrast: true,
+      },
+      vars: (_, { variant = 'filled', color }) => {
+        const palette = actionColors(variant, color)
+        if (!palette) return { root: {} }
+        return {
+          root: {
+            '--button-bg': palette.background,
+            '--button-color': palette.text,
+            '--button-hover': palette.hover,
+            '--button-hover-color': palette.hoverText ?? palette.text,
+          },
+        }
       },
       styles: {
         root: {
@@ -277,13 +357,25 @@ const CustomTheme: MantineThemeOverride = {
       defaultProps: {
         radius: 'sm',
       },
+      vars: (_, { color, iconColor, variant = 'filled' }) => ({
+        root:
+          color || iconColor || variant !== 'filled'
+            ? {}
+            : { '--checkbox-color': 'var(--app-action-fill)', '--checkbox-icon-color': 'var(--app-action-ink)' },
+      }),
+    }),
+    Radio: Radio.extend({
+      vars: (_, { color, iconColor, variant = 'filled' }) => ({
+        root:
+          color || iconColor || variant !== 'filled'
+            ? {}
+            : { '--radio-color': 'var(--app-action-fill)', '--radio-icon-color': 'var(--app-action-ink)' },
+      }),
     }),
     TextInput: TextInput.extend({ defaultProps: { radius: 'md' } }),
     PasswordInput: PasswordInput.extend({ defaultProps: { radius: 'md' } }),
     NumberInput: NumberInput.extend({ defaultProps: { radius: 'md' } }),
     Textarea: Textarea.extend({ defaultProps: { radius: 'md' } }),
-    Select: Select.extend({ defaultProps: { radius: 'md' } }),
-    MultiSelect: MultiSelect.extend({ defaultProps: { radius: 'md' } }),
     Pagination: Pagination.extend({ defaultProps: { radius: 'md' } }),
     Table: Table.extend({
       defaultProps: {
@@ -297,16 +389,8 @@ const CustomTheme: MantineThemeOverride = {
       },
       styles: {
         tab: {
-          minHeight: 40,
           padding: 'var(--mantine-spacing-xs) var(--mantine-spacing-sm)',
           fontWeight: 650,
-        },
-      },
-    }),
-    Notification: Notification.extend({
-      defaultProps: {
-        closeButtonProps: {
-          'aria-label': 'Dismiss notification',
         },
       },
     }),
@@ -317,6 +401,7 @@ const CustomTheme: MantineThemeOverride = {
     }),
     Menu: Menu.extend({
       defaultProps: {
+        withInitialFocusPlaceholder: false,
         transitionProps: POPOVER_TRANSITION,
         radius: 'md',
         shadow: 'lg',
@@ -398,7 +483,11 @@ export const useCustomColor = () => {
 }
 
 export const useCustomTheme = () => {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const timeFields = useMemo(
+    () => new Intl.DisplayNames(i18n.resolvedLanguage, { type: 'dateTimeField' }),
+    [i18n.resolvedLanguage]
+  )
   const { config } = useConfig()
   const { customColor } = useCustomColor()
 
@@ -449,20 +538,61 @@ export const useCustomTheme = () => {
       ...theme,
       components: {
         ...theme.components,
+        Select: Select.extend({ defaultProps: selectDefaults(t) }),
+        MultiSelect: MultiSelect.extend({ defaultProps: selectDefaults(t) }),
+        Notification: Notification.extend({
+          defaultProps: {
+            closeButtonProps: {
+              'aria-label': t('common.button.dismiss_notification', 'Dismiss notification'),
+            },
+          },
+        }),
+        ModalCloseButton: Modal.CloseButton.extend({
+          defaultProps: { 'aria-label': t('common.button.close', 'Close') },
+        }),
+        DrawerCloseButton: Drawer.CloseButton.extend({
+          defaultProps: { 'aria-label': t('common.button.close', 'Close') },
+        }),
+        ColorInput: ColorInput.extend({
+          defaultProps: {
+            eyeDropperButtonProps: {
+              'aria-label': t('common.content.color.eye_dropper', 'Pick a color from the screen'),
+              title: t('common.content.color.eye_dropper', 'Pick a color from the screen'),
+            },
+          },
+        }),
         DateTimePicker: DateTimePicker.extend({
           defaultProps: {
+            highlightToday: true,
+            withCellSpacing: false,
             popoverProps: {
-              middlewares: { shift: { crossAxis: true, padding: 10 } },
-              styles: { dropdown: { maxHeight: 'calc(100dvh - 20px)', overflowY: 'auto' } },
+              middlewares: { shift: { crossAxis: true, padding: 8 } },
+              width: 'min(calc(7 * var(--app-control-height) + 1.5rem), calc(100% - 1.5rem))',
             },
             previousLabel: t('common.pagination.previous'),
             nextLabel: t('common.pagination.next'),
-            submitButtonProps: { 'aria-label': t('common.button.confirm') },
+            timePickerProps: {
+              hoursInputLabel: timeFields.of('hour'),
+              minutesInputLabel: timeFields.of('minute'),
+              secondsInputLabel: timeFields.of('second'),
+            },
+            clearButtonProps: {
+              'aria-label': t('common.button.clear_selection', 'Clear selection'),
+              style: { background: 'transparent' },
+              onClickCapture({ currentTarget }: MouseEvent<HTMLButtonElement>) {
+                // The clear button disappears on activation. Keep keyboard focus on its field.
+                currentTarget
+                  .closest('.mantine-Input-wrapper')
+                  ?.querySelector<HTMLElement>('[data-dates-input]')
+                  ?.focus()
+              },
+            },
+            submitButtonProps: { 'aria-label': t('common.button.confirm'), variant: 'filled', size: 'lg' },
           },
         }),
       },
     }),
-    [theme, t]
+    [theme, t, timeFields]
   )
   return { theme: localizedTheme }
 }

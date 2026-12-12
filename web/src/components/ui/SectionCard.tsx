@@ -41,7 +41,7 @@ export const SectionCard: FC<SectionCardProps> = ({
     <Paper
       component="section"
       withBorder
-      radius="md"
+      radius={density === 'sm' ? 'md' : 'lg'}
       p={density}
       aria-labelledby={title !== undefined ? headingId : undefined}
       data-density={density}
@@ -50,7 +50,7 @@ export const SectionCard: FC<SectionCardProps> = ({
     >
       <Stack gap={density === 'md' ? 'md' : 'sm'}>
         {hasHeader && (
-          <Group justify="space-between" align="flex-start" gap="sm" wrap="wrap">
+          <Group justify="space-between" align="center" gap="sm" wrap="wrap" className={classes.header}>
             <Stack gap={4} miw={0} className={classes.heading}>
               {title !== undefined && (
                 <Group gap="xs" wrap="nowrap" align="center">
@@ -61,7 +61,7 @@ export const SectionCard: FC<SectionCardProps> = ({
                 </Group>
               )}
               {description && (
-                <Text size="sm" c="dimmed">
+                <Text size="sm" className={classes.description}>
                   {description}
                 </Text>
               )}

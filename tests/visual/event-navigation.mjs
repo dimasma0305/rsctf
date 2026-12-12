@@ -53,6 +53,7 @@ const geometry = `(() => {
 })()`
 const inspect = async name => {
  await evaluate('document.fonts.ready')
+ await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
  await evaluate('Promise.all(document.getAnimations().filter(a => Number.isFinite(a.effect?.getComputedTiming().endTime)).map(a => a.finished.catch(() => {})))')
  await evaluate(readFileSync('node_modules/axe-core/axe.min.js','utf8'))
  const issues=await evaluate(`(async()=>({overflow:document.documentElement.scrollWidth>innerWidth+1, violations:(await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}})).violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>({target:n.target,summary:n.failureSummary}))}))}))()`)
@@ -90,6 +91,7 @@ try {
   await cdp.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:reduced?'reduce':'no-preference'}]})
   await cdp.send('Page.navigate',{url:`${target}/games/901/challenges`})
   await waitFor(`document.querySelector('[data-round-messages]')?.textContent.includes('17 A&D flag deliveries')`)
+  await waitFor(`document.querySelector('[data-competition-status]')?.innerText.trim()`)
   assert.match(await evaluate(`document.querySelector('[data-competition-status]').innerText`),/178/)
   assert.equal(await evaluate(`document.querySelector('[data-round-deadline]').textContent`),'Awaiting round update')
   assert.ok(await evaluate(`document.querySelector('[data-competition-status]').getBoundingClientRect().height < ${width>=1600?170:330}`),'collapsed notices keep the round toolbar bounded')
@@ -179,6 +181,7 @@ try {
   await cdp.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false})
   await cdp.send('Page.navigate',{url:`${target}/games/901/challenges?fixtureTheme=${theme}`})
   await waitFor(`document.querySelector('[data-round-messages]')?.textContent.includes('4 A&D flag deliveries')`)
+  await waitFor(`document.querySelector('[data-challenge-row]')?.innerText.trim() && document.querySelector('[data-competition-status]')?.innerText.includes('417')`)
   await waitFor(`document.documentElement.getAttribute('data-mantine-color-scheme')==='${theme}'`)
   const notice = `document.querySelector('[data-competition-notice]')`
   await evaluate(`document.querySelector('[data-competition-status]').scrollIntoView({block:'center',behavior:'instant'})`)
@@ -191,6 +194,8 @@ try {
   await cdp.send('Page.navigate',{url:`${target}/games/901/scoreboard?fixtureTheme=${theme}`})
   const pagination = `document.querySelector('nav[aria-label="Scoreboard result pages"]')`
   await waitFor(`${pagination}?.textContent.includes('Page 1 of 4')`)
+  await waitFor(`${pagination}?.innerText.trim()`)
+  if (width <= 390) await waitFor(`document.querySelector('[role="region"][aria-label="Team rankings and total scores"][aria-busy="false"]')`)
   await waitFor(`document.documentElement.getAttribute('data-mantine-color-scheme')==='${theme}'`)
   await evaluate(`${pagination}.scrollIntoView({block:'center',behavior:'instant'})`)
   assert.equal(await evaluate(`${pagination}.querySelector('[aria-label="Previous page"]').disabled`),true)

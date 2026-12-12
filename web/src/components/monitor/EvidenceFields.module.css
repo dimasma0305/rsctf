@@ -1,0 +1,87 @@
+.fields {
+  container: fields / inline-size;
+  min-width: 0;
+  color: var(--app-text-secondary);
+  overflow-wrap: anywhere;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.45;
+}
+
+.fields p,
+.field,
+.field dd {
+  margin: 0;
+}
+
+.field {
+  display: grid;
+  align-items: baseline;
+  grid-template-columns: minmax(5rem, 30%) minmax(0, 1fr) auto;
+  gap: 0 8px;
+  padding-block: 4px;
+  font-size: var(--mantine-font-size-xs);
+}
+
+.field + .field {
+  border-top: 1px solid var(--app-surface-border);
+}
+
+.field dt {
+  font-weight: 600;
+  color: var(--app-text-muted);
+}
+
+.field dd {
+  color: var(--app-text-primary);
+  white-space: pre-wrap;
+}
+
+.field dd:nth-child(3) {
+  align-self: center;
+}
+
+.more summary {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  width: fit-content;
+  min-height: var(--app-control-compact);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  color: var(--app-accent-text);
+  border-radius: var(--mantine-radius-sm);
+  cursor: pointer;
+}
+
+.more summary::-webkit-details-marker {
+  display: none;
+}
+
+.more summary:hover {
+  text-decoration: underline;
+}
+
+.more[open] summary svg {
+  transform: rotate(180deg);
+}
+
+@container fields (max-width: 20rem) {
+  .field {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .field dt {
+    grid-column: 1;
+  }
+  .field dd:nth-child(2) {
+    grid-column: 1;
+  }
+  .field dd:nth-child(3) {
+    grid-area: 1 / 2 / 3;
+  }
+}
+
+@media (pointer: coarse) {
+  .more summary {
+    min-height: var(--app-touch-target);
+  }
+}

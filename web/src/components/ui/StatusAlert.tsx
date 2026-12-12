@@ -1,7 +1,8 @@
-import { Alert, AlertProps, Stack } from '@mantine/core'
+import { Alert, AlertProps } from '@mantine/core'
 import { mdiAlertCircleOutline, mdiAlertOutline, mdiCheckCircleOutline, mdiInformationOutline } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export type StatusTone = 'error' | 'warning' | 'info' | 'success' | 'neutral'
 
@@ -22,7 +23,7 @@ export interface StatusAlertProps extends Omit<AlertProps, 'color' | 'icon' | 't
   tone: StatusTone
   title?: ReactNode
   children?: ReactNode
-  /** Optional follow-up control rendered under the message (retry, open settings, ...). */
+  /** Optional follow-up control, stacked below the message in narrow containers. */
   action?: ReactNode
   /** Replace the tone's icon when a notice needs a more specific symbol. */
   iconPath?: string
@@ -44,8 +45,10 @@ export const StatusAlert: FC<StatusAlertProps> = ({
   iconPath,
   hideIcon,
   role,
+  closeButtonLabel,
   ...props
 }) => {
+  const { t } = useTranslation()
   const preset = STATUS_TONES[tone]
   return (
     <Alert
@@ -53,14 +56,16 @@ export const StatusAlert: FC<StatusAlertProps> = ({
       color={preset.color}
       role={role ?? preset.role}
       data-tone={tone}
+      data-has-action={action ? true : undefined}
+      closeButtonLabel={closeButtonLabel ?? t('common.button.close', 'Close')}
       title={title}
       icon={hideIcon ? undefined : <Icon path={iconPath ?? preset.icon} size={STATUS_ICON_SIZE} aria-hidden="true" />}
     >
       {action ? (
-        <Stack gap="sm" align="flex-start">
+        <>
           {children && <div>{children}</div>}
-          {action}
-        </Stack>
+          <div data-alert-action>{action}</div>
+        </>
       ) : (
         children
       )}

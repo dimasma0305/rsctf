@@ -5,7 +5,6 @@ import {
   Flex,
   Grid,
   Group,
-  Pagination,
   RingProgress,
   ScrollArea,
   SegmentedControl,
@@ -27,18 +26,17 @@ import {
   mdiCommentSearchOutline,
 } from '@mdi/js'
 import { Icon } from '@mdi/react'
-import cx from 'clsx'
 import { FC, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { ScrollingText } from '@Components/ScrollingText'
 import { ChallengeReviewsRefresh } from '@Components/admin/ChallengeReviewsRefresh'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
+import { ResultPagination } from '@Components/ui/ResultPagination'
 import { SearchInput } from '@Components/ui/SearchInput'
 import { useIsMobile } from '@Utils/ThemeOverride'
 import { OnceSWRConfig } from '@Hooks/useConfig'
 import api, { ReviewRating } from '@Api'
-import misc from '@Styles/Misc.module.css'
 
 const REVIEW_PER_PAGE = 20
 
@@ -385,23 +383,11 @@ const ChallengeReviews: FC = () => {
         })()}
       </ScrollArea>
       {totalPages > 1 && (
-        <Pagination
+        <ResultPagination
           value={activePage}
           onChange={setPage}
           total={totalPages}
-          getControlProps={(control) => ({
-            'aria-label':
-              control === 'first'
-                ? t('common.pagination.first', 'First page')
-                : control === 'previous'
-                  ? t('common.pagination.previous', 'Previous page')
-                  : control === 'next'
-                    ? t('common.pagination.next', 'Next page')
-                    : t('common.pagination.last', 'Last page'),
-          })}
-          classNames={{
-            root: cx(misc.flex, misc.flexRow, misc.justifyEnd),
-          }}
+          label={t('admin.navigation.challenge_reviews')}
         />
       )}
     </WithGameEditTab>

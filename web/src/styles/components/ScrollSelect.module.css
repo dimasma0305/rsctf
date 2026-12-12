@@ -1,22 +1,39 @@
 .item {
   display: flex;
   align-items: center;
-  padding: 8px var(--mantine-spacing-sm);
-  margin-top: 2pt;
+  gap: var(--mantine-spacing-xs);
+  width: 100%;
+  min-width: 0;
+  min-height: var(--app-touch-target);
+  padding: var(--mantine-spacing-xs);
   user-select: none;
   cursor: pointer;
   border-radius: var(--mantine-radius-md);
+  text-align: start;
+  color: var(--app-text-primary);
 
-  &:hover {
-    background-color: light-dark(var(--mantine-color-light-2), var(--mantine-color-dark-6));
+  &:hover:not([data-active], [data-disabled]) {
+    background: var(--app-hover-surface);
   }
 
   &[data-active] {
-    background-color: light-dark(var(--mantine-color-light-3), var(--mantine-color-dark-5));
+    color: var(--app-accent-surface-text);
+    background: var(--app-accent-surface);
+    box-shadow: inset 3px 0 var(--app-accent-border);
+  }
+
+  &:focus-visible {
+    outline-offset: calc(-2 * var(--app-focus-width));
   }
 
   &[data-disabled] {
     opacity: 0.4;
     pointer-events: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .item[data-active] {
+    border-inline-start: 3px solid Highlight;
   }
 }

@@ -588,9 +588,10 @@
           "create": "Create flags. Multiple flags should be separated by lines, one flag per line.<br/> Each challenge can have multiple flags. Any configured flags can be accepted.",
           "delete": "Are you sure you want to delete this flag?",
           "empty": {
-            "description": "Please add flag via top right corner",
-            "title": "The flag list is empty"
+            "description": "Use the controls above to add the first flag.",
+            "title": "No flags yet"
           },
+          "load_failed": "Could not load flags",
           "instructions": {
             "both": "If you need to enable leet flag with <1>[TEAM_HASH]</1>, add the <2>[LEET]</2> tag <strong> before </strong> the flag template string. The entropy of the flag template string will not be checked.",
             "complex": "If you need to enable special characters in flag generation, use <1>[CLEET]</1> instead of <2>[LEET]</2> at the beginning of the string. This may cause injection issues.",
@@ -619,6 +620,7 @@
           "label": "Memory Limit (MB)"
         },
         "min_score_radio": {
+          "invalid": "Enter a percentage from 0 to 100.",
           "description": "Min score: {{min_score}}pts",
           "label": "Minimum Score Ratio"
         },

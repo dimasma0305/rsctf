@@ -4,6 +4,8 @@
     "solves": "solves"
   },
   "workspace": {
+    "team_service": "One service per team",
+    "shared_hill": "One hill for all teams",
     "player": "Player workspace",
     "admin": "Administration",
     "dashboard": "Dashboard",
@@ -25,6 +27,10 @@
     "quick_navigation": "Go to a page",
     "search_label": "Search pages",
     "clear_search": "Clear search",
+    "no_matches": "No matches found",
+    "no_users": "No registered users yet",
+    "no_teams": "No registered teams yet",
+    "no_events": "No events yet",
     "navigate": "Navigate",
     "open_page": "Open page",
     "search_placeholder": "Events, teams, settings…",
@@ -69,6 +75,12 @@
     "uploading": "Uploading avatar"
   },
   "button": {
+    "show_value": "Show value",
+    "hide_value": "Hide value",
+    "dismiss_notification": "Dismiss notification",
+    "copy_reference": "Copy reference",
+    "reference_copied": "Reference copied",
+    "clear_selection": "Clear selection",
     "browse_events": "Browse events",
     "add": "Add",
     "cancel": "Cancel",
@@ -215,6 +227,21 @@
     "try_later": "Please try again later",
     "unknown": "Unknown error"
   },
+  "error_report": {
+    "title": "Something went wrong",
+    "dismiss": "Dismiss error report notice",
+    "reference": "Reference:",
+    "reported": "This error was automatically reported.",
+    "reporting": "Reporting this error…",
+    "failed": "Automatic reporting failed.",
+    "retry": "Try reporting again",
+    "details": "Add more details",
+    "trying": "What were you trying to do?",
+    "sent": "Details added. Thank you.",
+    "failure": "Could not add details. Try again shortly.",
+    "anonymous": "Sign in to allow account follow-up. You can send feedback without signing in.",
+    "send": "Send details"
+  },
   "label": {
     "action": "Action",
     "challenge": "Challenge",
@@ -271,6 +298,7 @@
     "about": "About"
   },
   "pagination": {
+    "jump": "Go to page",
     "label": "Pagination",
     "previous": "Previous page",
     "next": "Next page",

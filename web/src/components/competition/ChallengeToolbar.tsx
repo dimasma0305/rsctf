@@ -11,6 +11,7 @@ import {
   Text,
   VisuallyHidden,
 } from '@mantine/core'
+import { useMediaQuery } from '@mantine/hooks'
 import {
   mdiEarth,
   mdiFileUploadOutline,
@@ -20,6 +21,7 @@ import {
 } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { useRef, useState } from 'react'
+import { AccessibleModal } from '@Components/AccessibleModal'
 import { SearchInput } from '@Components/ui/SearchInput'
 import { useTranslation } from 'react-i18next'
 import { useChallengeCategoryLabelMap } from '@Utils/Shared'
@@ -31,6 +33,7 @@ type Kind = 'all' | 'jeopardy' | 'ad' | 'koth'
 
 // Presentation only: the panel remains the single owner of filtering and reads.
 export function ChallengeToolbar(props: {
+  compact: boolean
   search: string
   onSearch: (value: string) => void
   view: ChallengeView
@@ -53,6 +56,8 @@ export function ChallengeToolbar(props: {
   const { t } = useTranslation()
   const filterRef = useRef<HTMLButtonElement>(null)
   const [filtersOpened, setFiltersOpened] = useState(false)
+  const touch = useMediaQuery('(pointer: coarse)', undefined, { getInitialValueInEffect: false })
+  const filterDialog = props.compact || touch
   const categoryLabels = useChallengeCategoryLabelMap()
   const activeFilters = Number(props.hideSolved) + Number(props.category !== 'All') + Number(props.kind !== 'all')
   const categoryOptions = [
@@ -69,7 +74,7 @@ export function ChallengeToolbar(props: {
       label={t('game.arena.sort', 'Sort by')}
       value={props.sort}
       allowDeselect={false}
-      comboboxProps={{ withinPortal: false }}
+      comboboxProps={{ withinPortal: filterDialog }}
       onChange={(value) => {
         if (value) props.onSort(value as ChallengeSort)
       }}
@@ -80,6 +85,84 @@ export function ChallengeToolbar(props: {
       ]}
     />
   )
+  const filterTitle = t('interface.challenges.filter_options')
+  const filterButton = (
+    <Button
+      data-challenge-filters
+      aria-haspopup="dialog"
+      aria-expanded={filtersOpened}
+      ref={filterRef}
+      onClick={() => setFiltersOpened((opened) => !opened)}
+      className={classes.filterButton}
+      variant={activeFilters ? 'filled' : 'default'}
+      leftSection={<Icon path={mdiFilterVariant} size={0.8} aria-hidden="true" />}
+    >
+      {t('common.workspace.filters', 'Filters')}
+      {activeFilters ? ` · ${activeFilters}` : ''}
+    </Button>
+  )
+  const filterControls = (
+    <Stack gap="md">
+      <Select
+        id="challenge-category-filter"
+        data-autofocus
+        label={t('game.label.challenge_category', 'Category')}
+        value={props.category}
+        data={categoryOptions}
+        allowDeselect={false}
+        comboboxProps={{ withinPortal: filterDialog }}
+        onChange={(value) => {
+          if (value) props.onCategory(value as ChallengeCategory | 'All')
+        }}
+      />
+      {props.kinds.length >= 2 && (
+        <Select
+          label={t('game.label.challenge_type', 'Challenge type')}
+          value={props.kind}
+          allowDeselect={false}
+          comboboxProps={{ withinPortal: filterDialog }}
+          onChange={(value) => {
+            if (value) props.onKind(value as Kind)
+          }}
+          data={['all' as const, ...props.kinds].map((value) => ({
+            value,
+            label: t(`game.button.kind.${value}`, {
+              defaultValue: { all: 'All', jeopardy: 'CTF', ad: 'A&D', koth: 'KotH' }[value],
+            }),
+          }))}
+        />
+      )}
+      <div className={filterDialog ? undefined : classes.mobileSort}>{sortControl}</div>
+      <Stack className={filterDialog ? undefined : classes.mobileOptions} gap="md">
+        <NativeSelect
+          id="challenge-view-picker"
+          label={t('interface.challenges.view')}
+          value={props.view}
+          data={viewChoices.map(([value, , label]) => ({ value, label }))}
+          onChange={(event) => props.onView(event.currentTarget.value as ChallengeView)}
+        />
+        {props.onWriteup && (
+          <Button
+            variant="default"
+            leftSection={<Icon path={mdiFileUploadOutline} size={0.8} aria-hidden="true" />}
+            onClick={() => {
+              setFiltersOpened(false)
+              window.requestAnimationFrame(() => {
+                filterRef.current?.focus()
+                props.onWriteup?.()
+              })
+            }}
+          >
+            {t('game.button.submit_writeup')}
+          </Button>
+        )}
+      </Stack>
+      <Button variant="subtle" onClick={props.onReset}>
+        {t('common.workspace.reset_filters', 'Reset filters')}
+      </Button>
+    </Stack>
+  )
+
   return (
     <div className={classes.toolbar} data-challenge-toolbar>
       <div className={classes.toolbarMain}>
@@ -95,6 +178,8 @@ export function ChallengeToolbar(props: {
         <div className={classes.desktopSort}>{sortControl}</div>
         <div className={classes.desktopView}>
           <SegmentedControl
+            name="challenge-view"
+            role="radiogroup"
             aria-label={t('game.arena.view', 'Challenge view')}
             value={props.view}
             onChange={(value) => props.onView(value as ChallengeView)}
@@ -102,7 +187,7 @@ export function ChallengeToolbar(props: {
             data={viewChoices.map(([value, icon, label]) => ({
               value,
               label: (
-                <Group gap={4} wrap="nowrap">
+                <Group component="span" gap={4} wrap="nowrap">
                   <Icon path={icon} size={0.75} aria-hidden="true" />
                   {label}
                 </Group>
@@ -110,95 +195,37 @@ export function ChallengeToolbar(props: {
             }))}
           />
         </div>
-        <Popover
-          middlewares={{ size: { padding: { top: 8, bottom: 88, left: 8, right: 8 } } }}
-          opened={filtersOpened}
-          onChange={setFiltersOpened}
-          position="bottom-end"
-          width="min(20rem, calc(100vw - 2rem))"
-          trapFocus
-          returnFocus
-          withArrow
-          withinPortal={false}
-        >
-          <Popover.Target>
-            <Button
-              data-challenge-filters
-              ref={filterRef}
-              onClick={() => setFiltersOpened((opened) => !opened)}
-              className={classes.filterButton}
-              variant={activeFilters ? 'filled' : 'default'}
-              leftSection={<Icon path={mdiFilterVariant} size={0.8} aria-hidden="true" />}
+        {filterDialog ? (
+          <>
+            {filterButton}
+            <AccessibleModal
+              title={filterTitle}
+              opened={filtersOpened}
+              onClose={() => setFiltersOpened(false)}
+              size="sm"
+              centered
             >
-              {t('common.workspace.filters', 'Filters')}
-              {activeFilters ? ` · ${activeFilters}` : ''}
-            </Button>
-          </Popover.Target>
-          <Popover.Dropdown
-            role="dialog"
-            aria-label={t('interface.challenges.filter_options')}
-            style={{ overflowY: 'auto' }}
+              {filterControls}
+            </AccessibleModal>
+          </>
+        ) : (
+          <Popover
+            middlewares={{ shift: { crossAxis: true, padding: 8 } }}
+            opened={filtersOpened}
+            onChange={setFiltersOpened}
+            position="bottom-end"
+            width="min(20rem, calc(100vw - 2rem))"
+            trapFocus
+            returnFocus
+            withArrow
+            withinPortal={false}
           >
-            <Stack gap="md">
-              <Select
-                id="challenge-category-filter"
-                label={t('game.label.challenge_category', 'Category')}
-                value={props.category}
-                data={categoryOptions}
-                allowDeselect={false}
-                comboboxProps={{ withinPortal: false }}
-                onChange={(value) => {
-                  if (value) props.onCategory(value as ChallengeCategory | 'All')
-                }}
-              />
-              {props.kinds.length >= 2 && (
-                <Select
-                  label={t('game.label.challenge_type', 'Challenge type')}
-                  value={props.kind}
-                  allowDeselect={false}
-                  comboboxProps={{ withinPortal: false }}
-                  onChange={(value) => {
-                    if (value) props.onKind(value as Kind)
-                  }}
-                  data={['all' as const, ...props.kinds].map((value) => ({
-                    value,
-                    label: t(`game.button.kind.${value}`, {
-                      defaultValue: { all: 'All', jeopardy: 'CTF', ad: 'A&D', koth: 'KotH' }[value],
-                    }),
-                  }))}
-                />
-              )}
-              <div className={classes.mobileSort}>{sortControl}</div>
-              <Stack className={classes.mobileOptions} gap="md">
-                <NativeSelect
-                  id="challenge-view-picker"
-                  label={t('interface.challenges.view')}
-                  value={props.view}
-                  data={viewChoices.map(([value, , label]) => ({ value, label }))}
-                  onChange={(event) => props.onView(event.currentTarget.value as ChallengeView)}
-                />
-                {props.onWriteup && (
-                  <Button
-                    variant="default"
-                    leftSection={<Icon path={mdiFileUploadOutline} size={0.8} aria-hidden="true" />}
-                    onClick={() => {
-                      setFiltersOpened(false)
-                      window.requestAnimationFrame(() => {
-                        filterRef.current?.focus()
-                        props.onWriteup?.()
-                      })
-                    }}
-                  >
-                    {t('game.button.submit_writeup')}
-                  </Button>
-                )}
-              </Stack>
-              <Button variant="subtle" onClick={props.onReset}>
-                {t('common.workspace.reset_filters', 'Reset filters')}
-              </Button>
-            </Stack>
-          </Popover.Dropdown>
-        </Popover>
+            <Popover.Target>{filterButton}</Popover.Target>
+            <Popover.Dropdown role="dialog" aria-label={filterTitle}>
+              {filterControls}
+            </Popover.Dropdown>
+          </Popover>
+        )}
         {props.onWriteup && (
           <Button
             variant="default"

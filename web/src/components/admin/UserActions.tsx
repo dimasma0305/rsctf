@@ -110,7 +110,7 @@ export function UserActions(props: {
             </Menu.Item>
             <Menu.Divider />
             <Menu.Item
-              color="red"
+              color="var(--app-danger-text)"
               c="light-dark(var(--mantine-color-red-9), var(--mantine-color-red-3))"
               leftSection={<Icon path={mdiDeleteOutline} size={0.85} aria-hidden="true" />}
               disabled={!props.canDelete}

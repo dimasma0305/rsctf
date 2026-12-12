@@ -40,6 +40,8 @@
     "keep_draft": "초안 유지"
   },
   "home": {
+    "open_event": "이벤트 보기",
+    "open_challenges": "문제 열기",
     "recent_events": "최근 대회",
     "view_all": "모두 보기",
     "player_guide": "플레이어 가이드",

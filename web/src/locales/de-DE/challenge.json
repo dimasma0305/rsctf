@@ -122,9 +122,9 @@
     ]
   },
   "file_type": {
-    "local": "Selbst gehostet",
+    "local": "Lokale Datei",
     "none": "Keine",
-    "remote": "Remote-URL"
+    "remote": "Externe URL"
   },
   "notification": {
     "flag": {
