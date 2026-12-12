@@ -1,4 +1,4 @@
-import { Card, Group, Image, Progress, Text, Title } from '@mantine/core'
+import { Card, Group, Image, Progress, Skeleton, Text, Title } from '@mantine/core'
 import { mdiArrowRight, mdiCalendarBlankOutline, mdiChevronRight } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC } from 'react'
@@ -16,6 +16,10 @@ export interface RecentGameProps {
   featured?: boolean
   accepted?: boolean
 }
+
+export const RecentGameSkeleton: FC<{ featured?: boolean }> = ({ featured }) => (
+  <Skeleton className={featured ? classes.featuredSkeleton : classes.rowSkeleton} radius="md" aria-hidden="true" />
+)
 
 export const RecentGame: FC<RecentGameProps> = ({ game, featured = false, accepted = false }) => {
   const { t } = useTranslation()

@@ -394,8 +394,12 @@ test('dashboard period names stay on one line at desktop and compact widths', as
   await expect(periods).toHaveCount(4)
   for (const label of await periods.all()) {
     const lines = await label.evaluate(node => {
+      // A label range also includes the wrapper box. Its top can differ from
+      // the glyphs' top even on a single line, depending on the font.
+      const text = document.createTreeWalker(node, NodeFilter.SHOW_TEXT).nextNode()
+      if (!text) return 0
       const range = document.createRange()
-      range.selectNodeContents(node)
+      range.selectNodeContents(text)
       return new Set(Array.from(range.getClientRects(), rect => rect.top)).size
     })
     expect(lines).toBe(1)
@@ -573,7 +577,11 @@ test('score preview, exact entry, keyboard and validation all update one draft',
   await expect(field).toHaveValue('25')
   const room = await field.evaluate(el => {
     const style = getComputedStyle(el)
-    return el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+    // Start at the border box. Chromium versions differ on whether text input
+    // clientWidth already excludes the padding used by the percent suffix.
+    return el.getBoundingClientRect().width
+      - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
+      - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
   })
   expect(room).toBeGreaterThan(40)
   await page.getByLabel(/^Score\s*\*$/).fill('503')

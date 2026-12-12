@@ -56,6 +56,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import { AdChallengePanel } from '@Components/AdChallengePanel'
 import type { AdStateOwner } from '@Components/AdChallengePanel'
+import { SourceHistoryOpenContext } from '@Components/competition/ByocSourceHistory'
 import { ChallengeDeadlineNotice } from '@Components/ChallengeDeadlineNotice'
 import { FlagInput } from '@Components/FlagInput'
 import { FlagVerdictDialog } from '@Components/FlagVerdictOverlay'
@@ -238,7 +239,8 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
   const patchVerdict = patchResult?.challengeId === challenge?.id && modalProps.opened ? patchResult : null
   const flagVerdict = patchVerdict ?? submissionVerdict
   const [reportOpen, setReportOpen] = useState(false)
-  const childDialogOpen = !!flagVerdict || reportOpen
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const childDialogOpen = !!flagVerdict || reportOpen || historyOpen
   const [focusAfterVerdict, setFocusAfterVerdict] = useState<FlagVerdictKind | PatchUnlockResult | null>(null)
   // This component is also mounted already-open from a challenge card. Give
   // Mantine's portal a closed first frame so its entrance can run in that case.
@@ -1145,7 +1147,7 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
 
   return (
     <>
-      {presentation}
+      <SourceHistoryOpenContext.Provider value={setHistoryOpen}>{presentation}</SourceHistoryOpenContext.Provider>
       <FlagVerdictDialog
         key={challenge?.id}
         verdict={modalProps.opened ? (flagVerdict ?? null) : null}

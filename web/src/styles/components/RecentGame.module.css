@@ -100,9 +100,15 @@
   inset: auto 0 0;
   background: var(--app-border);
 }
+.rowSkeleton {
+  min-height: 6rem;
+}
+.featuredSkeleton,
+.card[data-featured] {
+  min-height: 14.5rem;
+}
 .card[data-featured] {
   --cover: color-mix(in srgb, var(--app-accent-surface) 42%, var(--app-raised-surface));
-  min-height: 14.5rem;
   padding: clamp(1rem, 4cqi, 2rem);
   background: var(--cover);
 }
@@ -151,6 +157,7 @@
   background: var(--app-action-hover);
 }
 @container (max-width: 29rem) {
+  .featuredSkeleton,
   .card[data-featured] {
     min-height: 11.5rem;
   }

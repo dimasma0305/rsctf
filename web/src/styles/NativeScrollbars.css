@@ -1,4 +1,6 @@
-@media (forced-colors: none) {
+/* Custom WebKit gutters can widen the mobile viewport even on short pages.
+ * Keep the platform's overlay scrollbars on devices without hover. */
+@media (forced-colors: none) and (hover: hover) {
   /* Non-auto standard properties override the WebKit thumb, including in Chromium. */
   @supports not selector(::-webkit-scrollbar) {
     * {

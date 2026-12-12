@@ -73,13 +73,9 @@ const StatLink: FC<{
         {title}
       </Text>
     </Group>
-    {loading ? (
-      <Skeleton height={28} width={50} mt={5} radius="sm" />
-    ) : (
-      <Text component="span" fw={700} className={classes.statValue}>
-        {value ?? '—'}
-      </Text>
-    )}
+    <Text component="span" fw={700} className={classes.statValue}>
+      {loading ? <Skeleton component="span" display="block" height="1lh" width="3ch" radius="sm" /> : (value ?? '—')}
+    </Text>
   </Link>
 )
 
@@ -400,6 +396,7 @@ const Dashboard: FC = () => {
                 </Title>
               </Group>
               <Stack gap={0} hiddenFrom="sm">
+                {isLoading && !dashboard && <Skeleton height="4rem" radius="sm" />}
                 {dashboard?.topGames?.map((game) => (
                   <Card
                     component={Link}

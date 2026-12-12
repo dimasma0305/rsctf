@@ -9,7 +9,7 @@ import { Empty } from '@Components/Empty'
 import { GameStatus } from '@Components/GameCard'
 import { PageHeader } from '@Components/PageHeader'
 import { PostCard, PostFeedSkeleton } from '@Components/PostCard'
-import { RecentGame } from '@Components/RecentGame'
+import { RecentGame, RecentGameSkeleton } from '@Components/RecentGame'
 import { WithNavBar } from '@Components/WithNavbar'
 import { WorkspaceLinks } from '@Components/WorkspaceLinks'
 import { RetryButton } from '@Components/ui/RetryButton'
@@ -54,6 +54,8 @@ const Home: FC = () => {
     ? [...recentGames].sort((a, b) => eventPriority(a) - eventPriority(b)).slice(0, 5)
     : undefined
   const pinnedPost = Array.isArray(posts) ? posts.find((post) => post.isPinned) : undefined
+  const postsLoading = !posts && !postsError
+  const gamesLoading = !showGames && !gamesError
 
   const onTogglePinned = async (post: PostInfoModel, setDisabled: (value: boolean) => void) => {
     setDisabled(true)
@@ -101,6 +103,16 @@ const Home: FC = () => {
           }
         />
 
+        {/* The mobile layout can start with a pinned notice or the event.
+            Show either section as soon as its own request settles. */}
+        {postsLoading && gamesLoading && (
+          <div className={classes.loadingOverview}>
+            <Skeleton height="var(--app-touch-target)" radius="md" aria-hidden="true" />
+            <RecentGameSkeleton featured />
+            <Skeleton height="var(--app-touch-target)" radius="md" aria-hidden="true" />
+            <PostFeedSkeleton />
+          </div>
+        )}
         {pinnedPost && (
           <aside className={classes.pinnedNotice} data-home-pinned aria-label={t('interface.home.pinned')}>
             <Icon path={mdiPinOutline} size={0.9} aria-hidden="true" />
@@ -120,7 +132,7 @@ const Home: FC = () => {
             className={classes.games}
             aria-labelledby="recent-games-title"
             data-home-recent
-            aria-busy={(!showGames && !gamesError) || undefined}
+            aria-busy={gamesLoading || undefined}
           >
             {gamesHeading}
             {gamesError && (
@@ -139,7 +151,7 @@ const Home: FC = () => {
               {showGames === undefined ? (
                 !gamesError &&
                 Array.from({ length: 3 }).map((_, index) => (
-                  <Skeleton key={index} h={index === 0 ? 232 : 96} radius="md" />
+                  <RecentGameSkeleton key={index} featured={index === 0} />
                 ))
               ) : showGames.length === 0 ? (
                 <Text size="sm" c="dimmed" py="md">
@@ -156,7 +168,7 @@ const Home: FC = () => {
           <section
             className={classes.feed}
             aria-labelledby="news-feed-title"
-            aria-busy={(!posts && !postsError) || undefined}
+            aria-busy={postsLoading || undefined}
           >
             <Group justify="space-between" align="center" className={classes.sectionHeader}>
               <Title id="news-feed-title" order={2} size="h4">

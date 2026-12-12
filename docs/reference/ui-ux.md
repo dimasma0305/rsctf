@@ -128,8 +128,8 @@ target without overlapping neighboring controls.
   header and focus ring visible without covering cell actions.
 - Use rounded scrollbar thumbs with a muted tint from the active accent.
   Keep the track clear at rest. Emphasize the thumb on hover, keyboard
-  focus and drag without changing the scroll region's size. Use system
-  colors in high contrast mode.
+  focus and drag without changing the scroll region's size. Keep native
+  scrollbars on devices without hover and system colors in high contrast mode.
 - In narrow review queues, show the record title, status and actions together.
   Reuse the same action labels and permissions as the desktop table.
 - Use **Metric** for values with short labels. Pair solve progress with the

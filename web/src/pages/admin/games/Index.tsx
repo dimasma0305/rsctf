@@ -325,7 +325,8 @@ const Games: FC = () => {
       )}
       {!gamePage && !gamesError && <LoadingState height="8rem" />}
       {games?.length === 0 && !gamesError && <Empty title={t('common.workspace.no_events', 'No events yet')} />}
-      <Paper withBorder p="md" w="100%" hidden={!games?.length}>
+      {/* Paper sets display: block, which overrides the browser's hidden style. */}
+      <Paper withBorder p="md" w="100%" display={games?.length ? undefined : 'none'}>
         <Box visibleFrom="lg">
           <TableViewport
             label={t('admin.content.games.table_caption', 'Games')}

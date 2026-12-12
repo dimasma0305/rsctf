@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { createRequire } from 'node:module'
 import { serveAccountBuild } from '../../tests/visual/account-access-fixtures.mjs'
+import { fixture as gameFixture } from '../../tests/visual/admin-navigation-fixtures.mjs'
 import { fixture, uid } from '../../tests/visual/admin-operations-fixtures.mjs'
 import { repositoryRoot } from '../../tests/visual/route-catalog.mjs'
 
@@ -8,6 +9,30 @@ let server
 const axePath = createRequire(import.meta.url).resolve('axe-core/axe.min.js')
 test.beforeAll(async () => { server = await serveAccountBuild(repositoryRoot + '/web/build') })
 test.afterAll(async () => { await server?.close() })
+
+test('the games directory replaces its loader without showing an empty panel underneath', async ({ page }) => {
+  let release
+  const pending = new Promise(resolve => { release = resolve })
+  await page.route('**/api/**', async route => {
+    const url = new URL(route.request().url())
+    const result = gameFixture(url.pathname + url.search, route.request().method())
+    if (url.pathname === '/api/edit/games') await pending
+    await route.fulfill({ status: result.status ?? 200, json: result.body ?? {} })
+  })
+  const workspace = page.locator('[data-admin-workspace]')
+  const loading = workspace.locator('[data-loading-state="section"]')
+  const panel = workspace.locator('.mantine-Paper-root').filter({ has: page.locator('table') })
+  try {
+    await page.goto(server.origin + '/admin/games')
+    await expect(loading).toBeVisible()
+    await expect(panel).toBeHidden()
+  } finally {
+    release()
+  }
+  await expect(loading).toBeHidden()
+  await expect(panel).toBeVisible()
+  await expect(panel.locator('a[href="/games/19"]').filter({ visible: true })).toBeVisible()
+})
 
 for (const directory of ['users', 'teams']) {
   test(directory + ' keeps the newest search, clears, pages and retries', async ({ page }) => {

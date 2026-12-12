@@ -1,6 +1,9 @@
 .home {
   min-width: 0;
 }
+.loadingOverview {
+  display: none;
+}
 .pinnedNotice {
   display: none;
   align-items: center;
@@ -16,7 +19,7 @@
 }
 .pinnedNotice a {
   display: inline-flex;
-  min-height: 44px;
+  min-height: var(--app-touch-target);
   align-items: center;
   overflow-wrap: anywhere;
 }
@@ -64,6 +67,14 @@
 }
 
 @media (max-width: 900px) {
+  .loadingOverview {
+    display: grid;
+    gap: var(--mantine-spacing-sm);
+    container-type: inline-size;
+  }
+  .loadingOverview + .dashboard {
+    display: none;
+  }
   .pinnedNotice {
     display: flex;
   }

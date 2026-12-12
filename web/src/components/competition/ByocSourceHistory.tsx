@@ -1,7 +1,7 @@
 import { Button, Group, Stack, Text } from '@mantine/core'
 import { mdiHistory } from '@mdi/js'
 import { Icon } from '@mdi/react'
-import { useCallback, useState } from 'react'
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SWRConfig } from 'swr'
 import { AccessibleModal } from '@Components/AccessibleModal'
@@ -15,15 +15,33 @@ import api from '@Api'
 type Props = { gameId: number; hostedSsh?: boolean } & ({ challengeId: number } | { serviceId: number })
 const privateCache = { provider: () => new Map() }
 
+// In the operations table there is no parent dialog. In a player challenge,
+// only the topmost layer should own Escape and keyboard focus.
+export const SourceHistoryOpenContext = createContext<((open: boolean) => void) | null>(null)
+
 export function ByocSourceHistory(props: Props) {
   const { t } = useTranslation()
   const [opened, setOpened] = useState(false)
+  const notifyParent = useContext(SourceHistoryOpenContext)
+  useLayoutEffect(() => {
+    if (!opened || !notifyParent) return
+    notifyParent(true)
+    return () => notifyParent(false)
+  }, [notifyParent, opened])
+  const trigger = useRef<HTMLButtonElement>(null)
+  const close = () => {
+    // Closing unmounts the private cache and dialog together. Restore focus
+    // after the trap is gone, without scrolling the operations table.
+    setOpened(false)
+    window.requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }))
+  }
   const title = props.hostedSsh
     ? t('game.ad.ssh.history', 'SSH edit history')
     : t('game.byoc.source.history', 'Source history')
   return (
     <>
       <Button
+        ref={trigger}
         size="xs"
         variant="subtle"
         leftSection={<Icon path={mdiHistory} size={0.75} aria-hidden="true" />}
@@ -33,7 +51,14 @@ export function ByocSourceHistory(props: Props) {
         {title}
       </Button>
       {opened && (
-        <AccessibleModal opened onClose={() => setOpened(false)} title={title} size="lg">
+        <AccessibleModal
+          opened
+          onClose={close}
+          returnFocus={false}
+          title={title}
+          size="lg"
+          styles={{ content: { height: 'min(22rem, 70dvh)' } }}
+        >
           <PrivateHistory {...props} />
         </AccessibleModal>
       )}

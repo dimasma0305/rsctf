@@ -238,7 +238,9 @@ const Register: FC = () => {
         )}
       >
         {configLoading ? (
-          <LoadingState label={t('common.content.loading', 'Loading')} />
+          // Reserve the space for the four fields and submit button while policy loads.
+          // Initial setup also includes the setup token and its instructions.
+          <LoadingState showLabel height={bootstrapMode ? '31rem' : '23rem'} />
         ) : (
           <StatusAlert
             tone="error"
@@ -252,7 +254,7 @@ const Register: FC = () => {
             <Text size="sm">{t('account.registration.policy_error')}</Text>
           </StatusAlert>
         )}
-        <Anchor component={Link} to={accountPath('/account/login', from)}>
+        <Anchor fz="xs" className={misc.alignSelfEnd} component={Link} to={accountPath('/account/login', from)}>
           {t('account.anchor.login')}
         </Anchor>
       </AccountView>
