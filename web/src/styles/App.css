@@ -12,6 +12,8 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   --app-focus-ring: var(--app-accent-text);
+  --app-focus-width: 2px;
+  --app-focus-glow: 0 0 0 var(--app-focus-width) color-mix(in srgb, var(--app-focus-ring) 12%, transparent);
   --app-control-height: 2.5rem;
   --app-control-compact: 2.25rem;
   --app-touch-target: 2.75rem;
@@ -125,8 +127,8 @@ body {
   background: color-mix(in srgb, var(--mantine-primary-color-4) 38%, transparent);
 }
 
-:where(a, button, input, textarea, select, [tabindex]):focus-visible {
-  outline: 3px solid var(--app-focus-ring);
+:where(a, button, input, textarea, select, summary, [tabindex]):focus-visible {
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
   outline-offset: 2px;
 }
 
@@ -169,9 +171,20 @@ body {
   --ai-size-md: var(--app-control-compact);
 }
 
-.mantine-Button-root[data-variant='default'],
-.mantine-ActionIcon-root[data-variant='default'] {
-  border-color: var(--app-control-border);
+:where(.mantine-Button-root, .mantine-ActionIcon-root)[data-variant='default']:where(:not(:disabled, [data-disabled])) {
+  --button-bg: var(--app-subtle-surface);
+  --button-hover: var(--app-hover-surface);
+  --ai-bg: var(--app-subtle-surface);
+  --ai-hover: var(--app-hover-surface);
+  border-color: var(--app-border);
+  color: var(--app-text-secondary);
+}
+
+@media (hover: hover) {
+  :where(.mantine-Button-root, .mantine-ActionIcon-root)[data-variant='default']:where(:not(:disabled, [data-disabled])):hover {
+    color: var(--app-text-primary);
+    border-color: var(--app-control-border);
+  }
 }
 
 .mantine-Input-wrapper {
@@ -190,6 +203,10 @@ body {
   border-radius: var(--mantine-radius-md);
 }
 
+.mantine-Input-wrapper:has([data-search-field]) :is(.mantine-CloseButton-root, .mantine-ActionIcon-root):focus-visible {
+  outline-offset: -4px;
+}
+
 [data-search-field]::-webkit-search-cancel-button {
   appearance: none;
 }
@@ -204,26 +221,45 @@ body {
   box-shadow: inset 0 0 0 1px var(--app-border);
 }
 
+.mantine-SegmentedControl-root .mantine-SegmentedControl-indicator {
+  box-shadow: none;
+}
+
 .mantine-SegmentedControl-root .mantine-SegmentedControl-label {
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: calc(var(--app-control-height) - 8px);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .mantine-SegmentedControl-root .mantine-SegmentedControl-label[data-active] {
   color: var(--sc-label-color, var(--app-accent-surface-text));
-  box-shadow: inset 0 0 0 1px var(--app-accent-border);
+  box-shadow: inset 0 -2px var(--app-accent-border);
 }
 
 .mantine-SegmentedControl-control:has(:focus-visible) .mantine-SegmentedControl-label,
 .mantine-Switch-body:has(:focus-visible) .mantine-Switch-track,
 .mantine-Input-input:focus-visible,
+.mantine-Input-input:has(input:focus-visible),
+.mantine-CloseButton-root:focus-visible,
+.mantine-Slider-thumb:focus-visible,
 .mantine-Button-root:focus-visible,
 .mantine-ActionIcon-root:focus-visible {
-  outline: 3px solid var(--app-focus-ring);
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
   outline-offset: 2px;
+}
+
+/* Composite fields such as PasswordInput put the border on the wrapper. */
+.mantine-Input-input input:focus-visible {
+  outline: none;
+}
+
+@media (forced-colors: none) {
+  :root[data-pointer-focus] .mantine-Input-input:focus-within {
+    outline: none;
+    box-shadow: var(--app-focus-glow);
+  }
 }
 
 .mantine-Switch-body {
@@ -244,7 +280,6 @@ body {
 .mantine-Paper-root {
   border-color: var(--app-surface-border);
   background-color: var(--app-raised-surface);
-  box-shadow: var(--mantine-shadow-xs);
 }
 
 .mantine-Modal-content,
@@ -271,8 +306,10 @@ body {
     background-color 130ms ease;
 }
 
-.mantine-Input-input:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--app-control-border) 58%, var(--app-text-primary));
+@media (hover: hover) {
+  .mantine-Input-input:hover:where(:not(:disabled, :focus-within, [data-disabled], [data-error])) {
+    border-color: color-mix(in srgb, var(--app-control-border) 78%, var(--app-text-primary));
+  }
 }
 
 .mantine-Checkbox-input,
@@ -281,10 +318,13 @@ body {
   border-color: var(--app-control-border);
 }
 
-.mantine-Input-input:focus,
 .mantine-Input-input:focus-within {
-  border-color: var(--app-focus-ring);
+  border-color: var(--app-accent-border);
   background: var(--app-raised-surface);
+}
+
+.mantine-Input-input[data-error] {
+  border-color: var(--mantine-color-error);
 }
 
 .mantine-Input-input::placeholder {
@@ -318,13 +358,10 @@ body {
   transform: translateY(1px);
 }
 
-.mantine-Button-root[data-variant='filled'] {
-  box-shadow: 0 1px 2px rgba(8, 15, 30, 0.16);
-}
-
 .mantine-Table-table {
   border-collapse: separate;
   border-spacing: 0;
+  color: var(--app-text-primary);
 }
 
 .mantine-Table-th {
@@ -337,7 +374,7 @@ body {
 
 .mantine-Table-tr {
   border-color: var(--app-border-subtle);
-  transition: background-color 110ms ease;
+  transition: background-color 130ms ease;
 }
 
 .mantine-Table-td,
@@ -363,11 +400,13 @@ body {
   overflow-wrap: anywhere;
 }
 .mantine-Modal-title {
+  color: var(--app-text-primary);
+  font-weight: 650;
   line-height: 1.35;
 }
 .mantine-Modal-header {
   border-bottom: 1px solid var(--app-border-subtle);
-  margin-bottom: var(--mantine-spacing-md);
+  margin-bottom: var(--mantine-spacing-xs);
 }
 .mantine-Modal-body {
   padding-top: var(--mantine-spacing-xs);

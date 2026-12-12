@@ -69,7 +69,7 @@ const NavbarLink: FC<NavbarLinkProps> = ({ icon, label, link, onClick, isActive,
         <Icon path={icon} size={0.92} />
       </span>
       {!compact && (
-        <Text component="span" size="sm" fw={550} style={{ lineHeight: 1.35, overflowWrap: 'anywhere' }}>
+        <Text component="span" size="sm" fw={isActive ? 650 : 500} style={{ lineHeight: 1.35, overflowWrap: 'anywhere' }}>
           {translatedLabel}
         </Text>
       )}

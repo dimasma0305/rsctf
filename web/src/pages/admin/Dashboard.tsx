@@ -19,6 +19,7 @@ import {
 import {
   mdiAccountGroup,
   mdiAccountMultiple,
+  mdiChartLine,
   mdiDocker,
   mdiThumbUp,
   mdiThumbDown,
@@ -32,6 +33,7 @@ import { FC, useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import useSWR from 'swr'
+import { Empty } from '@Components/Empty'
 import { RequestError } from '@Components/RequestError'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { ScrollingText } from '@Components/ScrollingText'
@@ -64,9 +66,9 @@ const StatLink: FC<{
   loading?: boolean
 }> = ({ title, value, icon, to, loading }) => (
   <Link to={to} className={classes.statLink} aria-busy={loading || undefined}>
-    <Group gap="xs">
+    <Group gap="xs" wrap="nowrap" className={classes.statLabel}>
       <Icon path={icon} size={0.85} aria-hidden="true" />
-      <Text component="span" size="sm" c="dimmed">
+      <Text component="span" size="sm" fw={500}>
         {title}
       </Text>
     </Group>
@@ -79,6 +81,8 @@ const StatLink: FC<{
     )}
   </Link>
 )
+
+const formatRating = (value?: number) => (value == null ? '—' : `${Math.round(value * 100)}%`)
 
 const Dashboard: FC = () => {
   const { t } = useTranslation()
@@ -119,6 +123,8 @@ const Dashboard: FC = () => {
 
   // Trend Chart Option
   const trendOption: EChartsOption = {
+    animation: false,
+    backgroundColor: 'transparent',
     aria: {
       enabled: true,
       description: t(
@@ -127,26 +133,29 @@ const Dashboard: FC = () => {
       ),
     },
     tooltip: { trigger: 'axis' },
-    grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
+    grid: { top: 20, left: 36, right: 36, bottom: 36 },
     xAxis: {
       type: 'category',
       boundaryGap: false,
+      axisLabel: { hideOverlap: true },
       data:
         trends?.map((d) =>
-          trendRange === 'Day' ? new Date(d.time).toLocaleTimeString() : new Date(d.time).toLocaleDateString()
+          trendRange === 'Day'
+            ? new Date(d.time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+            : new Date(d.time).toLocaleDateString()
         ) ?? [],
     },
-    yAxis: { type: 'value' },
+    yAxis: { type: 'value', minInterval: 1 },
     series: [
       {
         name: t('interface.dashboard.submissions', 'Submissions'),
         type: 'line',
         stack: 'Total',
-        areaStyle: {},
+        areaStyle: { opacity: 0.15 },
         data: trends?.map((d) => d.count) ?? [],
         smooth: true,
         showSymbol: false,
-        color: theme.colors[theme.primaryColor][colorScheme === 'dark' ? 4 : 6],
+        color: theme.colors.semanticAccent[colorScheme === 'dark' ? 1 : 0],
       },
     ],
   }
@@ -243,27 +252,30 @@ const Dashboard: FC = () => {
     page: number
     setPage: (p: number) => void
     currentLength: number
-  }) => (
-    <Group justify="flex-end" mt="md">
-      <ActionIcon
-        disabled={page <= 1}
-        aria-label={t('common.pagination.previous', 'Previous page')}
-        onClick={() => setPage(page - 1)}
-      >
-        <Icon path={mdiArrowLeftBold} size={1} />
-      </ActionIcon>
-      <Text fw="bold" size="sm">
-        {page}
-      </Text>
-      <ActionIcon
-        disabled={currentLength < TABLE_PAGE_SIZE}
-        aria-label={t('common.pagination.next', 'Next page')}
-        onClick={() => setPage(page + 1)}
-      >
-        <Icon path={mdiArrowRightBold} size={1} />
-      </ActionIcon>
-    </Group>
-  )
+  }) => {
+    if (page === 1 && currentLength < TABLE_PAGE_SIZE) return null
+    return (
+      <Group justify="flex-end" mt="md">
+        <ActionIcon
+          disabled={page <= 1}
+          aria-label={t('common.pagination.previous', 'Previous page')}
+          onClick={() => setPage(page - 1)}
+        >
+          <Icon path={mdiArrowLeftBold} size={1} aria-hidden />
+        </ActionIcon>
+        <Text fw="bold" size="sm" aria-live="polite">
+          {page}
+        </Text>
+        <ActionIcon
+          disabled={currentLength < TABLE_PAGE_SIZE}
+          aria-label={t('common.pagination.next', 'Next page')}
+          onClick={() => setPage(page + 1)}
+        >
+          <Icon path={mdiArrowRightBold} size={1} aria-hidden />
+        </ActionIcon>
+      </Group>
+    )
+  }
 
   return (
     <AdminPage
@@ -327,12 +339,13 @@ const Dashboard: FC = () => {
           {/* Trend Chart */}
           <Grid.Col span={{ base: 12, lg: 7 }}>
             <section className={classes.section}>
-              <Group justify="space-between" mb="md">
-                <Title order={2} size="h4">
+              <Group justify="space-between" gap="xs" mb="sm" className={classes.sectionHeader}>
+                <Title order={2} size="h3">
                   {t('interface.dashboard.submission_trend', 'Submission Trend')}
                 </Title>
                 <SegmentedControl
-                  size="xs"
+                  size="sm"
+                  className={classes.period}
                   aria-label={t('interface.dashboard.submission_trend_range', 'Submission trend range')}
                   value={trendRange}
                   onChange={setTrendRange}
@@ -353,25 +366,26 @@ const Dashboard: FC = () => {
                 />
               )}
               {isTrendLoading ? (
-                <Skeleton h={300} radius="md" />
+                <Skeleton className={classes.plot} radius="md" />
               ) : trends?.some((point) => point.count > 0) ? (
                 <EchartsContainer
                   option={trendOption}
                   aria-label={t('interface.dashboard.submission_trend', 'Submission Trend')}
-                  style={{ height: 300, width: '100%' }}
+                  className={classes.plot}
                 />
               ) : !trendError ? (
-                <Stack gap="xs" className={classes.emptyTrend}>
-                  <Text size="sm" fw={600}>
-                    {t('interface.dashboard.no_submission_activity', 'No submission activity')}
-                  </Text>
-                  <Text size="sm" c="dimmed">
-                    {t(
+                <div className={classes.emptyTrend}>
+                  <Empty
+                    mdiPath={mdiChartLine}
+                    iconSize={1.5}
+                    fontSize="sm"
+                    title={t('interface.dashboard.no_submission_activity', 'No submission activity')}
+                    description={t(
                       'interface.dashboard.no_submission_activity_description',
                       'Submissions will appear here when competitors begin solving challenges in this time range.'
                     )}
-                  </Text>
-                </Stack>
+                  />
+                </div>
               ) : null}
             </section>
           </Grid.Col>
@@ -379,69 +393,38 @@ const Dashboard: FC = () => {
           {/* Popular Games */}
           <Grid.Col span={{ base: 12, lg: 5 }}>
             <section className={classes.section}>
-              <Title order={2} size="h4" mb="md">
-                {t('interface.dashboard.popular_games', 'Popular Games')}
-              </Title>
-              <Stack gap="xs" hiddenFrom="sm">
+              <Group mb="sm" className={classes.sectionHeader}>
+                <Title order={2} size="h3">
+                  {t('interface.dashboard.popular_games', 'Popular Games')}
+                </Title>
+              </Group>
+              <Stack gap={0} hiddenFrom="sm">
                 {dashboard?.topGames?.map((game) => (
                   <Card
                     component={Link}
                     to={`/games/${game.id}`}
                     key={game.id}
-                    withBorder
-                    padding="sm"
-                    radius="md"
+                    padding="xs"
+                    radius={0}
                     className={classes.popularGameMobileRow}
                   >
-                    <Group justify="space-between" align="flex-start" wrap="nowrap">
-                      <Group gap="sm" align="flex-start" wrap="nowrap" miw={0}>
-                        <Avatar imageProps={{ loading: 'lazy' }} src={game.poster} radius="sm" size="sm" />
-                        <Stack gap={4} miw={0}>
-                          <Text fw={700} size="sm" lineClamp={2} title={game.title ?? ''}>
-                            {game.title}
-                          </Text>
-                          <Group gap="sm" wrap="wrap">
-                            <Group
-                              gap={4}
-                              role="group"
-                              aria-label={`${t('interface.dashboard.users', 'Users')}: ${game.userCount ?? 0}`}
-                            >
-                              <Icon path={mdiAccountMultiple} size={0.7} aria-hidden />
-                              <Text size="xs">{game.userCount ?? 0}</Text>
-                            </Group>
-                            <Group
-                              gap={4}
-                              role="group"
-                              aria-label={`${t('interface.dashboard.teams', 'Teams')}: ${game.teamCount ?? 0}`}
-                            >
-                              <Icon path={mdiAccountGroup} size={0.7} aria-hidden />
-                              <Text size="xs">{game.teamCount ?? 0}</Text>
-                            </Group>
-                          </Group>
-                        </Stack>
-                      </Group>
-                      <Stack gap={0} align="flex-end" miw="4rem">
-                        <Text
-                          size="sm"
-                          fw={700}
-                          c={
-                            game.averageRating && game.averageRating > 0.5
-                              ? 'teal'
-                              : game.averageRating !== undefined && game.averageRating !== null
-                                ? 'red'
-                                : 'dimmed'
-                          }
-                        >
-                          {game.averageRating !== undefined && game.averageRating !== null
-                            ? game.averageRating === 1
-                              ? '100%'
-                              : `${Math.round(game.averageRating * 100)}%`
-                            : '-'}
-                        </Text>
-                        <Text size="xs" c="dimmed">
-                          {game.reviewCount ?? 0} {t('interface.dashboard.reviews', 'Reviews').toLocaleLowerCase()}
-                        </Text>
-                      </Stack>
+                    <Group gap="xs" wrap="nowrap">
+                      {game.poster && <Avatar imageProps={{ loading: 'lazy' }} src={game.poster} radius="sm" size="sm" />}
+                      <Text fw={600} size="sm" lineClamp={2} title={game.title ?? ''} className={classes.eventTitle}>
+                        {game.title}
+                      </Text>
+                    </Group>
+                    <Group gap="sm" mt={4} c="dimmed">
+                      <Text size="xs">
+                        {t('interface.dashboard.users', 'Users')} {game.userCount ?? 0}
+                      </Text>
+                      <Text size="xs">
+                        {t('interface.dashboard.teams', 'Teams')} {game.teamCount ?? 0}
+                      </Text>
+                      <Text size="xs">
+                        {t('interface.dashboard.reviews', 'Reviews')} {game.reviewCount ?? 0}
+                        {game.averageRating != null && ` · ${formatRating(game.averageRating)}`}
+                      </Text>
                     </Group>
                   </Card>
                 ))}
@@ -468,7 +451,8 @@ const Dashboard: FC = () => {
                   <Table.Thead>
                     <Table.Tr>
                       <Table.Th scope="col">{t('common.label.game')}</Table.Th>
-                      <Table.Th scope="col">{t('interface.dashboard.participants', 'Participants')}</Table.Th>
+                      <Table.Th scope="col">{t('interface.dashboard.users', 'Users')}</Table.Th>
+                      <Table.Th scope="col">{t('interface.dashboard.teams', 'Teams')}</Table.Th>
                       <Table.Th scope="col">{t('interface.dashboard.reviews', 'Reviews')}</Table.Th>
                     </Table.Tr>
                   </Table.Thead>
@@ -476,52 +460,35 @@ const Dashboard: FC = () => {
                     {dashboard?.topGames?.map((game) => (
                       <Table.Tr key={game.id}>
                         <Table.Td>
-                          <Group gap="sm" wrap="nowrap">
-                            <Avatar imageProps={{ loading: 'lazy' }} src={game.poster} radius="sm" size="sm" />
-                            <ScrollingText text={game.title ?? ''} maw="7rem" />
-                          </Group>
-                        </Table.Td>
-                        <Table.Td>
-                          <Stack gap={0}>
-                            <Group gap="xs">
-                              <Icon path={mdiAccountMultiple} size={0.8} />
-                              <Text size="sm">{game.userCount ?? 0}</Text>
-                            </Group>
-                            <Group gap="xs">
-                              <Icon path={mdiAccountGroup} size={0.8} />
-                              <Text size="sm">{game.teamCount ?? 0}</Text>
-                            </Group>
-                          </Stack>
-                        </Table.Td>
-                        <Table.Td>
-                          <Group gap="xs">
+                          <Link to={`/games/${game.id}`} className={classes.eventLink}>
+                            {game.poster && (
+                              <Avatar imageProps={{ loading: 'lazy' }} src={game.poster} radius="sm" size="sm" />
+                            )}
                             <Text
+                              component="span"
+                              fw={600}
                               size="sm"
-                              fw="bold"
-                              c={
-                                game.averageRating && game.averageRating > 0.5
-                                  ? 'teal'
-                                  : game.averageRating !== undefined && game.averageRating !== null
-                                    ? 'red'
-                                    : 'dimmed'
-                              }
+                              lineClamp={2}
+                              title={game.title ?? ''}
+                              className={classes.eventTitle}
                             >
-                              {game.averageRating !== undefined && game.averageRating !== null
-                                ? game.averageRating === 1
-                                  ? '100%'
-                                  : `${Math.round(game.averageRating * 100)}%`
-                                : '-'}
+                              {game.title}
                             </Text>
-                            <Text size="xs" c="dimmed">
-                              ({game.reviewCount ?? 0})
-                            </Text>
-                          </Group>
+                          </Link>
+                        </Table.Td>
+                        <Table.Td>{game.userCount ?? 0}</Table.Td>
+                        <Table.Td>{game.teamCount ?? 0}</Table.Td>
+                        <Table.Td>
+                          {formatRating(game.averageRating)}{' '}
+                          <Text component="span" size="xs" c="dimmed">
+                            ({game.reviewCount ?? 0})
+                          </Text>
                         </Table.Td>
                       </Table.Tr>
                     ))}
                     {dashboard && dashboard.topGames?.length === 0 && (
                       <Table.Tr>
-                        <Table.Td colSpan={3} align="center" c="dimmed">
+                        <Table.Td colSpan={4} align="center" c="dimmed">
                           {t('common.content.no_data', 'No Data')}
                         </Table.Td>
                       </Table.Tr>
@@ -615,8 +582,8 @@ const Dashboard: FC = () => {
                     )}
                   </Table.Tbody>
                 </Table>
-                <SimplePagination page={reviewPage} setPage={setReviewPage} currentLength={reviewsData?.length ?? 0} />
               </ScrollArea>
+              <SimplePagination page={reviewPage} setPage={setReviewPage} currentLength={reviewsData?.length ?? 0} />
             </Tabs.Panel>
 
             <Tabs.Panel value="writeups" pt="xs">
@@ -673,12 +640,8 @@ const Dashboard: FC = () => {
                     )}
                   </Table.Tbody>
                 </Table>
-                <SimplePagination
-                  page={writeupPage}
-                  setPage={setWriteupPage}
-                  currentLength={writeupsData?.length ?? 0}
-                />
               </ScrollArea>
+              <SimplePagination page={writeupPage} setPage={setWriteupPage} currentLength={writeupsData?.length ?? 0} />
             </Tabs.Panel>
 
             <Tabs.Panel value="cheats" pt="xs">
@@ -731,8 +694,8 @@ const Dashboard: FC = () => {
                     )}
                   </Table.Tbody>
                 </Table>
-                <SimplePagination page={cheatPage} setPage={setCheatPage} currentLength={cheatsData?.length ?? 0} />
               </ScrollArea>
+              <SimplePagination page={cheatPage} setPage={setCheatPage} currentLength={cheatsData?.length ?? 0} />
             </Tabs.Panel>
           </Tabs>
         </section>

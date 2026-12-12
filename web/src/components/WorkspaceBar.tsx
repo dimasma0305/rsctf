@@ -1,7 +1,7 @@
-import { ActionIcon, Anchor, Button, Group, Kbd, Select, Stack, Text, TextInput } from '@mantine/core'
-import { mdiArrowRight, mdiChevronRight, mdiClose, mdiMagnify } from '@mdi/js'
+import { ActionIcon, Anchor, Button, Group, Kbd, Select, Stack, Text } from '@mantine/core'
+import { mdiArrowRight, mdiChevronRight, mdiMagnify } from '@mdi/js'
 import { Icon } from '@mdi/react'
-import { FC, Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { FC, Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { AccessibleModal } from '@Components/AccessibleModal'
@@ -12,6 +12,7 @@ import {
   SETTINGS_SECTIONS,
 } from '@Components/admin/navigation'
 import { getAdminNavigation, PRIMARY_NAVIGATION, canAccessNavigationItem } from '@Components/navigation'
+import { SearchInput } from '@Components/ui/SearchInput'
 import { searchNavigation } from '@Utils/NavigationSearch'
 import { useIsMobile } from '@Utils/ThemeOverride'
 import { useConfig } from '@Hooks/useConfig'
@@ -75,14 +76,10 @@ export const WorkspaceBar: FC = () => {
   )
   const results = searchNavigation(items, query)
   const resultGroups = Map.groupBy(results, (item) => item.section)
-  const clearSearch = () => {
-    setQuery('')
-    searchRef.current?.focus()
-  }
-  const openSearch = () => {
+  const openSearch = useCallback(() => {
     setQuery('')
     setOpened(true)
-  }
+  }, [])
   const active = items
     .filter(
       (item) => location.pathname === item.link || (item.link !== '/' && location.pathname.startsWith(`${item.link}/`))
@@ -143,12 +140,13 @@ export const WorkspaceBar: FC = () => {
         )
         if (!opened && visibleDialog) return
         event.preventDefault()
-        setOpened((value) => !value)
+        if (opened) setOpened(false)
+        else openSearch()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [opened])
+  }, [opened, openSearch])
 
   useEffect(() => {
     setOpened(false)
@@ -219,8 +217,8 @@ export const WorkspaceBar: FC = () => {
         )}
         {isMobile ? (
           <ActionIcon
-            variant="default"
             size="xl"
+            className={classes.trigger}
             aria-label={t('common.workspace.search_label', 'Search pages')}
             aria-haspopup="dialog"
             aria-keyshortcuts="Control+k Meta+k"
@@ -230,15 +228,19 @@ export const WorkspaceBar: FC = () => {
           </ActionIcon>
         ) : (
           <Button
-            variant="default"
-            size="xs"
+            variant="subtle"
             className={classes.trigger}
-            leftSection={<Icon path={mdiMagnify} size={0.8} aria-hidden="true" />}
+            leftSection={<Icon path={mdiMagnify} size={0.85} aria-hidden="true" />}
+            rightSection={
+              <Kbd className={classes.shortcut} aria-hidden="true">
+                Ctrl / ⌘ K
+              </Kbd>
+            }
             onClick={openSearch}
             aria-haspopup="dialog"
             aria-keyshortcuts="Control+k Meta+k"
           >
-            {t('common.workspace.search_label', 'Search pages')} <Kbd className={classes.shortcut}>Ctrl / ⌘ K</Kbd>
+            {t('common.workspace.search_label', 'Search pages')}
           </Button>
         )}
       </div>
@@ -250,9 +252,10 @@ export const WorkspaceBar: FC = () => {
         classNames={{ body: classes.searchBody }}
         closeButtonProps={{ 'aria-label': t('common.button.close', 'Close') }}
       >
-        <Stack gap="md">
-          <TextInput
-            ref={searchRef}
+        <Stack gap="xs">
+          <SearchInput
+            inputRef={searchRef}
+            visibleLabel
             data-autofocus
             label={t('common.workspace.search_label', 'Search pages')}
             placeholder={t('common.workspace.search_placeholder', 'Events, teams, settings…')}
@@ -260,15 +263,7 @@ export const WorkspaceBar: FC = () => {
             autoComplete="off"
             spellCheck={false}
             aria-controls="workspace-search-results"
-            onChange={(event) => setQuery(event.currentTarget.value)}
-            leftSection={<Icon path={mdiMagnify} size={0.9} aria-hidden="true" />}
-            rightSection={
-              query && (
-                <ActionIcon onClick={clearSearch} aria-label={t('common.workspace.clear_search', 'Clear search')}>
-                  <Icon path={mdiClose} size={0.8} aria-hidden="true" />
-                </ActionIcon>
-              )
-            }
+            onChange={setQuery}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return
               const links = resultsRef.current?.querySelectorAll<HTMLAnchorElement>('a')
@@ -344,7 +339,9 @@ export const WorkspaceBar: FC = () => {
               <Kbd>Enter</Kbd> {t('common.workspace.open_page', 'Open page')}
             </span>
             <span>
-              <Kbd>Esc</Kbd> {t('common.button.close', 'Close')}
+              <Kbd>Esc</Kbd>
+              {query && <span className={classes.clearHint}>{t('common.workspace.clear_search', 'Clear search')}</span>}
+              <span className={classes.closeHint}>{t('common.button.close', 'Close')}</span>
             </span>
           </Group>
         </Stack>

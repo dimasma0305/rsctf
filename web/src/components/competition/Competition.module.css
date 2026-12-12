@@ -53,7 +53,7 @@
   cursor: grabbing;
 }
 .globeStage:focus-visible {
-  outline: 3px solid var(--mantine-primary-color-filled);
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
   outline-offset: 3px;
 }
 .sphere {
@@ -94,7 +94,7 @@
 .node:focus-visible,
 .globeChoice:focus-visible,
 .listName:focus-visible {
-  outline: 3px solid var(--mantine-primary-color-filled);
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
   outline-offset: 3px;
 }
 .node[hidden] {

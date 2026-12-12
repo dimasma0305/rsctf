@@ -68,6 +68,11 @@ target without overlapping neighboring controls.
 - Distinguish loading, empty, failure and success. Match skeletons to the
   loaded layout. Explain how to recover, offer retry when safe and preserve
   the user's input after a failure. Put validation messages by the field.
+- Keep field borders 1 px wide. On hover, increase contrast slightly. A
+  click or tap gives the field an accent border and a subtle halo. Keyboard
+  navigation uses a 2 px focus ring with 2 px of space around the control.
+  Draw one ring around a composite field and keep its buttons independently
+  focusable. Preserve error styling and focus indicators in forced colors.
 
 ### Search, filters and navigation
 
@@ -113,7 +118,7 @@ Use this checklist when reviewing a change.
 
 1. **Accessibility.** Meet WCAG 2.1 AA. Check contrast of at least 4.5:1 for
    ordinary text and 3:1 for large text, essential control boundaries and
-   focus indicators. Use a visible 3 px focus ring with separation. Verify
+   focus indicators. Check pointer and keyboard focus separately. Verify
    light and dark modes with a custom accent as well as the default.
 2. **Keyboard and screen readers.** Check names, reading order, Tab,
    Shift+Tab, Enter, Space, Escape and arrow keys as applicable. Verify

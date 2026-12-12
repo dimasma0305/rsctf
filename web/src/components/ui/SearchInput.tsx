@@ -49,6 +49,7 @@ export const SearchInput: FC<SearchInputProps> = ({
       {...props}
       ref={ref}
       data-search-field
+      data-mantine-stop-propagation={canClear || undefined}
       type={type}
       value={value}
       onChange={(event) => onChange(event.currentTarget.value)}

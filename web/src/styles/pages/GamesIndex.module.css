@@ -1,10 +1,11 @@
 .catalog {
-  padding: 0.5rem 0 2rem;
+  padding-bottom: 2rem;
 }
 
 .sectionTitle {
   color: var(--app-text-primary);
   letter-spacing: -0.025em;
+  scroll-margin-block-start: 6rem;
 }
 
 .searchForm {
@@ -22,6 +23,7 @@
 
 .membershipFilter {
   min-width: min(100%, 20rem);
+  color: var(--app-text-secondary);
 }
 
 .membershipFilter :global(.mantine-SegmentedControl-root) {
@@ -30,71 +32,66 @@
 }
 
 .lifecycleOverview {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  width: 100%;
-  gap: var(--mantine-spacing-sm);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  align-self: flex-start;
+  max-width: 100%;
+  border-radius: var(--mantine-radius-md);
+  background: var(--app-subtle-surface);
 }
 
-.lifecycleCount {
+.lifecycleOverview .lifecycleCount {
+  --event-link-color: var(--app-text-secondary);
+
   display: inline-flex;
-  min-height: 44px;
+  min-height: var(--app-touch-target);
+  min-width: 0;
   align-items: center;
-  gap: 0.42rem;
-  padding: 0.55rem 0.9rem;
-  border: 1px solid var(--app-border);
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
   border-radius: var(--mantine-radius-md);
-  background: var(--app-raised-surface);
-  color: var(--app-text-secondary);
-  font-size: 0.8125rem;
-  font-weight: 650;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
   text-decoration: none;
   overflow-wrap: anywhere;
   transition:
     color 130ms ease,
-    border-color 130ms ease,
     background-color 130ms ease;
 }
 
-.lifecycleCount:not([aria-disabled='true']):hover {
+.lifecycleOverview .lifecycleCount[href]:hover {
+  --event-link-color: var(--app-accent-text);
+
   background: var(--app-hover-surface);
-  border-color: var(--app-accent-border);
-  text-decoration: none;
 }
-.lifecycleCount[aria-disabled='true'] {
+.lifecycleOverview .lifecycleCount[aria-disabled] {
+  --event-link-color: var(--app-text-muted);
+
   cursor: default;
 }
 
 .lifecycleCount strong {
-  color: var(--app-text-primary);
-  font-size: var(--mantine-font-size-lg);
-  margin-inline-start: auto;
+  font-family: var(--mantine-font-family-monospace);
   font-variant-numeric: tabular-nums;
-  min-width: 2ch;
-  text-align: end;
+  overflow-wrap: normal;
+}
+
+.lifecycleCount[href] strong {
+  color: var(--app-text-primary);
 }
 
 .lifecycleDot {
-  width: 0.48rem;
-  height: 0.48rem;
+  width: 0.5rem;
+  height: 0.5rem;
   flex: 0 0 auto;
   border-radius: 50%;
-  background: var(--app-text-muted);
-}
-
-.lifecycleCount[data-status='ongoing'] .lifecycleDot {
-  background: var(--app-accent-text);
-}
-
-.lifecycleCount[data-status='coming'] .lifecycleDot {
-  background: var(--mantine-color-yellow-6);
 }
 
 .lifecycleSection {
   display: flex;
   flex-direction: column;
   gap: var(--mantine-spacing-xs);
-  scroll-margin-top: 6rem;
 }
 
 .sectionHeader {
@@ -143,19 +140,17 @@
   }
 
   .lifecycleOverview {
-    gap: 0.35rem;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    gap: 0;
   }
 
-  .lifecycleCount {
-    padding: 0.45rem 0.1rem;
+  .lifecycleOverview .lifecycleCount {
+    padding: 0.5rem 0.125rem;
     gap: 0.25rem;
     justify-content: center;
     font-size: var(--mantine-font-size-xs);
-  }
-  .lifecycleCount strong {
-    min-width: 0;
-    margin: 0;
-    font-size: var(--mantine-font-size-sm);
   }
   .lifecycleDot {
     display: none;
@@ -165,7 +160,7 @@
   }
 
   .sectionHeader {
-    align-items: flex-start;
+    min-height: 1.5rem;
   }
 
   .paginationNav :global(.mantine-Group-root) {

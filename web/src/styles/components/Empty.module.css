@@ -8,20 +8,19 @@
 }
 
 .box[data-border] {
-  border: 1px dashed var(--app-surface-border);
+  border: 1px solid var(--app-surface-border);
   border-radius: var(--mantine-radius-lg);
   background: var(--app-subtle-surface);
 }
 
 .icon {
   display: grid;
-  width: 64px;
-  height: 64px;
+  width: 3rem;
+  height: 3rem;
   place-items: center;
-  border: 1px solid var(--app-surface-border);
-  border-radius: 18px;
-  color: var(--app-text-muted);
-  background: var(--app-raised-surface);
+  border-radius: var(--mantine-radius-lg);
+  color: var(--app-accent-text);
+  background: var(--app-accent-surface);
 }
 
 .title {

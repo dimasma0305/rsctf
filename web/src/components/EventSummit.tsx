@@ -1,4 +1,4 @@
-/** Theme-coloured artwork for the featured event when it has no poster. */
+/** Shared artwork for account screens and featured events without a poster. */
 export function EventSummit() {
   return (
     <svg viewBox="0 0 400 260" preserveAspectRatio="xMaxYMax meet" fill="currentColor" aria-hidden="true">

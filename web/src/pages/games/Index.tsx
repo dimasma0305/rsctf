@@ -9,15 +9,13 @@ import {
   Text,
   Title,
   VisuallyHidden,
-  useMantineColorScheme,
-  useMantineTheme,
 } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
 import { FC, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { Empty } from '@Components/Empty'
-import { GameCard, GameColorMap, GameStatus, getGameStatusLabel } from '@Components/GameCard'
+import { GameCard, GameStatus, gameStatusColor, getGameStatusLabel } from '@Components/GameCard'
 import { PageHeader } from '@Components/PageHeader'
 import { WithNavBar } from '@Components/WithNavbar'
 import { SearchInput } from '@Components/ui/SearchInput'
@@ -44,8 +42,6 @@ const Games: FC = () => {
   const [debouncedSearch] = useDebouncedValue(search.trim(), 300)
   const searchInput = useRef<HTMLInputElement>(null)
   const isMobile = useIsMobile()
-  const theme = useMantineTheme()
-  const { colorScheme } = useMantineColorScheme()
   const { user } = useUser()
   const timingConfig = useGameTimingSWRConfig()
 
@@ -76,8 +72,6 @@ const Games: FC = () => {
   const recents =
     recentGames?.map((game) => {
       const { startTime, endTime, status } = getGameStatus(game, now)
-      const color = GameColorMap.get(status) ?? 'gray'
-      const colorHex = theme.colors[color][colorScheme === 'dark' ? 5 : 6]
       const title = game.title || t('game.content.untitled', 'Untitled event')
       const statusLabel = getGameStatusLabel(t, status)
 
@@ -85,7 +79,7 @@ const Games: FC = () => {
         id: game.id,
         textTitle: title,
         statusLabel,
-        color: colorHex,
+        color: gameStatusColor[status],
         title: (
           <Link
             className={ganttClasses.eventLabel}
@@ -138,27 +132,30 @@ const Games: FC = () => {
       />
 
       <Stack gap="md" className={classes.catalog} data-event-catalog>
-        <Group justify="space-between" gap="sm" wrap="wrap">
-          <nav
-            className={classes.lifecycleOverview}
-            aria-label={t('game.content.lifecycle.summary', 'Events by status on this page')}
-            aria-busy={!games && !gamesError}
-          >
-            {lifecycleSections.map((section) => (
-              <Anchor
-                key={section.status}
-                href={section.events.length ? `#lifecycle-${section.status}` : undefined}
-                aria-disabled={!section.events.length || undefined}
-                className={classes.lifecycleCount}
-                data-status={section.status}
-              >
-                <span className={classes.lifecycleDot} aria-hidden="true" />
-                <span>{section.title}</span>
-                <strong>{games ? section.events.length : '—'}</strong>
-              </Anchor>
-            ))}
-          </nav>
-        </Group>
+        <nav
+          className={classes.lifecycleOverview}
+          aria-label={t('game.content.lifecycle.summary', 'Events by status on this page')}
+          aria-busy={!games && !gamesError}
+        >
+          {lifecycleSections.map((section) => (
+            <Anchor
+              key={section.status}
+              href={section.events.length ? `#lifecycle-${section.status}` : undefined}
+              aria-disabled={!section.events.length || undefined}
+              className={classes.lifecycleCount}
+              c="var(--event-link-color)"
+              data-status={section.status}
+            >
+              <span
+                className={classes.lifecycleDot}
+                style={{ backgroundColor: gameStatusColor[section.status] }}
+                aria-hidden="true"
+              />
+              <span>{section.title}</span>
+              <strong>{games ? section.events.length : '—'}</strong>
+            </Anchor>
+          ))}
+        </nav>
 
         <form
           role="search"
@@ -184,8 +181,8 @@ const Games: FC = () => {
             }}
           />
           {user && (
-            <Stack gap={5} className={classes.membershipFilter}>
-              <Text component="span" size="sm" fw={500} id="event-membership-filter-label">
+            <Stack gap={4} className={classes.membershipFilter}>
+              <Text component="span" size="sm" fw={600} id="event-membership-filter-label">
                 {t('game.content.membership_filter', 'Participation')}
               </Text>
               <SegmentedControl

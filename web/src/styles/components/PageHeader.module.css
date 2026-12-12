@@ -10,7 +10,7 @@
 }
 .eyebrow {
   color: var(--app-accent-text);
-  font-size: 0.6875rem;
+  font-size: var(--mantine-font-size-xs);
   font-weight: 650;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -30,15 +30,15 @@
   min-width: 0;
   justify-content: flex-end;
 }
-.root[data-inline-actions] .copy {
+.root:is([data-inline-actions], :has(.actions > :global(.mantine-ActionIcon-root):only-child)) .copy {
   flex-basis: auto;
 }
-.root[data-inline-actions] .actions {
+.root:is([data-inline-actions], :has(.actions > :global(.mantine-ActionIcon-root):only-child)) .actions {
   width: auto;
   align-self: center;
 }
 .actions :global(.mantine-Button-root) {
-  min-height: 42px;
+  min-height: var(--app-control-height);
 }
 @media (max-width: 36em) {
   .root {

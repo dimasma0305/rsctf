@@ -16,7 +16,7 @@
   border-color: var(--app-accent-border);
 }
 .card:focus-visible {
-  outline: 3px solid var(--app-focus-ring);
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
   outline-offset: 2px;
 }
 .visual {

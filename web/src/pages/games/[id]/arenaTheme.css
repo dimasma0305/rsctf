@@ -68,8 +68,8 @@ a:hover {
   display: none !important;
 }
 :where(button, input, a, [tabindex]):focus-visible {
-  outline: 3px solid var(--app-focus-ring);
-  outline-offset: 3px;
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
+  outline-offset: 2px;
 }
 .shell {
   width: 100%;
@@ -258,7 +258,7 @@ a:hover {
 }
 .preview-setup { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 8px; }
 .preview-setup summary { width: fit-content; padding: 5px 0; color: var(--dim); cursor: pointer; font-weight: 600; }
-.preview-setup summary:focus-visible { outline: 3px solid var(--cyan); outline-offset: 2px; }
+.preview-setup summary:focus-visible { outline: var(--app-focus-width) solid var(--cyan); outline-offset: 2px; }
 .scenario-inputs { display: flex; gap: 8px 16px; margin-block-start: 8px; }
 .milestone {
   position: fixed;
@@ -1077,7 +1077,7 @@ a:hover {
   cursor: pointer;
 }
 #jeop .chhit:focus-visible {
-  outline: 3px solid var(--app-focus-ring);
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
   outline-offset: -3px;
 }
 #jeopSpace {

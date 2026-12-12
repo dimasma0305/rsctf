@@ -74,8 +74,8 @@
   outline: none;
 }
 .root:has(.openButton:focus-visible) {
-  outline: 3px solid var(--app-focus-ring);
-  outline-offset: 3px;
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
+  outline-offset: 2px;
 }
 .metadata {
   display: flex;
@@ -197,7 +197,7 @@
   border-radius: 4px;
 }
 .blood:focus-visible {
-  outline: 2px solid var(--app-focus-ring);
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
   outline-offset: 2px;
 }
 .blood > svg {

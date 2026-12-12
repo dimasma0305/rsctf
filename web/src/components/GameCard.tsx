@@ -31,6 +31,12 @@ export const GameColorMap = new Map<GameStatus, string>([
   [GameStatus.Ended, 'blue'],
 ])
 
+export const gameStatusColor: Record<GameStatus, string> = {
+  [GameStatus.OnGoing]: 'var(--app-accent-text)',
+  [GameStatus.Coming]: 'var(--mantine-color-yellow-6)',
+  [GameStatus.Ended]: 'var(--app-text-muted)',
+}
+
 export const getGameStatusLabel = (t: TFunction, status: GameStatus) => {
   switch (status) {
     case GameStatus.OnGoing:
@@ -102,7 +108,11 @@ export const GameCard: FC<GameCardProps> = ({ game, showMembership = false, layo
         <div className={classes.content}>
           <div className={classes.stateRow}>
             <span className={classes.status} data-status={status}>
-              <span className={classes.statusDot} aria-hidden="true" />
+              <span
+                className={classes.statusDot}
+                style={{ backgroundColor: gameStatusColor[status] }}
+                aria-hidden="true"
+              />
               {statusLabel}
             </span>
             {showMembership && (

@@ -75,6 +75,7 @@
 .navigationSection {
   padding: var(--mantine-spacing-sm) 0;
   overflow-y: auto;
+  scroll-padding-block: var(--mantine-spacing-xs);
   scrollbar-width: thin;
 }
 
@@ -95,9 +96,9 @@
   display: block;
   padding: 0 var(--mantine-spacing-sm) var(--mantine-spacing-xs);
   color: var(--app-text-muted);
-  font-size: 0.6875rem;
+  font-size: var(--mantine-font-size-xs);
   font-weight: 600;
-  letter-spacing: 0.09em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
@@ -107,9 +108,9 @@
   display: flex;
   align-items: center;
   width: 100%;
-  min-height: 44px;
+  min-height: var(--app-control-height);
   gap: var(--mantine-spacing-sm);
-  padding: 7px var(--mantine-spacing-sm);
+  padding: 4px var(--mantine-spacing-sm);
   border: 1px solid transparent;
   border-radius: var(--mantine-radius-md);
   color: var(--app-text-secondary);
@@ -125,7 +126,11 @@
 .accountButton:hover {
   color: var(--app-text-primary);
   background: var(--app-hover-surface);
-  border-color: var(--app-border-subtle);
+}
+
+.link:focus-visible {
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
+  outline-offset: -2px;
 }
 
 .link:active,
@@ -135,19 +140,17 @@
 
 .link[data-active] {
   color: var(--app-accent-surface-text);
-  border-color: var(--app-accent-border);
   background: var(--app-accent-surface);
 }
 
 .link[data-active]::before {
   content: '';
   position: absolute;
-  top: 9px;
-  bottom: 9px;
-  inset-inline-start: -1px;
+  inset-block: 10px;
+  inset-inline-start: 0;
   width: 3px;
-  border-radius: 0 4px 4px 0;
-  background: var(--mantine-primary-color-filled);
+  border-radius: var(--mantine-radius-xs);
+  background: var(--app-accent-text);
 }
 
 .linkIcon {
@@ -156,13 +159,12 @@
   width: 28px;
   height: 28px;
   place-items: center;
-  border-radius: 8px;
-  color: inherit;
-  background: transparent;
+  color: var(--app-text-muted);
+  transition: color 140ms ease;
 }
 
-.link[data-active] .linkIcon {
-  background: var(--app-accent-icon-surface);
+.link:is(:hover, :focus-visible, [data-active]) .linkIcon {
+  color: var(--app-accent-text);
 }
 
 .linkText {
@@ -173,8 +175,7 @@
 .accountButton {
   min-height: 52px;
   margin-top: var(--mantine-spacing-xs);
-  background: var(--app-raised-surface);
-  border-color: var(--app-surface-border);
+  background: var(--app-subtle-surface);
 }
 
 .navbar[data-compact] {
@@ -279,6 +280,10 @@
     display: none;
   }
 
+  .link {
+    min-height: var(--app-touch-target);
+  }
+
   .shellMain {
     height: calc(100dvh - var(--app-mobile-dock-clearance));
     min-height: 0 !important;
@@ -336,10 +341,10 @@
   display: flex;
   align-items: center;
   min-width: 0;
-  min-height: 40px;
+  min-height: var(--app-control-height);
   gap: 6px;
   padding: 5px 8px;
-  border: 1px solid var(--app-border-subtle);
+  border: 1px solid transparent;
   border-radius: var(--mantine-radius-md);
   color: var(--app-text-secondary);
   transition:

@@ -19,7 +19,7 @@
   display: none;
 }
 .notice summary:focus-visible {
-  outline: 2px solid var(--app-focus-ring);
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
   outline-offset: 2px;
 }
 .icon {

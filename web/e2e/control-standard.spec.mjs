@@ -9,7 +9,7 @@ const axePath = createRequire(import.meta.url).resolve('axe-core/axe.min.js')
 test.beforeAll(async () => { server = await serveAccountBuild(repositoryRoot + '/web/build') })
 test.afterAll(async () => { await server?.close() })
 
-async function openFixture(page, path) {
+async function openFixture(page, path, role = path.startsWith('/admin/') ? 'Admin' : 'User') {
   const writes = []
   await page.addInitScript({ content: guideSetup + ";localStorage.setItem('custom-theme','#7852df')" })
   await page.route('**/*', async route => {
@@ -20,7 +20,7 @@ async function openFixture(page, path) {
     const method = route.request().method()
     if (target.startsWith('/api/') && !['HEAD', 'GET'].includes(method)) writes.push(target)
     if (target === '/api/game/challenges') return route.fulfill({ json: { data: [], length: 0, total: 0 } })
-    const result = fixture(target + url.search, method, 'normal', path.startsWith('/admin/') ? 'Admin' : 'User')
+    const result = fixture(target + url.search, method, 'normal', role)
     return route.fulfill({ status: result.status ?? 200, json: result.body ?? {} })
   })
   await page.goto(server.origin + path)
@@ -67,6 +67,86 @@ for (const [path, catalog, name] of [['/games', 'event', 'Clear event search'], 
   })
 }
 
+test('page search distinguishes pointer from keyboard and clears before closing', async ({ page }) => {
+  const writes = await openFixture(page, '/games')
+  const button = page.locator('[data-workspace-bar]').getByRole('button', { name: 'Search pages' })
+  const field = page.locator('input[aria-controls="workspace-search-results"]')
+  await button.click()
+  await expect(field).toBeFocused()
+  await expect(field).toHaveCSS('border-top-width', '1px')
+  await expect(field).toHaveCSS('outline-style', 'none')
+  await field.pressSequentially('team')
+  await expect(field).toHaveCSS('outline-style', 'none')
+  await field.press('Escape')
+  await expect(field).toHaveValue('')
+  await expect(field).toBeFocused()
+  await field.press('Escape')
+  await expect(field).toBeHidden()
+  await expect(button).toBeFocused()
+  await page.keyboard.press('Control+k')
+  await expect(field).toBeFocused()
+  await expect(field).toHaveCSS('outline-style', 'solid')
+  await expect(field).toHaveCSS('outline-width', '2px')
+  await expect(field).toHaveCSS('outline-offset', '2px')
+  await field.press('ArrowDown')
+  await expect(page.locator('#workspace-search-results a').first()).toBeFocused()
+  await page.keyboard.press('ArrowUp')
+  await expect(field).toBeFocused()
+  await expect(field).toHaveCSS('outline-width', '2px')
+  await field.click()
+  await expect(field).toHaveCSS('outline-style', 'none')
+  await checkLayout(page)
+  expect(writes).toEqual([])
+})
+
+test('sign-in gives the password field a single ring and keeps focus visible in forced colors', async ({ page }) => {
+  const writes = await openFixture(page, '/account/login', 'Guest')
+  const username = page.locator('input[autocomplete="username"]')
+  const password = page.locator('input[autocomplete="current-password"]')
+  const border = page.locator('.mantine-Input-input').filter({ has: password })
+  await username.click()
+  await username.press('Tab')
+  await expect(password).toBeFocused()
+  await expect(password).toHaveCSS('outline-style', 'none')
+  await expect(border).toHaveCSS('outline-style', 'solid')
+  await expect(border).toHaveCSS('outline-width', '2px')
+  await password.click()
+  await expect(border).toHaveCSS('outline-style', 'none')
+  await page.emulateMedia({ forcedColors: 'active' })
+  await expect(border).toHaveCSS('outline-style', 'solid')
+  expect(writes).toEqual([])
+})
+
+test('dashboard period names stay on one line at desktop and compact widths', async ({ page }) => {
+  const writes = await openFixture(page, '/admin/dashboard')
+  const periods = page.locator('.mantine-SegmentedControl-label')
+  await expect(periods).toHaveCount(4)
+  for (const label of await periods.all()) {
+    const lines = await label.evaluate(node => {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      return new Set(Array.from(range.getClientRects(), rect => rect.top)).size
+    })
+    expect(lines).toBe(1)
+  }
+  await checkLayout(page)
+  expect(writes).toEqual([])
+})
+
+test('short events retain a named tap target without cropped labels', async ({ page }) => {
+  const writes = await openFixture(page, '/games')
+  const bars = page.locator('section[aria-labelledby="event-schedule-title"] [role=listitem] a[aria-label]')
+  await expect(bars.first()).toBeAttached()
+  const bar = bars.filter({ hasText: 'Packet League' }).first()
+  await expect(bar).toHaveAccessibleName(/Packet League/)
+  const box = await bar.boundingBox()
+  expect(box.width).toBeGreaterThanOrEqual(44)
+  expect(box.height).toBeGreaterThanOrEqual(44)
+  expect(box.width).toBeLessThan(96)
+  await expect(bar.locator('span:visible')).toHaveCount(0)
+  expect(writes).toEqual([])
+})
+
 test('score preview, exact entry, keyboard and validation all update one draft', async ({ page }) => {
   const writes = await openFixture(page, '/admin/games/19/challenges/74')
   const group = page.getByRole('group', { name: 'Minimum Score Ratio' })
@@ -74,6 +154,10 @@ test('score preview, exact entry, keyboard and validation all update one draft',
   const slider = group.getByRole('slider', { name: 'Minimum Score Ratio' })
   const result = group.getByRole('status')
   const save = page.getByRole('button', { name: 'Save Changes', exact: true })
+  await expect(page.getByRole('textbox', { name: /^Description/ })).toBeVisible()
+  await expect(page.getByRole('switch', { name: /Blood Bonus/ })).toBeVisible()
+  await expect(group.getByRole('button', { name: 'Reset' })).toBeVisible()
+  await expect(group.getByRole('button', { name: 'Cancel' })).toBeVisible()
   await expect(field).toHaveValue('25')
   const room = await field.evaluate(el => {
     const style = getComputedStyle(el)
@@ -134,6 +218,22 @@ test('score preview, exact entry, keyboard and validation all update one draft',
 
 test.describe('touch scoring editor', () => {
   test.use({ hasTouch: true })
+  test('tapping a field keeps a single border and Tab restores the keyboard ring', async ({ page }) => {
+    const writes = await openFixture(page, '/games')
+    const field = page.locator('input[aria-controls="event-catalog-results"]')
+    await field.tap()
+    await expect(field).toBeFocused()
+    await expect(field).toHaveCSS('outline-style', 'none')
+    await expect(field).not.toHaveCSS('box-shadow', 'none')
+    await field.press('Tab')
+    await page.keyboard.press('Shift+Tab')
+    await expect(field).toBeFocused()
+    await expect(field).toHaveCSS('outline-style', 'solid')
+    await expect(field).toHaveCSS('outline-width', '2px')
+    await expect(field).toHaveCSS('box-shadow', 'none')
+    expect(writes).toEqual([])
+  })
+
   test('long translations leave Cancel reachable above the save bar', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('language', JSON.stringify('fr-FR')))
     const writes = await openFixture(page, '/admin/games/19/challenges/74')

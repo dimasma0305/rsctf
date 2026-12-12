@@ -3,7 +3,6 @@
   height: 68px;
   border-bottom: 1px solid var(--app-border);
   background: var(--app-shell-surface-translucent);
-  box-shadow: 0 8px 32px rgba(8, 15, 30, 0.08);
   backdrop-filter: blur(18px) saturate(1.25);
 }
 
@@ -44,16 +43,16 @@
   padding: var(--mantine-spacing-md);
 }
 
-.navLink,
 .accountCard {
   display: flex;
   align-items: center;
   width: 100%;
-  min-height: 48px;
+  min-height: 62px;
   gap: var(--mantine-spacing-sm);
   padding: 8px var(--mantine-spacing-sm);
-  border: 1px solid transparent;
+  border: 1px solid var(--app-surface-border);
   border-radius: var(--mantine-radius-md);
+  background: var(--app-raised-surface);
   color: var(--app-text-secondary);
   text-decoration: none;
   transition:
@@ -62,34 +61,10 @@
     border-color 140ms ease;
 }
 
-.navLink:hover,
 .accountCard:hover {
   color: var(--app-text-primary);
   border-color: var(--app-border-subtle);
   background: var(--app-hover-surface);
-}
-
-.navLink[data-active] {
-  color: var(--app-accent-surface-text);
-  border-color: var(--app-accent-border);
-  background: var(--app-accent-surface);
-}
-
-.navIcon {
-  display: grid;
-  flex: 0 0 30px;
-  width: 30px;
-  height: 30px;
-  place-items: center;
-  border-radius: 9px;
-  color: inherit;
-  background: var(--app-icon-surface);
-}
-
-.accountCard {
-  min-height: 62px;
-  border-color: var(--app-surface-border);
-  background: var(--app-raised-surface);
 }
 
 .accountText {
@@ -109,9 +84,9 @@
   min-height: 62px;
   padding: 5px;
   border: 1px solid var(--app-surface-border);
-  border-radius: 18px;
+  border-radius: var(--mantine-radius-lg);
   background: var(--app-shell-surface-translucent);
-  box-shadow: 0 16px 48px rgba(2, 6, 23, 0.3);
+  box-shadow: var(--mantine-shadow-md);
   backdrop-filter: blur(20px) saturate(1.3);
 }
 
@@ -125,7 +100,7 @@
   justify-content: center;
   gap: 2px;
   padding: 4px 2px;
-  border-radius: 13px;
+  border-radius: var(--mantine-radius-md);
   color: var(--app-text-muted);
   text-decoration: none;
 }
@@ -145,9 +120,13 @@
   position: absolute;
   top: 3px;
   width: 18px;
-  height: 3px;
+  height: 2px;
   border-radius: 999px;
-  background: var(--mantine-primary-color-filled);
+  background: var(--app-accent-text);
+}
+
+.dockItem[data-active] .dockIcon {
+  color: var(--app-accent-text);
 }
 
 .dockIcon {
@@ -168,6 +147,9 @@
 @media (max-width: 23rem) {
   .dock[data-player-dock] {
     grid-template-columns: 1fr 1fr 1.55fr 1fr 1fr;
+  }
+  .dock[data-admin-dock] {
+    grid-template-columns: 1.35fr repeat(4, 1fr);
   }
   .brandLink :global(.mantine-Title-root) {
     font-size: var(--mantine-font-size-md);
