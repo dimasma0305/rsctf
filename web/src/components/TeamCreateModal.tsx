@@ -4,6 +4,7 @@ import { mdiCheck, mdiCloseCircle } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { AccessibleModal, AccessibleModalProps } from '@Components/AccessibleModal'
 import { RetryableMutationOwner } from '@Utils/RetryableMutationOwner'
 import { showErrorMsg } from '@Utils/Shared'
@@ -126,7 +127,7 @@ export const TeamCreateModal: FC<TeamCreateModalProps> = (props) => {
           <Button
             type="submit"
             fullWidth
-            variant="default"
+            color={ACTION_COLORS.positive}
             disabled={disabled || (createTeam.name?.trim().length ?? 0) === 0}
             data-guide="team-create-submit"
           >

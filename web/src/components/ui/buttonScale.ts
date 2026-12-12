@@ -5,7 +5,8 @@
  *
  * Button
  *   variant: (none) = primary, filled · "default" = secondary, bordered ·
- *            "subtle" = quiet/tertiary. Add `color="red"` for destructive actions.
+ *            "subtle" = quiet/tertiary. Use ACTION_COLORS for actions with
+ *            a specific meaning that must survive changes to the event accent.
  *   size:    (none) = standard · "xs" = dense rows, toolbars, cards.
  *
  * ActionIcon (icon-only button; always give it an aria-label)
@@ -28,3 +29,10 @@ export const BUTTON_SCALE = {
 } as const
 
 export type ButtonScaleComponent = keyof typeof BUTTON_SCALE
+
+export const ACTION_COLORS = {
+  positive: 'teal',
+  destructive: 'red',
+  warning: 'orange',
+  neutral: 'gray',
+} as const

@@ -68,6 +68,7 @@ import { ScrollingText } from '@Components/ScrollingText'
 import { VpnAvailability } from '@Components/VpnAvailability'
 import type { PatchUnlockResult } from '@Components/competition/AdPatchPreviewPanel'
 import { StatusAlert } from '@Components/ui/StatusAlert'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { abbreviatedSha256, attachmentDownloadInfo, attachmentDownloadMode } from '@Utils/AttachmentDownload'
 import { attachmentGrantErrorMessage, downloadGrantedAttachment } from '@Utils/AttachmentGrant'
 import { challengeCloseBlock } from '@Utils/ChallengeCloseGate'
@@ -700,7 +701,7 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
                   <Tooltip label={copied ? t('common.content.copied', 'Copied') : t('common.button.copy')}>
                     <ActionIcon
                       size="md"
-                      color={copied ? 'green' : undefined}
+                      color={copied ? ACTION_COLORS.positive : ACTION_COLORS.neutral}
                       onClick={copy}
                       aria-label={copied ? t('common.content.copied', 'Copied') : t('common.button.copy')}
                     >

@@ -590,14 +590,16 @@ const SuspicionRow = React.memo<{
                       <Icon
                         path={meta.iconPath}
                         size={0.8}
-                        color={meta.color === 'alert' ? 'var(--app-danger-text)' : meta.color}
+                        color={
+                          status === ParticipationStatus.Suspended ? 'var(--app-danger-text)' : 'var(--app-positive-text)'
+                        }
                         aria-hidden
                       />
                     }
                     onClick={() => onStatusChange(item.participationId!, status, teamName)}
                     disabled={currentStatus === status || isChanging}
                   >
-                    {meta.title}
+                    {meta.actionLabel}
                   </Menu.Item>
                 ))}
             </Menu.Dropdown>
@@ -1072,12 +1074,11 @@ export const CheatInfo: FC<CheatInfoProps> = ({
   const handleStatusChange = useCallback(
     (participationId: number, status: ParticipationStatus, name: string) => {
       if (!canManageParticipations) return
+      const action = statusMap.get(status)
+      if (!action) return
       const suspending = status === ParticipationStatus.Suspended
       modals.openConfirmModal({
-        ...confirmationProps(
-          t,
-          suspending ? t('game.cheat_analysis.suspend', 'Suspend') : t('game.cheat_analysis.accept', 'Accept')
-        ),
+        ...confirmationProps(t, action.actionLabel),
         title: suspending
           ? t('game.cheat_analysis.confirm_suspend_title', 'Suspend this participation?')
           : t('game.cheat_analysis.confirm_accept_title', 'Accept this participation?'),
@@ -1098,11 +1099,11 @@ export const CheatInfo: FC<CheatInfoProps> = ({
                 )}
           </Text>
         ),
-        confirmProps: { color: suspending ? 'red' : 'green' },
+        confirmProps: { color: action.actionColor },
         onConfirm: () => void updateParticipationStatus(participationId, status),
       })
     },
-    [canManageParticipations, t, updateParticipationStatus]
+    [canManageParticipations, statusMap, t, updateParticipationStatus]
   )
 
   const sortedIpAnalysis = useMemo(() => {
@@ -1487,8 +1488,7 @@ export const CheatInfo: FC<CheatInfoProps> = ({
                 action={
                   <Button
                     size="xs"
-                    variant="subtle"
-                    color="red"
+                    variant="default"
                     leftSection={<Icon path={mdiRefresh} size={0.65} aria-hidden />}
                     onClick={() => void retryDrill()}
                     loading={isDrillRefreshing}

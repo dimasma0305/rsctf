@@ -12,6 +12,9 @@ for `SearchInput`, `SectionCard`, `Metric`, `StatusAlert`, and `LoadingState`.
 Use `RequestError` for failed reads, `Empty` for empty results, and `PageHeader` for page titles.
 
 Use Mantine `Button` and `ActionIcon` with the [button scale](../../../../web/src/components/ui/buttonScale.ts).
+Choose the [action color by its meaning](../../../../docs/reference/ui-ux.md#intuitive-coloring).
+Reuse `ACTION_COLORS` and the shared theme tokens. The [control standard fixture](../../../../web/e2e/control-standard.spec.mjs)
+covers **Extend** and **Destroy** under a red event accent in both schemes.
 Keep one primary action per task, label icon buttons, and group occasional actions
 when space is tight. Check the [button hierarchy tests](../../../../web/src/components/ui/buttonScale.test.ts)
 and [shared component contracts](../../../../web/src/components/ui/ui.test.ts) when a shared behavior changes.

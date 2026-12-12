@@ -4,6 +4,7 @@ import { mdiCheck, mdiClose } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { AccessibleModal, AccessibleModalProps } from '@Components/AccessibleModal'
 import { collectEncryptedFingerprintIdentity } from '@Utils/FingerprintIdentity'
 import { showErrorMsg } from '@Utils/Shared'
@@ -156,7 +157,7 @@ export const TeamJoinModal: FC<TeamJoinModalProps> = ({
         <Button
           type="submit"
           fullWidth
-          variant="default"
+          color={ACTION_COLORS.positive}
           loading={joining}
           disabled={joining || !validCode}
           data-guide="team-join-submit"

@@ -7,6 +7,7 @@ import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
 import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { useNavigate } from 'react-router'
 import { AccessibleModal } from '@Components/AccessibleModal'
 import { RetryableMutationOwner } from '@Utils/RetryableMutationOwner'
@@ -142,7 +143,7 @@ export const GameCreateModal: FC<GameCreateModalProps> = (props) => {
           disabled={disabled}
         />
         <Group grow m="auto" w="100%">
-          <Button type="submit" fullWidth disabled={disabled}>
+          <Button type="submit" fullWidth color={ACTION_COLORS.positive} disabled={disabled}>
             {t('admin.button.games.new')}
           </Button>
         </Group>

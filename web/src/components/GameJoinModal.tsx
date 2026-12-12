@@ -4,6 +4,7 @@ import { mdiClose } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { useParams } from 'react-router'
 import { AccessibleModal, AccessibleModalProps } from '@Components/AccessibleModal'
 import { OnceSWRConfig } from '@Hooks/useConfig'
@@ -253,6 +254,7 @@ export const GameJoinModal: FC<GameJoinModalProps> = (props) => {
           />
         )}
         <Button
+          color={ACTION_COLORS.positive}
           data-guide={guideTarget === 'submit' ? 'event-join-submit' : undefined}
           disabled={disabled || !selectedTeamAvailable || !selectedDivisionAvailable}
           onClick={onJoinGame}

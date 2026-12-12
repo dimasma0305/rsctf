@@ -49,6 +49,7 @@ import { WithChallengeEdit } from '@Components/admin/WithChallengeEdit'
 import { ScoreFunc } from '@Components/charts/ScoreFunc'
 import { PercentageField, parsePercentage } from '@Components/ui/PercentageField'
 import { StatusAlert } from '@Components/ui/StatusAlert'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { challengeRevision, ChallengeMutationOperation, prepareChallengeMutation } from '@Utils/ChallengeMutation'
 import { controlJobResultCount, createOperationId, startControlJob, waitForControlJob } from '@Utils/ControlJobs'
 import { RetryableMutationOwner } from '@Utils/RetryableMutationOwner'
@@ -1278,7 +1279,8 @@ const GameChallengeEdit: FC = () => {
                     <Button
                       w={{ base: '100%', xs: 'auto' }}
                       miw={{ base: 0, xs: '8rem' }}
-                      color={challenge?.testContainer ? 'orange' : undefined}
+                      color={challenge?.testContainer ? ACTION_COLORS.destructive : ACTION_COLORS.positive}
+                      variant={challenge?.testContainer ? 'subtle' : 'filled'}
                       disabled={disabled || invalidRate}
                       onClick={onToggleTestContainer}
                     >

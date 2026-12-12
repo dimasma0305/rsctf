@@ -46,6 +46,7 @@ import dayjs from 'dayjs'
 import localizedFormat from 'dayjs/plugin/localizedFormat'
 import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { useNavigate, useParams } from 'react-router'
 import { IconTabs } from '@Components/IconTabs'
 import { AdPatchActivitySetting } from '@Components/admin/AdPatchActivitySetting'
@@ -1085,7 +1086,8 @@ const GameInfoEdit: FC = () => {
                       onChange={(event) => setPurgeConfirmation(event.currentTarget.value)}
                     />
                     <Button
-                      color="red"
+                      variant="subtle"
+                      color={ACTION_COLORS.destructive}
                       disabled={disabled || !gameSource?.hidden || purgeConfirmation !== gameSource?.title}
                       onClick={() =>
                         modals.openConfirmModal({

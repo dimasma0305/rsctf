@@ -13,7 +13,17 @@ import {
 import { useClipboard } from '@mantine/hooks'
 import { useDebouncedCallback } from '@mantine/hooks'
 import { showNotification } from '@mantine/notifications'
-import { mdiCheck, mdiContentCopy, mdiExclamation, mdiOpenInNew, mdiRefresh, mdiServerNetwork } from '@mdi/js'
+import {
+  mdiAlertOutline,
+  mdiCheck,
+  mdiClockPlusOutline,
+  mdiContentCopy,
+  mdiDeleteOutline,
+  mdiExclamation,
+  mdiOpenInNew,
+  mdiRefresh,
+  mdiServerNetwork,
+} from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { WsrxState } from '@xdsec/wsrx'
 import dayjs from 'dayjs'
@@ -21,6 +31,7 @@ import duration from 'dayjs/plugin/duration'
 import { FC, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HandleWsrxError, useWsrx } from '@Components/WsrxProvider'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { isInstanceExtensionWindowOpen, runInstanceExtension } from '@Utils/InstanceLifecycle'
 import { getServerNowMilliseconds, useServerClockOffset, useServerClockTimeout, useServerNow } from '@Utils/ServerClock'
 import { getProxyUrl as getProxyEntry } from '@Utils/Shared'
@@ -82,6 +93,7 @@ const Countdown: FC<CountdownProps> = (props) => {
   const end = time ? dayjs(time) : now.add(config.defaultLifetime ?? 120, 'minutes')
 
   const countdown = dayjs.duration(end.diff(now))
+  const expiring = !!time && countdown.asSeconds() > 0 && countdown.asMinutes() < (config.renewalWindow ?? 10)
 
   useEffect(() => {
     if (!extendEnabled && config.renewalWindow && countdown.asMinutes() < config.renewalWindow) enableExtend()
@@ -98,7 +110,8 @@ const Countdown: FC<CountdownProps> = (props) => {
   }, [countdown, config.renewalWindow, timeoutExecuted, onTimeout])
 
   return (
-    <Text span fw="bold">
+    <Text span fw="bold" className={classes.countdown} c={expiring ? 'var(--app-warning-text)' : undefined}>
+      {expiring && <Icon path={mdiAlertOutline} size={0.7} aria-hidden="true" />}
       {countdown.asSeconds() > 0 ? countdown.format('HH:mm:ss') : '00:00:00'}
     </Text>
   )
@@ -678,7 +691,12 @@ export const InstanceEntry: FC<InstanceEntryProps> = (props) => {
 
   useServerClockTimeout(invalidateExpiredProxyCapability, isPlatformProxy ? capabilityExpiresAt : null, 0, 0)
 
-  const tunnelStatusColor = phase === 'ready' ? 'green' : phase === 'unhealthy' ? 'red' : 'orange'
+  const tunnelStatusColor =
+    phase === 'ready'
+      ? 'var(--app-positive-text)'
+      : phase === 'unhealthy'
+        ? 'var(--app-danger-text)'
+        : 'var(--app-warning-text)'
 
   const onCopyEntry = () => {
     if (!canUseEntry) return
@@ -716,7 +734,14 @@ export const InstanceEntry: FC<InstanceEntryProps> = (props) => {
           </Text>
         </Stack>
 
-        <Button onClick={onCreate} disabled={disabled} loading={disabled} data-guide="instance-start" style={{ flexShrink: 0 }}>
+        <Button
+          color={ACTION_COLORS.positive}
+          onClick={onCreate}
+          disabled={disabled}
+          loading={disabled}
+          data-guide="instance-start"
+          style={{ flexShrink: 0 }}
+        >
           {t('challenge.button.instance.create')}
         </Button>
       </Group>
@@ -736,6 +761,7 @@ export const InstanceEntry: FC<InstanceEntryProps> = (props) => {
           isPlatformProxy && (
             <Stack gap="xs" data-guide="wsrx-setup">
               <SegmentedControl
+                data-tone="neutral"
                 data-guide="wsrx-local-mode"
                 data-guide-value="wsrx"
                 value={proxyEntryMode}
@@ -793,16 +819,17 @@ export const InstanceEntry: FC<InstanceEntryProps> = (props) => {
             : undefined
         }
         readOnly
-        classNames={{ input: misc.ffmono }}
+        classNames={{ root: classes.entry, input: misc.ffmono, section: classes.section }}
         rightSection={
           <Group gap={2} wrap="nowrap">
-            <Divider orientation="vertical" pr={4} />
+            <Divider orientation="vertical" pr={4} className={classes.separator} />
             {isPlatformProxy && (
               <Tooltip
                 label={proxyEntryMode === 'wsrx' ? t('wsrx.button.retry_tunnel') : t('wsrx.button.refresh_url')}
                 withArrow
               >
                 <ActionIcon
+                  color={ACTION_COLORS.neutral}
                   aria-label={proxyEntryMode === 'wsrx' ? t('wsrx.button.retry_tunnel') : t('wsrx.button.refresh_url')}
                   onClick={() => void onRefreshProxyEntry('player')}
                   loading={tunnelRetrying}
@@ -813,6 +840,7 @@ export const InstanceEntry: FC<InstanceEntryProps> = (props) => {
             )}
             <Tooltip label={t('common.button.copy')} withArrow>
               <ActionIcon
+                color={ACTION_COLORS.neutral}
                 aria-label={t('common.button.copy')}
                 onClick={onCopyEntry}
                 disabled={!canUseEntry}
@@ -824,6 +852,7 @@ export const InstanceEntry: FC<InstanceEntryProps> = (props) => {
             </Tooltip>
             <Tooltip label={t('challenge.content.instance.open.web')} withArrow>
               <ActionIcon
+                color={ACTION_COLORS.neutral}
                 aria-label={t('challenge.content.instance.open.web')}
                 disabled={!canOpenEntry}
                 onClick={onOpenEntry}
@@ -833,11 +862,12 @@ export const InstanceEntry: FC<InstanceEntryProps> = (props) => {
             </Tooltip>
           </Group>
         }
-        rightSectionWidth={isPlatformProxy ? '7.75rem' : '5rem'}
+        rightSectionPointerEvents="auto"
+        rightSectionWidth={`calc(${isPlatformProxy ? 3 : 2} * var(--app-control-height) + 0.75rem)`}
       />
       {showLifecycle && (
-        <Group justify="space-between" wrap="nowrap">
-          <Stack align="left" gap={0}>
+        <Group justify="space-between" gap="xs">
+          <Stack gap={0} className={classes.lifetime}>
             <Text size="sm" fw={600}>
               {t('challenge.content.instance.actions.count_down')}
               <Countdown
@@ -853,14 +883,27 @@ export const InstanceEntry: FC<InstanceEntryProps> = (props) => {
                 : t('challenge.content.instance.actions.note', { min: config.renewalWindow })}
             </Text>
           </Stack>
-          <Group justify="right" wrap="nowrap" gap="xs">
+          <Group gap="xs">
             {supportsExtend && (
-              <Button onClick={onExtend} disabled={!canExtend || disabled} loading={disabled}>
+              <Button
+                color={ACTION_COLORS.positive}
+                leftSection={<Icon path={mdiClockPlusOutline} size={0.8} aria-hidden="true" />}
+                onClick={onExtend}
+                disabled={!canExtend || disabled}
+                loading={disabled}
+              >
                 {t('challenge.button.instance.extend')}
               </Button>
             )}
             {!isShared && (
-              <Button color="red" onClick={onDestroy} disabled={disabled} loading={disabled}>
+              <Button
+                variant="subtle"
+                color={ACTION_COLORS.destructive}
+                leftSection={<Icon path={mdiDeleteOutline} size={0.8} aria-hidden="true" />}
+                onClick={onDestroy}
+                disabled={disabled}
+                loading={disabled}
+              >
                 {t('challenge.button.instance.destroy')}
               </Button>
             )}

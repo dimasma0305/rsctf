@@ -11,9 +11,11 @@ const axePath = createRequire(import.meta.url).resolve('axe-core/axe.min.js')
 test.beforeAll(async () => { server = await serveAccountBuild(repositoryRoot + '/web/build') })
 test.afterAll(async () => { await server?.close() })
 
-async function openFixture(page, path, role = path.startsWith('/admin/') ? 'Admin' : 'User', accent = '#7852df', managed) {
+async function openFixture(
+  page, path, role = path.startsWith('/admin/') ? 'Admin' : 'User', accent = '#7852df', managed,
+  competition = path === '/games/901/challenges' ? createCompetitionFixture() : null,
+) {
   const writes = []
-  const competition = path === '/games/901/challenges' ? createCompetitionFixture() : null
   await page.addInitScript({ content: guideSetup + `;localStorage.setItem('custom-theme',${JSON.stringify(accent)})` })
   await page.route('**/*', async route => {
     const url = new URL(route.request().url())
@@ -56,6 +58,9 @@ async function controlColors(page) {
     }
     const colors = {
       fill: color('app-action-fill'), ink: color('app-action-ink'),
+      positive: color('app-positive-fill'), danger: color('app-danger-text'), neutral: color('app-text-secondary'),
+      positiveText: color('app-positive-text'),
+      warning: color('app-warning-text'),
       off: color('app-subtle-surface'), muted: color('app-text-muted'),
       palette: color('mantine-color-custom-7'), brand: color('mantine-color-brand-7'),
     }
@@ -205,6 +210,65 @@ for (const hasTouch of [false, true]) {
   })
 }
 
+for (const scheme of ['light', 'dark']) {
+  test(scheme + ' red event separates instance extension, destruction and connection tools', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' })
+    await page.addInitScript(value => localStorage.setItem('mantine-color-scheme-value', value), scheme)
+    const game = createCompetitionFixture()
+    game.config.renewalWindow = 10
+    game.config.defaultLifetime = 30
+    game.challenges[0].type = 'StaticContainer'
+    const challenge = game.responses['/api/game/901/challenges/9001']
+    challenge.type = 'StaticContainer'
+    const writes = await openFixture(page, '/games/901/challenges#9001', 'User', '', '#e33f3d', game)
+    await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', scheme)
+    const { fill, ink, positive, danger, neutral, warning } = await controlColors(page)
+    expect(positive).not.toBe(fill)
+    expect(positive).not.toBe(danger)
+    expect(contrast(positive, ink)).toBeGreaterThanOrEqual(4.5)
+    await expect(page.locator('[data-guide="instance-start"]')).toHaveCSS('background-color', positive)
+
+    const id = '11111111-0000-4000-8000-000000000001'
+    game.config.portMapping = 'PlatformProxy'
+    Object.assign(challenge.context, { instanceId: id, instanceEntry: id, closeTime: game.now + 300_000 })
+    await page.route('**/api/proxy/' + id + '/capability', route =>
+      route.fulfill({ json: { token: 'fixture', expiresAt: game.now + 600_000 } })
+    )
+    await page.reload()
+    await page.getByText('WSS URL', { exact: true }).click({ timeout: 10000 })
+    const extend = page.getByRole('button', { name: 'Extend', exact: true })
+    const destroy = page.getByRole('button', { name: 'Destroy', exact: true })
+    await expect(extend).toBeEnabled()
+    await expect(extend).toHaveCSS('background-color', positive)
+    await expect(extend).toHaveCSS('color', ink)
+    await expect(destroy).toHaveCSS('color', danger)
+    await expect(destroy).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(page.getByText(/^00:\d\d:\d\d$/)).toHaveCSS('color', warning)
+    const copy = page.locator('[data-guide="instance-copy"]')
+    await expect(copy).toHaveCSS('color', neutral)
+    const address = page.locator('[data-guide="instance-entry"]')
+    await expect(address).toHaveValue(/^wss?:\/\//)
+    expect(await address.evaluate(input => {
+      // Some Chromium builds already exclude input padding from clientWidth.
+      // Use the border box to count each inset exactly once.
+      const css = getComputedStyle(input)
+      return input.offsetWidth - parseFloat(css.borderLeftWidth) - parseFloat(css.borderRightWidth)
+        - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
+    })).toBeGreaterThan(140)
+    await page.evaluate(() => { navigator.clipboard.writeText = async text => { window.copied = text } })
+    await copy.click({ timeout: 10000 })
+    expect(await page.evaluate(() => window.copied)).toBe(await address.inputValue())
+    for (const button of [extend, destroy]) {
+      await expect(button.locator('svg[aria-hidden="true"]')).toBeVisible()
+      expect(await button.locator('.mantine-Button-label').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    }
+    await extend.press('Tab')
+    await expect(destroy).toBeFocused()
+    await checkLayout(page)
+    expect(writes).toEqual([])
+  })
+}
+
 test('the color picker previews the administrator palette and follows keyboard selection', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
   const writes = await openFixture(page, '/admin/games', 'Admin', '', '#ca4e84')
@@ -253,7 +317,7 @@ for (const [scheme, accent] of [['light', '#ffff00'], ['dark', '#8962fa']]) {
       await page.keyboard.press('Escape')
       await expect(trigger).toBeFocused()
     }
-    const { fill, ink, off, muted } = await controlColors(page)
+    const { fill, ink, off, muted, positiveText, warning, danger } = await controlColors(page)
     expect(contrast(fill, ink)).toBeGreaterThanOrEqual(4.5)
     expect(contrast(off, muted)).toBeGreaterThanOrEqual(3)
     expect(off).not.toBe(fill)
@@ -290,9 +354,9 @@ for (const [scheme, accent] of [['light', '#ffff00'], ['dark', '#8962fa']]) {
     await expect(select).toHaveCSS('background-color', fill)
     await expect(mark).toHaveCSS('color', ink)
     await expect(mark).toHaveCSS('opacity', '1')
-    const batch = page.getByRole('button', { name: 'Activate selected', exact: true })
-    await expect(batch).toHaveCSS('color', fill)
-    await expect(page.getByRole('button', { name: 'Delete selected' })).not.toHaveCSS('color', fill)
+    await expect(page.getByRole('button', { name: 'Activate selected', exact: true })).toHaveCSS('color', positiveText)
+    await expect(page.getByRole('button', { name: 'Deactivate selected', exact: true })).toHaveCSS('color', warning)
+    await expect(page.getByRole('button', { name: 'Delete selected' })).toHaveCSS('color', danger)
     const box = page.getByRole('checkbox', { name: /^Select challenge / }).first()
     if (page.viewportSize().width <= 320) {
       // The visible square stays small. Its reserved outer edge is tappable.

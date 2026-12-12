@@ -7,7 +7,8 @@ const shared = readFileSync('src/utils/Shared.tsx', 'utf8')
 
 test('the WSRX action row remains single-line and has room for retry, copy, and open', () => {
   assert.match(entry, /<Group gap=\{2\} wrap="nowrap">/)
-  assert.match(entry, /rightSectionWidth=\{isPlatformProxy \? '7\.75rem' : '5rem'\}/)
+  assert.match(entry, /isPlatformProxy \? 3 : 2\} \* var\(--app-control-height\)/)
+  assert.match(entry, /rightSectionPointerEvents="auto"/)
   assert.match(entry, /wsrx\.button\.retry_tunnel/)
 })
 

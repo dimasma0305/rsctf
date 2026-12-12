@@ -15,6 +15,7 @@ import { mdiCheck } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { useNavigate, useParams } from 'react-router'
 import { AccessibleModal } from '@Components/AccessibleModal'
 import { ChallengeMutationOperation, prepareChallengeMutation } from '@Utils/ChallengeMutation'
@@ -218,7 +219,7 @@ export const ChallengeCreateModal: FC<ChallengeCreateModalProps> = (props) => {
             />
           </>
         )}
-        <Button type="submit" fullWidth disabled={disabled || !title || !category || !type}>
+        <Button type="submit" fullWidth color={ACTION_COLORS.positive} disabled={disabled || !title || !category || !type}>
           {t('admin.button.challenges.create', 'Create challenge')}
         </Button>
       </Stack>
