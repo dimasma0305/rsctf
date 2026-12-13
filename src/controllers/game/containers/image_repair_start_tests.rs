@@ -10,6 +10,7 @@ use crate::app_state::AppState;
 use crate::migrations::{Migrator, MigratorTrait};
 use crate::models::internal::configs::AppConfig;
 use crate::services::cache::InMemoryCache;
+use crate::services::challenge_builds::repair::tests::set_on_demand;
 use crate::services::container::DockerContainerManager;
 use crate::services::token::TokenService;
 use crate::storage::{BlobStorage, LocalBlobStorage};
@@ -166,6 +167,14 @@ async fn first_start_publishes_repaired_image_without_a_retry() {
             let tag = format!("rsctf/{schema}-retry:latest");
             let alias = retry::base_alias(&tag);
             (tag, alias)
+        } else if shared {
+            // A real player must still be able to restore a missing managed
+            // image and launch the shared instance with on-demand mode enabled.
+            set_on_demand(&pool, true).await;
+            (
+                format!("rsctf/{schema}-shared:latest"),
+                fixture_base.clone(),
+            )
         } else {
             (
                 format!("rsctf-test/{schema}-{shared}:latest"),

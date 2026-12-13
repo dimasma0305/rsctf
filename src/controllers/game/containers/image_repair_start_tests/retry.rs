@@ -1,6 +1,7 @@
 //! Exercise a real Docker build failure without changing the stored challenge archive.
 use super::*;
 use crate::services::challenge_builds::repair::tests::{reconcile_once, refresh_base};
+use crate::services::challenge_builds::repair::{restore, Origin};
 use crate::services::{challenge_builds, challenge_images};
 use bollard::errors::Error;
 use bollard::image::TagImageOptions;
@@ -37,9 +38,7 @@ pub(super) async fn assert_custom_tag_preserved(
 ) {
     let tag = challenge.container_image.as_deref().unwrap();
     tag_base(docker, base, tag).await;
-    let result =
-        challenge_builds::repair::restore(st, challenge, challenge_builds::repair::Origin::Demand)
-            .await;
+    let result = restore(st, challenge, Origin::Demand).await;
     assert!(matches!(result, Err(AppError::RetryableUnavailable { .. })));
     assert_eq!(
         docker.inspect_image(tag).await.unwrap().id,
@@ -181,6 +180,21 @@ pub(super) async fn after_failure(
         })
     ));
 
+    // A missing managed image must stay absent until someone requests it,
+    // including when the optional storage cleanup supervisor is disabled.
+    set_on_demand(st.pg(), true).await;
+    reconcile_once(st).await;
+    let untouched: bool = sqlx::query_scalar(
+        r#"SELECT NOT EXISTS (SELECT 1 FROM "ChallengeImageRepairs" WHERE challenge_id = $1)
+              AND NOT EXISTS (SELECT 1 FROM "BuildRecords" WHERE challenge_id = $1 AND id > $2)"#,
+    )
+    .bind(challenge.id)
+    .bind(migration_id)
+    .fetch_one(st.pg())
+    .await
+    .unwrap();
+    assert!(untouched);
+
     let start = || {
         create_container(
             State(st.clone()),
@@ -211,6 +225,26 @@ pub(super) async fn after_failure(
     // Refresh a harmless label on the base so the new image must have a
     // different immutable ID even with a fully warm build cache.
     refresh_base(docker, base, &alias).await;
+    reconcile_once(st).await;
+    // Simulate a scheduled caller that claimed the now-due retry before
+    // on-demand mode took effect. The final check under the lock must win.
+    let current = load_playable_challenge(st, challenge.game_id, challenge.id).await?;
+    let scheduled = restore(st, &current, Origin::Scheduled).await;
+    assert!(matches!(
+        scheduled,
+        Err(AppError::RetryableUnavailable { .. })
+    ));
+    assert!(matches!(
+        docker.inspect_image(tag).await,
+        Err(Error::DockerResponseServerError {
+            status_code: 404,
+            ..
+        })
+    ));
+
+    // Restore eager mode to exercise the original race between a due repair
+    // and three player starts. All four must share one successful rebuild.
+    set_on_demand(st.pg(), false).await;
     let (first, second, third, ()) = tokio::join!(start(), start(), start(), reconcile_once(st));
     docker.remove_image(&alias, None, None).await.unwrap();
     // Image recovery coalesces all three callers. The separate operation

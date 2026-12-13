@@ -6,6 +6,18 @@ use bollard::models::{ContainerConfig, ImageInspect};
 
 mod postgres;
 
+pub(crate) async fn set_on_demand(pool: &sqlx::PgPool, enabled: bool) {
+    sqlx::query(
+        r#"INSERT INTO "Configs" (config_key, value) VALUES ($1, $2)
+           ON CONFLICT (config_key) DO UPDATE SET value = EXCLUDED.value"#,
+    )
+    .bind(crate::services::container_policy::BUILD_IMAGES_ON_DEMAND_KEY)
+    .bind(enabled.to_string())
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
 /// Use the same scanner and queue as the maintenance owner without a live
 /// timer in the disposable player-start fixture.
 pub(crate) async fn reconcile_once(st: &SharedState) {
@@ -47,7 +59,7 @@ fn retries_double_and_saturate_even_for_extreme_attempt_counts() {
 fn repair_errors_never_echo_docker_output_into_the_queue_or_history() {
     assert_eq!(
         failure_reason("failed to set up container networking: docker0 private id"),
-        "Docker network unavailable. Check the bridge and registry connectivity. Recovery will retry."
+        "Docker network unavailable. Check the bridge and registry connectivity."
     );
     assert_eq!(
         failure_reason("unauthorized: registry.example/private/challenge"),

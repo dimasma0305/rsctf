@@ -93,23 +93,30 @@ pub(crate) fn lazy_build_eligible(
     policy: &ContainerPolicy,
     challenge: &game_challenge::Model,
 ) -> bool {
-    policy.build_images_on_demand
-        && matches!(
-            challenge.challenge_type,
-            ChallengeType::StaticContainer | ChallengeType::DynamicContainer
+    challenge.workload_spec.is_none()
+        && lazy_archive_eligible(
+            policy,
+            challenge.challenge_type as i16,
+            challenge.original_archive_blob_path.as_deref(),
+            challenge.build_context_subdir.as_deref(),
+            challenge.container_image.as_deref(),
         )
-        && challenge.workload_spec.is_none()
-        && challenge
-            .original_archive_blob_path
-            .as_deref()
-            .is_some_and(|value| !value.trim().is_empty())
-        && challenge
-            .build_context_subdir
-            .as_deref()
-            .is_some_and(|value| !value.trim().is_empty())
-        && challenge
-            .container_image
-            .as_deref()
+}
+
+/// Shared with the repair scanner's narrow projection of non-workload challenges.
+pub(crate) fn lazy_archive_eligible(
+    policy: &ContainerPolicy,
+    kind: i16,
+    archive: Option<&str>,
+    selector: Option<&str>,
+    image: Option<&str>,
+) -> bool {
+    policy.build_images_on_demand
+        && (kind == ChallengeType::StaticContainer as i16
+            || kind == ChallengeType::DynamicContainer as i16)
+        && archive.is_some_and(|value| !value.trim().is_empty())
+        && selector.is_some_and(|value| !value.trim().is_empty())
+        && image
             .and_then(crate::services::challenge_builds::canonical_managed_image_tag)
             .is_some()
 }
@@ -147,10 +154,15 @@ fn minimum_free_bytes(policy: &ContainerPolicy) -> u64 {
         .saturating_mul(GIB)
 }
 
-/// Respect the same storage floor as the cleanup supervisor. A proactive
-/// rebuild can wait while the host is reclaiming space.
-pub(crate) async fn defer_background_build(pool: &sqlx::PgPool) -> AppResult<bool> {
+/// Check on-demand mode independently of the optional cleanup storage floor.
+pub(crate) async fn defer_background_build(
+    pool: &sqlx::PgPool,
+    challenge: &game_challenge::Model,
+) -> AppResult<bool> {
     let policy = ContainerPolicy::load(pool).await?;
+    if lazy_build_eligible(&policy, challenge) {
+        return Ok(true);
+    }
     let floor = minimum_free_bytes(&policy);
     if !policy.image_cleanup_enabled || floor == 0 {
         return Ok(false);

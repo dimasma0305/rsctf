@@ -2,6 +2,7 @@ use super::*;
 use crate::migrations::{m0394_challenge_image_repairs, Migrator, MigratorTrait};
 use crate::services::challenge_mutations::load_challenge_locked;
 use crate::services::image_storage::COMMIT_REMOVED_IDENTITY_SQL;
+use crate::utils::enums::ChallengeType;
 use crate::utils::test_database::TestDatabase;
 use sea_orm::SqlxPostgresConnector;
 use sqlx::PgPool;
@@ -19,44 +20,58 @@ async fn fixture() -> (TestDatabase, game_challenge::Model) {
         .await
         .unwrap();
     let (public, private) = crate::utils::crypto_utils::generate_game_keypair();
-    let (game_id, id): (i32, i32) = sqlx::query_as(
-        r#"WITH event AS (
-               INSERT INTO "Games"
-                   (title, public_key, private_key, hidden, practice_mode, summary, content,
-                    accept_without_review, allow_user_submissions, writeup_required,
-                    team_member_count_limit, container_count_limit, start_time_utc, end_time_utc,
-                    writeup_deadline, writeup_note, blood_bonus_value, ad_allow_snapshot_download,
-                    ad_scoring_paused)
-               VALUES ('Repair test', $1, $2, TRUE, FALSE, '', '', TRUE, FALSE, FALSE, 0, 0,
-                       now() - interval '1 hour', now() + interval '1 hour',
-                       now() + interval '2 hours', '', 0, TRUE, FALSE)
-               RETURNING id
-           )
-           INSERT INTO "GameChallenges"
+    let game_id: i32 = sqlx::query_scalar(
+        r#"INSERT INTO "Games"
+               (title, public_key, private_key, hidden, practice_mode, summary, content,
+                accept_without_review, allow_user_submissions, writeup_required,
+                team_member_count_limit, container_count_limit, start_time_utc, end_time_utc,
+                writeup_deadline, writeup_note, blood_bonus_value, ad_allow_snapshot_download,
+                ad_scoring_paused)
+           VALUES ('Repair test', $1, $2, TRUE, FALSE, '', '', TRUE, FALSE, FALSE, 0, 0,
+                   now() - interval '1 hour', now() + interval '1 hour',
+                   now() + interval '2 hours', '', 0, TRUE, FALSE)
+           RETURNING id"#,
+    )
+    .bind(public)
+    .bind(private)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    let challenge = add_challenge(&db.pool, game_id, ChallengeType::StaticContainer, TAG).await;
+    (db, challenge)
+}
+
+async fn add_challenge(
+    pool: &PgPool,
+    game_id: i32,
+    kind: ChallengeType,
+    tag: &str,
+) -> game_challenge::Model {
+    let id: i32 = sqlx::query_scalar(
+        r#"INSERT INTO "GameChallenges"
                (game_id, title, content, category, "Type", is_enabled, submission_limit,
                 accepted_count, submission_count, review_status, build_status, last_build_log,
                 enable_traffic_capture, enable_shared_container, original_score, min_score_rate,
                 difficulty, score_curve, ad_allow_egress, ad_allow_self_reset, ad_ssh_requires_flag,
                 ad_self_hosted, container_image, build_image_digest, original_archive_blob_path,
                 build_context_subdir, expose_port, memory_limit, cpu_count, storage_limit)
-           SELECT id, 'Repair', '', 0, 1, TRUE, 0, 0, 0, 0, 1, 'Published',
-                  FALSE, FALSE, 500, 0.25, 5, 0, FALSE, FALSE, FALSE, FALSE,
-                  $3, $4, $5, '.', 8080, 64, 1, 32 FROM event
-           RETURNING game_id, id"#,
+           VALUES ($1, $3::text, '', 0, $2, TRUE, 0, 0, 0, 0, 1, 'Published',
+                   FALSE, FALSE, 500, 0.25, 5, 0, FALSE, FALSE, FALSE, FALSE,
+                   $3, $4, $5, '.', 8080, 64, 1, 32)
+           RETURNING id"#,
     )
-    .bind(public)
-    .bind(private)
-    .bind(TAG)
+    .bind(game_id)
+    .bind(kind as i16)
+    .bind(tag)
     .bind(format!("sha256:{}", "a".repeat(64)))
     .bind("c".repeat(64))
-    .fetch_one(&db.pool)
+    .fetch_one(pool)
     .await
     .unwrap();
-    let mut connection = db.pool.acquire().await.unwrap();
-    let challenge = load_challenge_locked(&mut connection, game_id, id)
+    let mut connection = pool.acquire().await.unwrap();
+    load_challenge_locked(&mut connection, game_id, id)
         .await
-        .unwrap();
-    (db, challenge)
+        .unwrap()
 }
 
 async fn fail_repair(
@@ -84,6 +99,75 @@ async fn assert_exclusive_claim(pool: &PgPool, id: i32) {
         .collect::<Vec<_>>();
     assert_eq!(ids, [id]);
     assert!(queue::claim(pool).await.unwrap().is_none());
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn on_demand_skips_old_practice_repairs_without_starving_eager_work() {
+    use ChallengeType::{AttackDefense, DynamicContainer, KingOfTheHill, StaticContainer};
+
+    let (db, challenge) = fixture().await;
+    let pool = &db.pool;
+    let game = challenge.game_id;
+    sqlx::query(
+        r#"UPDATE "Games" SET practice_mode = TRUE, start_time_utc = now() - interval '60 days',
+                  end_time_utc = now() - interval '30 days' WHERE id = $1"#,
+    )
+    .bind(game)
+    .execute(pool)
+    .await
+    .unwrap();
+    let dynamic = add_challenge(pool, game, DynamicContainer, "docker.io/rsctf/test/dynamic").await;
+    let custom = add_challenge(pool, game, StaticContainer, "other/test:latest").await;
+    let service = add_challenge(pool, game, AttackDefense, "rsctf/test/service").await;
+    let hill = add_challenge(pool, game, KingOfTheHill, "rsctf/test/hill").await;
+
+    // Simulate an upgrade with both a failed repair and unstarted jobs.
+    fail_repair(pool, &challenge).await.unwrap().unwrap();
+    let due: DateTime<Utc> = sqlx::query_scalar(
+        r#"UPDATE "ChallengeImageRepairs" SET next_retry_at = now() - interval '1 minute'
+            WHERE challenge_id = $1 RETURNING next_retry_at"#,
+    )
+    .bind(challenge.id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    for row in queue::page(pool, 0).await.unwrap() {
+        assert!(queue::enqueue(pool, &row).await.unwrap());
+    }
+    set_on_demand(pool, true).await;
+    for lazy in [&challenge, &dynamic] {
+        assert!(image_storage::defer_background_build(pool, lazy)
+            .await
+            .unwrap());
+    }
+    for eager in [&custom, &service, &hill] {
+        assert!(!image_storage::defer_background_build(pool, eager)
+            .await
+            .unwrap());
+        let job = queue::claim(pool).await.unwrap().unwrap();
+        assert_eq!(job.challenge_id, eager.id);
+    }
+    assert!(queue::claim(pool).await.unwrap().is_none());
+    let unchanged: bool = sqlx::query_scalar(
+        r#"SELECT attempts = 1 AND next_retry_at = $2 AND last_error = $3
+                  AND claimed_until IS NULL AND source_digest = $4
+             FROM "ChallengeImageRepairs" WHERE challenge_id = $1"#,
+    )
+    .bind(challenge.id)
+    .bind(due)
+    .bind(REASON)
+    .bind(&challenge.build_image_digest)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert!(unchanged);
+
+    set_on_demand(pool, false).await;
+    for id in [challenge.id, dynamic.id] {
+        assert_eq!(queue::claim(pool).await.unwrap().unwrap().challenge_id, id);
+    }
+    db.close().await;
 }
 
 #[tokio::test]

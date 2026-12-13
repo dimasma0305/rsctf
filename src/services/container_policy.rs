@@ -34,7 +34,7 @@ const MAX_EXERCISE_KEY: &str = "ContainerPolicy:MaxExerciseContainerCountPerUser
 const DEFAULT_LIFETIME_KEY: &str = "ContainerPolicy:DefaultLifetime";
 const EXTENSION_DURATION_KEY: &str = "ContainerPolicy:ExtensionDuration";
 const RENEWAL_WINDOW_KEY: &str = "ContainerPolicy:RenewalWindow";
-const BUILD_IMAGES_ON_DEMAND_KEY: &str = "ContainerPolicy:BuildImagesOnDemand";
+pub(crate) const BUILD_IMAGES_ON_DEMAND_KEY: &str = "ContainerPolicy:BuildImagesOnDemand";
 const IMAGE_CLEANUP_ENABLED_KEY: &str = "ContainerPolicy:ImageCleanupEnabled";
 const IMAGE_IDLE_RETENTION_HOURS_KEY: &str = "ContainerPolicy:ImageIdleRetentionHours";
 const BUILD_CACHE_RETENTION_HOURS_KEY: &str = "ContainerPolicy:BuildCacheRetentionHours";
@@ -166,13 +166,13 @@ impl ContainerPolicy {
         }
     }
 
-    pub async fn load(pool: &sqlx::PgPool) -> AppResult<Self> {
+    pub async fn load<'a>(db: impl sqlx::PgExecutor<'a>) -> AppResult<Self> {
         let rows = sqlx::query_as::<_, (String, Option<String>)>(
             r#"SELECT config_key, value
                  FROM "Configs"
                 WHERE config_key LIKE 'ContainerPolicy:%'"#,
         )
-        .fetch_all(pool)
+        .fetch_all(db)
         .await
         .map_err(|error| AppError::internal(error.to_string()))?;
         let values = rows.into_iter().collect::<BTreeMap<_, _>>();

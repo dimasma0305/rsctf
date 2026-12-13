@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::services::container::ContainerBackendKind;
+use crate::services::container_policy::BUILD_IMAGES_ON_DEMAND_KEY;
 use sqlx::PgPool;
 use tokio::time::MissedTickBehavior;
 
@@ -70,12 +71,23 @@ pub(super) async fn enqueue(pool: &PgPool, row: &Candidate) -> Result<bool, sqlx
 
 pub(super) async fn scan(st: &SharedState, cursor: &mut i32) -> AppResult<()> {
     let rows = page(st.pg(), *cursor).await?;
-    let docker = Docker::connect_with_local_defaults()
-        .map_err(|_| AppError::unavailable("Docker unavailable"))?;
+    if rows.is_empty() {
+        *cursor = 0;
+        return Ok(());
+    }
+    let policy = ContainerPolicy::load(st.pg()).await?;
+    let docker = std::sync::LazyLock::new(Docker::connect_with_local_defaults);
     for row in &rows {
         *cursor = row.id;
         if !challenge_images::is_local_image_id(&row.digest)
             || !mutable_destination(&row.destination)
+            || image_storage::lazy_archive_eligible(
+                &policy,
+                row.kind,
+                Some(&row.archive),
+                Some(&row.selector),
+                Some(&row.destination),
+            )
             || (row.profile.is_none()
                 && st.containers.supports_worker_workloads()
                 && matches!(row.kind, 1 | 3))
@@ -86,7 +98,10 @@ pub(super) async fn scan(st: &SharedState, cursor: &mut i32) -> AppResult<()> {
         {
             continue;
         }
-        match needs_repair(&docker, &row.digest, &row.destination).await {
+        let docker = docker
+            .as_ref()
+            .map_err(|_| AppError::unavailable("Docker unavailable"))?;
+        match needs_repair(docker, &row.digest, &row.destination).await {
             Ok(true) => {
                 if enqueue(st.pg(), row).await? {
                     tracing::info!(challenge = row.id, "queued local runtime image repair");
@@ -126,6 +141,13 @@ pub(super) async fn claim(pool: &PgPool) -> Result<Option<Claim>, sqlx::Error> {
                 WHERE r.next_retry_at <= now() AND (r.claimed_until IS NULL OR r.claimed_until <= now())
                   AND c.build_status = 1 AND c.build_image_digest = r.source_digest
                   AND NOT c.deletion_pending AND NOT g.deletion_pending
+                  -- Leave queued managed tags and failed demand retries dormant
+                  -- without consuming a lease ahead of eager work. The consumer
+                  -- rechecks the full policy and tag normalization after claim.
+                  AND NOT (c."Type" IN (1,3)
+                       AND btrim(c.container_image) LIKE ANY
+                           (ARRAY['rsctf/%','docker.io/rsctf/%','index.docker.io/rsctf/%'])
+                       AND EXISTS (SELECT 1 FROM "Configs" WHERE config_key = $1 AND value = 'true'))
                   AND (c."Type" IN (1,3) OR (c."Type" IN (4,5) AND NOT c.ad_self_hosted
                        AND g.ad_scoring_start_round IS NULL AND g.koth_scoring_start_round IS NULL))
                 -- Place repeatedly deferred work behind fresh due jobs, so a
@@ -138,6 +160,7 @@ pub(super) async fn claim(pool: &PgPool) -> Result<Option<Claim>, sqlx::Error> {
              FROM candidate WHERE candidate.challenge_id = r.challenge_id
            RETURNING r.challenge_id, candidate.game_id, r.source_digest, r.claimed_until"#,
     )
+    .bind(BUILD_IMAGES_ON_DEMAND_KEY)
     .fetch_optional(pool)
     .await
 }
@@ -156,7 +179,7 @@ pub(super) async fn consume(st: &SharedState) -> AppResult<()> {
         .await?
     };
     if challenge.build_image_digest.as_deref() == Some(job.source_digest.as_str())
-        && !crate::services::image_storage::defer_background_build(st.pg()).await?
+        && !image_storage::defer_background_build(st.pg(), &challenge).await?
     {
         let _ = restore(st, &challenge, Origin::Scheduled).await;
     }
