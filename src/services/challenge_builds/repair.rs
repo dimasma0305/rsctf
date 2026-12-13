@@ -5,7 +5,9 @@
 
 use super::*;
 use crate::services::challenge_images;
+use crate::services::container_policy::ContainerPolicy;
 use crate::services::docker_admission::docker_admission;
+use crate::services::image_storage;
 use crate::utils::single_flight::{PgSessionAdvisoryLock, SingleFlight};
 use sqlx::Connection;
 use std::time::Duration;
@@ -87,7 +89,7 @@ pub(crate) async fn restore(
         ResultState::Unavailable => 30,
     };
     Err(AppError::retryable_unavailable(
-        "The challenge image is temporarily unavailable. Automatic recovery will retry. Please try again shortly.",
+        "The challenge image is temporarily unavailable. Please try again shortly.",
         delay,
     ))
 }
@@ -276,6 +278,14 @@ async fn decide(
     {
         return Ok(Decision::Defer);
     }
+    // The operator may have enabled on-demand builds while this scheduled
+    // repair waited for the image lock. Explicit starts and retries still run.
+    if origin == Origin::Scheduled {
+        let policy = ContainerPolicy::load(&mut *connection).await?;
+        if image_storage::lazy_build_eligible(&policy, challenge) {
+            return Ok(Decision::Defer);
+        }
+    }
     let attempt = state.attempts.saturating_add(1);
     let destination = challenge.container_image.as_deref().unwrap_or_default();
     let missing = match Docker::connect_with_local_defaults() {
@@ -442,12 +452,10 @@ fn failure_reason(log: &str) -> &'static str {
     .iter()
     .any(|s| detail.contains(s))
     {
-        return "Docker network unavailable. Check the bridge and registry connectivity. Recovery will retry.";
+        return "Docker network unavailable. Check the bridge and registry connectivity.";
     }
     match log {
-        "Runtime repair timed out." => {
-            "Runtime repair timed out. Check Docker capacity. Recovery will retry."
-        }
+        "Runtime repair timed out." => "Runtime repair timed out. Check Docker capacity.",
         "Runtime repair publication failed." => "Runtime repair publication failed.",
         "The built image failed ownership verification." => {
             "Runtime image ownership verification failed."

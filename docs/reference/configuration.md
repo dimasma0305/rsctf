@@ -283,7 +283,10 @@ checker images, external registry images, workload specifications, and any image
 without a complete immutable source archive remain eager or operator-managed.
 The first eligible player start performs the build; an in-process single-flight
 plus a PostgreSQL image lock collapses concurrent starts across replicas into
-one build. Later starts use the published immutable image ID.
+one build. Later starts use the published immutable image ID. If that local
+image disappears or needs new ownership labels, the same setting defers its
+repair until a player starts it or an administrator explicitly retries it.
+This applies to practice events too, even when idle cleanup is disabled.
 
 Enable **Clean idle images and build cache** to run a sweep every 15 minutes.
 The default image lease is 24 hours and is renewed by a successful build or an

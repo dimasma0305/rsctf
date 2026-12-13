@@ -142,6 +142,12 @@ player starts. Retry delays double from 30 seconds up to 30 minutes. Deliberate
 storage evictions are restored on demand. The migration adds a repair queue,
 without reconstructing previously lost digests.
 
+With **Build images on first start** enabled, the control role skips managed
+Jeopardy archives during scans and leaves their queued repairs pending. A
+player start or explicit administrator retry can repair them after any existing
+cooldown. Turning the setting off resumes due repairs without clearing their
+attempt counts. Intentional idle evictions still wait for demand.
+
 If a previous release already recorded a failed source build, verify the
 repository revision, archive and build selector. Use the administrator's
 trusted rebuild or repository scan. Check for a new successful build and verify
