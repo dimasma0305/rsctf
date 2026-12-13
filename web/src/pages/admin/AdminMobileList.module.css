@@ -1,6 +1,10 @@
 .mobileList {
   min-width: 0;
-  padding: 2px;
+  padding: 0;
+}
+
+.mobileList > .card:only-child {
+  grid-column: 1 / -1;
 }
 
 .card {
@@ -13,6 +17,14 @@
 
 .card:focus-within {
   border-color: var(--app-accent-border);
+}
+
+.card > :global(.mantine-Stack-root) {
+  flex: 1;
+}
+
+.card > :global(.mantine-Stack-root) > :global(.mantine-Divider-root) {
+  margin-top: auto;
 }
 
 .identity {
@@ -93,7 +105,7 @@
 
 .actionGrid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(4rem, 100%), 1fr));
   gap: var(--mantine-spacing-xs);
 }
 
@@ -102,7 +114,7 @@
   min-width: 0;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 0.25rem;
   color: var(--app-text-secondary);
   text-align: center;
 }

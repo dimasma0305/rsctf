@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { useLocation, Link, useNavigate, useParams } from 'react-router'
 import { AdminPage } from '@Components/admin/AdminPage'
 import { getAdminEventContext, getEventAdminSections } from '@Components/admin/navigation'
+import { useActiveAdminNavigation } from '@Components/admin/useActiveAdminNavigation'
 import { DEFAULT_LOADING_OVERLAY } from '@Utils/Shared'
 import { useUser } from '@Hooks/useUser'
 import classes from '@Styles/AdminTabs.module.css'
@@ -35,6 +36,7 @@ export const WithGameEditTab: FC<GameEditTabProps> = ({
   const pages = getEventAdminSections(user)
   const context = getAdminEventContext(pathname)
   const activeTab = context?.section?.path
+  const layoutRef = useActiveAdminNavigation<HTMLDivElement>(activeTab)
   const groups = ['setup', 'competition', 'people'] as const
 
   useEffect(() => {
@@ -66,7 +68,7 @@ export const WithGameEditTab: FC<GameEditTabProps> = ({
         </>
       }
     >
-      <div className={classes.eventLayout} data-admin-event-navigation>
+      <div ref={layoutRef} className={classes.eventLayout} data-admin-event-navigation>
         <div className={classes.eventMobile}>
           <Select
             label={t('admin.tab.games.navigation', 'Game administration sections')}
@@ -84,13 +86,14 @@ export const WithGameEditTab: FC<GameEditTabProps> = ({
         </div>
         <Stack
           component="nav"
+          data-admin-rail
           className={classes.eventNav}
           aria-label={t('admin.tab.games.navigation', 'Game administration sections')}
           gap="md"
         >
           {groups.map((group) => (
-            <Stack key={group} gap={3}>
-              <Text size="xs" fw={650} c="dimmed" px="sm">
+            <Stack key={group} gap={4} className={classes.eventGroup}>
+              <Text size="xs" fw={650} c="dimmed" px="sm" className={classes.groupLabel}>
                 {t(`admin.navigation.groups.${group}`)}
               </Text>
               {pages

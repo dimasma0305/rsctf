@@ -1,6 +1,20 @@
 .search {
-  width: min(100%, 18rem);
-  flex: 0 1 18rem;
+  flex: 1 1 18rem;
+}
+
+.levels {
+  flex: 0 1 19rem;
+  color: var(--app-text-secondary);
+}
+
+.levels :global(.mantine-SegmentedControl-label) {
+  padding-inline: 0.25rem;
+}
+
+.pageNumber {
+  min-width: 2ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .tablePaper {
@@ -8,6 +22,18 @@
   overflow: hidden;
   border: 1px solid var(--app-border-subtle);
   background: var(--app-raised-surface);
+}
+
+.tablePaper :global(.mantine-ScrollArea-viewport) {
+  max-height: max(14rem, calc(100dvh - 17rem));
+}
+
+.tablePaper :global(.mantine-Table-table) tbody tr td {
+  padding: 0.625rem 0.5rem;
+}
+
+.tablePaper tbody tr:hover {
+  background: var(--app-hover-surface);
 }
 
 .cellText {
@@ -56,7 +82,7 @@
 
 .metaLabel {
   color: var(--app-text-muted);
-  font-size: 0.66rem;
+  font-size: var(--mantine-font-size-xs);
   font-weight: 750;
   letter-spacing: 0.075em;
   text-transform: uppercase;
@@ -82,6 +108,7 @@
 }
 
 @media (max-width: $mantine-breakpoint-sm) {
+  .levels,
   .search {
     width: 100%;
     flex-basis: 100%;

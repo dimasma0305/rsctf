@@ -12,9 +12,9 @@
   white-space: normal;
 }
 .surface {
-  border-color: var(--app-border);
+  border-color: var(--app-border-subtle);
   background: var(--app-raised-surface);
-  border-radius: 0.8rem;
+  border-radius: var(--mantine-radius-lg);
 }
 .summary {
   display: grid;
@@ -24,10 +24,15 @@
 .summary > div {
   min-width: 0;
 }
+.summary > div + div {
+  padding-inline-start: 1rem;
+  border-inline-start: 1px solid var(--app-border-subtle);
+}
 .label {
-  color: var(--app-text-secondary);
-  font-size: 0.75rem;
-  margin-bottom: 0.4rem;
+  color: var(--app-text-muted);
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+  margin-bottom: 0.5rem;
 }
 .value {
   font: 650 1.5rem var(--mantine-font-family-monospace);
@@ -48,8 +53,14 @@
 }
 .help summary {
   cursor: pointer;
-  min-height: 32px;
-  line-height: 2;
+  min-height: var(--app-control-height);
+  line-height: 1.5;
+  padding-block: 0.625rem;
+  font-weight: 600;
+}
+.help summary:focus-visible {
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
+  outline-offset: 2px;
 }
 .help p {
   margin-top: 0.5rem;
@@ -58,8 +69,8 @@
 }
 .filters {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.8rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.75rem;
 }
 .scope {
   font-size: 0.75rem;
@@ -136,10 +147,10 @@
   white-space: normal;
 }
 .warning {
-  color: light-dark(#9a3412, var(--mantine-color-orange-3));
+  color: var(--app-warning-text);
 }
 .error {
-  color: light-dark(var(--mantine-color-red-9), var(--mantine-color-red-3));
+  color: var(--app-danger-text);
 }
 @media (max-width: 62em) {
   .summary {
@@ -147,6 +158,10 @@
   }
   .summary > div:last-child {
     grid-column: 1 / -1;
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--app-border-subtle);
+    padding-inline-start: 0;
+    padding-block-start: 0.75rem;
   }
 }
 @media (max-width: 36em) {

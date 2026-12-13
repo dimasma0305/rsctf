@@ -9,6 +9,7 @@ import { ChallengeCreateModal } from '@Components/admin/ChallengeCreateModal'
 import { SimpleChallengeTest } from '@Components/admin/SimpleChallengeTest'
 import { SectionCard } from '@Components/ui/SectionCard'
 import { StatusAlert } from '@Components/ui/StatusAlert'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { OnceSWRConfig } from '@Hooks/useConfig'
 import api, { ChallengeInfoModel, ChallengeType } from '@Api'
 
@@ -39,7 +40,9 @@ export default function GameSetup() {
           <SectionCard title={t('admin.easy.step1', '1. Add a challenge')} order={2}>
             <Text>{t('admin.easy.step1_hint', 'Write a question, choose its answer, and set the points.')}</Text>
             <Group>
-              <Button onClick={() => setCreating(true)}>{t('admin.button.challenges.new')}</Button>
+              <Button color={ACTION_COLORS.positive} onClick={() => setCreating(true)}>
+                {t('admin.button.challenges.new')}
+              </Button>
               <Button component={Link} to={`${root}/info`} variant="default">
                 {t('admin.easy.schedule', 'Change game name or dates')}
               </Button>
@@ -86,7 +89,7 @@ export default function GameSetup() {
               </StatusAlert>
             )}
             <Group>
-              <Button onClick={() => clipboard.copy(`${window.location.origin}/games/${id}`)}>
+              <Button variant="default" onClick={() => clipboard.copy(`${window.location.origin}/games/${id}`)}>
                 {clipboard.copied ? t('admin.easy.copied', 'Copied!') : t('admin.easy.copy', 'Copy game link')}
               </Button>
               <Button component={Link} to={`/games/${id}`} variant="default">

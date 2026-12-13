@@ -4,7 +4,6 @@ import {
   Badge,
   Box,
   Card,
-  Code,
   Divider,
   Group,
   Paper,
@@ -17,7 +16,7 @@ import { showNotification } from '@mantine/notifications'
 import { mdiCheck, mdiDeleteOutline, mdiLockOpenVariantOutline, mdiLockOutline, mdiPencilOutline } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useEffect, useRef, useState } from 'react'
-import { Trans, useTranslation } from 'react-i18next'
+import { useTranslation } from 'react-i18next'
 import { ActionIconWithConfirm } from '@Components/ActionIconWithConfirm'
 import { RequestError } from '@Components/RequestError'
 import { ScrollingText } from '@Components/ScrollingText'
@@ -29,6 +28,7 @@ import { TableViewport } from '@Components/ui/TableViewport'
 import { showErrorMsg } from '@Utils/Shared'
 import { useAdminDirectory } from '@Hooks/useAdminDirectory'
 import api, { TeamInfoModel } from '@Api'
+import classes from '@Styles/AdminDirectory.module.css'
 import tableClasses from '@Styles/Table.module.css'
 import mobileClasses from './AdminMobileList.module.css'
 
@@ -100,36 +100,29 @@ const Teams: FC = () => {
 
   return (
     <AdminPage
+      headProps={{ align: 'flex-end' }}
       head={
         <>
-          <Box w={{ base: '100%', sm: '36%' }}>
-            <DirectorySearch
-              label={t('admin.placeholder.teams.search')}
-              placeholder={t('team.label.name')}
-              {...directory.search}
-            />
-          </Box>
-          <Group justify="flex-end" miw={0} w={{ base: '100%', sm: 'auto' }}>
-            <Text fw="bold" size="sm" aria-live="polite" aria-atomic="true" aria-busy={loading}>
-              <Trans
-                i18nKey="admin.content.teams.stats"
-                values={{
-                  current,
-                  total,
-                }}
-              >
-                _<Code>_</Code>_
-              </Trans>
-            </Text>
-            <DirectoryPager {...pager} />
-          </Group>
+          <DirectorySearch
+            label={t('admin.placeholder.teams.search')}
+            placeholder={t('team.label.name')}
+            {...directory.search}
+          />
+          <DirectoryPager
+            name="teams"
+            count={teams?.length}
+            current={current}
+            total={total}
+            loading={loading}
+            {...pager}
+          />
         </>
       }
     >
       {readError != null && (
         <RequestError name={t('common.label.team')} stale={Boolean(teams)} retrying={loading} onRetry={refresh} />
       )}
-      <Paper withBorder p="md" w="100%" pos="relative" mih="8rem">
+      <Paper className={classes.results} w="100%" pos="relative" mih="8rem">
         {loading && !teams && <LoadingState height="8rem" />}
         {teams?.length === 0 && !readError && (
           <DirectoryEmpty
@@ -142,13 +135,15 @@ const Teams: FC = () => {
           <TableViewport
             label={t('admin.content.teams.table_caption', 'Registered teams')}
             viewportRef={viewport}
-            h="max(12rem, calc(100dvh - 190px))"
+            className={classes.table}
           >
             <Table className={tableClasses.table}>
-              <Table.Caption>{t('admin.content.teams.table_caption', 'Registered teams')}</Table.Caption>
+              <Table.Caption className="app-sr-only">
+                {t('admin.content.teams.table_caption', 'Registered teams')}
+              </Table.Caption>
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th scope="col" w="35vw" miw="400px">
+                  <Table.Th scope="col" w="28%" miw="14rem">
                     {t('common.label.team')}
                   </Table.Th>
                   <Table.Th scope="col">{t('admin.label.teams.members')}</Table.Th>

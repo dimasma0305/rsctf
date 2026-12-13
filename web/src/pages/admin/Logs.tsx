@@ -216,35 +216,41 @@ const Logs: FC = () => {
   return (
     <AdminPage
       isLoading={!logs}
+      headProps={{ align: 'flex-end' }}
       head={
         <>
-          <SegmentedControl
-            aria-label={t('admin.label.logs.level_filter', 'Filter logs by level')}
-            value={level}
-            onChange={(value) => dispatchQuery({ type: 'level', level: value as LogLevel })}
-            data={Object.entries(LogLevel).map((role) => ({
-              value: role[1],
-              label: role[0],
-            }))}
-          />
+          <Stack gap={4} className={classes.levels}>
+            <Text size="sm" fw={600} id="log-level-label">
+              {t('admin.label.logs.level_filter', 'Filter logs by level')}
+            </Text>
+            <SegmentedControl
+              aria-labelledby="log-level-label"
+              value={level}
+              onChange={(value) => dispatchQuery({ type: 'level', level: value as LogLevel })}
+              data={Object.entries(LogLevel).map(([label, value]) => ({ value, label }))}
+            />
+          </Stack>
           <SearchInput
+            visibleLabel
             label={t('admin.label.logs.search', 'Search logs')}
             value={search}
             onChange={setSearch}
             className={classes.search}
           />
-          <Group justify="right">
+          <Group role="group" aria-label={t('common.pagination.label')} gap="xs" wrap="nowrap">
             <ActionIcon
+              variant="default"
               disabled={!queryReady || activePage <= 1}
               aria-label={t('common.pagination.previous', 'Previous page')}
               onClick={() => dispatchQuery({ type: 'page', page: activePage - 1 })}
             >
               <Icon path={mdiArrowLeftBold} size={1} />
             </ActionIcon>
-            <Text fw="bold" size="sm">
+            <Text fw={600} size="sm" aria-live="polite" className={classes.pageNumber}>
               {activePage}
             </Text>
             <ActionIcon
+              variant="default"
               disabled={!logs || logs.length < ADMIN_LOG_PAGE_SIZE}
               aria-label={t('common.pagination.next', 'Next page')}
               onClick={() => dispatchQuery({ type: 'page', page: activePage + 1 })}
@@ -255,11 +261,10 @@ const Logs: FC = () => {
         </>
       }
     >
-      <Paper withBorder p="md" w="100%" visibleFrom="md" className={classes.tablePaper}>
+      <Paper withBorder w="100%" visibleFrom="md" className={classes.tablePaper}>
         <ScrollArea
           {...tableScrollProps}
           viewportRef={viewport}
-          h="max(12rem, calc(100dvh - 190px))"
           viewportProps={{
             role: 'region',
             tabIndex: 0,
@@ -267,7 +272,9 @@ const Logs: FC = () => {
           }}
         >
           <Table className={cx(tableClasses.table, tableClasses.fixed)}>
-            <Table.Caption>{t('admin.content.logs.table_caption', 'Administrative activity logs')}</Table.Caption>
+            <Table.Caption className="app-sr-only">
+              {t('admin.content.logs.table_caption', 'Administrative activity logs')}
+            </Table.Caption>
             <Table.Thead>
               <Table.Tr>
                 <Table.Th scope="col" w="7rem">
@@ -290,7 +297,19 @@ const Logs: FC = () => {
                 </Table.Th>
               </Table.Tr>
             </Table.Thead>
-            <Table.Tbody>{rows}</Table.Tbody>
+            <Table.Tbody>
+              {rows}
+              {logs && !rows.length && (
+                <Table.Tr>
+                  <Table.Td colSpan={6} ta="center" py="xl">
+                    <Text fw={600}>{t('admin.content.logs.empty_title', 'No matching activity')}</Text>
+                    <Text size="sm" c="dimmed">
+                      {t('admin.content.logs.empty_description', 'Try another level or search term.')}
+                    </Text>
+                  </Table.Td>
+                </Table.Tr>
+              )}
+            </Table.Tbody>
           </Table>
         </ScrollArea>
       </Paper>

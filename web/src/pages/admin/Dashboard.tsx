@@ -1,4 +1,5 @@
 import {
+  Button,
   Card,
   Grid,
   Group,
@@ -20,6 +21,7 @@ import {
   mdiAccountGroup,
   mdiAccountMultiple,
   mdiChartLine,
+  mdiChevronRight,
   mdiDocker,
   mdiThumbUp,
   mdiThumbDown,
@@ -36,6 +38,7 @@ import useSWR from 'swr'
 import { Empty } from '@Components/Empty'
 import { RequestError } from '@Components/RequestError'
 import { StatusAlert } from '@Components/ui/StatusAlert'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { tableScrollProps } from '@Components/ui/TableViewport'
 import { ScrollingText } from '@Components/ScrollingText'
 import { AdminPage } from '@Components/admin/AdminPage'
@@ -72,9 +75,14 @@ const StatLink: FC<{
       <Text component="span" size="sm" fw={500}>
         {title}
       </Text>
+      <Icon path={mdiChevronRight} size={0.8} aria-hidden="true" />
     </Group>
     <Text component="span" fw={700} className={classes.statValue}>
-      {loading ? <Skeleton component="span" display="block" height="1lh" width="3ch" radius="sm" /> : (value ?? '—')}
+      {loading ? (
+        <Skeleton component="span" display="block" height="1lh" width="3ch" radius="sm" />
+      ) : (
+        value?.toLocaleString() ?? '—'
+      )}
     </Text>
   </Link>
 )
@@ -117,6 +125,8 @@ const Dashboard: FC = () => {
     () => api.admin.adminGetSubmissionTrend({ range: trendRange }).then((r) => r.data),
     DASHBOARD_SWR_CONFIG
   )
+
+  const submissionTotal = trends?.reduce((sum, point) => sum + point.count, 0)
 
   // Trend Chart Option
   const trendOption: EChartsOption = {
@@ -279,6 +289,9 @@ const Dashboard: FC = () => {
       isLoading={isLoading && !dashboard}
       headerActions={
         <ActionIcon
+          variant="default"
+          color={ACTION_COLORS.neutral}
+          title={t('interface.dashboard.refresh', 'Refresh dashboard')}
           loading={isDashboardValidating || isTrendValidating}
           aria-label={t('interface.dashboard.refresh', 'Refresh dashboard')}
           onClick={() => void refreshVisibleDashboard().catch(() => undefined)}
@@ -337,9 +350,17 @@ const Dashboard: FC = () => {
           <Grid.Col span={{ base: 12, lg: 7 }}>
             <section className={classes.section}>
               <Group justify="space-between" gap="xs" mb="sm" className={classes.sectionHeader}>
-                <Title order={2} size="h3">
-                  {t('interface.dashboard.submission_trend', 'Submission Trend')}
-                </Title>
+                <Stack gap={4}>
+                  <Title order={2} size="h3">
+                    {t('interface.dashboard.submission_trend', 'Submission Trend')}
+                  </Title>
+                  {!isTrendLoading && submissionTotal !== undefined && (
+                    <Text size="sm" className={classes.submissionCount}>
+                      {t('interface.dashboard.submissions', 'Submissions')} ·{' '}
+                      <strong>{submissionTotal.toLocaleString()}</strong>
+                    </Text>
+                  )}
+                </Stack>
                 <SegmentedControl
                   size="sm"
                   className={classes.period}
@@ -390,10 +411,19 @@ const Dashboard: FC = () => {
           {/* Popular Games */}
           <Grid.Col span={{ base: 12, lg: 5 }}>
             <section className={classes.section}>
-              <Group mb="sm" className={classes.sectionHeader}>
+              <Group mb="sm" justify="space-between" gap="xs" className={classes.sectionHeader}>
                 <Title order={2} size="h3">
                   {t('interface.dashboard.popular_games', 'Popular Games')}
                 </Title>
+                <Button
+                  component={Link}
+                  to="/admin/games"
+                  size="xs"
+                  variant="default"
+                  rightSection={<Icon path={mdiChevronRight} size={0.8} aria-hidden="true" />}
+                >
+                  {t('admin.navigation.all_events')}
+                </Button>
               </Group>
               <Stack gap={0} hiddenFrom="sm">
                 {isLoading && !dashboard && <Skeleton height="4rem" radius="sm" />}

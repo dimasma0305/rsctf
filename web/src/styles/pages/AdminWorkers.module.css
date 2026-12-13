@@ -7,47 +7,16 @@
   background: var(--app-raised-surface);
 }
 
-.metric {
-  min-height: 9rem;
-  background:
-    radial-gradient(
-      circle at 100% 0,
-      color-mix(in srgb, var(--mantine-primary-color-5) 9%, transparent),
-      transparent 8.5rem
-    ),
-    var(--app-raised-surface);
-}
-
-.metricLabel {
-  letter-spacing: 0.075em;
-}
-
-.metricValue {
-  color: var(--app-text-primary);
-  font-family: var(--mantine-font-family-monospace);
-  font-size: clamp(1.7rem, 3vw, 2.3rem);
-  font-weight: 780;
-  line-height: 1.1;
-  letter-spacing: -0.055em;
-}
-
-.metricHelper {
-  min-height: 2.4em;
-  line-height: 1.35;
-}
-
 .liveStatus {
   min-width: 0;
 }
 
 .liveDot {
-  width: 0.55rem;
-  height: 0.55rem;
+  width: 0.5rem;
+  height: 0.5rem;
   flex: 0 0 auto;
-  border: 2px solid var(--app-raised-surface);
   border-radius: 50%;
-  background: var(--mantine-color-teal-5);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mantine-color-teal-5) 20%, transparent);
+  background: var(--app-positive-text);
 }
 
 .inventory {
@@ -184,10 +153,7 @@
 }
 
 .tokenPanel {
-  border-color: color-mix(in srgb, var(--mantine-color-orange-6) 38%, var(--app-border-subtle));
-  background:
-    linear-gradient(135deg, color-mix(in srgb, var(--mantine-color-orange-6) 7%, transparent), transparent 48%),
-    var(--app-raised-surface);
+  border-color: color-mix(in srgb, var(--app-warning-text) 38%, var(--app-border-subtle));
 }
 
 .token {
@@ -198,12 +164,7 @@
 
 @media (max-width: $mantine-breakpoint-sm) {
   .metric {
-    min-height: 8.5rem;
     padding: var(--mantine-spacing-sm) !important;
-  }
-
-  .metricHelper {
-    min-height: 0;
   }
 
   .filters {
@@ -226,14 +187,6 @@
 }
 
 @media (max-width: $mantine-breakpoint-xs) {
-  .metric {
-    min-height: 8rem;
-  }
-
-  .metricValue {
-    font-size: 1.6rem;
-  }
-
   .metric :global(.mantine-ThemeIcon-root) {
     width: 2.25rem;
     height: 2.25rem;

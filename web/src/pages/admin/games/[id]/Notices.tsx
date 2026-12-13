@@ -1,4 +1,4 @@
-import { Button, Center, Divider, ScrollArea, Stack, Text, Title } from '@mantine/core'
+import { Button, Divider, Stack, Text } from '@mantine/core'
 import { useModals } from '@mantine/modals'
 import { showNotification } from '@mantine/notifications'
 import { mdiCheck, mdiPlus } from '@mdi/js'
@@ -6,10 +6,12 @@ import { Icon } from '@mdi/react'
 import { FC, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
+import { Empty } from '@Components/Empty'
 import { InlineMarkdown } from '@Components/MarkdownRenderer'
 import { GameNoticeEditCard } from '@Components/admin/GameNoticeEditCard'
 import { GameNoticeEditModal } from '@Components/admin/GameNoticeEditModal'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { showErrorMsg } from '@Utils/Shared'
 import { OnceSWRConfig } from '@Hooks/useConfig'
 import api, { GameNotice } from '@Api'
@@ -56,10 +58,10 @@ const GameNoticeEdit: FC = () => {
 
   return (
     <WithGameEditTab
-      headProps={{ justify: 'space-between' }}
       contentPos="right"
       head={
         <Button
+          color={ACTION_COLORS.positive}
           leftSection={<Icon path={mdiPlus} size={1} />}
           onClick={() => {
             setActiveGameNotice(null)
@@ -70,33 +72,30 @@ const GameNoticeEdit: FC = () => {
         </Button>
       }
     >
-      <ScrollArea pos="relative" h="calc(100vh - 180px)" offsetScrollbars>
-        {!gameNotices || gameNotices?.length === 0 ? (
-          <Center h="calc(100vh - 200px)">
-            <Stack gap={0}>
-              <Title order={2}>{t('admin.content.games.notices.empty.title')}</Title>
-              <Text>{t('admin.content.games.notices.empty.description')}</Text>
-            </Stack>
-          </Center>
-        ) : (
-          <Stack gap="lg" align="center" px={{ base: 0, sm: '2%' }} py="2%">
-            {gameNotices.map((gameNotice) => (
-              <GameNoticeEditCard
-                w="100%"
-                key={gameNotice.id}
-                gameNotice={gameNotice}
-                onDelete={() => {
-                  onDeleteGameNotice(gameNotice)
-                }}
-                onEdit={() => {
-                  setActiveGameNotice(gameNotice)
-                  setIsEditModalOpen(true)
-                }}
-              />
-            ))}
-          </Stack>
-        )}
-      </ScrollArea>
+      {!gameNotices?.length ? (
+        <Empty
+          bordered
+          title={t('admin.content.games.notices.empty.title')}
+          description={t('admin.content.games.notices.empty.description')}
+        />
+      ) : (
+        <Stack gap="sm">
+          {gameNotices.map((gameNotice) => (
+            <GameNoticeEditCard
+              w="100%"
+              key={gameNotice.id}
+              gameNotice={gameNotice}
+              onDelete={() => {
+                onDeleteGameNotice(gameNotice)
+              }}
+              onEdit={() => {
+                setActiveGameNotice(gameNotice)
+                setIsEditModalOpen(true)
+              }}
+            />
+          ))}
+        </Stack>
+      )}
       <GameNoticeEditModal
         size="min(42rem, calc(100vw - 2rem))"
         title={activeGameNotice ? t('admin.button.notices.edit') : t('admin.button.notices.new')}

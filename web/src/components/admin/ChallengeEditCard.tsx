@@ -1,12 +1,12 @@
 import {
   ActionIcon,
   Anchor,
+  Badge,
   Card,
   Checkbox,
   Group,
   Loader,
   Progress,
-  Stack,
   Switch,
   Text,
   ThemeIcon,
@@ -21,7 +21,6 @@ import {
   mdiCheckCircleOutline,
   mdiChessKing,
   mdiClockOutline,
-  mdiCloseCircleOutline,
   mdiCogOutline,
   mdiDatabaseEditOutline,
   mdiFileAlertOutline,
@@ -35,10 +34,32 @@ import { Icon } from '@mdi/react'
 import { Dispatch, FC, SetStateAction, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { createOperationId, startControlJob, waitForControlJob } from '@Utils/ControlJobs'
 import { useChallengeCategoryLabelMap, showErrorMsg } from '@Utils/Shared'
-import api, { ChallengeInfoModel, ChallengeCategory } from '@Api'
+import api, { type ChallengeBuildStatus, ChallengeInfoModel, ChallengeCategory } from '@Api'
 import classes from '@Styles/ChallengeEditCard.module.css'
+
+interface BuildLabel {
+  label: string
+  hint?: string
+  icon: string
+  color: string
+}
+
+const buildLabels: Record<Exclude<ChallengeBuildStatus, 'None'>, BuildLabel> = {
+  Queued: { label: 'queued', icon: mdiClockOutline, color: 'blue' },
+  Building: { label: 'building', icon: mdiCogOutline, color: 'orange' },
+  Success: { label: 'built', icon: mdiCheckCircleOutline, color: ACTION_COLORS.positive },
+  NotApplicable: { label: 'not_applicable', hint: 'not_applicable_help', icon: mdiMinusCircleOutline, color: 'gray' },
+  MissingDockerfile: {
+    label: 'missing_dockerfile',
+    hint: 'missing_dockerfile_help',
+    icon: mdiFileAlertOutline,
+    color: ACTION_COLORS.warning,
+  },
+  Failed: { label: 'build_failed', hint: 'build_failed_help', icon: mdiAlertCircleOutline, color: 'red' },
+}
 
 interface ChallengeEditCardProps {
   challenge: ChallengeInfoModel
@@ -132,6 +153,7 @@ export const ChallengeEditCard: FC<ChallengeEditCardProps> = ({
   }
 
   const { colorScheme } = useMantineColorScheme()
+  const build = challenge.buildStatus && challenge.buildStatus !== 'None' ? buildLabels[challenge.buildStatus] : null
 
   const color = data?.color ?? theme.primaryColor
   const colors = theme.colors[color]
@@ -145,27 +167,16 @@ export const ChallengeEditCard: FC<ChallengeEditCardProps> = ({
   const curRate = (cur / tot) * 100
 
   return (
-    <Card shadow="sm" p="sm" pos="relative" style={{ overflow: 'hidden' }}>
-      {/* Category (Web/Pwn/…) rendered as a large faded watermark behind the
-          row, instead of a small icon beside the enable toggle. */}
-      <Icon
-        path={data?.icon ?? mdiFlagOutline}
-        color={theme.colors[data?.color ?? theme.primaryColor][5]}
-        size={3.5}
-        style={{
-          position: 'absolute',
-          right: '-0.5rem',
-          top: '50%',
-          transform: 'translateY(-50%)',
-          opacity: colorScheme === 'dark' ? 0.1 : 0.07,
-          pointerEvents: 'none',
-          zIndex: 0,
-        }}
-      />
-      {/* No space-between: the slider + checkbox stay pinned left and the buttons
-          right, with the content Stack growing to fill between them — so the
-          slider never shifts when the content (icons, build button) varies. */}
-      <Group wrap="wrap" gap="xs" pos="relative" align="center" style={{ zIndex: 1 }}>
+    <Card
+      component="article"
+      withBorder
+      padding="xs"
+      radius="md"
+      className={classes.card}
+      data-selected={selected || undefined}
+      aria-labelledby={`challenge-title-${challenge.id}`}
+    >
+      <Group gap={8} wrap="nowrap">
         {selectable && (
           <Checkbox
             size="md"
@@ -177,7 +188,22 @@ export const ChallengeEditCard: FC<ChallengeEditCardProps> = ({
             })}
           />
         )}
+        <ThemeIcon size="sm" variant="light" color={color} className={classes.icon}>
+          <Icon path={data?.icon ?? mdiFlagOutline} size={0.75} aria-hidden="true" />
+        </ThemeIcon>
+        <div className={classes.identity}>
+          <Text component="h2" id={`challenge-title-${challenge.id}`} className={classes.title}>
+            {challenge.title}
+          </Text>
+          <Text size="xs" c="dimmed">
+            {data?.name ?? challenge.category}{' '}
+            <Text span inherit ff="monospace">
+              #{challenge.id}
+            </Text>
+          </Text>
+        </div>
         <Switch
+          color="var(--app-positive-fill)"
           disabled={disabled}
           checked={challenge.isEnabled}
           onChange={() => onToggle(challenge, setDisabled)}
@@ -189,116 +215,47 @@ export const ChallengeEditCard: FC<ChallengeEditCardProps> = ({
             }
           )}
         />
-
-        <Stack gap={0} style={{ flex: '1 1 11rem', minWidth: 0 }}>
-          <Group gap={6} wrap="nowrap">
-            <Text truncate fw="bold" style={{ flex: 1, minWidth: 0 }}>
-              {challenge.title}
-            </Text>
-            {/* Status was text badges (A&D, Built, …); now fixed-size icon chips in
-                a flex-shrink:0 group pinned to the right of the flex:1 title. Same
-                width regardless of state, so build-status transitions
-                (Queued→Building→Built) no longer shift the row's layout. Hover for
-                the label. */}
-            <Group gap={4} wrap="wrap" style={{ flexShrink: 0 }}>
-              {challenge.type === 'AttackDefense' && (
-                <Tooltip label={t('admin.content.review.badge.attack_defense_help')} multiline w={260}>
-                  <ThemeIcon size="sm" radius="sm" color="red" variant="filled">
-                    <Icon path={mdiSwordCross} size={0.7} />
-                  </ThemeIcon>
-                </Tooltip>
-              )}
-              {challenge.type === 'KingOfTheHill' && (
-                <Tooltip
-                  label={t(
-                    'admin.content.review.badge.koth_help',
-                    'King of the Hill — single shared hill, hold-time scoring'
-                  )}
-                  multiline
-                  w={260}
-                >
-                  <ThemeIcon size="sm" radius="sm" color="violet" variant="filled">
-                    <Icon path={mdiChessKing} size={0.7} />
-                  </ThemeIcon>
-                </Tooltip>
-              )}
-              {challenge.reviewStatus === 'Pending' && (
-                <Tooltip label={t('admin.content.review.badge.pending')}>
-                  <ThemeIcon size="sm" radius="sm" color="yellow" variant="filled">
-                    <Icon path={mdiClockOutline} size={0.7} />
-                  </ThemeIcon>
-                </Tooltip>
-              )}
-              {challenge.reviewStatus === 'Rejected' && (
-                <Tooltip label={t('admin.content.review.badge.rejected')}>
-                  <ThemeIcon size="sm" radius="sm" color="red" variant="filled">
-                    <Icon path={mdiCloseCircleOutline} size={0.7} />
-                  </ThemeIcon>
-                </Tooltip>
-              )}
-              {challenge.buildStatus === 'Queued' && (
-                <Tooltip label={t('admin.content.review.badge.queued')}>
-                  <ThemeIcon size="sm" radius="sm" color="blue" variant="light">
-                    <Icon path={mdiClockOutline} size={0.7} />
-                  </ThemeIcon>
-                </Tooltip>
-              )}
-              {challenge.buildStatus === 'Building' && (
-                <Tooltip label={t('admin.content.review.badge.building')}>
-                  <ThemeIcon size="sm" radius="sm" color="yellow" variant="light">
-                    <Icon path={mdiCogOutline} size={0.7} />
-                  </ThemeIcon>
-                </Tooltip>
-              )}
-              {challenge.buildStatus === 'Success' && (
-                <Tooltip label={t('admin.content.review.badge.built')}>
-                  <ThemeIcon size="sm" radius="sm" color="teal" variant="light">
-                    <Icon path={mdiCheckCircleOutline} size={0.7} />
-                  </ThemeIcon>
-                </Tooltip>
-              )}
-              {challenge.buildStatus === 'NotApplicable' && (
-                <Tooltip label={t('admin.content.review.badge.not_applicable_help')} multiline w={240}>
-                  <ThemeIcon size="sm" radius="sm" color="gray" variant="light">
-                    <Icon path={mdiMinusCircleOutline} size={0.7} />
-                  </ThemeIcon>
-                </Tooltip>
-              )}
-              {challenge.buildStatus === 'MissingDockerfile' && (
-                <Tooltip label={t('admin.content.review.badge.missing_dockerfile_help')} multiline w={260}>
-                  <ThemeIcon size="sm" radius="sm" color="orange" variant="light">
-                    <Icon path={mdiFileAlertOutline} size={0.7} />
-                  </ThemeIcon>
-                </Tooltip>
-              )}
-              {challenge.buildStatus === 'Failed' && (
-                <Tooltip label={t('admin.content.review.badge.build_failed_help')} multiline w={240}>
-                  <ThemeIcon size="sm" radius="sm" color="red" variant="filled">
-                    <Icon path={mdiAlertCircleOutline} size={0.7} />
-                  </ThemeIcon>
-                </Tooltip>
-              )}
-            </Group>
-          </Group>
-          <Text size="sm" fw="bold" ff="monospace" w="5rem">
-            {challenge.score}
-            <Text span fw="bold" c="dimmed">
-              /{challenge.originalScore}pts
-            </Text>
+      </Group>
+      <div className={classes.details}>
+        <Text size="xs" fw={650} ff="monospace">
+          {challenge.score}
+          <Text span inherit c="dimmed">
+            /{challenge.originalScore} pts
           </Text>
-          {challenge.type === 'AttackDefense' && (
-            <Anchor
-              component={Link}
-              size="sm"
-              w="fit-content"
-              to={`/admin/games/${id}/challenges/${challenge.id}#team-patching`}
-            >
-              {t('admin.ad.team_patching.title', 'Team patching')}
-            </Anchor>
-          )}
-        </Stack>
-
-        <Group gap={4} wrap="nowrap" ml="auto">
+        </Text>
+        {challenge.type === 'AttackDefense' && (
+          <Tooltip label={t('admin.content.review.badge.attack_defense_help')} multiline w={260}>
+            <Badge variant="light" color="blue" leftSection={<Icon path={mdiSwordCross} size={0.65} />}>
+              {t('admin.content.review.badge.attack_defense')}
+            </Badge>
+          </Tooltip>
+        )}
+        {challenge.type === 'KingOfTheHill' && (
+          <Tooltip label={t('admin.content.review.badge.koth_help')} multiline w={260}>
+            <Badge variant="light" color="violet" leftSection={<Icon path={mdiChessKing} size={0.65} />}>
+              {t('admin.content.review.badge.koth')}
+            </Badge>
+          </Tooltip>
+        )}
+        {challenge.reviewStatus === 'Pending' && (
+          <Badge variant="light" color="orange">{t('admin.content.review.badge.pending')}</Badge>
+        )}
+        {challenge.reviewStatus === 'Rejected' && (
+          <Badge variant="light" color="red">{t('admin.content.review.badge.rejected')}</Badge>
+        )}
+        {build && (
+          <Tooltip label={t(`admin.content.review.badge.${build.hint ?? build.label}`)} multiline w={240}>
+            <Badge color={build.color} variant="light" leftSection={<Icon path={build.icon} size={0.65} />}>
+              {t(`admin.content.review.badge.${build.label}`)}
+            </Badge>
+          </Tooltip>
+        )}
+        {challenge.type === 'AttackDefense' && (
+          <Anchor component={Link} size="xs" to={`/admin/games/${id}/challenges/${challenge.id}#team-patching`}>
+            {t('admin.ad.team_patching.title', 'Team patching')}
+          </Anchor>
+        )}
+        <Group gap={0} wrap="nowrap" ml="auto">
           {isBuildable && (
             <Tooltip
               label={
@@ -306,49 +263,59 @@ export const ChallengeEditCard: FC<ChallengeEditCardProps> = ({
               }
               ta="end"
               position="left"
-              offset={98}
-              classNames={classes}
+              offset={8}
+              classNames={{ tooltip: classes.tooltip }}
             >
               <ActionIcon
+                size="md"
+                color={ACTION_COLORS.neutral}
                 disabled={building || inFlightBuild}
                 aria-label={
                   inFlightBuild ? t('admin.button.challenges.build_in_flight') : t('admin.button.challenges.build_now')
                 }
                 onClick={onBuildNow}
               >
-                {building || inFlightBuild ? <Loader size="xs" /> : <Icon path={mdiHammerWrench} size={1} />}
+                {building || inFlightBuild ? <Loader size="xs" /> : <Icon path={mdiHammerWrench} size={0.8} />}
               </ActionIcon>
             </Tooltip>
           )}
-          <Tooltip label={t('admin.button.challenges.edit')} position="left" offset={10} classNames={classes}>
+          <Tooltip
+            label={t('admin.button.challenges.edit')}
+            position="left"
+            offset={8}
+            classNames={{ tooltip: classes.tooltip }}
+          >
             <ActionIcon
+              size="md"
+              color={ACTION_COLORS.neutral}
               component={Link}
               to={`/admin/games/${id}/challenges/${challenge.id}`}
               aria-label={t('admin.button.challenges.edit')}
             >
-              <Icon path={mdiPuzzleEditOutline} size={1} />
+              <Icon path={mdiPuzzleEditOutline} size={0.8} />
             </ActionIcon>
           </Tooltip>
           <Tooltip
             label={t('admin.button.challenges.edit_more')}
             ta="end"
             position="left"
-            offset={54}
-            classNames={classes}
+            offset={8}
+            classNames={{ tooltip: classes.tooltip }}
           >
             <ActionIcon
+              size="md"
+              color={ACTION_COLORS.neutral}
               component={Link}
               to={`/admin/games/${id}/challenges/${challenge.id}/flags`}
               aria-label={t('admin.button.challenges.edit_more')}
             >
-              <Icon path={mdiDatabaseEditOutline} size={1} />
+              <Icon path={mdiDatabaseEditOutline} size={0.8} />
             </ActionIcon>
           </Tooltip>
         </Group>
-      </Group>
-
-      <Card.Section mt="sm" pos="relative" style={{ zIndex: 1 }}>
-        <Progress.Root radius={0}>
+      </div>
+      <Card.Section mt={4}>
+        <Progress.Root radius={0} size="xs">
           <Progress.Section
             value={Math.max(0, minRate)}
             color={colors[minIdx]}

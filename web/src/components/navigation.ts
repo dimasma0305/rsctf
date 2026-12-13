@@ -16,6 +16,7 @@ import {
   mdiShieldAlertOutline,
   mdiHammerWrench,
   mdiFileDocumentOutline,
+  mdiAlertCircleOutline,
   mdiSitemapOutline,
 } from '@mdi/js'
 import { ProfileUserInfoModel, Role } from '@Api'
@@ -106,7 +107,7 @@ export const ADMIN_NAVIGATION = [
     group: 'operate',
   },
   { icon: mdiFileDocumentOutline, path: 'logs', label: 'admin.tab.logs', fallback: 'Logs', group: 'platform' },
-  { icon: mdiFileDocumentOutline, path: 'errors', label: 'admin.tab.errors', fallback: 'Errors', group: 'platform' },
+  { icon: mdiAlertCircleOutline, path: 'errors', label: 'admin.tab.errors', fallback: 'Errors', group: 'platform' },
   { icon: mdiSitemapOutline, path: 'settings', label: 'admin.tab.settings', fallback: 'Settings', group: 'platform' },
 ] as const
 

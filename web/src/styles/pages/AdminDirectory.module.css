@@ -1,0 +1,80 @@
+form.search {
+  flex: 1 1 18rem;
+  max-width: 32rem;
+}
+
+.pager {
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--app-control-height);
+  color: var(--app-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pager:has(nav) {
+  flex: 1 1 27rem;
+  justify-content: flex-end;
+}
+
+.pager > nav {
+  max-width: 38rem;
+}
+
+.pager strong {
+  color: var(--app-text-primary);
+  font-weight: 650;
+}
+
+/* Cards are already individual surfaces on smaller screens. */
+.results {
+  background: transparent;
+}
+
+.table {
+  border: 1px solid var(--app-border-subtle);
+  background: var(--app-raised-surface);
+}
+
+/* Cap long lists without reserving a screen of blank rows for short ones. */
+.table :global(.mantine-ScrollArea-viewport) {
+  max-height: max(14rem, calc(100dvh - 17rem));
+}
+
+.table :is(th, td) {
+  padding: 0.75rem;
+}
+
+.table :is(th, td):first-child {
+  padding-inline-start: 1rem;
+}
+
+.table :is(th, td):last-child {
+  padding-inline-end: 1rem;
+}
+
+.table tbody tr:hover {
+  background: var(--app-hover-surface);
+}
+
+.table tbody td :global(.mantine-Text-root)[data-line-clamp] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 48em) {
+  form.search,
+  .pager {
+    flex-basis: 100%;
+    max-width: 100%;
+  }
+
+  .pager {
+    min-height: 0;
+    justify-content: space-between;
+  }
+
+  .pager:has(nav) {
+    flex-basis: 100%;
+    justify-content: center;
+  }
+}

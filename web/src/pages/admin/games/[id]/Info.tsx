@@ -1768,15 +1768,15 @@ const GameInfoEdit: FC = () => {
       {/* Sticky save bar (mirrors /admin/settings), so Save is always reachable
           without scrolling regardless of which section tab is open. */}
       <Affix position={{ bottom: 16, left: '50%' }} className={classes.saveAffix} withinPortal={false}>
-        <Paper shadow="md" radius="md" p="sm" withBorder className={classes.saveBar}>
+        <Paper radius="md" p="sm" withBorder className={classes.saveBar}>
           <Group gap="md" align="center">
-            <Group gap={6}>
+            <Group gap={6} role="status">
               <Box
                 w={8}
                 h={8}
                 style={{
                   borderRadius: '50%',
-                  background: dirty ? 'var(--mantine-color-orange-5)' : 'var(--mantine-color-teal-5)',
+                  background: dirty ? 'var(--app-warning-text)' : 'var(--app-positive-text)',
                 }}
               />
               <Text size="sm" c="dimmed">

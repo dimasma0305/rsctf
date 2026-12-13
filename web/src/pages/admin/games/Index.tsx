@@ -5,7 +5,6 @@ import {
   Box,
   Button,
   Card,
-  Code,
   Divider,
   FileButton,
   Group,
@@ -34,7 +33,7 @@ import {
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
 import { FC, useEffect, useRef, useState } from 'react'
-import { Trans, useTranslation } from 'react-i18next'
+import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { Empty } from '@Components/Empty'
 import { GameColorMap } from '@Components/GameCard'
@@ -46,12 +45,14 @@ import { GameCreateModal } from '@Components/admin/GameCreateModal'
 import { SampleGameButton } from '@Components/admin/SampleGameButton'
 import { LoadingState } from '@Components/ui/LoadingState'
 import { TableViewport } from '@Components/ui/TableViewport'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { useServerNow } from '@Utils/ServerClock'
 import { showErrorMsg } from '@Utils/Shared'
 import { useIsMobile } from '@Utils/ThemeOverride'
 import { getGameStatus, useGameTimingSWRConfig } from '@Hooks/useGame'
 import { useUser } from '@Hooks/useUser'
 import api, { GameInfoModel, Role } from '@Api'
+import classes from '@Styles/AdminDirectory.module.css'
 import misc from '@Styles/Misc.module.css'
 import tableClasses from '@Styles/Table.module.css'
 import uploadClasses from '@Styles/Upload.module.css'
@@ -222,6 +223,17 @@ const Games: FC = () => {
 
   return (
     <AdminPage
+      headerActions={
+        user?.role === Role.Admin && (
+          <Button
+            color={ACTION_COLORS.positive}
+            leftSection={<Icon path={mdiPlus} size={0.9} aria-hidden="true" />}
+            onClick={() => setCreateOpened(true)}
+          >
+            {t('admin.button.games.new')}
+          </Button>
+        )
+      }
       headProps={{ justify: 'space-between' }}
       head={
         <>
@@ -233,14 +245,6 @@ const Games: FC = () => {
               w={{ base: '100%', sm: 'auto' }}
               style={isNarrow ? { flexDirection: 'column', alignItems: 'stretch' } : { flexShrink: 0 }}
             >
-              <Button
-                h={44}
-                w={isNarrow ? '100%' : undefined}
-                leftSection={<Icon path={mdiPlus} size={1} />}
-                onClick={() => setCreateOpened(true)}
-              >
-                {t('admin.button.games.new')}
-              </Button>
               <SampleGameButton />
               <FileButton onChange={onImportGame} accept="application/zip">
                 {(props) => (
@@ -249,7 +253,7 @@ const Games: FC = () => {
                     leftSection={<Icon path={mdiUpload} size={1} />}
                     className={uploadClasses.button}
                     disabled={disabled}
-                    variant="subtle"
+                    variant="default"
                     h={44}
                     w={isNarrow ? '100%' : undefined}
                   >
@@ -275,7 +279,7 @@ const Games: FC = () => {
                     leftSection={<Icon path={mdiDatabaseImportOutline} size={1} />}
                     className={uploadClasses.button}
                     disabled={disabled}
-                    variant="subtle"
+                    variant="default"
                     h={44}
                     w={isNarrow ? '100%' : undefined}
                   >
@@ -298,20 +302,16 @@ const Games: FC = () => {
               </FileButton>
             </Group>
           )}
-          <Group w={{ base: '100%', sm: 'auto' }} miw={0} justify="space-between" gap="sm">
-            <Text fw="bold" size="sm" hidden={!gamePage} aria-live="polite" aria-atomic="true">
-              <Trans
-                i18nKey="admin.content.games.stats"
-                values={{
-                  current,
-                  total,
-                }}
-              >
-                _<Code>_</Code>_
-              </Trans>
-            </Text>
-            <DirectoryPager page={page} pages={pages} onChange={setPage} />
-          </Group>
+          <DirectoryPager
+            name="games"
+            count={games?.length}
+            current={current}
+            total={total}
+            loading={isValidating}
+            page={page}
+            pages={pages}
+            onChange={setPage}
+          />
         </>
       }
     >
@@ -326,11 +326,11 @@ const Games: FC = () => {
       {!gamePage && !gamesError && <LoadingState height="8rem" />}
       {games?.length === 0 && !gamesError && <Empty title={t('common.workspace.no_events', 'No events yet')} />}
       {/* Paper sets display: block, which overrides the browser's hidden style. */}
-      <Paper withBorder p="md" w="100%" display={games?.length ? undefined : 'none'}>
+      <Paper className={classes.results} w="100%" display={games?.length ? undefined : 'none'}>
         <Box visibleFrom="lg">
           <TableViewport
             label={t('admin.content.games.table_caption', 'Games')}
-            h="max(12rem, calc(100dvh - 190px))"
+            className={classes.table}
           >
             <Table className={tableClasses.table}>
               <Table.Caption className="app-sr-only">{t('admin.content.games.table_caption', 'Games')}</Table.Caption>
@@ -369,7 +369,7 @@ const Games: FC = () => {
                           <Group wrap="nowrap" justify="space-between">
                             <UnstyledButton component={Link} to={`/games/${game.id}`} className={misc.cPointer}>
                               <Group wrap="nowrap" justify="left">
-                                <Avatar imageProps={{ loading: 'lazy' }} alt="avatar" src={game.poster} radius={0}>
+                                <Avatar imageProps={{ loading: 'lazy' }} alt="" src={game.poster} radius="md">
                                   {game.title?.slice(0, 1)}
                                 </Avatar>
                                 <Text fw="bold" lineClamp={2} maw="18rem" title={game.title}>
@@ -377,7 +377,7 @@ const Games: FC = () => {
                                 </Text>
                               </Group>
                             </UnstyledButton>
-                            <Badge color={color}>{status}</Badge>
+                            <Badge variant="light" color={color}>{status}</Badge>
                           </Group>
                         </Table.Td>
                         <Table.Td>
@@ -409,22 +409,27 @@ const Games: FC = () => {
                           </Text>
                         </Table.Td>
                         <Table.Td>
-                          <Group justify="right" gap="xs">
+                          <Group justify="right" gap="xs" wrap="nowrap">
                             {user?.role === Role.Admin && (
                               <ActionIcon
+                                color={ACTION_COLORS.neutral}
+                                title={t('admin.button.games.clone_short', 'Clone')}
                                 aria-label={t('admin.button.games.clone', 'Clone {{name}}', { name: game.title })}
                                 onClick={() => setCloneTarget(game)}
                               >
                                 <Icon path={mdiContentDuplicate} size={1} />
                               </ActionIcon>
                             )}
-                            <ActionIcon
+                            <Button
                               component={Link}
+                              variant="default"
+                              size="xs"
+                              leftSection={<Icon path={mdiPencilOutline} size={0.8} aria-hidden="true" />}
                               to={`/admin/games/${game.id}/info`}
                               aria-label={t('admin.button.games.edit', 'Edit {{name}}', { name: game.title })}
                             >
-                              <Icon path={mdiPencilOutline} size={1} />
-                            </ActionIcon>
+                              {t('admin.button.games.edit_short', 'Edit game')}
+                            </Button>
                           </Group>
                         </Table.Td>
                       </Table.Tr>
@@ -541,6 +546,7 @@ const Games: FC = () => {
                       <Button
                         h={44}
                         variant="subtle"
+                        color={ACTION_COLORS.neutral}
                         leftSection={<Icon path={mdiContentDuplicate} size={0.85} />}
                         aria-label={t('admin.button.games.clone', 'Clone {{name}}', { name: gameTitle })}
                         onClick={() => setCloneTarget(game)}
@@ -550,6 +556,7 @@ const Games: FC = () => {
                     )}
                     <Button
                       component={Link}
+                      variant="default"
                       to={`/admin/games/${game.id}/info`}
                       h={44}
                       leftSection={<Icon path={mdiPencilOutline} size={0.85} />}

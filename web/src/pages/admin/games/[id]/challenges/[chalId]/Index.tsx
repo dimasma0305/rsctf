@@ -712,8 +712,8 @@ const GameChallengeEdit: FC = () => {
       backUrl={`/admin/games/${id}/challenges`}
       head={
         <>
-          <Title order={2} className={misc.wordBreakAll}>
-            # {challengeInfo?.title}
+          <Title order={2} size="h3" className={misc.wordBreakAll}>
+            {challengeInfo?.title}
           </Title>
           <Group wrap="wrap" justify="right" w={{ base: '100%', lg: 'auto' }}>
             <Menu position="bottom-end">
@@ -1656,7 +1656,7 @@ const GameChallengeEdit: FC = () => {
       </Stack>
       {dirty && (
         <Affix position={{ bottom: 24, left: '50%' }} className={editorStyles.saveAffix} withinPortal={false}>
-          <Paper shadow="md" radius="md" p="sm" withBorder className={editorStyles.saveBar}>
+          <Paper radius="md" p="sm" withBorder className={editorStyles.saveBar}>
             <Group gap="sm" wrap="wrap">
               <Text size="sm" visibleFrom="xs">
                 {t('admin.challenge_editor.unsaved_short', 'Unsaved changes')}

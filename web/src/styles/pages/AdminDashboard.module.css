@@ -1,8 +1,8 @@
 .stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  background: var(--app-subtle-surface);
-  border: 1px solid var(--app-border);
+  background: var(--app-raised-surface);
+  border: 1px solid var(--app-border-subtle);
   border-radius: var(--mantine-radius-lg);
   overflow: hidden;
 }
@@ -12,7 +12,7 @@
   grid-template-rows: 1fr auto;
   gap: 0.25rem;
   min-width: 0;
-  padding: 1rem;
+  padding: 1rem 1.25rem;
   color: var(--app-text-primary);
   text-decoration: none;
   overflow-wrap: anywhere;
@@ -20,7 +20,7 @@
 }
 
 .statLink + .statLink {
-  border-inline-start: 1px solid var(--app-border);
+  border-inline-start: 1px solid var(--app-border-subtle);
 }
 
 .statLink:hover {
@@ -33,33 +33,63 @@
 }
 
 .statLabel {
+  min-width: 0;
   color: var(--app-text-secondary);
 }
 
 .statLabel svg {
+  flex-shrink: 0;
+  color: var(--app-text-muted);
+}
+
+.statLabel svg:last-child {
+  margin-inline-start: auto;
+}
+
+.statLink:is(:hover, :focus-visible) .statLabel svg {
   color: var(--app-accent-text);
 }
 
 .statValue {
   font-family: var(--mantine-font-family-monospace);
-  font-size: clamp(1.25rem, 2vw, 1.625rem);
+  font-size: clamp(1.25rem, 2vw, 1.875rem);
   line-height: 1.3;
   font-variant-numeric: tabular-nums;
 }
 
-.section {
-  --plot-height: clamp(15rem, 20vw, 18rem);
+.section,
+.activity {
   min-width: 0;
+  padding: var(--admin-panel-gap);
+  border: 1px solid var(--app-border-subtle);
+  border-radius: var(--mantine-radius-lg);
+  background: var(--app-raised-surface);
   color: var(--app-text-primary);
 }
 
+.section {
+  --plot-height: clamp(14rem, 18vw, 18rem);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
 .sectionHeader {
-  min-height: var(--app-control-height);
+  min-height: 3.25rem;
 }
 
 .sectionHeader h2 {
   color: var(--app-text-primary);
   letter-spacing: -0.02em;
+}
+
+.submissionCount {
+  color: var(--app-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.submissionCount strong {
+  color: var(--app-text-primary);
 }
 
 .period {
@@ -87,13 +117,13 @@
 
 .emptyTrend {
   min-height: var(--plot-height);
+  flex: 1;
   display: grid;
   place-items: center;
 }
 
-.activity {
-  min-width: 0;
-  color: var(--app-text-primary);
+.activity td[colspan] {
+  padding-block: 1.5rem;
 }
 
 @media (max-width: 48em) {
@@ -114,6 +144,7 @@
 
 .popularGamesScroll td {
   color: var(--app-text-primary);
+  font-variant-numeric: tabular-nums;
 }
 
 .popularGamesScroll :is(th, td):not(:first-child) {
@@ -161,6 +192,10 @@
 
   .statLabel span {
     font-size: 0.8125rem;
+  }
+
+  .statValue {
+    font-size: 1.125rem;
   }
 
   .statLink svg {

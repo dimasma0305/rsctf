@@ -30,6 +30,7 @@ import { WithChallengeEdit } from '@Components/admin/WithChallengeEdit'
 import { LoadingState } from '@Components/ui/LoadingState'
 import { ResultPagination } from '@Components/ui/ResultPagination'
 import { StatusAlert } from '@Components/ui/StatusAlert'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { challengeRevision, ChallengeMutationOperation, prepareChallengeMutation } from '@Utils/ChallengeMutation'
 import { showErrorMsg } from '@Utils/Shared'
 import { useDisplayInputStyles } from '@Utils/ThemeOverride'
@@ -114,9 +115,17 @@ const PagedFlagEditor: FC<
           }
         />
       ) : flags.length ? (
-        <ScrollArea h="clamp(18rem, calc(100dvh - 32rem), 52rem)">
+        <ScrollArea.Autosize
+          mah="clamp(18rem, calc(100dvh - 32rem), 52rem)"
+          offsetScrollbars="present"
+          viewportProps={{
+            role: 'region',
+            tabIndex: 0,
+            'aria-label': t('admin.content.games.challenges.flag.title'),
+          }}
+        >
           <FlagEditPanel flags={flags} onDelete={onDelete} unifiedAttachment={unifiedAttachment} />
-        </ScrollArea>
+        </ScrollArea.Autosize>
       ) : (
         <Empty
           bordered
@@ -447,7 +456,12 @@ const OneAttachmentWithFlags: FC<FlagEditProps> = ({ onDelete, onFlagsChanged, r
             {t('admin.button.challenges.flag.save')}
           </Button>
         ) : (
-          <Button disabled={disabled} w={{ base: '100%', xs: '122px' }} onClick={() => setFlagCreateModalOpen(true)}>
+          <Button
+            color={ACTION_COLORS.positive}
+            disabled={disabled}
+            w={{ base: '100%', xs: 'auto' }}
+            onClick={() => setFlagCreateModalOpen(true)}
+          >
             {t('admin.button.challenges.flag.add.normal')}
           </Button>
         )}
@@ -562,7 +576,11 @@ const FlagsWithAttachments: FC<FlagEditProps> = ({ onDelete, onFlagsChanged, ref
           >
             {t('admin.button.challenges.flag.add.remote')}
           </Button>
-          <Button w={{ base: '100%', sm: 'auto' }} onClick={() => setAttachmentUploadModalOpened(true)}>
+          <Button
+            color={ACTION_COLORS.positive}
+            w={{ base: '100%', sm: 'auto' }}
+            onClick={() => setAttachmentUploadModalOpened(true)}
+          >
             {t('admin.button.challenges.flag.add.dynamic')}
           </Button>
         </Group>
@@ -643,13 +661,14 @@ const GameChallengeEdit: FC = () => {
       backUrl={`/admin/games/${id}/challenges`}
       head={
         <>
-          <Title order={2} className={misc.wordBreakAll}>
-            # {challenge?.title}
+          <Title order={2} size="h3" className={misc.wordBreakAll}>
+            {challenge?.title}
           </Title>
           <Group wrap="wrap" justify="right" w={{ base: '100%', sm: 'auto' }}>
             <Button
               w={{ base: '100%', sm: 'auto' }}
               component={Link}
+              variant="default"
               leftSection={<Icon path={mdiPuzzleEditOutline} size={1} />}
               to={`/admin/games/${id}/challenges/${numCId}`}
             >

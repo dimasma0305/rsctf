@@ -397,7 +397,7 @@ const Builds: FC = () => {
 
             <Tabs.Panel value="log" pt="md" className={classes.panel}>
               <Stack gap="lg">
-                <Group justify="space-between" gap="sm" wrap="wrap" className={ops.toolbar}>
+                <Group gap="sm" align="flex-end" wrap="wrap" className={classes.filters}>
                   <SearchInput
                     visibleLabel
                     className={ops.search}
@@ -409,29 +409,9 @@ const Builds: FC = () => {
                       setPage(1)
                     }}
                   />
-                  {selected.size > 0 && (
-                    <Button
-                      variant="subtle"
-                      color={ACTION_COLORS.destructive}
-                      leftSection={<Icon path={mdiDeleteOutline} size={0.9} />}
-                      onClick={onBulkDelete}
-                      disabled={busy}
-                    >
-                      {t('admin.button.builds.delete_selected')} ({selected.size})
-                    </Button>
-                  )}
-                  <Button
-                    variant="subtle"
-                    color={ACTION_COLORS.destructive}
-                    leftSection={<Icon path={mdiTrashCanOutline} size={0.9} />}
-                    onClick={onPruneFailed}
-                    disabled={busy || failedCount === 0}
-                  >
-                    {t('admin.button.builds.prune_failed')}
-                  </Button>
                   <Select
                     size="sm"
-                    w="min(100%, 14rem)"
+                    className={classes.status}
                     label={t('admin.content.builds.filter.label', 'Filter builds by status')}
                     data={statusOptions}
                     value={statusFilter}
@@ -439,10 +419,20 @@ const Builds: FC = () => {
                     placeholder={t('admin.content.builds.filter.placeholder')}
                     clearable={statusFilter !== ''}
                   />
+                  <Button
+                    variant="default"
+                    disabled={!search && !statusFilter}
+                    onClick={() => {
+                      setSearch('')
+                      setStatusFilter('')
+                    }}
+                  >
+                    {t('common.workspace.reset_filters')}
+                  </Button>
                 </Group>
 
                 {/* Status summary — click a chip to filter the table to that group. */}
-                <div className={ops.overview} aria-label={t('admin.operations.build_overview')}>
+                <div className={ops.overview} role="group" aria-label={t('admin.operations.build_overview')}>
                   {(
                     [
                       ['Success', 'teal', summary.Success, t('admin.content.builds.summary.built', 'built')],
@@ -463,15 +453,13 @@ const Builds: FC = () => {
                         key={key}
                         aria-pressed={active}
                         data-active={active || undefined}
-                        className={`${ops.metric} ${classes.summaryButton}`}
+                        className={ops.metric}
                         onClick={() => setStatusFilter(active ? '' : (key as ChallengeBuildStatus))}
                       >
-                        <Text className={ops.metricLabel}>
-                          <Badge color={color} variant="light" size="xs">
-                            {label}
-                          </Badge>
-                        </Text>
-                        <Text className={ops.metricValue}>{history ? n : '—'}</Text>
+                        <Badge component="span" color={color} variant="light" size="xs">
+                          {label}
+                        </Badge>
+                        <Text span className={ops.metricValue}>{history ? n : '—'}</Text>
                       </UnstyledButton>
                     )
                   })}
@@ -535,15 +523,39 @@ const Builds: FC = () => {
                   )}
                 </Stack>
 
-                <Group justify="space-between" gap="sm">
-                  <Title order={2} size="h4">
-                    {t('admin.operations.build_history')}
-                  </Title>
-                  <Text size="xs" c="dimmed" role="status">
-                    {history
-                      ? t('admin.operations.matches', { count: shownHistory.length, total: history.length })
-                      : t('admin.operations.loading')}
-                  </Text>
+                <Group justify="space-between" gap="sm" className={ops.toolbar}>
+                  <Stack gap={4}>
+                    <Title order={2} size="h3">
+                      {t('admin.operations.build_history')}
+                    </Title>
+                    <Text size="sm" c="dimmed" role="status">
+                      {history
+                        ? t('admin.operations.matches', { count: shownHistory.length, total: history.length })
+                        : t('admin.operations.loading')}
+                    </Text>
+                  </Stack>
+                  <Group gap="xs">
+                    {selected.size > 0 && (
+                      <Button
+                        variant="subtle"
+                        color={ACTION_COLORS.destructive}
+                        leftSection={<Icon path={mdiDeleteOutline} size={0.9} />}
+                        onClick={onBulkDelete}
+                        disabled={busy}
+                      >
+                        {t('admin.button.builds.delete_selected')} ({selected.size})
+                      </Button>
+                    )}
+                    <Button
+                      variant="subtle"
+                      color={ACTION_COLORS.destructive}
+                      leftSection={<Icon path={mdiTrashCanOutline} size={0.9} />}
+                      onClick={onPruneFailed}
+                      disabled={busy || failedCount === 0}
+                    >
+                      {t('admin.button.builds.prune_failed')}
+                    </Button>
+                  </Group>
                 </Group>
                 {historyError && (
                   <StatusAlert

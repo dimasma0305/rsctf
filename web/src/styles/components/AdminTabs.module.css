@@ -2,49 +2,134 @@
   width: 100%;
   min-width: 0;
   padding-bottom: var(--mantine-spacing-xl);
+  --admin-panel-gap: 1rem;
 }
+
+.page > header {
+  margin-top: 1.25rem;
+  padding-bottom: 0;
+}
+
+/* Keep the heading in place when actions load or wrap to multiple lines. */
+.page > header > :first-child {
+  align-self: flex-start;
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.heading svg {
+  flex: none;
+  color: var(--app-text-muted);
+}
+
+.heading > span,
+.page > *,
+.eventContent > * {
+  min-width: 0;
+}
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
-  padding: 0.85rem;
+  gap: 0.75rem 1rem;
+  padding: 0.75rem var(--admin-panel-gap);
   border: 1px solid var(--app-border-subtle);
-  border-radius: var(--mantine-radius-md);
+  border-radius: var(--mantine-radius-lg);
   background: var(--app-raised-surface);
 }
+
 .toolbar > * {
   min-width: 0;
   max-width: 100%;
 }
+
+.toolbar :global(.mantine-Button-root) {
+  max-width: 100%;
+}
+
+.toolbar:has(> :global(.mantine-Button-root):only-child) {
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.toolbar :global(.mantine-Button-label) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+
 .eventLayout {
   display: grid;
-  grid-template-columns: 12rem minmax(0, 1fr);
+  grid-template-columns: clamp(12rem, 15vw, 14rem) minmax(0, 1fr);
   gap: 1.25rem;
   align-items: start;
 }
+
 .eventNav {
   position: sticky;
   top: 1rem;
   max-height: calc(100dvh - 2rem);
   overflow-y: auto;
-  padding: 3px;
+  scroll-padding-block: 0.5rem;
+  padding: 1rem 0.5rem 0.5rem;
+  border: 1px solid var(--app-border-subtle);
+  border-radius: var(--mantine-radius-lg);
+  background: var(--app-subtle-surface);
 }
+
+.eventGroup + .eventGroup {
+  padding-top: 1rem;
+  border-top: 1px solid var(--app-border-subtle);
+}
+
+.groupLabel {
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
 .eventMobile {
   display: none;
 }
+
 .eventNav :global(.mantine-NavLink-section) {
   margin-inline-end: 0;
+  color: var(--app-text-muted);
 }
+
+.eventNav [aria-current='page'] :global(.mantine-NavLink-section) {
+  color: var(--app-accent-text);
+}
+
+.eventNav [aria-current='page'] :global(.mantine-NavLink-label) {
+  font-weight: 650;
+}
+
 .eventNav :global(.mantine-NavLink-label) {
   white-space: normal;
   overflow-wrap: anywhere;
 }
 .eventContent {
   width: 100%;
+  min-width: 0;
 }
 .challengeSwitcher {
   min-width: 0;
   flex: 1 1 16rem;
+}
+
+.neighbors {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.neighbors > * {
+  min-width: 0;
 }
 @media (max-width: 68.75em) {
   .eventLayout {
@@ -59,7 +144,29 @@
   }
 }
 @media (max-width: 48em) {
+  .page {
+    --admin-panel-gap: 0.75rem;
+  }
+
+  .page > header {
+    margin-top: 1rem;
+  }
+
   .toolbar {
-    padding: 0.65rem;
+    gap: 0.75rem;
+  }
+}
+
+@media (max-width: 36em) {
+  .toolbar > :global(.mantine-Button-root):only-child {
+    width: 100%;
+  }
+
+  .neighbors {
+    width: 100%;
+  }
+
+  .heading svg {
+    display: none;
   }
 }

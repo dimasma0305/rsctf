@@ -1,10 +1,11 @@
-import { Box, Button } from '@mantine/core'
+import { Box, Button, Group, Text } from '@mantine/core'
 import { mdiMagnify } from '@mdi/js'
 import type { RefObject } from 'react'
-import { useTranslation } from 'react-i18next'
+import { Trans, useTranslation } from 'react-i18next'
 import { Empty } from '@Components/Empty'
 import { ResultPagination } from '@Components/ui/ResultPagination'
 import { SearchInput } from '@Components/ui/SearchInput'
+import classes from '@Styles/AdminDirectory.module.css'
 
 interface SearchProps {
   id?: string
@@ -21,6 +22,7 @@ export function DirectorySearch({ id, inputRef, label, placeholder, value, onCha
     <Box
       component="form"
       role="search"
+      className={classes.search}
       miw={0}
       onSubmit={(event) => {
         event.preventDefault()
@@ -42,24 +44,38 @@ export function DirectorySearch({ id, inputRef, label, placeholder, value, onCha
   )
 }
 
-export function DirectoryPager({
-  page,
-  pages,
-  onChange,
-}: {
+interface DirectoryPagerProps {
+  name: 'games' | 'teams' | 'users'
+  current: number
+  count?: number
+  total: number
+  loading: boolean
   page: number
   pages: number
   onChange: (page: number) => void
-}) {
+}
+
+export function DirectoryPager({ name, current, count, total, loading, page, pages, onChange }: DirectoryPagerProps) {
   const { t } = useTranslation()
-  if (pages <= 1) return null
+  const range = count && count > 1 && pages > 1 ? `${current - count + 1}–${current}` : current
   return (
-    <ResultPagination
-      label={t('common.pagination.label', 'Pagination')}
-      value={page}
-      total={pages}
-      onChange={onChange}
-    />
+    <Group gap="sm" className={classes.pager}>
+      <Text size="sm" aria-live="polite" aria-atomic="true" aria-busy={loading}>
+        {count !== undefined && (
+          <Trans i18nKey={`admin.content.${name}.stats`} values={{ current: range, total }}>
+            _<strong>_</strong>_
+          </Trans>
+        )}
+      </Text>
+      {pages > 1 && (
+        <ResultPagination
+          label={t('common.pagination.label', 'Pagination')}
+          value={page}
+          total={pages}
+          onChange={onChange}
+        />
+      )}
+    </Group>
   )
 }
 

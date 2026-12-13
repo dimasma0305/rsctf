@@ -45,6 +45,8 @@ import {
 import { Metric } from '@Components/ui/Metric'
 import { SearchInput } from '@Components/ui/SearchInput'
 import { SectionCard } from '@Components/ui/SectionCard'
+import { StatusAlert } from '@Components/ui/StatusAlert'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { TableViewport } from '@Components/ui/TableViewport'
 import { requireApiCollection } from '@Utils/ApiCollection'
 import { showErrorMsg } from '@Utils/Shared'
@@ -399,44 +401,42 @@ const Workers: FC = () => {
   return (
     <AdminPage
       isLoading={loading}
-      head={
+      headerActions={
         <>
+          <Button
+            variant="default"
+            leftSection={<Icon path={mdiRefresh} size={0.8} aria-hidden="true" />}
+            loading={refreshing}
+            onClick={() => void refreshWorkers()}
+          >
+            {t('common.button.refresh', 'Refresh')}
+          </Button>
+          <Button
+            color={ACTION_COLORS.positive}
+            miw="9rem"
+            leftSection={<Icon path={mdiPlus} size={0.8} aria-hidden="true" />}
+            onClick={() => setCreateOpened(true)}
+          >
+            {t('admin.workers.add', 'Add worker')}
+          </Button>
+        </>
+      }
+    >
+      <Stack gap="lg">
+        {workerQuery.error ? (
+          <StatusAlert tone="warning">
+            {t(
+              'admin.workers.inventory.refresh_failed',
+              'Worker inventory could not be refreshed. Use Refresh to retry.'
+            )}
+          </StatusAlert>
+        ) : (
           <Group gap="xs" wrap="nowrap" className={classes.liveStatus}>
             <span className={classes.liveDot} aria-hidden="true" />
             <Text size="sm" c="dimmed">
               {t('admin.workers.auto_refresh', 'Live inventory · refreshes every 10 seconds')}
             </Text>
           </Group>
-          <Group gap="sm" w={{ base: '100%', sm: 'auto' }} grow>
-            <Button
-              variant="default"
-              leftSection={<Icon path={mdiRefresh} size={0.8} aria-hidden="true" />}
-              loading={refreshing}
-              onClick={() => void refreshWorkers()}
-            >
-              {t('common.button.refresh', 'Refresh')}
-            </Button>
-            <Button
-              miw="9rem"
-              leftSection={<Icon path={mdiPlus} size={0.8} aria-hidden="true" />}
-              onClick={() => setCreateOpened(true)}
-            >
-              {t('admin.workers.add', 'Add worker')}
-            </Button>
-          </Group>
-        </>
-      }
-    >
-      <Stack gap="lg">
-        {workerQuery.error && (
-          <Paper withBorder p="sm" role="alert">
-            <Text size="sm" c="red">
-              {t(
-                'admin.workers.inventory.refresh_failed',
-                'Worker inventory could not be refreshed. The last successful snapshot is still shown; use Refresh to retry now.'
-              )}
-            </Text>
-          </Paper>
         )}
         <SimpleGrid cols={{ base: 2, md: 4 }} spacing="md">
           <Metric
@@ -445,7 +445,7 @@ const Workers: FC = () => {
             label={t('admin.workers.summary.total', 'Registered')}
             value={workers.length}
             helper={t('admin.workers.summary.total_helper', 'Trusted worker records')}
-            color="blue"
+            color={ACTION_COLORS.neutral}
             icon={mdiServerNetwork}
           />
           <Metric
@@ -463,7 +463,7 @@ const Workers: FC = () => {
             label={t('admin.workers.summary.ready', 'Ready')}
             value={summary.ready}
             helper={t('admin.workers.summary.ready_helper', 'Online and enabled')}
-            color="green"
+            color={ACTION_COLORS.positive}
             icon={mdiCheck}
           />
           <Metric
@@ -472,7 +472,7 @@ const Workers: FC = () => {
             label={t('admin.workers.summary.slots', 'Active slots')}
             value={summary.activeSlots}
             helper={t('admin.workers.summary.slots_helper', 'On ready workers')}
-            color="violet"
+            color={ACTION_COLORS.neutral}
             icon={mdiPackageVariantClosed}
           />
         </SimpleGrid>
@@ -542,7 +542,11 @@ const Workers: FC = () => {
               }
               action={
                 workers.length === 0 ? (
-                  <Button leftSection={<Icon path={mdiPlus} size={0.8} />} onClick={() => setCreateOpened(true)}>
+                  <Button
+                    color={ACTION_COLORS.positive}
+                    leftSection={<Icon path={mdiPlus} size={0.8} />}
+                    onClick={() => setCreateOpened(true)}
+                  >
                     {t('admin.workers.add', 'Add worker')}
                   </Button>
                 ) : (
