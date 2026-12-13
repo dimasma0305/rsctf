@@ -1407,7 +1407,7 @@ dependencies = [
 
 [[package]]
 name = "rsctf-worker-agent"
-version = "0.1.217"
+version = "0.1.218"
 dependencies = [
  "async-trait",
  "bollard",
