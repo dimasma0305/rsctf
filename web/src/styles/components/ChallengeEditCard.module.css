@@ -1,4 +1,74 @@
+.card {
+  container-type: inline-size;
+  min-width: 0;
+  border-color: var(--app-border-subtle);
+  background: var(--app-raised-surface);
+  overflow-wrap: anywhere;
+}
+
+.card:is(:focus-within, [data-selected]) {
+  border-color: var(--app-accent-border);
+}
+
+.card[data-selected] {
+  background: color-mix(in srgb, var(--app-accent-surface) 32%, var(--app-raised-surface));
+}
+
+.identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.5rem;
+  min-width: 0;
+  flex: 1;
+}
+
+@container (max-width: 19rem) {
+  .icon {
+    display: none;
+  }
+}
+
+.title {
+  margin: 0;
+  color: var(--app-text-primary);
+  font-family: var(--mantine-font-family-headings);
+  font-size: 1.0625rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.details {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.375rem;
+  margin-top: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.details :global(.mantine-Badge-root) {
+  height: auto;
+  min-height: 1.25rem;
+  padding-inline: 0.375rem;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: var(--mantine-font-size-xs);
+}
+
+.details :global(.mantine-Badge-label) {
+  white-space: normal;
+  line-height: 1.4;
+}
+
+.details > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--app-control-compact);
+}
+
 .tooltip {
-  color: light-dark(black, white);
-  background-color: light-dark(white, var(--mantine-color-dark-6));
+  color: var(--app-text-primary);
+  border: 1px solid var(--app-border);
+  background: var(--app-subtle-surface);
 }

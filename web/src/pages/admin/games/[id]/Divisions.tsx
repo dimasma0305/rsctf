@@ -1,4 +1,4 @@
-import { Box, Button, Center, ScrollArea, Stack, Text, Title } from '@mantine/core'
+import { Box, Button } from '@mantine/core'
 import { useClipboard } from '@mantine/hooks'
 import { showNotification } from '@mantine/notifications'
 import { mdiCheck, mdiClose, mdiPlus } from '@mdi/js'
@@ -6,9 +6,11 @@ import { Icon } from '@mdi/react'
 import { FC, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router'
+import { Empty } from '@Components/Empty'
 import { DivisionCard } from '@Components/admin/DivisionCard'
 import { DivisionEditDrawer } from '@Components/admin/DivisionEditDrawer'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { showErrorMsg } from '@Utils/Shared'
 import { useEditChallenges } from '@Hooks/useEdit'
 import { useAdminDivisions } from '@Hooks/useGame'
@@ -109,38 +111,35 @@ const GameDivisionManagement: FC = () => {
       isLoading={isLoading}
       contentPos="flex-end"
       head={
-        <Button mr="18px" leftSection={<Icon path={mdiPlus} size={1} />} onClick={openCreateModal}>
+        <Button color={ACTION_COLORS.positive} leftSection={<Icon path={mdiPlus} size={1} />} onClick={openCreateModal}>
           {t('admin.button.divisions.new')}
         </Button>
       }
     >
-      <ScrollArea h="calc(100vh - 180px)" offsetScrollbars type="auto">
-        {sortedDivisions.length === 0 ? (
-          <Center h="calc(100vh - 200px)">
-            <Stack gap={0}>
-              <Title order={2}>{t('admin.content.games.divisions.empty.title')}</Title>
-              <Text>{t('admin.content.games.divisions.empty.description')}</Text>
-            </Stack>
-          </Center>
-        ) : (
-          <Box className={classes.masonryContainer}>
-            {sortedDivisions.map((division) => (
-              <DivisionCard
-                key={division.id}
-                division={division}
-                challengeTitleMap={challengeTitleMap}
-                onEdit={(selected) => {
-                  setActiveDivision(selected)
-                  setModalOpened(true)
-                }}
-                onDelete={handleDeleteDivision}
-                onCopyInviteCode={handleCopyInviteCode}
-                className={classes.masonryItem}
-              />
-            ))}
-          </Box>
-        )}
-      </ScrollArea>
+      {sortedDivisions.length === 0 ? (
+        <Empty
+          bordered
+          title={t('admin.content.games.divisions.empty.title')}
+          description={t('admin.content.games.divisions.empty.description')}
+        />
+      ) : (
+        <Box className={classes.masonryContainer}>
+          {sortedDivisions.map((division) => (
+            <DivisionCard
+              key={division.id}
+              division={division}
+              challengeTitleMap={challengeTitleMap}
+              onEdit={(selected) => {
+                setActiveDivision(selected)
+                setModalOpened(true)
+              }}
+              onDelete={handleDeleteDivision}
+              onCopyInviteCode={handleCopyInviteCode}
+              className={classes.masonryItem}
+            />
+          ))}
+        </Box>
+      )}
       <DivisionEditDrawer
         title={activeDivision ? t('admin.button.divisions.edit') : t('admin.button.divisions.new')}
         opened={modalOpened}

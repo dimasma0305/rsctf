@@ -5,6 +5,7 @@ import dayjs from 'dayjs'
 import { FC } from 'react'
 import { useTranslation } from 'react-i18next'
 import { InlineMarkdown } from '@Components/MarkdownRenderer'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { useLanguage } from '@Utils/I18n'
 import { GameNotice } from '@Api'
 
@@ -20,9 +21,9 @@ export const GameNoticeEditCard: FC<GameNoticeEditCardProps> = ({ gameNotice, on
   const isScheduled = new Date(gameNotice.time) > new Date()
 
   return (
-    <Card {...props} shadow="sm" p="sm" style={isScheduled ? { opacity: 0.7 } : undefined}>
-      <Group justify="space-between" wrap="nowrap">
-        <Stack gap={1}>
+    <Card {...props} withBorder radius="lg" p="md">
+      <Group justify="space-between" align="flex-start">
+        <Stack gap="xs" miw={0} style={{ flex: '1 1 18rem', overflowWrap: 'anywhere' }}>
           <InlineMarkdown source={gameNotice.values.at(-1) || ''} />
           <Group gap="xs">
             <Text size="xs" fw="bold" c="dimmed">
@@ -35,11 +36,11 @@ export const GameNoticeEditCard: FC<GameNoticeEditCardProps> = ({ gameNotice, on
             )}
           </Group>
         </Stack>
-        <Group justify="right" wrap="nowrap">
-          <ActionIcon onClick={onEdit} aria-label={t('common.button.edit', 'Edit notice')}>
+        <Group gap="xs" ml="auto" wrap="nowrap">
+          <ActionIcon variant="default" onClick={onEdit} aria-label={t('common.button.edit', 'Edit notice')}>
             <Icon path={mdiPencilOutline} size={1} />
           </ActionIcon>
-          <ActionIcon onClick={onDelete} color="red" aria-label={t('common.button.delete', 'Delete notice')}>
+          <ActionIcon onClick={onDelete} color={ACTION_COLORS.destructive} aria-label={t('common.button.delete', 'Delete notice')}>
             <Icon path={mdiDeleteOutline} size={1} />
           </ActionIcon>
         </Group>

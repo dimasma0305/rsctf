@@ -31,15 +31,27 @@
 }
 
 .searchInput {
-  width: min(20rem, 100%);
+  flex: 1 1 15rem;
+  min-width: 0;
 }
 
 .filterGroup {
+  flex: 2 1 32rem;
+  min-width: 0;
+}
+
+.filterGroup :global(.mantine-Select-root) {
+  flex: 1 1 11rem;
   min-width: 0;
 }
 
 .resultStatus {
-  padding-block: var(--mantine-spacing-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.results :global(.mantine-ScrollArea-viewport) {
+  max-height: max(15rem, calc(100dvh - 19rem));
+  scroll-padding-block: var(--mantine-spacing-sm);
 }
 
 .memberRow {
@@ -81,6 +93,7 @@
   .filterGroup,
   .filterGroup > * {
     width: 100%;
+    flex-basis: 100%;
   }
 
   .memberRow {

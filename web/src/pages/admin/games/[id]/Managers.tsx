@@ -19,6 +19,8 @@ import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
+import { TableViewport } from '@Components/ui/TableViewport'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { requireApiCollection } from '@Utils/ApiCollection'
 import {
   createLatestAutocompleteRequests,
@@ -180,6 +182,7 @@ export const Managers: FC = () => {
               {searchStatus}
             </Text>
             <Button
+              color={ACTION_COLORS.positive}
               leftSection={<Icon path={mdiAccountPlus} size={1} />}
               onClick={handleAddAdmin}
               disabled={!selectedUser}
@@ -190,61 +193,65 @@ export const Managers: FC = () => {
         </Paper>
 
         <Paper withBorder p="0">
-          <Table>
-            <Table.Caption>{t('admin.content.games.managers.table_caption', 'Game managers')}</Table.Caption>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th scope="col">{t('common.label.user')}</Table.Th>
-                <Table.Th scope="col">{t('account.label.email')}</Table.Th>
-                <Table.Th scope="col" w={100}>
-                  {t('common.label.action')}
-                </Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {isLoadingAdmins && (
+          <TableViewport label={t('admin.content.games.managers.table_caption', 'Game managers')}>
+            <Table highlightOnHover miw="28rem">
+              <Table.Caption className="app-sr-only">
+                {t('admin.content.games.managers.table_caption', 'Game managers')}
+              </Table.Caption>
+              <Table.Thead>
                 <Table.Tr>
-                  <Table.Td colSpan={3}>
-                    <Group justify="center" p="md">
-                      <Loader />
-                    </Group>
-                  </Table.Td>
+                  <Table.Th scope="col">{t('common.label.user')}</Table.Th>
+                  <Table.Th scope="col">{t('account.label.email')}</Table.Th>
+                  <Table.Th scope="col" w={100}>
+                    {t('common.label.action')}
+                  </Table.Th>
                 </Table.Tr>
-              )}
-              {admins?.map((admin) => (
-                <Table.Tr key={admin.id}>
-                  <Table.Td>
-                    <Group gap="xs">
-                      <Avatar src={admin.avatar} size="sm" radius="xl" />
-                      <Text size="sm" fw={500}>
-                        {admin.userName}
-                      </Text>
-                    </Group>
-                  </Table.Td>
-                  <Table.Td>{admin.email}</Table.Td>
-                  <Table.Td>
-                    <ActionIcon
-                      color="red"
-                      aria-label={t('admin.button.games.managers.remove', 'Remove {{name}}', {
-                        name: admin.userName,
-                      })}
-                      onClick={() => admin.id && onConfirmRemove(admin.id, admin.userName)}
-                    >
-                      <Icon path={mdiDelete} size={1} />
-                    </ActionIcon>
-                  </Table.Td>
-                </Table.Tr>
-              ))}
+              </Table.Thead>
+              <Table.Tbody>
+                {isLoadingAdmins && (
+                  <Table.Tr>
+                    <Table.Td colSpan={3}>
+                      <Group justify="center" p="md">
+                        <Loader />
+                      </Group>
+                    </Table.Td>
+                  </Table.Tr>
+                )}
+                {admins?.map((admin) => (
+                  <Table.Tr key={admin.id}>
+                    <Table.Td>
+                      <Group gap="xs">
+                        <Avatar src={admin.avatar} size="sm" radius="xl" />
+                        <Text size="sm" fw={500}>
+                          {admin.userName}
+                        </Text>
+                      </Group>
+                    </Table.Td>
+                    <Table.Td>{admin.email}</Table.Td>
+                    <Table.Td>
+                      <ActionIcon
+                        color={ACTION_COLORS.destructive}
+                        aria-label={t('admin.button.games.managers.remove', 'Remove {{name}}', {
+                          name: admin.userName,
+                        })}
+                        onClick={() => admin.id && onConfirmRemove(admin.id, admin.userName)}
+                      >
+                        <Icon path={mdiDelete} size={1} />
+                      </ActionIcon>
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
 
-              {!isLoadingAdmins && admins?.length === 0 && (
-                <Table.Tr>
-                  <Table.Td colSpan={3} ta="center">
-                    <Text c="dimmed">{t('admin.content.games.managers.empty')}</Text>
-                  </Table.Td>
-                </Table.Tr>
-              )}
-            </Table.Tbody>
-          </Table>
+                {!isLoadingAdmins && admins?.length === 0 && (
+                  <Table.Tr>
+                    <Table.Td colSpan={3} ta="center">
+                      <Text c="dimmed">{t('admin.content.games.managers.empty')}</Text>
+                    </Table.Td>
+                  </Table.Tr>
+                )}
+              </Table.Tbody>
+            </Table>
+          </TableViewport>
         </Paper>
       </Stack>
     </WithGameEditTab>

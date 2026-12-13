@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fixture } from './event-readiness-fixtures.mjs'
@@ -26,7 +27,14 @@ const wait = async (expression) => {
 }
 const fulfill = async (requestId, response) => cdp.send('Fetch.fulfillRequest', {
   requestId, responseCode: response.status || 200,
-  responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+  responseHeaders: [
+    { name: 'Content-Type', value: 'application/json' },
+    // Model a server-recorded failure so the no-writes assertion catches duplicate reports.
+    ...(response.status === 503 ? [
+      { name: 'X-RSCTF-Request-Id', value: 'ERR-' + randomUUID() },
+      { name: 'X-RSCTF-Error-Reported', value: '1' },
+    ] : []),
+  ],
   body: Buffer.from(JSON.stringify(response.body)).toString('base64'),
 })
 const visit = async (expected = '[data-readiness-snapshot]') => {

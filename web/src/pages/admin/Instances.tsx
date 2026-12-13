@@ -2,6 +2,7 @@ import {
   ActionIcon,
   Badge,
   Box,
+  Button,
   Code,
   ComboboxItem,
   Group,
@@ -22,8 +23,6 @@ import { useClipboard, useDebouncedValue } from '@mantine/hooks'
 import { showNotification } from '@mantine/notifications'
 import {
   mdiAccountGroupOutline,
-  mdiArrowLeftBold,
-  mdiArrowRightBold,
   mdiCheck,
   mdiChevronTripleRight,
   mdiConsole,
@@ -36,6 +35,7 @@ import { FC, useEffect, useMemo, useReducer, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { ActionIconWithConfirm } from '@Components/ActionIconWithConfirm'
 import { AdminPage } from '@Components/admin/AdminPage'
+import { ResultPagination } from '@Components/ui/ResultPagination'
 import { ContainerExecModal } from '@Components/admin/ContainerExecModal'
 import {
   ADMIN_INSTANCE_PAGE_SIZE,
@@ -305,9 +305,16 @@ const Instances: FC = () => {
   return (
     <AdminPage
       isLoading={!instances}
+      headerActions={
+        <Switch
+          label={t('admin.label.instances.live_stats')}
+          checked={liveStats}
+          onChange={(e) => setLiveStats(e.currentTarget.checked)}
+        />
+      }
       head={
         <>
-          <Group w={{ base: '100%', md: '60%' }} justify="left" gap="md" wrap="wrap">
+          <Group w="100%" gap="sm" align="flex-end">
             <Text id="admin-instance-filter-help" className="app-sr-only">
               {t(
                 'admin.content.instances.filter_help',
@@ -322,7 +329,8 @@ const Instances: FC = () => {
               })}
             </Text>
             <Select
-              w={{ base: '100%', sm: 'calc(50% - var(--mantine-spacing-md) / 2)' }}
+              className={classes.filter}
+              label={t('common.label.team')}
               aria-label={t('admin.label.instances.team_filter', 'Filter instances by team')}
               aria-describedby="admin-instance-filter-help admin-instance-filter-status"
               searchable
@@ -352,7 +360,8 @@ const Instances: FC = () => {
               data={teamOptions.map((option) => ({ ...option, value: String(option.id) }) as ComboboxItem)}
             />
             <Select
-              w={{ base: '100%', sm: 'calc(50% - var(--mantine-spacing-md) / 2)' }}
+              className={classes.filter}
+              label={t('common.label.challenge')}
               aria-label={t('admin.label.instances.challenge_filter', 'Filter instances by challenge')}
               aria-describedby="admin-instance-filter-help admin-instance-filter-status"
               searchable
@@ -381,16 +390,22 @@ const Instances: FC = () => {
               filter={({ options }) => options}
               data={challengeOptions.map((option) => ({ ...option, value: String(option.id) }) as ComboboxItem)}
             />
+            <Button
+              variant="default"
+              disabled={!isFiltered && !teamSearch && !challengeSearch}
+              onClick={() => {
+                dispatchView({ type: 'setTeam', option: null })
+                dispatchView({ type: 'setChallenge', option: null })
+                setTeamSearch('')
+                setChallengeSearch('')
+              }}
+            >
+              {t('common.workspace.reset_filters')}
+            </Button>
           </Group>
 
-          <Group justify="right" gap="md" wrap="wrap">
-            <Switch
-              size="xs"
-              label={t('admin.label.instances.live_stats')}
-              checked={liveStats}
-              onChange={(e) => setLiveStats(e.currentTarget.checked)}
-            />
-            <Text fw="bold" size="sm" aria-live="polite">
+          <Group justify="space-between" gap="sm" w="100%" className={classes.results}>
+            <Text size="sm" aria-live="polite">
               <Trans
                 i18nKey={isFiltered ? 'admin.content.instances.filtered_stats' : 'admin.content.instances.stats'}
                 values={{ count: total }}
@@ -398,39 +413,22 @@ const Instances: FC = () => {
                 _<Code>_</Code>_
               </Trans>
             </Text>
-            <Group role="group" gap="xs" wrap="nowrap" aria-label={t('common.pagination.label', 'Pagination')}>
-              <ActionIcon
-                size="xl"
-                disabled={view.page <= 1}
-                aria-label={t('common.pagination.previous', 'Previous page')}
-                onClick={() => dispatchView({ type: 'setPage', page: view.page - 1 })}
-              >
-                <Icon path={mdiArrowLeftBold} size={1} />
-              </ActionIcon>
-              <Text fw="bold" size="sm" aria-live="polite">
-                {t('common.pagination.page_of', {
-                  defaultValue: 'Page {{page}} of {{total}}',
-                  page: view.page,
-                  total: totalPages,
-                })}
-              </Text>
-              <ActionIcon
-                size="xl"
-                disabled={view.page >= totalPages}
-                aria-label={t('common.pagination.next', 'Next page')}
-                onClick={() => dispatchView({ type: 'setPage', page: Math.min(totalPages, view.page + 1) })}
-              >
-                <Icon path={mdiArrowRightBold} size={1} />
-              </ActionIcon>
-            </Group>
+            {totalPages > 1 && (
+              <ResultPagination
+                label={t('common.pagination.label', 'Pagination')}
+                value={view.page}
+                total={totalPages}
+                onChange={(page) => dispatchView({ type: 'setPage', page })}
+              />
+            )}
           </Group>
         </>
       }
     >
-      <Paper withBorder p="xs" w="100%">
+      <Paper withBorder w="100%">
         <ScrollArea
           {...tableScrollProps}
-          h="max(12rem, calc(100dvh - 205px))"
+          className={classes.inventory}
           viewportProps={{
             role: 'region',
             tabIndex: 0,
@@ -438,7 +436,9 @@ const Instances: FC = () => {
           }}
         >
           <Table className={tableClasses.table}>
-            <Table.Caption>{t('admin.content.instances.table_caption', 'Active challenge instances')}</Table.Caption>
+            <Table.Caption className="app-sr-only">
+              {t('admin.content.instances.table_caption', 'Active challenge instances')}
+            </Table.Caption>
             <Table.Thead>
               <Table.Tr>
                 <Table.Th scope="col">{t('common.label.team')}</Table.Th>

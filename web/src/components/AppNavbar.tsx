@@ -142,6 +142,7 @@ export const AppNavbar: FC<AppNavbarProps> = ({ openColorModal, compact, onToggl
     <AppShell.Navbar
       id="primary-navigation-rail"
       className={classes.navbar}
+      data-admin-rail={adminWorkspace || undefined}
       aria-label={t('common.tab.navigation', 'Primary navigation')}
       data-compact={compact || undefined}
     >
@@ -174,7 +175,7 @@ export const AppNavbar: FC<AppNavbarProps> = ({ openColorModal, compact, onToggl
         </div>
         {!compact && (
           <Text size="xs" c="dimmed" className={classes.workspaceLabel}>
-            {config?.slogan?.trim() || 'Capture. Compete. Conquer.'}
+            {adminWorkspace ? t('common.workspace.admin') : config?.slogan?.trim() || 'Capture. Compete. Conquer.'}
           </Text>
         )}
       </AppShell.Section>

@@ -155,6 +155,30 @@ test('challenge search separates the saved option from the cursor and explains e
   expect(writes).toEqual([])
 })
 
+test('admin challenge cards stay compact and selection only targets search results', async ({ page }) => {
+  const writes = await openFixture(page, '/admin/games/19/challenges')
+  const cards = page.getByRole('article', { name: /^Navigation challenge / })
+  await expect(cards).toHaveCount(3)
+  if (page.viewportSize().width >= 1200) {
+    // Leave enough vertical room for several rows without clipping longer titles.
+    await expect(cards.first()).toBeVisible()
+    expect((await cards.first().boundingBox()).height).toBeLessThan(120)
+  }
+  const search = page.getByRole('searchbox', { name: 'Find a challenge' })
+  await search.fill('#75')
+  await expect(cards).toHaveCount(1)
+  await expect(cards).toHaveAccessibleName('Navigation challenge 75')
+  await page.getByRole('checkbox', { name: 'Select all', exact: true }).check()
+  await page.getByRole('button', { name: 'Reset filters' }).click()
+  await expect(cards).toHaveCount(3)
+  await expect(cards.getByRole('checkbox', { checked: true })).toHaveAccessibleName('Select challenge Navigation challenge 75')
+  await page.getByRole('button', { name: 'More actions', exact: true }).press('Enter')
+  await expect(page.getByRole('menuitem', { name: 'Refresh Scoreboard' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await checkLayout(page)
+  expect(writes).toEqual([])
+})
+
 test('scrolling category filters keep the custom option check and support keyboard access', async ({ page }) => {
   const writes = await openFixture(page, '/admin/games/19/challenges')
   const field = page.getByPlaceholder('Show All', { exact: true })
@@ -554,6 +578,9 @@ test('build tabs show the active panel and keyboard focus independently', async 
   const log = page.getByRole('tab', { name: 'Build log' })
   const images = page.getByRole('tab', { name: 'Images on disk' })
   await expect(log).toHaveAttribute('aria-selected', 'true')
+  const counters = page.locator('[data-build-workspace] button[aria-pressed]')
+  await expect(counters).toHaveCount(4)
+  await expect(counters.locator('p, div')).toHaveCount(0)
   if (page.viewportSize().width === 320) expect((await log.boundingBox()).height).toBeGreaterThanOrEqual(44)
   await log.press('ArrowRight')
   await expect(images).toBeFocused()

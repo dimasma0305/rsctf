@@ -13,14 +13,11 @@ import {
   Select,
   Stack,
   Text,
-  TextInput,
-  Title,
   useMantineTheme,
 } from '@mantine/core'
 import { useDebouncedValue, useInputState } from '@mantine/hooks'
 import { showNotification } from '@mantine/notifications'
 import {
-  mdiAccountGroupOutline,
   mdiAccountOutline,
   mdiBadgeAccountHorizontalOutline,
   mdiCheck,
@@ -35,13 +32,16 @@ import { Icon } from '@mdi/react'
 import { FC, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router'
+import { Empty } from '@Components/Empty'
 import { ScrollingText } from '@Components/ScrollingText'
 import { ParticipationDivisionEditModal } from '@Components/admin/ParticipationDivisionEditModal'
 import { ParticipationStatusControl } from '@Components/admin/ParticipationStatusControl'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
 import { LoadingState } from '@Components/ui/LoadingState'
 import { ResultPagination } from '@Components/ui/ResultPagination'
+import { SearchInput } from '@Components/ui/SearchInput'
 import { StatusAlert } from '@Components/ui/StatusAlert'
+import { tableScrollProps } from '@Components/ui/TableViewport'
 import { showErrorMsg, useParticipationStatusMap } from '@Utils/Shared'
 import { OnceSWRConfig } from '@Hooks/useConfig'
 import api, {
@@ -365,21 +365,21 @@ const GameTeamReview: FC = () => {
       isLoading={(participationPage === undefined && !participationError) || (numId > 0 && divisions === undefined)}
       head={
         <Box component="search" w="100%" aria-label={t('admin.content.games.review.filters', 'Review filters')}>
-          <Group justify="space-between" wrap="wrap" w="100%" className={reviewClasses.filterToolbar}>
-            <TextInput
+          <Group align="flex-end" wrap="wrap" w="100%" className={reviewClasses.filterToolbar}>
+            <SearchInput
               className={reviewClasses.searchInput}
-              aria-label={t('admin.placeholder.teams.search')}
+              label={t('admin.placeholder.teams.search')}
+              visibleLabel
               aria-controls="participation-review-results"
-              placeholder={t('admin.placeholder.teams.search')}
+              placeholder={t('team.label.name')}
               value={search}
               onChange={setSearch}
               maxLength={100}
-              rightSection={<Icon path={mdiAccountGroupOutline} size={1} aria-hidden />}
             />
-            <Group justify="right" wrap="wrap" className={reviewClasses.filterGroup}>
+            <Group gap="sm" align="flex-end" wrap="wrap" className={reviewClasses.filterGroup}>
               {divisionSelectOptions.length > 0 && (
                 <Select
-                  aria-label={t('admin.label.games.review.division_filter', 'Filter by division')}
+                  label={t('admin.label.games.review.division_filter', 'Filter by division')}
                   placeholder={t('admin.content.show_all')}
                   clearable
                   data={divisionSelectOptions}
@@ -388,13 +388,24 @@ const GameTeamReview: FC = () => {
                 />
               )}
               <Select
-                aria-label={t('admin.label.games.review.status_filter', 'Filter by participation status')}
+                label={t('admin.label.games.review.status_filter', 'Filter by participation status')}
                 placeholder={t('admin.content.show_all')}
                 clearable
                 data={Array.from(participationStatusMap, (value) => ({ value: value[0], label: value[1].title }))}
                 value={selectedStatus}
                 onChange={(value) => setSelectedStatus(value as ParticipationStatus | null)}
               />
+              <Button
+                variant="default"
+                disabled={!search && !selectedDivisionId && !selectedStatus}
+                onClick={() => {
+                  setSearch('')
+                  setSelectedDivisionId(null)
+                  setSelectedStatus(null)
+                }}
+              >
+                {t('common.workspace.reset_filters')}
+              </Button>
             </Group>
           </Group>
         </Box>
@@ -406,11 +417,11 @@ const GameTeamReview: FC = () => {
         </Text>
       )}
       <ScrollArea
+        {...tableScrollProps}
         id="participation-review-results"
-        type="auto"
-        pos="relative"
-        h="calc(100vh - 280px)"
+        className={reviewClasses.results}
         viewportProps={{
+          role: 'region',
           tabIndex: 0,
           'aria-label': t('admin.content.games.review.title', 'Team participation review'),
         }}
@@ -426,12 +437,11 @@ const GameTeamReview: FC = () => {
             }
           />
         ) : participations && participations.length === 0 ? (
-          <Center h="calc(100vh - 240px)">
-            <Stack gap={0} ta="center">
-              <Title order={2}>{t('admin.content.games.review.empty.title')}</Title>
-              <Text>{t('admin.content.games.review.empty.description')}</Text>
-            </Stack>
-          </Center>
+          <Empty
+            bordered
+            title={t('admin.content.games.review.empty.title')}
+            description={t('admin.content.games.review.empty.description')}
+          />
         ) : (
           <Accordion
             value={openedParticipation}

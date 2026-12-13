@@ -25,7 +25,7 @@ export const WithChallengeEdit: FC<GameEditTabProps> = ({ children, isLoading, .
   return (
     <WithGameEditTab isLoading={isLoading} {...rest}>
       <Stack gap="md">
-        <Group align="end" gap="sm" data-challenge-switcher>
+        <Group align="end" gap="sm" className={classes.toolbar} data-challenge-switcher>
           <Select
             className={classes.challengeSwitcher}
             label={t('admin.navigation.switch_challenge')}
@@ -39,7 +39,7 @@ export const WithChallengeEdit: FC<GameEditTabProps> = ({ children, isLoading, .
             }))}
             onChange={(value) => value && navigate(destination(Number(value)))}
           />
-          <Group gap="xs">
+          <Group gap="xs" className={classes.neighbors}>
             <Button
               variant="default"
               component={Link}

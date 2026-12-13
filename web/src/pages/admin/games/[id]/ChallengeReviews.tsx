@@ -84,7 +84,7 @@ const ChallengeReviews: FC = () => {
 
   const cards = isLoading
     ? Array.from({ length: 5 }).map((_, i) => (
-        <Card key={i} shadow="sm" radius="md" withBorder p="sm">
+        <Card key={i} radius="md" withBorder p="sm">
           <Grid align="center" gap="xs">
             <Grid.Col span={{ base: 12, sm: 3 }}>
               <Stack gap={4}>
@@ -105,15 +105,15 @@ const ChallengeReviews: FC = () => {
         </Card>
       ))
     : (Array.isArray(reviews) ? reviews : [])?.map((review) => {
-        const borderColor =
+        const ratingColor =
           review.rating === ReviewRating.Like
-            ? 'var(--mantine-color-teal-8)'
+            ? 'var(--app-positive-text)'
             : review.rating === ReviewRating.Dislike
-              ? 'var(--mantine-color-red-8)'
-              : undefined
+              ? 'var(--app-danger-text)'
+              : 'var(--app-border-subtle)'
 
         return (
-          <Card key={review.id} shadow="sm" radius="md" withBorder p="sm" style={{ borderColor }}>
+          <Card key={review.id} radius="md" withBorder p="md" style={{ borderInlineStart: `3px solid ${ratingColor}` }}>
             <Grid align="center" gap="xs">
               {/* Challenge Name & Rating */}
               <Grid.Col span={{ base: 12, sm: 3 }}>
@@ -274,12 +274,9 @@ const ChallengeReviews: FC = () => {
           w="100%"
         >
           <Group gap="xs">
-            <Title order={2}>{t('admin.title.challenge_reviews', 'Challenge Reviews')}</Title>
-            {totalCount > 0 && (
-              <Text size="sm" c="dimmed">
-                ({totalCount})
-              </Text>
-            )}
+            <Text size="sm" fw={600} role="status">
+              {t('admin.title.challenge_reviews', 'Challenge Reviews')} · {totalCount}
+            </Text>
           </Group>
           <Group gap="xs" wrap="wrap" style={{ flex: 1 }} justify={isMobile ? 'flex-start' : 'flex-end'}>
             {isMobile ? (
@@ -325,27 +322,19 @@ const ChallengeReviews: FC = () => {
         </Flex>
       }
     >
-      <ScrollArea
-        type="never"
-        pos="relative"
-        h="calc(100vh - 250px)"
-        viewportProps={{
-          tabIndex: 0,
-          'aria-label': t('admin.title.challenge_reviews', 'Challenge Reviews'),
-        }}
-      >
+      <section aria-label={t('admin.title.challenge_reviews', 'Challenge Reviews')}>
         {(() => {
           const hasReviews = Array.isArray(reviews) && reviews.length > 0
           const filtering = ratingFilter !== 'all' || !!debouncedSearch
           // No reviews at all in this game → friendly onboarding empty state.
           if (!isLoading && totalCount === 0 && !filtering) {
             return (
-              <Center h="calc(100vh - 300px)">
+              <Center mih="14rem">
                 <Stack align="center" gap="sm" maw={440} px="md">
                   <ThemeIcon size={72} radius="xl" variant="light" color="gray">
                     <Icon path={mdiCommentTextOutline} size={1.8} />
                   </ThemeIcon>
-                  <Title order={3}>
+                  <Title order={2} size="h3">
                     {t('admin.content.challenge_reviews.empty_title', 'No challenge reviews yet')}
                   </Title>
                   <Text c="dimmed" ta="center" size="sm">
@@ -359,11 +348,11 @@ const ChallengeReviews: FC = () => {
             )
           }
           return (
-            <Stack gap="md" p="md">
+            <Stack gap="md">
               {hasReviews && analyticsSection}
               {cards}
               {!isLoading && !hasReviews && (
-                <Center h="calc(100vh - 360px)">
+                <Center mih="12rem">
                   <Stack align="center" gap="xs" maw={380} px="md">
                     <ThemeIcon size={56} radius="xl" variant="light" color="gray">
                       <Icon path={mdiCommentSearchOutline} size={1.4} />
@@ -381,7 +370,7 @@ const ChallengeReviews: FC = () => {
             </Stack>
           )
         })()}
-      </ScrollArea>
+      </section>
       {totalPages > 1 && (
         <ResultPagination
           value={activePage}

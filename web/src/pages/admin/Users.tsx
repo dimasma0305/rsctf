@@ -4,7 +4,6 @@ import {
   Box,
   Button,
   Card,
-  Code,
   Divider,
   Group,
   Menu,
@@ -41,7 +40,7 @@ import { showErrorMsg } from '@Utils/Shared'
 import { useAdminDirectory } from '@Hooks/useAdminDirectory'
 import { useUser } from '@Hooks/useUser'
 import api, { Role, UserInfoModel } from '@Api'
-import classes from '@Styles/AdminUsers.module.css'
+import classes from '@Styles/AdminDirectory.module.css'
 import tableClasses from '@Styles/Table.module.css'
 import mobileClasses from './AdminMobileList.module.css'
 
@@ -236,40 +235,51 @@ const Users: FC = () => {
 
   return (
     <AdminPage
+      headerActions={
+        <Menu position="bottom-end" withinPortal withInitialFocusPlaceholder={false}>
+          <Menu.Target>
+            <Button
+              variant="default"
+              leftSection={<Icon path={mdiAccountMultiplePlus} size={0.85} aria-hidden="true" />}
+            >
+              {t('interface.users.import')}
+            </Button>
+          </Menu.Target>
+          <Menu.Dropdown>
+            <Menu.Item onClick={() => setImportModalOpened(true)}>{t('interface.users.import_csv')}</Menu.Item>
+            <Menu.Item
+              leftSection={<Icon path={mdiHistory} size={0.8} aria-hidden="true" />}
+              onClick={() => setImportHistoryOpened(true)}
+            >
+              {t('interface.users.import_history')}
+            </Menu.Item>
+          </Menu.Dropdown>
+        </Menu>
+      }
+      headProps={{ align: 'flex-end' }}
       head={
-        <div className={classes.tools}>
+        <>
           <DirectorySearch
             id="admin-user-search"
             label={t('interface.users.search')}
             placeholder={t('account.label.username_or_email')}
             {...directory.search}
           />
-          <Menu position="bottom-end" withinPortal withInitialFocusPlaceholder={false}>
-            <Menu.Target>
-              <Button
-                variant="default"
-                leftSection={<Icon path={mdiAccountMultiplePlus} size={0.85} aria-hidden="true" />}
-              >
-                {t('interface.users.import')}
-              </Button>
-            </Menu.Target>
-            <Menu.Dropdown>
-              <Menu.Item onClick={() => setImportModalOpened(true)}>{t('interface.users.import_csv')}</Menu.Item>
-              <Menu.Item
-                leftSection={<Icon path={mdiHistory} size={0.8} aria-hidden="true" />}
-                onClick={() => setImportHistoryOpened(true)}
-              >
-                {t('interface.users.import_history')}
-              </Menu.Item>
-            </Menu.Dropdown>
-          </Menu>
-        </div>
+          <DirectoryPager
+            name="users"
+            count={users?.length}
+            current={current}
+            total={total}
+            loading={loading}
+            {...pager}
+          />
+        </>
       }
     >
       {readError != null && (
         <RequestError name={t('common.label.user')} stale={Boolean(users)} retrying={loading} onRetry={refresh} />
       )}
-      <Paper withBorder p="xs" w="100%" pos="relative" mih="8rem">
+      <Paper className={classes.results} w="100%" pos="relative" mih="8rem">
         {loading && !users && <LoadingState height="8rem" />}
         {users?.length === 0 && !readError && (
           <DirectoryEmpty
@@ -282,7 +292,7 @@ const Users: FC = () => {
           <TableViewport
             label={t('admin.content.users.table_caption', 'Registered users')}
             viewportRef={viewport}
-            h="max(12rem, calc(100dvh - 190px))"
+            className={classes.table}
           >
             <Table className={tableClasses.table}>
               <Table.Caption className="app-sr-only">
@@ -469,16 +479,6 @@ const Users: FC = () => {
             )
           })}
         </SimpleGrid>
-        {(users || total > 0) && (
-          <Group justify="space-between" className={classes.footer}>
-            <Text size="sm" aria-live="polite" aria-atomic="true" aria-busy={loading}>
-              <Trans i18nKey="admin.content.users.stats" values={{ current, total }}>
-                _<Code>_</Code>_
-              </Trans>
-            </Text>
-            <DirectoryPager {...pager} />
-          </Group>
-        )}
         <UserImportModal
           title=""
           opened={importModalOpened}

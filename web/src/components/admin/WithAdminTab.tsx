@@ -1,4 +1,5 @@
 import { Group, GroupProps, LoadingOverlay, Stack } from '@mantine/core'
+import { Icon } from '@mdi/react'
 import React, { FC, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router'
@@ -27,6 +28,7 @@ export const WithAdminTab: FC<AdminTabProps> = ({ head, headProps, headerActions
     (page) => location.pathname === `/admin/${page.path}` || location.pathname.startsWith(`/admin/${page.path}/`)
   )
   const context = getAdminEventContext(location.pathname)
+  const icon = context?.section?.icon ?? activePage?.icon
   const title = context?.challengeId
     ? t(context.flags ? 'admin.navigation.flags_files' : 'admin.navigation.challenge_settings')
     : context?.section
@@ -43,12 +45,13 @@ export const WithAdminTab: FC<AdminTabProps> = ({ head, headProps, headerActions
   return (
     <Stack gap="lg" pos="relative" className={classes.page} data-admin-workspace>
       <PageHeader
-        eyebrow={
-          context
-            ? t('common.workspace.event_id', 'Event #{{id}}', { id: context.id })
-            : t('common.workspace.admin', 'Administration')
+        eyebrow={context && t('common.workspace.event_id', 'Event #{{id}}', { id: context.id })}
+        title={
+          <span className={classes.heading}>
+            {icon && <Icon path={icon} size={1.1} aria-hidden="true" />}
+            <span>{title}</span>
+          </span>
         }
-        title={title}
         description={
           !context && activePage ? t(`admin.description.${activePage.path.replaceAll('-', '_')}`, '') : undefined
         }

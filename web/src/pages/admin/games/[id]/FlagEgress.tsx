@@ -1,7 +1,7 @@
-import { ActionIcon, Group, Paper, ScrollArea, Stack, Table, Text, ThemeIcon, Tooltip } from '@mantine/core'
+import { Group, Paper, Stack, Table, Text, ThemeIcon, Tooltip } from '@mantine/core'
 import { useDebouncedValue, useReducedMotion } from '@mantine/hooks'
 import { showNotification } from '@mantine/notifications'
-import { mdiArrowLeftBold, mdiArrowRightBold, mdiClose, mdiFlagVariantOutline, mdiReplay } from '@mdi/js'
+import { mdiClose, mdiFlagVariantOutline } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
 import { FC, useCallback, useEffect, useRef, useState } from 'react'
@@ -9,7 +9,9 @@ import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
 import { LoadingState } from '@Components/ui/LoadingState'
+import { ResultPagination } from '@Components/ui/ResultPagination'
 import { SearchInput } from '@Components/ui/SearchInput'
+import { TableViewport } from '@Components/ui/TableViewport'
 import { handleAxiosError } from '@Utils/ApiHelper'
 import {
   currentFlagEgressBuffer,
@@ -30,6 +32,7 @@ import { OPERATOR_FALLBACK_POLL_MS } from '@Utils/SignalRRecovery'
 import { useViewerIdentity } from '@Utils/ViewerIdentity'
 import { useRecoveringHub } from '@Hooks/useRecoveringHub'
 import api, { FlagEgressEventModel } from '@Api'
+import directory from '@Styles/AdminDirectory.module.css'
 import tableClasses from '@Styles/Table.module.css'
 
 const ITEMS_PER_PAGE = 50
@@ -241,6 +244,7 @@ const FlagEgressView: FC<FlagEgressViewProps> = ({ gameId, feedScope }) => {
       head={
         <Group justify="space-between" w="100%" wrap="wrap">
           <SearchInput
+            visibleLabel
             w={{ base: '100%', sm: '36%' }}
             size="sm"
             label={t('admin.placeholder.flag_egress.search', 'Filter by team, challenge, or IP')}
@@ -253,39 +257,22 @@ const FlagEgressView: FC<FlagEgressViewProps> = ({ gameId, feedScope }) => {
           />
           <Group gap="lg" wrap="wrap">
             <Stack gap={0} align="center" aria-live="polite">
-              <Text fw={700} size="lg" c="red">
+              <Text fw={700} size="lg" ff="monospace">
                 {page?.total ?? 0}
               </Text>
               <Text size="xs" c="dimmed">
                 {t('admin.label.flag_egress.total_events', 'Egress Events')}
               </Text>
             </Stack>
-            <Group gap="xs" wrap="nowrap">
-              <ActionIcon
-                disabled={activePage <= 1}
-                aria-label={t('common.pagination.first', 'First page')}
-                onClick={() => setPage(1)}
-              >
-                <Icon path={mdiReplay} size={1} />
-              </ActionIcon>
-              <ActionIcon
-                disabled={activePage <= 1}
-                aria-label={t('common.pagination.previous', 'Previous page')}
-                onClick={() => setPage((pageNumber) => Math.max(1, pageNumber - 1))}
-              >
-                <Icon path={mdiArrowLeftBold} size={1} />
-              </ActionIcon>
-              <Text size="sm" fw={700} aria-live="polite">
-                {activePage} / {totalPages}
-              </Text>
-              <ActionIcon
-                disabled={activePage >= totalPages}
-                aria-label={t('common.pagination.next', 'Next page')}
-                onClick={() => setPage((pageNumber) => Math.min(totalPages, pageNumber + 1))}
-              >
-                <Icon path={mdiArrowRightBold} size={1} />
-              </ActionIcon>
-            </Group>
+            {totalPages > 1 && (
+              <ResultPagination
+                value={activePage}
+                total={totalPages}
+                onChange={setPage}
+                label={t('common.pagination.label')}
+                withEdges
+              />
+            )}
           </Group>
         </Group>
       }
@@ -293,19 +280,14 @@ const FlagEgressView: FC<FlagEgressViewProps> = ({ gameId, feedScope }) => {
       {!page ? (
         <LoadingState variant="page" />
       ) : (
-        <Paper shadow="md" p="xs" w="100%">
-          <ScrollArea
+        <Paper w="100%">
+          <TableViewport
+            className={directory.table}
             viewportRef={viewport}
-            offsetScrollbars
-            scrollbarSize={4}
-            h="calc(100vh - 220px)"
-            viewportProps={{
-              tabIndex: 0,
-              'aria-label': t('admin.content.flag_egress.table_caption', 'Recent flag egress activity'),
-            }}
+            label={t('admin.content.flag_egress.table_caption', 'Recent flag egress activity')}
           >
             <Table className={tableClasses.table} highlightOnHover>
-              <Table.Caption>
+              <Table.Caption className="app-sr-only">
                 {t('admin.content.flag_egress.table_caption', 'Recent flag egress activity')}
               </Table.Caption>
               <Table.Thead>
@@ -371,7 +353,7 @@ const FlagEgressView: FC<FlagEgressViewProps> = ({ gameId, feedScope }) => {
                 )}
               </Table.Tbody>
             </Table>
-          </ScrollArea>
+          </TableViewport>
         </Paper>
       )}
     </WithGameEditTab>

@@ -1,3 +1,22 @@
+.filter {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.results {
+  border-top: 1px solid var(--app-border-subtle);
+  padding-top: 0.75rem;
+  color: var(--app-text-secondary);
+}
+
+.inventory :global(.mantine-ScrollArea-viewport) {
+  max-height: max(14rem, calc(100dvh - 20rem));
+}
+
+.inventory tbody tr:hover {
+  background: var(--app-hover-surface);
+}
+
 .input {
   user-select: none;
   line-height: 1;

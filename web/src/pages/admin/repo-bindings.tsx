@@ -18,6 +18,7 @@ import {
   TextInput,
   Title,
   Tooltip,
+  UnstyledButton,
 } from '@mantine/core'
 import { showNotification } from '@mantine/notifications'
 import {
@@ -39,8 +40,10 @@ import { Link } from 'react-router'
 import useSWR from 'swr'
 import { AccessibleModal } from '@Components/AccessibleModal'
 import { AdminPage } from '@Components/admin/AdminPage'
+import { PageFilter } from '@Components/admin/PageFilter'
 import { ResultPagination } from '@Components/ui/ResultPagination'
 import { StatusAlert } from '@Components/ui/StatusAlert'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { apiCollectionPageCount, apiCollectionView, decodeApiCollection } from '@Utils/ApiCollection'
 import { showErrorMsg } from '@Utils/Shared'
 import api, { RepoBindingInfoModel, RepoBindingScanHistoryModel, RepoBindingScanResultModel } from '@Api'
@@ -50,10 +53,13 @@ dayjs.extend(relativeTime)
 
 const BINDING_PAGE_SIZE = 20
 const HISTORY_PAGE_SIZE = 20
+type BindingFilter = 'all' | 'Active' | 'Paused' | 'scanning'
 
 const RepoBindings: FC = () => {
   const { t } = useTranslation()
   const [bindingPage, setBindingPage] = useState(1)
+  const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState<BindingFilter>('all')
   const [bindingKnownPageCount, setBindingKnownPageCount] = useState<number>()
   const bindingQuery = { count: BINDING_PAGE_SIZE, skip: (bindingPage - 1) * BINDING_PAGE_SIZE }
   // Idle pages never poll. A claimed scan is the sole signal that enables the
@@ -73,6 +79,14 @@ const RepoBindings: FC = () => {
   const bindings = bindingCollection.status === 'ready' ? bindingCollection.items : undefined
   const bindingView = apiCollectionView(bindingCollection, bindingRequestError)
   const bindingPageCount = apiCollectionPageCount(bindingCollection, BINDING_PAGE_SIZE)
+  const term = search.trim().toLowerCase()
+  const visibleBindings = (bindings ?? []).filter((binding) => {
+    if (filter === 'scanning' && !binding.currentActivity) return false
+    if ((filter === 'Active' || filter === 'Paused') && binding.status !== filter) return false
+    if (!term) return true
+    const fields = [binding.repoUrl, binding.ref, binding.id, ...binding.games.flatMap((game) => [game.title, game.id])]
+    return fields.some((field) => field != null && String(field).toLowerCase().includes(term))
+  })
 
   useEffect(() => {
     if (bindingPageCount === undefined || bindingPage <= bindingPageCount) return
@@ -288,6 +302,7 @@ const RepoBindings: FC = () => {
                 {t('admin.operations.refresh')}
               </Button>
               <Button
+                color={ACTION_COLORS.positive}
                 onClick={() => setAddOpened(true)}
                 leftSection={<Icon path={mdiPlus} size={0.8} aria-hidden="true" />}
               >
@@ -295,22 +310,39 @@ const RepoBindings: FC = () => {
               </Button>
             </Group>
           </Group>
-          <div className={classes.overview} aria-label={t('admin.operations.repo_overview')}>
-            {[
-              [t('admin.operations.repositories'), bindings?.length ?? '—'],
-              [t('admin.operations.active'), bindings?.filter((b) => b.status === 'Active').length ?? '—'],
-              [t('admin.operations.paused'), bindings?.filter((b) => b.status === 'Paused').length ?? '—'],
-              [t('admin.operations.scanning'), bindings?.filter((b) => b.currentActivity).length ?? '—'],
-            ].map(([label, count]) => (
-              <div key={label} className={classes.metric}>
+          <div className={classes.overview} role="group" aria-label={t('admin.operations.repo_overview')}>
+            {([
+              ['all', t('admin.operations.repositories'), bindings?.length],
+              ['Active', t('admin.operations.active'), bindings?.filter((b) => b.status === 'Active').length],
+              ['Paused', t('admin.operations.paused'), bindings?.filter((b) => b.status === 'Paused').length],
+              ['scanning', t('admin.operations.scanning'), bindings?.filter((b) => b.currentActivity).length],
+            ] as const).map(([key, label, count]) => (
+              <UnstyledButton
+                key={key}
+                type="button"
+                className={classes.metric}
+                aria-pressed={filter === key}
+                data-active={filter === key || undefined}
+                onClick={() => setFilter(filter === key ? 'all' : key)}
+              >
                 <Text className={classes.metricLabel}>{label}</Text>
-                <Text className={classes.metricValue}>{count}</Text>
-              </div>
+                <Text className={classes.metricValue}>{count ?? '—'}</Text>
+              </UnstyledButton>
             ))}
           </div>
-          <Title order={2} size="h4">
-            {t('admin.operations.connected_repositories')}
-          </Title>
+          <Group justify="space-between" align="flex-end" gap="sm">
+            <Title order={2} size="h3">
+              {t('admin.operations.connected_repositories')}
+            </Title>
+            <PageFilter
+              label={t('admin.operations.search_bindings')}
+              placeholder={t('admin.operations.binding_placeholder')}
+              value={search}
+              onChange={setSearch}
+              shown={visibleBindings.length}
+              total={bindings?.length}
+            />
+          </Group>
 
           {lastResult && (
             <Paper p="md" withBorder className={classes.result} role="status">
@@ -421,9 +453,24 @@ const RepoBindings: FC = () => {
                 <Text c="dimmed">{t('admin.content.repo_binding.empty')}</Text>
               </Stack>
             </Center>
+          ) : visibleBindings.length === 0 ? (
+            <Center className={classes.empty}>
+              <Stack align="center" gap="sm">
+                <Text fw={600}>{t('common.workspace.no_matches')}</Text>
+                <Button
+                  variant="default"
+                  onClick={() => {
+                    setSearch('')
+                    setFilter('all')
+                  }}
+                >
+                  {t('common.workspace.reset_filters')}
+                </Button>
+              </Stack>
+            </Center>
           ) : (
             <Stack gap="md">
-              {bindings.map((b) => (
+              {visibleBindings.map((b) => (
                 <Paper key={b.id} p="lg" withBorder className={classes.repoCard} data-repo-binding={b.id}>
                   <Stack gap="sm">
                     {/* Header: repo URL + PAT chip on the left; status + interval + actions on the right */}
@@ -484,6 +531,7 @@ const RepoBindings: FC = () => {
                           )}
                         >
                           <ActionIcon
+                            color={b.status === 'Active' ? ACTION_COLORS.warning : ACTION_COLORS.positive}
                             disabled={busy}
                             aria-label={t(
                               b.status === 'Active'
@@ -497,7 +545,7 @@ const RepoBindings: FC = () => {
                         </Tooltip>
                         <Tooltip label={t('admin.button.repo_binding.delete')}>
                           <ActionIcon
-                            color="red"
+                            color={ACTION_COLORS.destructive}
                             disabled={busy}
                             aria-label={t('admin.button.repo_binding.delete')}
                             onClick={() => onDelete(b)}

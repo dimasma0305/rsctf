@@ -29,6 +29,7 @@ import {
 import { useMediaQuery } from '@mantine/hooks'
 import { showNotification } from '@mantine/notifications'
 import {
+  mdiAlertCircleOutline,
   mdiCheck,
   mdiContentSaveOutline,
   mdiDocker,
@@ -52,6 +53,7 @@ import { AgentSignaturesSettings, useAgentSignatures } from '@Components/admin/A
 import { AiChatProvidersSettings, useAiChatProviders } from '@Components/admin/AiChatProvidersSettings'
 import { SwitchLabel } from '@Components/admin/SwitchLabel'
 import { SETTINGS_SECTIONS, type SettingsSectionKey } from '@Components/admin/navigation'
+import { useActiveAdminNavigation } from '@Components/admin/useActiveAdminNavigation'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { webCryptoAvailable } from '@Utils/Crypto'
 import {
@@ -135,6 +137,7 @@ const Configs: FC = () => {
     'platform'
   )
   const initialSnapshotRef = useRef<ConfigEditModel | null>(null)
+  const layoutRef = useActiveAdminNavigation<HTMLDivElement>(configs && !compactSections ? activeSection : undefined)
   const draftDirtyRef = useRef(false)
   const [configConflict, setConfigConflict] = useState(false)
   const [discardOpened, setDiscardOpened] = useState(false)
@@ -290,16 +293,11 @@ const Configs: FC = () => {
 
   const navItems = SETTINGS_SECTIONS
 
-  const STATUS_COLORS: Record<SectionStatus, string> = {
-    configured: 'teal',
-    inactive: 'gray',
-    attention: 'orange',
-  }
-
-  const StatusDot: FC<{ status: SectionStatus }> = ({ status }) => (
-    <Badge size="xs" variant="light" color={STATUS_COLORS[status]}>
+  const attention = navItems.filter(({ key }) => statuses[key] === 'attention')
+  const sectionStatus = (status: SectionStatus) => (
+    <span className={classes.status} data-status={status}>
       {t(`admin.content.settings.status.${status}`)}
-    </Badge>
+    </span>
   )
 
   const SectionHelp: FC<{ description: string }> = ({ description }) => (
@@ -493,7 +491,31 @@ const Configs: FC = () => {
   if (!configs) return <AdminPage isLoading={configLoading}>{configFailure}</AdminPage>
 
   return (
-    <AdminPage>
+    <AdminPage
+      headerActions={
+        attention.length > 0 && (
+          <>
+            <Text size="sm" fw={600} className={classes.attention}>
+              <Icon path={mdiAlertCircleOutline} size={0.8} aria-hidden="true" />
+              {t('admin.readiness.states.attention')}
+            </Text>
+            {attention.map(({ key }) => (
+              <Button
+                key={key}
+                variant="default"
+                size="xs"
+                onClick={() => {
+                  setActiveSection(key)
+                  document.getElementById('settings-panel')?.focus()
+                }}
+              >
+                {t(`admin.content.settings.nav.${key}`)}
+              </Button>
+            ))}
+          </>
+        )
+      }
+    >
       {configFailure}
       {configConflict && (
         <StatusAlert
@@ -556,11 +578,16 @@ const Configs: FC = () => {
           </Group>
         </Stack>
       </AccessibleModal>
-      <Stack gap="md" w="100%" pb={100} className={classes.formContent}>
+      <Stack ref={layoutRef} gap="md" w="100%" pb={100} className={classes.formContent}>
         {compactSections ? (
           <Select
             id="settings-section-picker"
-            label={t('interface.settings.section')}
+            label={
+              <span className={classes.sectionName}>
+                {t('interface.settings.section')}
+                {sectionStatus(statuses[activeSection])}
+              </span>
+            }
             value={activeSection}
             allowDeselect={false}
             searchable
@@ -570,19 +597,18 @@ const Configs: FC = () => {
         ) : (
           <IconTabs
             idPrefix="settings"
+            ariaLabel={t('interface.settings.section')}
             orientation="vertical"
             active={navItems.findIndex((i) => i.key === activeSection)}
             onTabChange={(_, tabKey) => setActiveSection(tabKey as SectionKey)}
             tabs={navItems.map((item) => ({
               tabKey: item.key,
-              icon: <Icon path={item.icon} size={1} />,
+              icon: <Icon path={item.icon} size={0.85} />,
               label: (
-                <Stack gap={3} align="flex-start">
-                  <Text size="sm" fw={500}>
-                    {t(`admin.content.settings.nav.${item.key}`)}
-                  </Text>
-                  <StatusDot status={statuses[item.key]} />
-                </Stack>
+                <span className={classes.sectionName}>
+                  <span>{t(`admin.content.settings.nav.${item.key}`)}</span>
+                  {sectionStatus(statuses[item.key])}
+                </span>
               ),
             }))}
           />
@@ -1758,7 +1784,7 @@ const Configs: FC = () => {
          tracking lights the indicator when any field diverges
          from the snapshot captured at first load. */}
       <Affix position={{ bottom: 12, right: 16 }} className={classes.saveAffix} hidden={!dirty && saved}>
-        <Paper shadow="lg" radius="lg" p="xs" withBorder className={classes.saveBar}>
+        <Paper radius="lg" p="xs" withBorder className={classes.saveBar}>
           <Group gap="md" align="center" wrap="nowrap">
             <Group gap={6} wrap="nowrap" role="status" aria-live="polite">
               <Box
@@ -1766,7 +1792,7 @@ const Configs: FC = () => {
                 h={8}
                 style={{
                   borderRadius: '50%',
-                  background: dirty ? 'var(--mantine-color-orange-5)' : 'var(--mantine-color-teal-5)',
+                  background: dirty ? 'var(--app-warning-text)' : 'var(--app-positive-text)',
                 }}
               />
               <Text size="sm" c={dirty ? 'var(--app-text-primary)' : 'dimmed'}>

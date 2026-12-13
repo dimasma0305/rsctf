@@ -1,14 +1,26 @@
-import { Badge, Button, Group, Select, Stack, Text, Anchor } from '@mantine/core'
+import { Badge, Button, Group, Select, Stack, Text, Anchor, Title } from '@mantine/core'
+import { mdiChevronRight, mdiRefresh } from '@mdi/js'
+import { Icon } from '@mdi/react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import useSWR from 'swr'
 import { AccessibleModal } from '@Components/AccessibleModal'
 import { Empty } from '@Components/Empty'
 import { RequestError } from '@Components/RequestError'
 import { AdminPage } from '@Components/admin/AdminPage'
+import { PageFilter } from '@Components/admin/PageFilter'
 import { LoadingState } from '@Components/ui/LoadingState'
 import { SectionCard } from '@Components/ui/SectionCard'
 import { ISSUE_STATUSES, type IssueStatus, type ErrorIssue } from '@Utils/ErrorInbox'
 import api from '@Api'
+import classes from '@Styles/AdminInbox.module.css'
+
+const statusColors: Record<IssueStatus, string> = {
+  New: 'blue',
+  Recurring: 'orange',
+  Resolved: 'teal',
+  Ignored: 'gray',
+}
 
 const issueTitle = (issue: ErrorIssue) => {
   if (issue.code === 'ChallengeReport') return 'Player challenge report'
@@ -225,21 +237,45 @@ function IssueDetails({
 }
 
 export default function Errors() {
+  const { t } = useTranslation()
+  const [search, setSearch] = useState('')
   const [status, setStatus] = useState<IssueStatus | undefined>()
   const [before, setBefore] = useState<{ before: number; beforeId: string } | undefined>()
   const [selected, setSelected] = useState<ErrorIssue>()
   const { data, error, isLoading, isValidating, mutate } = useSWR(
     ['admin-error-inbox', status, before],
     () => api.errorInbox.list(status, before),
-    { revalidateOnFocus: false }
+    { revalidateOnFocus: false, keepPreviousData: false }
+  )
+  const term = search.trim().toLowerCase()
+  const issues = (data ?? []).filter((issue) =>
+    [issueTitle(issue), issue.source, issue.code, issue.route, issue.location, issue.firstRelease, issue.lastRelease]
+      .some((field) => field.toLowerCase().includes(term))
   )
   return (
     <AdminPage
+      headerActions={
+        <Button
+          variant="default"
+          leftSection={<Icon path={mdiRefresh} size={0.8} aria-hidden="true" />}
+          loading={isValidating}
+          onClick={() => void mutate().catch(() => undefined)}
+        >
+          {t('admin.operations.refresh')}
+        </Button>
+      }
       head={
-        <>
+        <PageFilter
+          label={t('admin.operations.search_issues')}
+          placeholder={t('admin.operations.issue_placeholder')}
+          value={search}
+          onChange={setSearch}
+          shown={issues.length}
+          total={data?.length}
+        >
           <Select
-            label="Status"
-            placeholder="All issues"
+            label={t('common.label.status')}
+            placeholder={t('admin.inbox.all')}
             clearable
             data={ISSUE_STATUSES}
             value={status ?? null}
@@ -248,62 +284,91 @@ export default function Errors() {
               setBefore(undefined)
             }}
           />
-          <Button variant="default" loading={isValidating} onClick={() => void mutate().catch(() => undefined)}>
-            Refresh
-          </Button>
-        </>
+        </PageFilter>
       }
     >
-      <Stack>
+      <Stack gap="sm">
         <Text size="sm" c="dimmed">
-          Application failures and player challenge reports. Counts reflect retained, sampled reports.
-          Automatic reports exclude messages, URLs, bodies, and private content.
+          {t('admin.inbox.about')}
         </Text>
         {isLoading && <LoadingState label="Loading error inbox" />}
         {error && <RequestError name="error inbox" onRetry={mutate} retrying={isValidating} />}
-        {data?.length === 0 && <Empty title="No issues" description="No retained failures match this filter." />}
-        {data?.map((issue) => (
-          <SectionCard
-            key={issue.id}
-            title={issueTitle(issue)}
-            actions={
-              <Button variant="default" onClick={() => setSelected(issue)}>
-                View issue
+        {data && !error && !issues.length && (
+          <Empty
+            title={t('admin.inbox.empty')}
+            description={t('admin.inbox.empty_hint')}
+            action={(term || status) && (
+              <Button
+                variant="default"
+                onClick={() => {
+                  setSearch('')
+                  setStatus(undefined)
+                  setBefore(undefined)
+                }}
+              >
+                {t('common.workspace.reset_filters')}
               </Button>
-            }
-          >
-            <Stack gap="xs">
-              <Group>
-                <Badge variant="light">{issue.status}</Badge>
-                <Text size="sm">
-                  {issue.occurrences} occurrences · {issue.affectedSessions} sessions
-                </Text>
-              </Group>
-              <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
-                {issue.code === 'ChallengeReport' ? issue.location : issue.route || issue.location || 'Background task'}
-              </Text>
-              <Text size="xs" c="dimmed">
-                First: v{issue.firstRelease} · Latest: v{issue.lastRelease} ·{' '}
-                {new Date(issue.lastSeen).toLocaleString()}
-              </Text>
-            </Stack>
-          </SectionCard>
-        ))}
-        <Group justify="space-between">
-          <Button variant="default" disabled={before === undefined || isLoading} onClick={() => setBefore(undefined)}>
-            Newest issues
-          </Button>
-          <Button
-            variant="default"
-            disabled={data?.length !== 50 || isLoading}
-            onClick={() => {
-              const last = data?.at(-1)
-              if (last) setBefore({ before: last.lastSeen, beforeId: last.id })
-            }}
-          >
-            Older issues
-          </Button>
-        </Group>
+            )}
+          />
+        )}
+        {issues.length > 0 && (
+          <div className={classes.list}>
+            {issues.map((issue) => (
+              <article key={issue.id} className={classes.issue} aria-labelledby={`issue-${issue.id}`}>
+                <Stack gap={4} miw={0}>
+                  <Group gap="xs">
+                    <Badge variant="light" color={statusColors[issue.status]}>
+                      {issue.status}
+                    </Badge>
+                    <Title order={2} size="h4" id={`issue-${issue.id}`}>
+                      {issueTitle(issue)}
+                    </Title>
+                  </Group>
+                  <Text size="sm" className={classes.location}>
+                    {issue.code === 'ChallengeReport' ? issue.location : issue.route || issue.location || 'Background task'}
+                  </Text>
+                  <Text size="xs" c="dimmed">
+                    {t('admin.inbox.versions', { first: issue.firstRelease, last: issue.lastRelease })}
+                  </Text>
+                </Stack>
+                <Stack gap={4} className={classes.frequency}>
+                  <Text size="sm" fw={600}>
+                    {t('admin.inbox.occurrences', { count: issue.occurrences })} ·{' '}
+                    {t('admin.inbox.sessions', { count: issue.affectedSessions })}
+                  </Text>
+                  <Text size="xs" c="dimmed">
+                    {new Date(issue.lastSeen).toLocaleString()}
+                  </Text>
+                </Stack>
+                <Button
+                  variant="default"
+                  aria-describedby={`issue-${issue.id}`}
+                  rightSection={<Icon path={mdiChevronRight} size={0.8} aria-hidden="true" />}
+                  onClick={() => setSelected(issue)}
+                >
+                  {t('admin.inbox.view')}
+                </Button>
+              </article>
+            ))}
+          </div>
+        )}
+        {(before || data?.length === 50) && (
+          <Group justify="space-between" gap="xs">
+            <Button variant="default" disabled={before === undefined || isLoading} onClick={() => setBefore(undefined)}>
+              {t('admin.inbox.newest')}
+            </Button>
+            <Button
+              variant="default"
+              disabled={data?.length !== 50 || isLoading}
+              onClick={() => {
+                const last = data?.at(-1)
+                if (last) setBefore({ before: last.lastSeen, beforeId: last.id })
+              }}
+            >
+              {t('admin.inbox.older')}
+            </Button>
+          </Group>
+        )}
       </Stack>
       {selected && (
         <IssueDetails key={selected.id} issue={selected} close={() => setSelected(undefined)} refresh={mutate} />

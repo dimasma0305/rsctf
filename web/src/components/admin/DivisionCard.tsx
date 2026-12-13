@@ -48,7 +48,7 @@ export const DivisionCard: FC<DivisionCardProps> = ({
   }
 
   return (
-    <Card withBorder shadow="sm" padding="md" {...cardProps}>
+    <Card withBorder radius="lg" padding="md" {...cardProps}>
       <Stack gap="xs">
         <Group justify="space-between" align="flex-start">
           <Group gap="sm">

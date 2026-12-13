@@ -4,7 +4,6 @@ import {
   Center,
   Code,
   Container,
-  Group,
   Paper,
   ScrollArea,
   Stack,
@@ -22,9 +21,11 @@ import { useTranslation } from 'react-i18next'
 import { ActionIconWithConfirm } from '@Components/ActionIconWithConfirm'
 import { AdminPage } from '@Components/admin/AdminPage'
 import { StatusAlert } from '@Components/ui/StatusAlert'
+import { tableScrollProps } from '@Components/ui/TableViewport'
 import { antiCheatExemptionState } from '@Utils/AntiCheat'
 import { showErrorMsg } from '@Utils/Shared'
 import api, { AntiCheatBlockModel } from '@Api'
+import classes from '@Styles/AdminDirectory.module.css'
 
 dayjs.extend(relativeTime)
 
@@ -47,37 +48,39 @@ const AntiCheat: FC = () => {
   }
 
   return (
-    <AdminPage isLoading={!blocks && !error}>
-      <Container size="xl" mt="md">
+    <AdminPage
+      isLoading={!blocks && !error}
+      headerActions={
+        <Button
+          variant="default"
+          leftSection={<Icon path={mdiRefresh} size={0.8} aria-hidden />}
+          onClick={() => void mutate()}
+          loading={isValidating}
+        >
+          {t('admin.operations.refresh')}
+        </Button>
+      }
+    >
+      <Container fluid w="100%" px={0}>
         <Stack gap="lg">
-          <Group justify="space-between" align="flex-start" gap="md" wrap="wrap">
-            <Stack gap={0}>
-              <Title order={2}>{t('admin.content.anti_cheat.title')}</Title>
-              <Text c="dimmed">{t('admin.content.anti_cheat.subtitle')}</Text>
-              <Text size="xs" c="dimmed">
-                {t(
-                  'admin.content.anti_cheat.limit_note',
-                  'Showing the 200 most recent conflict events. Rows remain as audit history after review.'
-                )}
-              </Text>
-            </Stack>
-            <Button
-              size="xs"
-              variant="default"
-              leftSection={<Icon path={mdiRefresh} size={0.7} aria-hidden />}
-              onClick={() => void mutate()}
-              loading={isValidating}
-            >
-              {t('common.button.refresh', 'Refresh')}
-            </Button>
-          </Group>
-
-          <StatusAlert tone="info" variant="light">
+          <StatusAlert tone="neutral" title={t('admin.content.anti_cheat.subtitle')}>
             {t(
               'admin.content.anti_cheat.probabilistic_note',
               'IP and browser-fingerprint matches are probabilistic signals, not proof of account sharing. Shared devices, privacy settings, proxies, and NAT can cause legitimate overlap.'
             )}
           </StatusAlert>
+
+          <Stack gap={4}>
+            <Title order={2} size="h3">
+              {t('admin.content.anti_cheat.title')}
+            </Title>
+            <Text size="sm" c="dimmed">
+              {t(
+                'admin.content.anti_cheat.limit_note',
+                'Showing the 200 most recent conflict events. Rows remain as audit history after review.'
+              )}
+            </Text>
+          </Stack>
 
           {error && blocks && (
             <StatusAlert
@@ -114,16 +117,20 @@ const AntiCheat: FC = () => {
               </Stack>
             </Center>
           ) : (
-            <Paper p="xs" withBorder>
+            <Paper>
               <ScrollArea
+                {...tableScrollProps}
+                className={classes.table}
                 viewportProps={{
                   role: 'region',
                   tabIndex: 0,
                   'aria-label': t('admin.content.anti_cheat.scroll_region', 'Anti-cheat conflict history'),
                 }}
               >
-                <Table withTableBorder striped highlightOnHover>
-                  <Table.Caption>{t('admin.content.anti_cheat.table_caption', 'Anti-cheat conflicts')}</Table.Caption>
+                <Table stickyHeader highlightOnHover>
+                  <Table.Caption className="app-sr-only">
+                    {t('admin.content.anti_cheat.table_caption', 'Anti-cheat conflicts')}
+                  </Table.Caption>
                   <Table.Thead>
                     <Table.Tr>
                       <Table.Th scope="col">{t('admin.content.anti_cheat.column.when')}</Table.Th>

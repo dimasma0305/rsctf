@@ -5,18 +5,25 @@
   align-items: start;
 }
 .errorText {
-  color: light-dark(var(--mantine-color-red-9), var(--mantine-color-red-3));
+  color: var(--app-danger-text);
 }
 .tableScroll {
   overflow-x: auto;
   max-width: 100%;
+  border: 1px solid var(--app-border-subtle);
+  border-radius: var(--mantine-radius-md);
+  scroll-padding-inline: 0.75rem;
+}
+.tableScroll:focus-visible {
+  outline: var(--app-focus-width) solid var(--app-focus-ring);
+  outline-offset: 2px;
 }
 .tableScroll table {
   min-width: 550px;
 }
 .teamButton {
   height: auto;
-  min-height: 32px;
+  min-height: var(--app-control-height);
   text-align: left;
 }
 .teamButton span {

@@ -2,6 +2,24 @@
   min-width: 0;
 }
 
+.formContent > [role='tabpanel'] {
+  min-width: 0;
+  padding: var(--admin-panel-gap);
+  border: 1px solid var(--app-border-subtle);
+  border-radius: var(--mantine-radius-lg);
+  background: var(--app-raised-surface);
+}
+
+.formContent > [role='tabpanel'] h2 {
+  font-size: clamp(1.25rem, 1.6vw, 1.5rem);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.formContent :is(input, textarea, button) {
+  scroll-margin-block-end: calc(var(--app-mobile-dock-clearance) + 6rem);
+}
+
 .saveAffix {
   z-index: 220;
   max-width: calc(100vw - 32px);
@@ -9,8 +27,8 @@
 }
 
 .saveBar {
-  background: var(--app-shell-surface-translucent);
-  backdrop-filter: blur(18px) saturate(1.2);
+  border-color: var(--app-border);
+  background: var(--app-raised-surface);
 }
 
 .formContent :global(.mantine-NumberInput-wrapper):has(:global(.mantine-NumberInput-controls)) {

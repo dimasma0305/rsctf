@@ -7,21 +7,21 @@ import {
   ComboboxItem,
   Group,
   Indicator,
+  Menu,
   Modal,
-  ScrollArea,
   Select,
   SegmentedControl,
-  SimpleGrid,
   Stack,
   Text,
   TextInput,
-  Title,
   Tooltip,
 } from '@mantine/core'
 import { useModals } from '@mantine/modals'
 import { showNotification } from '@mantine/notifications'
 import {
   mdiCheck,
+  mdiDotsHorizontal,
+  mdiFilterRemoveOutline,
   mdiHammerWrench,
   mdiHexagonSlice6,
   mdiPauseCircleOutline,
@@ -34,10 +34,12 @@ import { Icon } from '@mdi/react'
 import { Dispatch, FC, SetStateAction, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
+import { Empty } from '@Components/Empty'
 import { BloodBonusModel } from '@Components/admin/BloodBonusModel'
 import { ChallengeCreateModal } from '@Components/admin/ChallengeCreateModal'
 import { ChallengeEditCard } from '@Components/admin/ChallengeEditCard'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
+import { SearchInput } from '@Components/ui/SearchInput'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { confirmationProps } from '@Components/ui/confirmationProps'
@@ -48,6 +50,7 @@ import { ChallengeCategoryItem, ChallengeCategoryList, useChallengeCategoryLabel
 import { CompletionPollSWRConfig, useCompletionPolling } from '@Hooks/useCompletionPolling'
 import { useEditChallenges } from '@Hooks/useEdit'
 import api, { BulkChallengeAction, ChallengeInfoModel, ChallengeCategory, ChallengeType } from '@Api'
+import classes from '@Styles/AdminChallenges.module.css'
 
 const MAX_BULK_SELECTION = 100
 
@@ -71,6 +74,7 @@ const GameChallengeEdit: FC = () => {
   const [bonusOpened, setBonusOpened] = useState(false)
   const [category, setCategory] = useState<ChallengeCategory | null>(null)
   const [engine, setEngine] = useState<EngineFilter>('all')
+  const [search, setSearch] = useState('')
   const challengeCategoryLabelMap = useChallengeCategoryLabelMap()
   const [disabled, setDisabled] = useState(false)
   const updateOperations = useRef(new Map<number, ChallengeMutationOperation>())
@@ -126,14 +130,24 @@ const GameChallengeEdit: FC = () => {
     )
   }, [buildStatusesQuery.data, mutate])
 
-  // Two independent filter axes, both active at once: engine (scoring family)
-  // then category (Web/Pwn/…).
+  const term = search.trim().toLowerCase()
+  const filtering = Boolean(term || category || engine !== 'all')
+  const resetFilters = () => {
+    setSearch('')
+    setCategory(null)
+    setEngine('all')
+  }
+
+  // The cards, build summary and selection controls must describe the same set.
   const filteredChallenges = useMemo(() => {
     let list = challenges ?? []
     if (engine !== 'all') list = list.filter((c) => matchesEngine(c.type, engine))
     if (category) list = list.filter((c) => c.category === category)
+    if (term) {
+      list = list.filter((c) => c.title?.toLowerCase().includes(term) || (c.id != null && `#${c.id}`.includes(term)))
+    }
     return challenges ? list : challenges
-  }, [challenges, engine, category])
+  }, [challenges, engine, category, term])
 
   // At-a-glance build-state summary for the CURRENT filtered view — answers the
   // organizer's "which are built / building / failed" without reading each card.
@@ -403,32 +417,23 @@ const GameChallengeEdit: FC = () => {
 
   return (
     <WithGameEditTab
-      headProps={{ justify: 'space-between' }}
+      headProps={{ gap: 8 }}
       isLoading={!challenges}
       head={
         <>
-          <Group gap="sm" wrap="wrap" w={{ base: '100%', lg: 'auto' }}>
-            {/* Engine (scoring family) filter — separate axis from category below.
-                Mirrors the public scoreboard's Jeopardy / A&D / KotH split. */}
-            <SegmentedControl
-              size="xs"
-              w={{ base: '100%', sm: 'auto' }}
-              aria-label={t('admin.label.games.challenges.engine_filter', 'Filter by scoring format')}
-              value={engine}
-              onChange={(v) => setEngine(v as EngineFilter)}
-              data={[
-                { value: 'all', label: t('admin.content.games.challenges.engine.all', 'All') },
-                { value: 'jeopardy', label: t('admin.content.games.challenges.engine.jeopardy', 'Jeopardy') },
-                { value: 'ad', label: t('admin.content.games.challenges.engine.ad', 'A&D') },
-                { value: 'koth', label: t('admin.content.games.challenges.engine.koth', 'KotH') },
-              ]}
+          <div className={classes.filters}>
+            <SearchInput
+              visibleLabel
+              label={t('common.workspace.search_challenges')}
+              placeholder={t('common.workspace.challenge_placeholder')}
+              value={search}
+              onChange={setSearch}
             />
             <Select
-              aria-label={t('admin.label.games.challenges.category_filter', 'Filter by category')}
+              label={t('admin.label.games.challenges.category_filter', 'Filter by category')}
               placeholder={t('admin.content.show_all')}
               clearable
               searchable
-              w={{ base: '100%', sm: '16rem' }}
               value={category}
               nothingFoundMessage={t('admin.content.nothing_found')}
               onChange={(value) => setCategory(value as ChallengeCategory | null)}
@@ -438,6 +443,36 @@ const GameChallengeEdit: FC = () => {
                 return { value: cate, label: data?.name, ...data } as ComboboxItem
               })}
             />
+            <div className={classes.format}>
+              <SegmentedControl
+                size="sm"
+                className={classes.engine}
+                aria-label={t('admin.label.games.challenges.engine_filter', 'Filter by scoring format')}
+                value={engine}
+                onChange={(v) => setEngine(v as EngineFilter)}
+                data={[
+                  { value: 'all', label: t('admin.content.games.challenges.engine.all', 'All') },
+                  { value: 'jeopardy', label: t('admin.content.games.challenges.engine.jeopardy', 'Jeopardy') },
+                  { value: 'ad', label: t('admin.content.games.challenges.engine.ad', 'A&D') },
+                  { value: 'koth', label: t('admin.content.games.challenges.engine.koth', 'KotH') },
+                ]}
+              />
+              <Tooltip label={t('common.workspace.reset_filters')}>
+                <ActionIcon
+                  variant="default"
+                  aria-label={t('common.workspace.reset_filters')}
+                  disabled={!filtering}
+                  onClick={resetFilters}
+                >
+                  <Icon path={mdiFilterRemoveOutline} size={0.85} aria-hidden="true" />
+                </ActionIcon>
+              </Tooltip>
+            </div>
+          </div>
+          <Group gap={8} className={classes.selection}>
+            <Text size="sm" c="dimmed" role="status">
+              {t('common.workspace.challenge_count', { shown: buildSummary.total, total: challenges?.length ?? 0 })}
+            </Text>
             {/* Build-state summary for the filtered set — shows built / building /
                 failed counts at a glance (only when something in view is buildable). */}
             {buildSummary.built + buildSummary.building + buildSummary.failed > 0 && (
@@ -481,9 +516,6 @@ const GameChallengeEdit: FC = () => {
               disabled={filteredIds.length === 0}
               onChange={toggleSelectAll}
             />
-            {/* Batch actions live with the selection controls (left) so the
-                right-side buttons — New Challenge etc. — never shift when
-                they appear. */}
             {visibleSelected.length > 0 && (
               <>
                 <Tooltip
@@ -533,38 +565,47 @@ const GameChallengeEdit: FC = () => {
               </>
             )}
           </Group>
-          <Group justify="right" wrap="wrap" w={{ base: '100%', lg: 'auto' }}>
-            {failedBuildCount > 0 && (
-              <Button
-                w={{ base: '100%', sm: 'auto' }}
-                leftSection={<Icon path={mdiHammerWrench} size={1} />}
-                variant="default"
-                disabled={disabled}
-                onClick={onBulkRebuild}
-              >
-                {t('admin.button.challenges.bulk_rebuild')} ({failedBuildCount})
-              </Button>
-            )}
+          <Group gap={8} justify="flex-end" className={classes.actions}>
+            <Menu position="bottom-end">
+              <Menu.Target>
+                <Button
+                  size="xs"
+                  variant="default"
+                  className={classes.more}
+                  aria-label={t('admin.challenge_editor.more', 'More actions')}
+                >
+                  <Icon path={mdiDotsHorizontal} size={0.85} aria-hidden="true" />
+                  <span className={classes.moreLabel}>{t('admin.challenge_editor.more', 'More actions')}</span>
+                </Button>
+              </Menu.Target>
+              <Menu.Dropdown>
+                {failedBuildCount > 0 && (
+                  <Menu.Item
+                    leftSection={<Icon path={mdiHammerWrench} size={0.85} aria-hidden="true" />}
+                    disabled={disabled}
+                    onClick={onBulkRebuild}
+                  >
+                    {t('admin.button.challenges.bulk_rebuild')} ({failedBuildCount})
+                  </Menu.Item>
+                )}
+                <Menu.Item
+                  leftSection={<Icon path={mdiHexagonSlice6} size={0.85} aria-hidden="true" />}
+                  onClick={() => setBonusOpened(true)}
+                >
+                  {t('admin.button.challenges.bonus')}
+                </Menu.Item>
+                <Menu.Item
+                  leftSection={<Icon path={mdiRefresh} size={0.85} aria-hidden="true" />}
+                  disabled={disabled}
+                  onClick={onFlushScoreboard}
+                >
+                  {t('admin.button.challenges.flush_scoreboard')}
+                </Menu.Item>
+              </Menu.Dropdown>
+            </Menu>
             <Button
-              w={{ base: '100%', sm: 'auto' }}
-              leftSection={<Icon path={mdiRefresh} size={1} />}
-              variant="default"
-              disabled={disabled}
-              onClick={onFlushScoreboard}
-            >
-              {t('admin.button.challenges.flush_scoreboard')}
-            </Button>
-            <Button
-              w={{ base: '100%', sm: 'auto' }}
-              leftSection={<Icon path={mdiHexagonSlice6} size={1} />}
-              variant="default"
-              onClick={() => setBonusOpened(true)}
-            >
-              {t('admin.button.challenges.bonus')}
-            </Button>
-            <Button
-              w={{ base: '100%', sm: 'auto' }}
-              leftSection={<Icon path={mdiPlus} size={1} />}
+              size="xs"
+              leftSection={<Icon path={mdiPlus} size={0.9} aria-hidden="true" />}
               onClick={() => setCreateOpened(true)}
             >
               {t('admin.button.challenges.new')}
@@ -573,31 +614,32 @@ const GameChallengeEdit: FC = () => {
         </>
       }
     >
-      <ScrollArea h="clamp(20rem, calc(100dvh - 18rem), 70rem)" pos="relative" offsetScrollbars type="auto">
-        {!filteredChallenges || filteredChallenges.length === 0 ? (
-          <Center mih="20rem">
-            <Stack gap={0}>
-              <Title order={2}>{t('admin.content.games.challenges.empty.title')}</Title>
-              <Text>{t('admin.content.games.challenges.empty.description')}</Text>
-            </Stack>
-          </Center>
-        ) : (
-          <SimpleGrid pr={6} cols={{ base: 1, sm: 2, w18: 3, w24: 4, w30: 5, w36: 6, w42: 7, w48: 8 }} spacing="sm">
-            {filteredChallenges &&
-              filteredChallenges.map((challenge) => (
-                <ChallengeEditCard
-                  key={challenge.id}
-                  challenge={challenge}
-                  onToggle={onToggle}
-                  onMutate={() => mutate()}
-                  selectable
-                  selected={challenge.id != null && selectedIds.has(challenge.id)}
-                  onSelectChange={(checked) => challenge.id != null && toggleSelect(challenge.id, checked)}
-                />
-              ))}
-          </SimpleGrid>
-        )}
-      </ScrollArea>
+      {!filteredChallenges?.length ? (
+        <Center mih="12rem">
+          {challenges?.length ? (
+            <Empty title={t('common.workspace.no_challenges')} description={t('common.workspace.challenge_filter_hint')} />
+          ) : (
+            <Empty
+              title={t('admin.content.games.challenges.empty.title')}
+              description={t('admin.content.games.challenges.empty.description')}
+            />
+          )}
+        </Center>
+      ) : (
+        <div className={classes.cards}>
+          {filteredChallenges.map((challenge) => (
+            <ChallengeEditCard
+              key={challenge.id}
+              challenge={challenge}
+              onToggle={onToggle}
+              onMutate={() => mutate()}
+              selectable
+              selected={challenge.id != null && selectedIds.has(challenge.id)}
+              onSelectChange={(checked) => challenge.id != null && toggleSelect(challenge.id, checked)}
+            />
+          ))}
+        </div>
+      )}
       <ChallengeCreateModal
         title={t('admin.button.challenges.new')}
         size="min(42rem, calc(100vw - 2rem))"

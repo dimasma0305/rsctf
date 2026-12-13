@@ -19,6 +19,7 @@ import { confirmationProps } from '@Components/ui/confirmationProps'
 import { showErrorMsg } from '@Utils/Shared'
 import { OnceSWRConfig } from '@Hooks/useConfig'
 import api, { PendingChallengeModel } from '@Api'
+import directory from '@Styles/AdminDirectory.module.css'
 import mobileClasses from '../../AdminMobileList.module.css'
 
 dayjs.extend(relativeTime)
@@ -165,7 +166,16 @@ const PendingChallenges: FC = () => {
   return (
     <WithGameEditTab>
       <Stack gap="md" w="100%" miw={0}>
-        <Title order={2}>{t('admin.content.review.title')}</Title>
+        <Group gap="xs">
+          <Title order={2} size="h3">
+            {t('admin.content.review.title')}
+          </Title>
+          {pending && (
+            <Badge color="gray" variant="light">
+              {pending.length}
+            </Badge>
+          )}
+        </Group>
         {error != null && (
           <RequestError name={caption} retrying={isValidating} stale={Boolean(pending)} onRetry={() => mutate()} />
         )}
@@ -178,8 +188,8 @@ const PendingChallenges: FC = () => {
         )}
         {pending && pending.length > 0 && (
           <>
-            <TableViewport label={caption} visibleFrom="lg">
-              <Table striped highlightOnHover miw={900}>
+            <TableViewport label={caption} visibleFrom="lg" className={directory.table}>
+              <Table stickyHeader highlightOnHover miw={900}>
                 <Table.Caption className="app-sr-only">{caption}</Table.Caption>
                 <Table.Thead>
                   <Table.Tr>

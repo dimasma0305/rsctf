@@ -15,18 +15,87 @@
 
 .formContent {
   display: grid;
-  grid-template-columns: 13rem minmax(0, 1fr);
+  grid-template-columns: clamp(14rem, 19vw, 17rem) minmax(0, 1fr);
   align-items: start;
-  gap: 1.5rem;
+  gap: 1.25rem;
 }
+
 .formContent > :first-child {
   position: sticky;
   top: 1rem;
 }
+
+.formContent > [data-orientation='vertical'] {
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  scroll-padding-block: 0.5rem;
+  background: var(--app-subtle-surface);
+}
+
+.formContent [role='tab'] {
+  padding: 0.375rem 0.5rem;
+}
+
+.formContent [role='tab'][aria-selected='true'] {
+  box-shadow: inset 3px 0 var(--app-accent-border);
+}
+
+.formContent [role='tab'] :has(> .sectionName) {
+  flex: 1;
+  min-width: 0;
+}
+
+.sectionName,
+.attention {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.sectionName {
+  justify-content: space-between;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--app-text-muted);
+  font-weight: 500;
+}
+
+.status::before {
+  content: '';
+  width: 0.375rem;
+  height: 0.375rem;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.status[data-status='configured']::before {
+  border-color: var(--app-positive-text);
+  background: var(--app-positive-text);
+}
+
+.attention,
+.status[data-status='attention'] {
+  color: var(--app-warning-text);
+}
+
+.status[data-status='attention']::before {
+  background: currentColor;
+}
+
 .formContent > [role='tabpanel'],
 .formContent > [role='region'] {
   min-width: 0;
-  padding: 1.25rem;
+  padding: clamp(1rem, 1.5vw, 1.5rem);
   border: 1px solid var(--app-border-subtle);
   border-radius: var(--mantine-radius-lg);
   background: var(--app-raised-surface);
@@ -42,10 +111,6 @@
   .formContent > :first-child {
     position: static;
   }
-  .formContent :global([role='tablist']) {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .formContent > [role='tabpanel'],
   .formContent > [role='region'] {
     padding: 1rem;
@@ -53,8 +118,12 @@
 }
 
 .saveBar {
-  background: var(--app-shell-surface-translucent);
-  backdrop-filter: blur(18px) saturate(1.2);
+  border-color: var(--app-border);
+  background: var(--app-raised-surface);
+}
+
+.formContent :is(input, textarea, button) {
+  scroll-margin-block-end: calc(var(--app-mobile-dock-clearance) + 6rem);
 }
 
 .formContent :global(.mantine-NumberInput-wrapper) {
