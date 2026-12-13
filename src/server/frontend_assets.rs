@@ -67,6 +67,18 @@ fn hashed(name: &str) -> bool {
     let Some((stem, ext)) = name.rsplit_once('.') else {
         return false;
     };
+    // The i18n manifest emits <locale>.<sha256 prefix>.json outside
+    // Rolldown's output templates. Keep unrelated JSON out of the cache.
+    if ext == "json" {
+        return stem.rsplit_once('.').is_some_and(|(locale, hash)| {
+            (2..=35).contains(&locale.len())
+                && locale
+                    .split('-')
+                    .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric()))
+                && hash.len() == 8
+                && hash.bytes().all(|b| b.is_ascii_hexdigit())
+        });
+    }
     if !matches!(
         ext,
         "js" | "mjs"

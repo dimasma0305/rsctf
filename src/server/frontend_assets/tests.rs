@@ -59,12 +59,20 @@ async fn rolling_replicas_serve_both_generations_and_only_current_html() {
     let root = path.join("cache");
     let a = source(&path, "aaaaaaaa.js", "old");
     let b = source(&path, "index.bbbbbbbb.js", "new");
+    fs::write(a.join("en-US.09d2d37e.json"), r#"{"title":"Old"}"#).unwrap();
+    fs::write(b.join("en-US.1234abcd.json"), r#"{"title":"New"}"#).unwrap();
+    for source in [&a, &b] {
+        fs::write(source.join("id-ID.cfa42deb.json"), r#"{"title":"Judul"}"#).unwrap();
+        fs::write(source.join("settings.json"), "private").unwrap();
+    }
     let a1 = replica(&root, &a, "/static/aaaaaaaa.js");
     let a2 = replica(&root, &a, "/static/aaaaaaaa.js");
     read(&a1, "/", "/static/aaaaaaaa.js").await;
+    read(&a1, "/static/en-US.09d2d37e.json", r#"{"title":"Old"}"#).await;
     drop(a1);
     let b1 = replica(&root, &b, "/static/index.bbbbbbbb.js");
     read(&a2, "/static/index.bbbbbbbb.js", "new").await;
+    read(&a2, "/static/en-US.1234abcd.json", r#"{"title":"New"}"#).await;
     read(&b1, "/static/aaaaaaaa.js?cache=1", "old").await;
     drop(a2);
     fs::remove_dir_all(a).unwrap();
@@ -73,6 +81,9 @@ async fn rolling_replicas_serve_both_generations_and_only_current_html() {
         read(app, "/", "/static/index.bbbbbbbb.js").await;
         read(app, "/static/aaaaaaaa.js", "old").await;
         read(app, "/static/index.bbbbbbbb.js", "new").await;
+        read(app, "/static/en-US.09d2d37e.json", r#"{"title":"Old"}"#).await;
+        read(app, "/static/en-US.1234abcd.json", r#"{"title":"New"}"#).await;
+        read(app, "/static/id-ID.cfa42deb.json", r#"{"title":"Judul"}"#).await;
     }
     let active = publish(
         &root,
@@ -88,6 +99,9 @@ async fn rolling_replicas_serve_both_generations_and_only_current_html() {
     read(&b2, "/static/index.bbbbbbbb.js", "new").await;
     for name in [
         "aaaaaaaa.js",
+        "en-US.09d2d37e.json",
+        "settings.json",
+        "en-US.nothashz.json",
         "private.map",
         "%2e%2e%2fprivate",
         "unknown.js",
