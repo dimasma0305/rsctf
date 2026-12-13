@@ -19,10 +19,18 @@ pub(super) const PUBLISH_BUILD_OUTCOME_SQL: &str = r#"UPDATE "GameChallenges" ch
             SELECT 1 FROM "Games" game
              WHERE game.id = challenge.game_id
                AND game.deletion_pending = FALSE
+               AND ($8::text IS NULL OR challenge."Type" IN (1,3)
+                    OR (NOT challenge.ad_self_hosted AND game.ad_scoring_start_round IS NULL
+                        AND game.koth_scoring_start_round IS NULL))
       )
       AND challenge.container_image IS NOT DISTINCT FROM $5
       AND challenge.original_archive_blob_path IS NOT DISTINCT FROM $6
-      AND challenge.build_context_subdir IS NOT DISTINCT FROM $7"#;
+      AND challenge.build_context_subdir IS NOT DISTINCT FROM $7
+      AND ($8::text IS NULL OR (
+          challenge.build_status = 1 AND challenge.build_image_digest = $8
+          AND challenge.runtime_profile IS NOT DISTINCT FROM $9
+          AND challenge."Type" = $10 AND challenge.workload_spec IS NULL
+      ))"#;
 
 pub(super) const UPSERT_IMAGE_OWNERSHIP_SQL: &str = r#"INSERT INTO "BuildImageOwnerships"
  (installation_scope, canonical_ref, image_id, updated_at_utc, last_used_at_utc)
@@ -93,7 +101,13 @@ pub(super) async fn publish_build_outcome(
     requested: &BuildFingerprint,
     outcome: &BuildOutcome,
     ownership: Option<&BuildImageOwnership>,
+    repair_source: Option<&str>,
 ) -> AppResult<u64> {
+    if repair_source.is_some()
+        && (outcome.status != ChallengeBuildStatus::Success || outcome.image_digest.is_none())
+    {
+        return Err(AppError::internal("Cannot publish an unsuccessful repair"));
+    }
     let mut definition_lock =
         crate::services::ad_engine::acquire_ad_game_lock(&st.db, challenge.game_id).await?;
     crate::utils::single_flight::acquire_transaction_advisory_lock(
@@ -116,11 +130,22 @@ pub(super) async fn publish_build_outcome(
         .bind(&requested.container_image)
         .bind(&requested.original_archive_blob_path)
         .bind(&requested.build_context_subdir)
+        .bind(repair_source)
+        .bind(challenge.runtime_profile.as_deref())
+        .bind(challenge.challenge_type as i16)
         .execute(&mut **definition_lock.transaction_mut())
         .await
         .map_err(|error| AppError::internal(error.to_string()))?;
     let rows_affected = result.rows_affected();
     if rows_affected == 1 {
+        // A reproducible build may have exactly the old digest, so the
+        // definition-change trigger alone cannot retire every successful job.
+        if outcome.status == ChallengeBuildStatus::Success {
+            sqlx::query(r#"DELETE FROM "ChallengeImageRepairs" WHERE challenge_id = $1"#)
+                .bind(challenge.id)
+                .execute(&mut **definition_lock.transaction_mut())
+                .await?;
+        }
         if let Some(ownership) = ownership {
             let upserted = sqlx::query(UPSERT_IMAGE_OWNERSHIP_SQL)
                 .bind(&ownership.installation_scope)

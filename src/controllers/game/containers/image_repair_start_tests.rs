@@ -13,7 +13,10 @@ use crate::services::cache::InMemoryCache;
 use crate::services::container::DockerContainerManager;
 use crate::services::token::TokenService;
 use crate::storage::{BlobStorage, LocalBlobStorage};
-use crate::utils::enums::Role;
+use crate::utils::enums::{ChallengeBuildStatus, Role};
+
+#[path = "image_repair_start_tests/retry.rs"]
+mod retry;
 
 #[tokio::test]
 async fn first_start_publishes_repaired_image_without_a_retry() {
@@ -152,15 +155,30 @@ async fn first_start_publishes_repaired_image_without_a_retry() {
     .unwrap();
 
     let mut failures = Vec::new();
-    for shared in [false, true] {
-        let image_tag = format!("rsctf-test/{schema}-{shared}:latest");
+    // BuildKit interprets a bare FROM sha256:... as a registry tag. Give
+    // only this fixture's verified local ID a unique temporary name.
+    let fixture_base = format!("127.0.0.1:1/{schema}-base:latest");
+    retry::tag_base(&docker, &base_image, &fixture_base).await;
+    // Run the scanner case before the other fixtures deliberately remove
+    // their images, so its catalog contains exactly one missing/legacy image.
+    for (shared, retry_case) in [(false, true), (false, false), (true, false)] {
+        let (image_tag, source_image) = if retry_case {
+            let tag = format!("rsctf/{schema}-retry:latest");
+            let alias = retry::base_alias(&tag);
+            (tag, alias)
+        } else {
+            (
+                format!("rsctf-test/{schema}-{shared}:latest"),
+                fixture_base.clone(),
+            )
+        };
         let mut archive = zip::ZipWriter::new(Cursor::new(Vec::new()));
         archive
             .start_file("Dockerfile", zip::write::SimpleFileOptions::default())
             .unwrap();
         writeln!(
             archive,
-            "FROM {base_image}\nLABEL test.repair={schema}-{shared}"
+            "FROM {source_image}\nLABEL test.repair={schema}-{shared}"
         )
         .unwrap();
         let bytes = archive.finish().unwrap().into_inner();
@@ -176,16 +194,21 @@ async fn first_start_publishes_repaired_image_without_a_retry() {
                 ad_ssh_requires_flag, ad_self_hosted, container_image, build_image_digest,
                 original_archive_blob_path, build_context_subdir, expose_port,
                 memory_limit, cpu_count, storage_limit)
-               VALUES ($1, $2, '', 0, 1, TRUE, 0, 0, 0, 0, 1, FALSE, $3, 500, 0.25,
+               VALUES ($1, $2, '', 0, 1, TRUE, 0, 0, 0, 0, $7, FALSE, $3, 500, 0.25,
                        5, 0, FALSE, FALSE, FALSE, FALSE, $4, $5, $6, '.', 8080, 64, 1, 32)
                RETURNING id"#,
         )
         .bind(game_id)
-        .bind(format!("repair-{shared}"))
+        .bind(format!("repair-{shared}-{retry_case}"))
         .bind(shared)
         .bind(&image_tag)
-        .bind(&missing_image)
+        .bind((!retry_case).then_some(&missing_image))
         .bind(&blob.hash)
+        .bind(if retry_case {
+            ChallengeBuildStatus::Queued as i16
+        } else {
+            ChallengeBuildStatus::Success as i16
+        })
         .fetch_one(&pool)
         .await
         .unwrap();
@@ -195,13 +218,24 @@ async fn first_start_publishes_repaired_image_without_a_retry() {
             "x-rsctf-operation-id",
             operation_id.to_string().parse().unwrap(),
         );
-        let result = create_container(
-            State(st.clone()),
-            actor.clone(),
-            headers,
-            Path((game_id, cid)),
-        )
-        .await;
+        let result = if retry_case {
+            let challenge = load_playable_challenge(&st, game_id, cid).await.unwrap();
+            retry::after_failure(&st, &docker, &actor, headers, &challenge, &fixture_base).await
+        } else {
+            if !shared {
+                // Automatic repairs cannot take over a custom tag without an
+                // installation ledger, even if the challenge digest is missing.
+                let challenge = load_playable_challenge(&st, game_id, cid).await.unwrap();
+                retry::assert_custom_tag_preserved(&st, &docker, &challenge, &fixture_base).await;
+            }
+            create_container(
+                State(st.clone()),
+                actor.clone(),
+                headers,
+                Path((game_id, cid)),
+            )
+            .await
+        };
         let operation: Option<(String, Option<String>)> = sqlx::query_as(
             r#"SELECT state, definition_fence FROM "PlayerContainerOperations"
                 WHERE operation_id = $1"#,
@@ -235,6 +269,10 @@ async fn first_start_publishes_repaired_image_without_a_retry() {
             docker.remove_image(&image_tag, None, None).await.unwrap();
         }
     }
+    docker
+        .remove_image(&fixture_base, None, None)
+        .await
+        .unwrap();
     drop(st);
     pool.close().await;
     sqlx::query(&format!(r#"DROP SCHEMA "{schema}" CASCADE"#))

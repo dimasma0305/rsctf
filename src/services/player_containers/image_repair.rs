@@ -3,6 +3,7 @@ use super::eligibility::{
     ContainerRequestMode,
 };
 use super::*;
+use crate::services::challenge_builds::repair;
 use crate::services::live_roster::LiveParticipationIdentity;
 use crate::utils::enums::ChallengeBuildStatus;
 
@@ -61,28 +62,17 @@ pub(crate) async fn prepare_queued_image(
                 let outcome =
                     crate::services::challenge_builds::ensure_challenge_image(&st, &challenge)
                         .await;
-                let image = outcome.image_digest.as_deref();
-                let ready = outcome.status == ChallengeBuildStatus::Success
-                    && match image {
-                        Some(image) => {
-                            st.containers
-                                .profile_image_exists(challenge.runtime_profile.as_deref(), image)
-                                .await
-                        }
-                        None => false,
-                    };
+                let ready = repair::runtime_ready(&st, &challenge, &outcome).await;
                 if ready {
                     tracing::info!(
                         game = challenge.game_id,
                         challenge = challenge.id,
-                        image = image.unwrap_or_default(),
                         "built challenge image on first runtime demand"
                     );
                 } else {
                     tracing::error!(
                         game = challenge.game_id,
                         challenge = challenge.id,
-                        build_log = outcome.log.as_deref().unwrap_or("<none>"),
                         "on-demand challenge image build failed"
                     );
                 }
@@ -111,14 +101,10 @@ pub(crate) async fn repair_missing_legacy_image(
     if !crate::services::challenge_images::is_local_image_id(immutable_image) {
         return Ok(false);
     }
-    let image_present = st
-        .containers
-        .profile_local_image_available(challenge.runtime_profile.as_deref(), immutable_image)
-        .await?;
-    let archive_available = challenge
-        .original_archive_blob_path
-        .as_deref()
-        .is_some_and(|path| !path.trim().is_empty());
+    let image_present = repair::available(st, challenge, immutable_image).await?;
+    // A source-only attachment without a build selector is not a runtime
+    // context. Never repair it by pulling a mutable configured tag.
+    let archive_available = repair::has_build_context(challenge);
     match runtime_image_repair_plan(immutable_image, image_present, archive_available) {
         RuntimeImageRepairPlan::BackendManaged | RuntimeImageRepairPlan::Ready => Ok(false),
         RuntimeImageRepairPlan::Unavailable => Err(AppError::ChallengeAssetUnavailable {
@@ -126,69 +112,8 @@ pub(crate) async fn repair_missing_legacy_image(
             challenge_id: challenge.id,
         }),
         RuntimeImageRepairPlan::RebuildFromArchive => {
-            // Collapse a same-replica start burst before it reaches the
-            // cross-replica build lock. The leader is detached so a browser or
-            // reverse-proxy timeout cannot cancel an in-progress image build.
-            // The build seam performs the decisive post-lock existence recheck.
-            let st = st.clone();
-            let challenge = challenge.clone();
-            let previous_image = immutable_image.to_string();
-            let flight_key = format!("runtime-image-repair:{}", challenge.id);
-            let repaired = RUNTIME_IMAGE_BUILDS
-                .run_with_timeout(
-                    &flight_key,
-                    RUNTIME_IMAGE_REPAIR_TIMEOUT,
-                    move || async move {
-                        let outcome =
-                            crate::services::challenge_builds::repair_missing_challenge_image(
-                                &st, &challenge,
-                            )
-                            .await;
-                        let repaired_image = outcome.image_digest.as_deref().filter(|value| {
-                            crate::services::challenge_images::is_local_image_id(value)
-                        });
-                        let repaired = if outcome.status == ChallengeBuildStatus::Success {
-                            match repaired_image {
-                                Some(value) => {
-                                    st.containers
-                                        .profile_image_exists(
-                                            challenge.runtime_profile.as_deref(),
-                                            value,
-                                        )
-                                        .await
-                                }
-                                None => false,
-                            }
-                        } else {
-                            false
-                        };
-                        if repaired {
-                            tracing::info!(
-                                game = challenge.game_id,
-                                challenge = challenge.id,
-                                previous_image,
-                                repaired_image = repaired_image.unwrap_or_default(),
-                                "repaired missing daemon-local challenge image"
-                            );
-                        } else {
-                            tracing::error!(
-                                game = challenge.game_id,
-                                challenge = challenge.id,
-                                image = previous_image,
-                                build_log = outcome.log.as_deref().unwrap_or("<none>"),
-                                "automatic challenge image repair failed"
-                            );
-                        }
-                        repaired
-                    },
-                )
-                .await;
-            if repaired {
-                return Ok(true);
-            }
-            Err(AppError::unavailable(
-                "The challenge image is temporarily unavailable and automatic repair failed. An administrator must rebuild it.",
-            ))
+            repair::restore(st, challenge, repair::Origin::Demand).await?;
+            Ok(true)
         }
     }
 }
@@ -234,10 +159,7 @@ pub(crate) async fn prepare_image_before_admission(
     let mut missing_local_image = None;
     if let Some(image) = legacy_image.as_deref() {
         if crate::services::challenge_images::is_local_image_id(image)
-            && !st
-                .containers
-                .profile_local_image_available(challenge.runtime_profile.as_deref(), image)
-                .await?
+            && !repair::available(st, &challenge, image).await?
         {
             missing_local_image = Some(image);
         }

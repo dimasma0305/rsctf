@@ -134,7 +134,7 @@ fn zip_entry(name: &str, data: &[u8]) -> Vec<u8> {
     zip_entries(&[(name, data)], zip::CompressionMethod::Deflated)
 }
 
-fn zip_entries(entries: &[(&str, &[u8])], method: zip::CompressionMethod) -> Vec<u8> {
+pub(super) fn zip_entries(entries: &[(&str, &[u8])], method: zip::CompressionMethod) -> Vec<u8> {
     let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let options = zip::write::SimpleFileOptions::default().compression_method(method);
     for (name, data) in entries {

@@ -1,9 +1,11 @@
 import axios, { type AxiosInstance, type AxiosError } from 'axios'
+import { classifyAsset, failedImport, resourceFailure, type AssetDetails, type BrowserAsset } from './BrowserAssets'
 import { createUuid } from './Uuid'
 
-export type BrowserCode = 'ReactFailure' | 'ScriptFailure' | 'UnhandledRejection' | 'NetworkFailure' | 'GatewayFailure'
+export type BrowserCode = 'ReactFailure' | 'ScriptFailure' | 'RuntimeScriptFailure' | 'DynamicChunkFailure' | 'AssetLoadFailure' | 'UnhandledRejection' | 'NetworkFailure' | 'GatewayFailure'
 export type BrowserRoute = 'Account' | 'Game' | 'Admin' | 'Challenge' | 'Team' | 'Other'
-export interface BrowserReport {
+export interface BrowserReport extends Partial<AssetDetails> {
+  documentBeforeRelease?: boolean
   release?: string
   gitSha?: string
   frames?: { line: number; column: number }[]
@@ -20,12 +22,15 @@ let client: AxiosInstance | undefined
 let last: ErrorNotice | undefined
 let minute = 0
 let count = 0
+let documentBeforeRelease: boolean | undefined
 const listeners = new Set<() => void>()
 let references = new WeakMap<object, string>()
 let reports = new WeakMap<object, Promise<string | undefined>>()
 let attempts = new WeakMap<object, number>()
 let handledRequests = new WeakSet<object>()
 const MAX_ATTEMPTS = 3
+const recentAssets = new Map<string, { at: number; key: object }>()
+let metadata = new WeakMap<object, AssetDetails>()
 
 export const errorSession = (): string | undefined => {
   try {
@@ -46,6 +51,9 @@ function notifyListeners(): void {
 }
 export const resetErrorSession = (): void => {
   session = undefined
+  recentAssets.clear()
+  documentBeforeRelease = undefined
+  metadata = new WeakMap()
   last = undefined
   references = new WeakMap()
   reports = new WeakMap()
@@ -168,6 +176,8 @@ function startReport(code: BrowserCode, error: unknown, key: object): Promise<st
         ...(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(release ?? '') ? { release } : {}),
         ...(/^[0-9a-f]{40}$/i.test(sha ?? '') ? { gitSha: sha } : {}),
         ...safeBrowserReport(code, window.location.pathname, navigator.userAgent),
+        documentBeforeRelease,
+        ...metadata.get(key),
         frames: safeStackFrames(error),
       }
       const result = await client.post<unknown>('/api/errors/report', payload, { timeout: 3000 })
@@ -205,7 +215,15 @@ export function installErrorTelemetry(instance: AxiosInstance): void {
     if (config.url?.startsWith('/api/') && errorSession()) config.headers.set('x-rsctf-error-session', session)
     return config
   })
-  instance.interceptors.response.use(undefined, (error: AxiosError) => {
+  instance.interceptors.response.use((response) => {
+    const age = response.headers['x-rsctf-frontend-age-ms']
+    if (response.config.url?.startsWith('/api/') && typeof age === 'string' && /^\d{1,15}$/.test(age)) {
+      // Compare elapsed clocks only. Nothing about the user's clock or
+      // navigation timestamp is included in a report.
+      documentBeforeRelease = performance.now() > Number(age)
+    }
+    return response
+  }, (error: AxiosError) => {
     const path = error.config?.url
     if (path?.startsWith('/api/')) handledRequests.add(error)
     if (
@@ -236,8 +254,53 @@ export function installErrorTelemetry(instance: AxiosInstance): void {
 }
 
 export function installBrowserErrorListeners(): () => void {
+  const assetFailure = (asset: BrowserAsset, value: unknown) => {
+    const key = typeof value === 'object' && value !== null ? value : {}
+    if (reports.has(key)) return
+    const now = performance.now()
+    if (asset.identity) {
+      for (const [id, entry] of recentAssets) {
+        if (now - entry.at > 3000) recentAssets.delete(id)
+      }
+      const previous = recentAssets.get(asset.identity)
+      const pending = previous && reports.get(previous.key)
+      if (pending) {
+        reports.set(key, pending)
+        return
+      }
+      if (recentAssets.size < 32) {
+        const id = asset.identity
+        recentAssets.set(id, { key, at: now })
+        // Release the local correlation key even if this is the last
+        // failed resource in a long-lived tab.
+        window.setTimeout(() => {
+          if (recentAssets.get(id)?.at === now) recentAssets.delete(id)
+        }, 3000)
+      }
+    }
+    metadata.set(key, asset.details)
+    void reportBrowserFailure(asset.dynamic ? 'DynamicChunkFailure' : 'AssetLoadFailure', key)
+  }
   const onError = (event: ErrorEvent) => {
-    void reportBrowserFailure('ScriptFailure', event.error ?? event)
+    if (event.target !== window) {
+      const asset = resourceFailure(event.target)
+      if (asset) assetFailure(asset, event)
+      return
+    }
+    const error: unknown = event.error
+    const key = typeof error === 'object' && error !== null ? error : event
+    const asset = failedImport(error)
+    if (asset) return assetFailure(asset, key)
+    metadata.set(key, classifyAsset('script', event.filename).details)
+    void reportBrowserFailure('RuntimeScriptFailure', key)
+  }
+  const onFont = (event: Event) => assetFailure(classifyAsset('font'), event)
+  // Reporting only. Automatic navigation would destroy unsaved editor state.
+  const onPreload = (event: Event) => {
+    const error = 'payload' in event ? event.payload : event
+    if (axios.isAxiosError(error) || axios.isCancel(error)) return
+    const asset = failedImport(error, true)
+    if (asset) assetFailure(asset, error)
   }
   const onRejected = (event: PromiseRejectionEvent) => {
     if (axios.isCancel(event.reason)) return
@@ -252,15 +315,22 @@ export function installBrowserErrorListeners(): () => void {
       )
         return
     }
+    const asset = failedImport(event.reason)
+    if (asset) return assetFailure(asset, event.reason)
     void reportBrowserFailure(
       'UnhandledRejection',
       typeof event.reason === 'object' && event.reason !== null ? event.reason : (event.promise ?? event)
     )
   }
-  window.addEventListener('error', onError)
+  window.addEventListener('error', onError, true)
+  window.addEventListener('vite:preloadError', onPreload)
+  document.fonts?.addEventListener('loadingerror', onFont)
   window.addEventListener('unhandledrejection', onRejected)
   return () => {
-    window.removeEventListener('error', onError)
+    window.removeEventListener('error', onError, true)
+    window.removeEventListener('vite:preloadError', onPreload)
+    document.fonts?.removeEventListener('loadingerror', onFont)
+    recentAssets.clear()
     window.removeEventListener('unhandledrejection', onRejected)
   }
 }

@@ -107,6 +107,10 @@ pub fn start_maintenance(
         let mut tasks = tokio::task::JoinSet::new();
         tasks.spawn(maintenance_supervisor(state.clone(), shutdown.clone()));
         tasks.spawn(image_cleanup::supervise(state.clone(), shutdown.clone()));
+        tasks.spawn(crate::services::challenge_builds::repair::supervise(
+            state.clone(),
+            shutdown.clone(),
+        ));
         tasks.spawn(backend_cleanup::supervise(state, shutdown.clone()));
         crate::services::supervision::join_required_workers(tasks, shutdown, "maintenance").await;
     })

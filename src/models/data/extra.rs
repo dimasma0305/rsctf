@@ -256,7 +256,7 @@ pub mod build_record {
         pub enqueued_at_utc: DateTime<Utc>,
         pub started_at_utc: Option<DateTime<Utc>>,
         pub finished_at_utc: Option<DateTime<Utc>>,
-        /// BuildTrigger wire value: "Import"|"Manual"|"AutoRetry"|"Bulk".
+        /// Build trigger, including RuntimeStart and RuntimeRepair.
         pub trigger: String,
         /// ChallengeBuildKind wire value: "Challenge"|"Checker".
         pub kind: String,

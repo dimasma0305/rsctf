@@ -215,6 +215,58 @@ parameters at an unauthenticated edge. Objects default to `private, no-store`;
 shared edge caching requires an explicit provider-specific override after that
 signature gate and must not outlive the signed authorization window.
 
+## Keeping browser tabs working during updates
+
+Every web or all-in-one replica publishes its flat, hashed Vite files under
+`$RSCTF_STORAGE_ROOT/.rsctf-frontend-v1` before accepting traffic. HTML stays
+local to each image. During a rolling update both versions serve each other's
+chunks. Once all replicas switch, new page loads get the new HTML. Keep
+`/static/` routed to the web service. Preserve its one-year immutable cache
+headers and avoid caching HTML or asset misses at the proxy.
+
+All web replicas need the **same persistent writable filesystem**, even with an
+S3 blob store. Use the shared Compose data volume or one Helm ReadWriteMany
+claim with atomic directory rename and working cross-node advisory file locks.
+Restrict write access to trusted RSCTF processes. Keep the following settings
+identical across replicas.
+
+| Compose variable | Helm value | Default | Range |
+| --- | --- | ---: | ---: |
+| `RSCTF_ASSET_GRACE_SECONDS` | `frontendAssets.graceSeconds` | 86400 | 60–2592000 |
+| `RSCTF_ASSET_RELEASES` | `frontendAssets.releases` | 3 | 2–12 |
+| `RSCTF_ASSET_BUDGET_MIB` | `frontendAssets.budgetMiB` | 256 | 1–4096 |
+
+Allow room for all releases deployed during the grace period plus the next
+release and filesystem overhead. Each release counts in full, including shared
+files. The collector checks at startup and each minute. Grace starts when it
+first observes the last replica of a release has exited. The oldest inactive
+release can expire sooner under count or byte pressure. Active releases are
+pinned. Startup fails if live releases and the incoming release cannot fit or
+if a hash name conflicts. Check the limits, storage permissions and available
+space before retrying. Never delete files manually from an active cache.
+
+### First upgrade from a release without retention
+
+Older replicas cannot read the shared cache. For the first update, prepare the
+new pool and switch traffic together. Extract the previous trusted immutable
+image's static directory into an empty, private directory before the update.
+
+```sh
+seed_dir=$(mktemp -d)
+seed_id=$(docker create --entrypoint /bin/true "$PREVIOUS_IMAGE")
+docker cp "$seed_id:/app/web/build/static/." "$seed_dir/"
+docker rm "$seed_id"
+```
+
+Make only these public assets readable by the web process. In a Compose override
+mount that directory read-only at `/previous-static` in the web service and set
+`RSCTF_PREVIOUS_STATIC_DIR=/previous-static`. For Helm, copy the files into a
+dedicated directory on the shared claim and set the absolute path through
+`extraEnv` on the web release. Verify a previous hashed URL on every new replica.
+Remove the seed setting and temporary copy after cutover. Without a seed, a
+pre-upgrade tab may need a manual refresh after saving work. Subsequent rolling
+updates need no seed.
+
 ## Container backend constraint
 
 Roles are a startup boundary, not an internal RPC boundary. Public API handlers

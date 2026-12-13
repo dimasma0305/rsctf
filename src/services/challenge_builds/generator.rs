@@ -209,7 +209,7 @@ pub(crate) async fn run_variant_generator_build(
     build_definition.build_context_subdir = requested.context_subdir.clone();
     build_definition.build_status = ChallengeBuildStatus::Queued;
     build_definition.build_image_digest = None;
-    let mut outcome = build_challenge_image(st, &build_definition).await;
+    let mut outcome = build_challenge_image(st, &build_definition, BuildIntent::Requested).await;
     if outcome.status == ChallengeBuildStatus::Success {
         let immutable = outcome.image_digest.as_deref();
         if !immutable.is_some_and(crate::services::challenge_images::is_local_image_id) {

@@ -180,6 +180,11 @@ for languages, SignalR for hubs, DOMPurify/marked for Markdown, react-pdf/pdfjs 
 PDF, ECharts for charts, Pixi for the arena, xterm/WSRX for terminals/tunnels.
 A dependency's presence alone does not prove it fits a new use case.
 
+[Resource classification](../../../../web/src/utils/BrowserAssets.ts) supplies
+closed fields for the browser inbox. For stale chunk reports check the
+[retention service](../../../../src/server/frontend_assets.rs) and
+[shared storage](../../../../docs/deploy/scaling.md#keeping-browser-tabs-working-during-updates).
+
 ## Find the exact caller and check it
 
 ```sh
