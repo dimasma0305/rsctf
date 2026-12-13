@@ -62,6 +62,12 @@ for (const route of routes) {
     await context.route('**/*', async (intercepted) => {
       const request = intercepted.request(),
         url = new URL(request.url())
+      // Aborting the contributor images would intentionally cause an asset
+      // failure and an automatic report in this read-only navigation journey.
+      if (route.path === '/about' && request.method() === 'GET' && request.resourceType() === 'image' &&
+          (url.origin === 'https://avatars.githubusercontent.com' ||
+            (url.origin === 'https://github.com' && url.pathname.endsWith('.png'))))
+        return intercepted.fulfill({ path: resolve(repositoryRoot, 'web/build/favicon.png'), contentType: 'image/png' })
       // Only the owned loopback server can be reached. No live API or external side effect.
       if (url.origin !== server.origin) return intercepted.abort('blockedbyclient')
       if (url.pathname === '/assets/writeup-fixture.pdf')
