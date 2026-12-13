@@ -49,6 +49,7 @@ const errors = [],
 const feedbackRecords = [];
 const pending = new Set();
 let empty = false,
+  detailBuild = "a".repeat(40),
   unavailable = false;
 const evaluate = async (expression) => {
   const r = await cdp.send("Runtime.evaluate", {
@@ -133,7 +134,7 @@ cdp.on("Fetch.requestPaused", (event) => {
                 id,
                 seen: Date.now(),
                 release: "0.1.208",
-                gitSha: "a".repeat(40),
+                gitSha: detailBuild,
                 context: {
                   gameId: 58,
                   challengeId: 953,
@@ -220,6 +221,8 @@ try {
   await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
   for (const width of [1440, 320]) {
     issue.status = "New";
+    detailBuild = "a".repeat(40);
+    feedbackRecords.length = 0;
     empty = false;
     await cdp.send("Emulation.setDeviceMetricsOverride", {
       width,
@@ -237,6 +240,13 @@ try {
     await wait('document.querySelector("[role=dialog]")');
     await wait('document.body.innerText.includes("Phase: NetworkAttach") && document.body.innerText.includes("Challenge #953")');
     await wait('document.body.innerText.includes("hashed static asset") && document.body.innerText.includes("Page from an older release")');
+    // A fast close/reopen must fetch current detail even inside SWR's
+    // default deduplication window. Keep the issue identity unchanged.
+    await evaluate('document.querySelector("[role=dialog] button[aria-label=Close]").click()');
+    await wait('!document.querySelector("[role=dialog]")');
+    detailBuild = "b".repeat(40);
+    await click("View issue");
+    await wait('document.querySelector("[role=dialog]")?.innerText.includes("b".repeat(40))');
     await audit(`detail-${width}`);
     await evaluate(
       'document.querySelector("[role=dialog] [role=combobox]").focus();document.querySelector("[role=dialog] [role=combobox]").click()',

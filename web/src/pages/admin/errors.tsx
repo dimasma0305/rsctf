@@ -29,7 +29,9 @@ function IssueDetails({
   const { data, error, mutate, isLoading } = useSWR(
     ['admin-error-detail', issue.id],
     () => api.errorInbox.detail(issue.id),
-    { revalidateOnFocus: false }
+    // Each explicit open needs current occurrences and participant feedback,
+    // even if an administrator closed this issue only a moment ago.
+    { revalidateOnFocus: false, dedupingInterval: 0 }
   )
   const [pending, setPending] = useState(false)
   const [failure, setFailure] = useState(false)
