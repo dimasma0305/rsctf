@@ -288,6 +288,16 @@
         }
       }
     },
+    "frontendAssets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["graceSeconds", "releases", "budgetMiB"],
+      "properties": {
+        "graceSeconds": {"type": "integer", "minimum": 60, "maximum": 2592000},
+        "releases": {"type": "integer", "minimum": 2, "maximum": 12},
+        "budgetMiB": {"type": "integer", "minimum": 1, "maximum": 4096}
+      }
+    },
     "persistence": {
       "type": "object",
       "additionalProperties": false,

@@ -37,6 +37,18 @@ pub struct Context {
     pub lifecycle_phase: Option<crate::utils::error::ContainerRuntimePhase>,
     pub browser: Option<Browser>,
     pub os: Option<Os>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asset_kind: Option<AssetKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub same_origin: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hashed_static_asset: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extension_origin: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub document_release: Option<DocumentRelease>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub document_before_release: Option<bool>,
     #[serde(default)]
     pub frames: Vec<Frame>,
 }
@@ -67,6 +79,9 @@ pub enum Os {
 pub enum BrowserCode {
     ReactFailure,
     ScriptFailure,
+    RuntimeScriptFailure,
+    DynamicChunkFailure,
+    AssetLoadFailure,
     UnhandledRejection,
     NetworkFailure,
     GatewayFailure,
@@ -77,6 +92,9 @@ impl BrowserCode {
         match self {
             Self::ReactFailure => "ReactFailure",
             Self::ScriptFailure => "ScriptFailure",
+            Self::RuntimeScriptFailure => "RuntimeScriptFailure",
+            Self::DynamicChunkFailure => "DynamicChunkFailure",
+            Self::AssetLoadFailure => "AssetLoadFailure",
             Self::UnhandledRejection => "UnhandledRejection",
             Self::NetworkFailure => "NetworkFailure",
             Self::GatewayFailure => "GatewayFailure",
@@ -93,6 +111,52 @@ pub enum BrowserRoute {
     Team,
     Other,
 }
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AssetKind {
+    Script,
+    Style,
+    Image,
+    Font,
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum DocumentRelease {
+    Previous,
+    Current,
+    Newer,
+    DifferentBuild,
+    Unknown,
+}
+
+/// Compare the release embedded in the loaded document with the receiving
+/// replica. Never transmit client timestamps or rely on synchronized clocks.
+pub(crate) fn document_release(version: Option<&str>, sha: Option<&str>) -> DocumentRelease {
+    fn parts(value: &str) -> Option<[u16; 3]> {
+        let mut parts = value.split('.');
+        Some([
+            parts.next()?.parse().ok()?,
+            parts.next()?.parse().ok()?,
+            parts.next()?.parse().ok()?,
+        ])
+    }
+    let (Some(version), Some(current)) = (version.and_then(parts), parts(release())) else {
+        return DocumentRelease::Unknown;
+    };
+    match version.cmp(&current) {
+        std::cmp::Ordering::Less => DocumentRelease::Previous,
+        std::cmp::Ordering::Greater => DocumentRelease::Newer,
+        std::cmp::Ordering::Equal
+            if git_sha().len() == 40
+                && sha.is_some_and(|id| !id.eq_ignore_ascii_case(git_sha())) =>
+        {
+            DocumentRelease::DifferentBuild
+        }
+        _ => DocumentRelease::Current,
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BrowserReport {
@@ -102,6 +166,11 @@ pub struct BrowserReport {
     pub route: BrowserRoute,
     pub browser: Browser,
     pub os: Os,
+    pub document_before_release: Option<bool>,
+    pub asset_kind: Option<AssetKind>,
+    pub same_origin: Option<bool>,
+    pub hashed_static_asset: Option<bool>,
+    pub extension_origin: Option<bool>,
     #[serde(default)]
     pub frames: Vec<Frame>,
 }

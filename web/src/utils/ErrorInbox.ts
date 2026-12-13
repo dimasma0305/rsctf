@@ -1,3 +1,5 @@
+import type { AssetKind } from './BrowserAssets'
+
 export type IssueStatus = 'New' | 'Recurring' | 'Resolved' | 'Ignored'
 export interface ErrorIssue {
   id: string
@@ -27,6 +29,12 @@ export interface ErrorOccurrence {
     gameId?: number
     challengeId?: number
     lifecyclePhase?: 'Create' | 'Start' | 'NetworkAttach'
+    assetKind?: AssetKind
+    documentBeforeRelease?: boolean
+    sameOrigin?: boolean
+    hashedStaticAsset?: boolean
+    extensionOrigin?: boolean
+    documentRelease?: 'Previous' | 'Current' | 'Newer' | 'DifferentBuild' | 'Unknown'
     browser?: string
     os?: string
     frames?: { line: number; column: number }[]
@@ -65,6 +73,10 @@ export function parseIssues(value: unknown): ErrorIssue[] {
 }
 export function parseDetail(value: unknown): ErrorDetail {
   const contextField = ([key, value]: [string, unknown]): boolean => {
+    if (key === 'assetKind') return ['script', 'style', 'image', 'font', 'other'].includes(value as string)
+    if (key === 'documentRelease')
+      return ['Previous', 'Current', 'Newer', 'DifferentBuild', 'Unknown'].includes(value as string)
+    if (['sameOrigin', 'hashedStaticAsset', 'extensionOrigin', 'documentBeforeRelease'].includes(key)) return typeof value === 'boolean'
     if (key === 'lifecyclePhase') return value === null || ['Create', 'Start', 'NetworkAttach'].includes(value as string)
     if (key === 'frames')
       return (

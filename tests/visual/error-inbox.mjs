@@ -1,6 +1,7 @@
 // Browser-only fixtures: all API reads/writes are intercepted; no production calls.
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { launchBrowser, isRetiredInterception } from "./cdp.mjs";
 import { serveAccountBuild } from "./account-access-fixtures.mjs";
@@ -9,6 +10,20 @@ import { repositoryRoot } from "./route-catalog.mjs";
 
 const output = resolve(repositoryRoot, "visual-audit-output/error-inbox");
 mkdirSync(output, { recursive: true });
+// A banner added after hashing used to give two different scripts the
+// same immutable URL. Cover the real bundle, including workers and PDFs.
+const staticDir = resolve(repositoryRoot, "web/build/static");
+let bannerFiles = 0;
+for (const file of readdirSync(staticDir)) {
+  if (!/\.(?:[mc]?js|css)$/.test(file)) continue;
+  const body = readFileSync(resolve(staticDir, file), "utf8");
+  if (!body.startsWith("/* RS::CTF Web @")) continue;
+  const banner = body.slice(0, body.indexOf("*/") + 2);
+  const hash = createHash("sha256").update(banner).digest("hex").slice(0, 16);
+  assert.ok(file.split(".").includes(hash), `Missing banner identity in ${file}`);
+  bannerFiles++;
+}
+assert.ok(bannerFiles > 0, "Expected versioned assets in the production build");
 const server = await serveAccountBuild(resolve(repositoryRoot, "web/build"));
 const browser = await launchBrowser();
 const { cdp } = browser;
@@ -34,6 +49,7 @@ const errors = [],
 const feedbackRecords = [];
 const pending = new Set();
 let empty = false,
+  detailBuild = "a".repeat(40),
   unavailable = false;
 const evaluate = async (expression) => {
   const r = await cdp.send("Runtime.evaluate", {
@@ -118,13 +134,14 @@ cdp.on("Fetch.requestPaused", (event) => {
                 id,
                 seen: Date.now(),
                 release: "0.1.208",
-                gitSha: "a".repeat(40),
+                gitSha: detailBuild,
                 context: {
                   gameId: 58,
                   challengeId: 953,
                   operationId: id,
                   lifecyclePhase: "NetworkAttach",
                   browser: "Firefox",
+                  documentRelease: "Previous", assetKind: "script", sameOrigin: true, hashedStaticAsset: true,
                   os: "Linux",
                   frames: [{ line: 120, column: 7 }],
                 },
@@ -151,6 +168,7 @@ cdp.on("Fetch.requestPaused", (event) => {
               "frames",
               "release",
               "gitSha",
+              "assetKind", "sameOrigin", "hashedStaticAsset", "extensionOrigin", "documentBeforeRelease",
             ].includes(key),
         ),
         [],
@@ -203,6 +221,8 @@ try {
   await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
   for (const width of [1440, 320]) {
     issue.status = "New";
+    detailBuild = "a".repeat(40);
+    feedbackRecords.length = 0;
     empty = false;
     await cdp.send("Emulation.setDeviceMetricsOverride", {
       width,
@@ -219,6 +239,14 @@ try {
     await click("View issue");
     await wait('document.querySelector("[role=dialog]")');
     await wait('document.body.innerText.includes("Phase: NetworkAttach") && document.body.innerText.includes("Challenge #953")');
+    await wait('document.body.innerText.includes("hashed static asset") && document.body.innerText.includes("Page from an older release")');
+    // A fast close/reopen must fetch current detail even inside SWR's
+    // default deduplication window. Keep the issue identity unchanged.
+    await evaluate('document.querySelector("[role=dialog] button[aria-label=Close]").click()');
+    await wait('!document.querySelector("[role=dialog]")');
+    detailBuild = "b".repeat(40);
+    await click("View issue");
+    await wait('document.querySelector("[role=dialog]")?.innerText.includes("b".repeat(40))');
     await audit(`detail-${width}`);
     await evaluate(
       'document.querySelector("[role=dialog] [role=combobox]").focus();document.querySelector("[role=dialog] [role=combobox]").click()',
@@ -317,6 +345,38 @@ try {
       'document.querySelector("[role=dialog] button[aria-label=Close]").click()',
     );
     await wait('!document.querySelector("[role=dialog]")');
+  }
+  for (const width of [1440, 320]) {
+    await cdp.send("Emulation.setDeviceMetricsOverride", {width, height: 768, deviceScaleFactor: 1, mobile: width === 320});
+    const count = writes.length;
+    await evaluate(`(() => {
+      const url = location.origin + '/static/test${width === 320 ? "0320" : "1440"}.js?token=do-not-send'
+      const input = document.createElement('textarea')
+      input.id = 'unsaved'
+      input.value = 'do-not-send'
+      document.body.append(input)
+      const link = document.createElement('link')
+      link.rel = 'modulepreload'
+      link.href = url
+      document.body.append(link)
+      link.dispatchEvent(new Event('error'))
+      const failure = new TypeError('Failed to fetch dynamically imported module: ' + url)
+      window.dispatchEvent(Object.assign(new Event('vite:preloadError'), {payload:failure}))
+      window.dispatchEvent(new PromiseRejectionEvent('unhandledrejection',{promise:Promise.resolve(),reason:failure}))
+      const image = document.createElement('img')
+      image.src = '/static/miss${width === 320 ? "0320" : "1440"}.png?token=do-not-send'
+      document.body.append(image)
+      image.dispatchEvent(new Event('error'))
+      image.remove()
+      link.remove()
+    })()`)
+    await waitWrites(count + 2)
+    await pause(250)
+    assert.deepEqual(writes.slice(count).map(w=>w.input.code), ['DynamicChunkFailure','AssetLoadFailure'])
+    assert.deepEqual(writes.slice(count).map(w=>w.input.assetKind), ['script','image'])
+    assert.ok(writes.slice(count).every(w=>w.input.sameOrigin && w.input.hashedStaticAsset))
+    assert.equal(await evaluate("document.getElementById('unsaved').value"), 'do-not-send')
+    await evaluate("document.getElementById('unsaved').remove()")
   }
   empty = true;
   await click("Refresh");

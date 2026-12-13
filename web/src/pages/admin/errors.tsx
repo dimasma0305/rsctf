@@ -29,7 +29,9 @@ function IssueDetails({
   const { data, error, mutate, isLoading } = useSWR(
     ['admin-error-detail', issue.id],
     () => api.errorInbox.detail(issue.id),
-    { revalidateOnFocus: false }
+    // Each explicit open needs current occurrences and participant feedback,
+    // even if an administrator closed this issue only a moment ago.
+    { revalidateOnFocus: false, dedupingInterval: 0 }
   )
   const [pending, setPending] = useState(false)
   const [failure, setFailure] = useState(false)
@@ -151,6 +153,31 @@ function IssueDetails({
                     {occurrence.context.browser && (
                       <Text size="xs">
                         {occurrence.context.browser} · {occurrence.context.os}
+                      </Text>
+                    )}
+                    {occurrence.context.documentRelease && (
+                      <Text size="xs">
+                        {({
+                          Previous: 'Page from an older release',
+                          Current: 'Page from the current release',
+                          Newer: 'Page newer than the reporting server',
+                          DifferentBuild: 'Different frontend build',
+                          Unknown: 'Page release unknown',
+                        })[occurrence.context.documentRelease]}
+                      </Text>
+                    )}
+                    {occurrence.context.assetKind && (
+                      <Text size="xs">
+                        {occurrence.context.assetKind}
+                        {occurrence.context.extensionOrigin ? ' · browser extension'
+                          : occurrence.context.sameOrigin === true ? ' · same origin'
+                            : occurrence.context.sameOrigin === false ? ' · external' : ''}
+                        {occurrence.context.hashedStaticAsset && ' · hashed static asset'}
+                      </Text>
+                    )}
+                    {occurrence.context.documentBeforeRelease != null && (
+                      <Text size="xs">
+                        {occurrence.context.documentBeforeRelease ? 'Opened before rollout' : 'Opened after rollout'}
                       </Text>
                     )}
                     {occurrence.context.frames?.map((frame, index) => (

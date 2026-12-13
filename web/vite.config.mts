@@ -1,4 +1,5 @@
 import react from '@vitejs/plugin-react'
+import { createHash } from 'node:crypto'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
@@ -22,8 +23,18 @@ export default defineConfig(({ mode }) => {
     ` * Source    : https://github.com/dimasma0305/rsctf\n` +
     ` * Licensing : See /legal/LICENSING.md and /legal/third-party/CreepJS-LICENSE.txt\n` +
     ` * Commit    : ${env.VITE_APP_GIT_SHA ?? 'Source build'}\n` +
-    ` * Build     : ${env.VITE_APP_BUILD_TIMESTAMP ?? current.toISOString()}\n` +
+    (env.VITE_APP_BUILD_TIMESTAMP ? ` * Build     : ${env.VITE_APP_BUILD_TIMESTAMP}\n` : '') +
     ` * Copyright (C) ${current.getFullYear()} RSCTF contributors.\n */`
+
+  // vite-plugin-banner writes after Rolldown hashes the output, including
+  // workers and imported .mjs assets. Give distinct banners distinct URLs.
+  const bannerHash = createHash('sha256').update(BANNER).digest('hex').slice(0, 16)
+  const output = {
+    hashCharacters: 'base36',
+    chunkFileNames: `static/${bannerHash}.[hash].js`,
+    assetFileNames: `static/${bannerHash}.[hash].[ext]`,
+    entryFileNames: `static/[name].${bannerHash}.[hash].js`,
+  } as const
 
   console.log(`Using backend URL: ${TARGET}`)
 
@@ -60,6 +71,7 @@ export default defineConfig(({ mode }) => {
     preview: { port: 64000 },
     worker: {
       format: 'es',
+      rolldownOptions: { output },
     },
     build: {
       outDir: 'build',
@@ -68,14 +80,7 @@ export default defineConfig(({ mode }) => {
       cssCodeSplit: false,
       chunkSizeWarningLimit: 2400,
       reportCompressedSize: true,
-      rolldownOptions: {
-        output: {
-          hashCharacters: 'base36',
-          chunkFileNames: 'static/[hash].js',
-          assetFileNames: 'static/[hash].[ext]',
-          entryFileNames: 'static/[name].[hash].js',
-        },
-      },
+      rolldownOptions: { output },
     },
     plugins: [
       react(),

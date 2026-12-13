@@ -203,6 +203,11 @@ ingress:
   #   hosts:
   #     - ctf.example.com
 
+frontendAssets:
+  graceSeconds: 86400
+  releases: 3
+  budgetMiB: 256
+
 persistence:
   enabled: true
   existingClaim: ""

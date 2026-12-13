@@ -26,11 +26,22 @@ impl From<BuildValue> for String {
 
 /// Repack a validated ZIP archive as Docker's tar build context. Reject opaque
 /// legacy blobs before passing input to the privileged daemon.
+#[cfg(test)]
 pub(super) async fn build_from_context(
     docker: &Docker,
     image: &str,
     archive: Vec<u8>,
     context_subdir: Option<&str>,
+) -> BuildOutcome {
+    build_archive(docker, image, archive, context_subdir, None).await
+}
+
+pub(super) async fn build_archive(
+    docker: &Docker,
+    image: &str,
+    archive: Vec<u8>,
+    context_subdir: Option<&str>,
+    ledger: Option<(&sqlx::PgPool, BuildIntent)>,
 ) -> BuildOutcome {
     if image.is_empty()
         || image.contains('@')
@@ -78,8 +89,53 @@ pub(super) async fn build_from_context(
             }
         }
     };
+    if let (Some((pool, intent)), Some(previous)) = (ledger, previous.as_deref()) {
+        if !replaceable(docker, pool, &destination, previous, intent).await {
+            return superseded_build_outcome(
+                "Refusing to replace a tag without verified image ownership.",
+            );
+        }
+    }
     let progress = build_candidate(docker, &destination, tar).await;
     finish_archive_build(docker, &destination, previous.as_deref(), progress).await
+}
+
+/// An existing managed tag may only be moved by its installation. Legacy
+/// unlabelled images require an exact pre-existing ledger entry. They are
+/// rebuilt from the archive and never used as candidates.
+async fn replaceable(
+    docker: &Docker,
+    pool: &sqlx::PgPool,
+    tag: &str,
+    previous: &str,
+    intent: BuildIntent,
+) -> bool {
+    let Some(reference) = canonical_managed_image_tag(tag) else {
+        // Only explicit source builds may move a custom tag. Automatic
+        // recovery has no ledger for such names and requires a vacant tag.
+        return !matches!(intent, BuildIntent::RepairMissingRuntime(_));
+    };
+    let Ok(inspected) = docker.inspect_image(previous).await else {
+        return false;
+    };
+    if inspected.id.as_deref() != Some(previous) {
+        return false;
+    }
+    let scope = crate::services::container::docker_installation_scope();
+    match repair::legacy_image(&inspected, Some(&reference)) {
+        Err(_) => false,
+        Ok(false) => true,
+        Ok(true) => sqlx::query_scalar::<_, bool>(
+            r#"SELECT EXISTS(SELECT 1 FROM "BuildImageOwnerships"
+               WHERE installation_scope = $1 AND canonical_ref = $2 AND image_id = $3)"#,
+        )
+        .bind(scope)
+        .bind(reference)
+        .bind(previous)
+        .fetch_one(pool)
+        .await
+        .unwrap_or(false),
+    }
 }
 
 pub(super) async fn build_candidate(

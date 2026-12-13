@@ -43,6 +43,10 @@ async fn report(
     let session = error_inbox::session_hash(&headers, &state.config.jwt_secret)
         .ok_or_else(|| AppError::bad_request("Missing diagnostic session"))?;
     let mut event = Event::new("Browser", input.code.name());
+    event.context.document_release = Some(error_inbox::document_release(
+        input.release.as_deref(),
+        input.git_sha.as_deref(),
+    ));
     if let Some(release) = input.release {
         let parts: Vec<_> = release.split('.').collect();
         if parts.len() != 3
@@ -68,8 +72,32 @@ async fn report(
     event.session_hash = Some(session);
     event.context.browser = Some(input.browser);
     event.context.os = Some(input.os);
+    event.context.asset_kind = input.asset_kind;
+    event.context.same_origin = input.same_origin;
+    event.context.hashed_static_asset = input.hashed_static_asset;
+    event.context.extension_origin = input.extension_origin;
+    event.context.document_before_release = input.document_before_release;
+    if let Some(kind) = input.asset_kind {
+        let origin = match (input.extension_origin, input.same_origin) {
+            (Some(true), _) => "extension",
+            (_, Some(true)) => "same origin",
+            (_, Some(false)) => "external",
+            _ => "unknown origin",
+        };
+        let hashed = if input.hashed_static_asset == Some(true) {
+            " · hashed static"
+        } else {
+            ""
+        };
+        event.location = format!("{kind:?} · {origin}{hashed}");
+    }
     if let Some(frame) = input.frames.first() {
-        event.location = format!("browser:{}:{}", frame.line, frame.column);
+        if !event.location.is_empty() {
+            event.location.push_str(" · ");
+        }
+        event
+            .location
+            .push_str(&format!("browser:{}:{}", frame.line, frame.column));
     }
     event.context.frames = input.frames;
     let reference = format!("ERR-{}", event.id);

@@ -56,7 +56,7 @@ pub struct ChallengeBuildAuditModel {
     pub started_at_utc: Option<DateTime<Utc>>,
     #[serde(with = "crate::utils::datetime::millis_opt")]
     pub finished_at_utc: Option<DateTime<Utc>>,
-    /// BuildTrigger: "Import" | "Manual" | "AutoRetry" | "Bulk".
+    /// Includes first-start builds and recovery attempts.
     pub trigger: String,
     /// ChallengeBuildKind: "Challenge" | "Checker".
     pub kind: String,
@@ -509,10 +509,14 @@ pub async fn reenqueue_build(
         .await?
         .ok_or_else(reenqueue_missing_challenge_error)?;
     let operation_id = crate::controllers::edit::control_jobs::operation_id(&headers)?;
+    let trigger = crate::services::challenge_builds::repair::audit_retry_trigger(
+        &record.trigger,
+        challenge.build_status,
+    );
     let job = crate::controllers::edit::enqueue_challenge_build_job(
         &st,
         &challenge,
-        "AutoRetry",
+        trigger,
         record.attempt.saturating_add(1),
         operation_id,
     )

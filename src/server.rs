@@ -15,7 +15,12 @@ use tower_http::trace::{MakeSpan, TraceLayer};
 use crate::app_state::SharedState;
 use crate::{controllers, hubs};
 
+pub mod frontend_assets;
 mod seo;
+
+fn static_dir() -> std::path::PathBuf {
+    std::env::var_os("RSCTF_STATIC_DIR").map_or_else(|| "web/build".into(), Into::into)
+}
 
 const UNMATCHED_TRACE_ROUTE: &str = "<unmatched>";
 const REQUEST_ID_HEADER: &str = "x-rsctf-request-id";
@@ -146,7 +151,7 @@ fn finish_router(app: Router<SharedState>, state: SharedState, serve_frontend: b
     // Serve the built React frontend. When a static directory exists, unmatched
     // routes fall back to its index document so client-side deep links also work
     // after a browser refresh. The web/ client builds to web/build via pnpm.
-    let static_dir = std::env::var("RSCTF_STATIC_DIR").unwrap_or_else(|_| "web/build".to_string());
+    let static_dir = static_dir().to_string_lossy().into_owned();
     let app = if serve_frontend && Path::new(&static_dir).is_dir() {
         let index = format!("{static_dir}/index.html");
         tracing::info!("serving frontend from {static_dir}");
@@ -169,11 +174,12 @@ fn finish_router(app: Router<SharedState>, state: SharedState, serve_frontend: b
             }
             None => axum::routing::get_service(ServeFile::new(index.clone())),
         };
-        app.fallback_service(
-            ServeDir::new(&static_dir)
-                .append_index_html_on_directories(false)
-                .fallback(spa),
-        )
+        app.route("/static/{file}", get(frontend_assets::serve))
+            .fallback_service(
+                ServeDir::new(&static_dir)
+                    .append_index_html_on_directories(false)
+                    .fallback(spa),
+            )
     } else {
         app
     };

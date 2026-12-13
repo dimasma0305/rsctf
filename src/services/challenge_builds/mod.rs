@@ -25,7 +25,9 @@ pub(crate) use archive::{
 };
 mod docker_io;
 use archive::zip_bytes_to_tar;
-use docker_io::{build_from_context, pull_image};
+#[cfg(test)]
+use docker_io::build_from_context;
+use docker_io::pull_image;
 mod backfill;
 pub use backfill::backfill_build_records;
 #[cfg(test)]
@@ -48,6 +50,7 @@ use publication::*;
 mod diagnostics;
 mod generator;
 mod progress;
+pub(crate) mod repair;
 pub(crate) use generator::run_import_variant_generator_build;
 #[cfg(test)]
 mod archive_tests;
@@ -69,7 +72,7 @@ const RUNTIME_REPAIR_STATE_SQL: &str = r#"SELECT build_status,
 enum BuildIntent {
     Requested,
     RetryFailed,
-    RepairMissingRuntime,
+    RepairMissingRuntime(repair::Origin),
     EnsureRuntime,
 }
 
@@ -137,13 +140,14 @@ pub(crate) async fn retry_failed_challenge_build(
 pub(crate) async fn repair_missing_challenge_image(
     st: &SharedState,
     challenge: &game_challenge::Model,
+    origin: repair::Origin,
 ) -> BuildOutcome {
     let (outcome, _, _) = run_challenge_build_with_intent(
         st,
         challenge,
         "RuntimeRepair",
         1,
-        BuildIntent::RepairMissingRuntime,
+        BuildIntent::RepairMissingRuntime(origin),
     )
     .await;
     outcome
@@ -198,6 +202,7 @@ async fn run_challenge_build_with_intent(
     // The gate is distinct from provisioning because self-heal can be reached
     // from inside an already-held provisioning critical section.
     let lock_key = build_lock_key(challenge);
+    let repairing = matches!(intent, BuildIntent::RepairMissingRuntime(_));
     let mut build_lock = match crate::utils::single_flight::PgAdvisoryLock::acquire_build(
         st.pg(),
         &lock_key,
@@ -205,6 +210,15 @@ async fn run_challenge_build_with_intent(
     .await
     {
         Ok(lock) => lock,
+        Err(_) if repairing => {
+            // No image attempt has started. A busy or unavailable coordination
+            // service must not manufacture failed repair records.
+            return (
+                superseded_build_outcome("Runtime repair coordination deferred."),
+                None,
+                false,
+            );
+        }
         Err(error) => {
             let outcome = BuildOutcome {
                 status: ChallengeBuildStatus::Failed,
@@ -224,6 +238,14 @@ async fn run_challenge_build_with_intent(
     )
     .await
     {
+        if repairing {
+            let _ = build_lock.release().await;
+            return (
+                superseded_build_outcome("Runtime repair deferred during cleanup."),
+                None,
+                false,
+            );
+        }
         tracing::warn!(challenge = challenge.id, %error, "image cleanup blocks image build");
         drop(build_lock);
         let outcome = superseded_build_outcome(&error.to_string());
@@ -254,12 +276,18 @@ async fn run_challenge_build_with_intent(
             let _ = build_lock.release().await;
             return (outcome, None, false);
         }
-        Err(error) => {
+        Err(_) => {
             tracing::warn!(
                 challenge = challenge.id,
-                %error,
                 "challenge build fingerprint read failed"
             );
+            if repairing {
+                return (
+                    superseded_build_outcome("Runtime definition unavailable."),
+                    None,
+                    false,
+                );
+            }
             // The connection is close-on-drop, so a broken fingerprint read
             // cannot return session-level advisory state to the pool.
             drop(build_lock);
@@ -280,6 +308,9 @@ async fn run_challenge_build_with_intent(
             "Build cancelled because the image, source archive, or context selector changed before it acquired the image lock. Rebuild the current definition.",
         );
         let _ = build_lock.release().await;
+        if repairing {
+            return (outcome, None, false);
+        }
         let record = record_build(st, challenge, trigger, attempt, started, &outcome).await;
         return (outcome, record, false);
     }
@@ -312,25 +343,28 @@ async fn run_challenge_build_with_intent(
         }
     }
 
-    if matches!(
-        intent,
-        BuildIntent::RepairMissingRuntime | BuildIntent::EnsureRuntime
-    ) {
+    if let BuildIntent::RepairMissingRuntime(origin) = intent {
+        let result = repair::run_locked(st, challenge, origin, &mut build_lock).await;
+        if build_lock.release().await.is_err() {
+            tracing::warn!(
+                challenge = challenge.id,
+                "runtime repair lock release failed"
+            );
+        }
+        return result;
+    }
+
+    if intent == BuildIntent::EnsureRuntime {
         let repair_state =
             sqlx::query_as::<_, (i16, Option<String>, Option<String>)>(RUNTIME_REPAIR_STATE_SQL)
                 .bind(challenge.id)
                 .fetch_optional(build_lock.connection_mut())
                 .await;
         match repair_state {
+            // A queued caller may have waited behind a successful publisher.
+            // Never overwrite that publication via the first-build failure path.
             Ok(Some((status, Some(current_image), _)))
-                if status == ChallengeBuildStatus::Success as i16
-                    && st
-                        .containers
-                        .profile_image_exists(
-                            challenge.runtime_profile.as_deref(),
-                            current_image.trim(),
-                        )
-                        .await =>
+                if status == ChallengeBuildStatus::Success as i16 =>
             {
                 let outcome = BuildOutcome {
                     status: ChallengeBuildStatus::Success,
@@ -346,10 +380,7 @@ async fn run_challenge_build_with_intent(
                 }
                 return (outcome, None, false);
             }
-            Ok(Some((status, _, _))) if status == ChallengeBuildStatus::Success as i16 => {}
-            Ok(Some((status, _, _)))
-                if intent == BuildIntent::EnsureRuntime
-                    && status == ChallengeBuildStatus::Queued as i16 => {}
+            Ok(Some((status, _, _))) if status == ChallengeBuildStatus::Queued as i16 => {}
             Ok(Some((_, _, current_log))) => {
                 let outcome = BuildOutcome {
                     status: ChallengeBuildStatus::Failed,
@@ -397,30 +428,14 @@ async fn run_challenge_build_with_intent(
         }
     }
 
-    let mut outcome = build_challenge_image(st, challenge).await;
-    let ownership = if outcome.status == ChallengeBuildStatus::Success {
-        match resolve_build_image_ownership(challenge, &outcome).await {
-            Ok(ownership) => ownership,
-            Err(error) => {
-                outcome = BuildOutcome {
-                    status: ChallengeBuildStatus::Failed,
-                    log: Some(format!(
-                        "The image operation completed, but rsctf could not prove durable ownership of its mutable tag: {error}"
-                    )),
-                    image_digest: None,
-                };
-                None
-            }
-        }
-    } else {
-        None
-    };
+    let (mut outcome, ownership) = build_for_publication(st, challenge, intent).await;
     let persisted = publish_build_outcome(
         st,
         challenge,
         &requested_fingerprint,
         &outcome,
         ownership.as_ref(),
+        None,
     )
     .await;
     let unlocked = build_lock.release().await;
@@ -460,6 +475,28 @@ async fn run_challenge_build_with_intent(
     }
     let record = record_build(st, challenge, trigger, attempt, started, &outcome).await;
     (outcome, record, true)
+}
+
+/// Both source builds and runtime repairs verify the tag and immutable identity.
+async fn build_for_publication(
+    st: &SharedState,
+    challenge: &game_challenge::Model,
+    intent: BuildIntent,
+) -> (BuildOutcome, Option<BuildImageOwnership>) {
+    let outcome = build_challenge_image(st, challenge, intent).await;
+    if outcome.status != ChallengeBuildStatus::Success {
+        return (outcome, None);
+    }
+    let ownership = match resolve_build_image_ownership(challenge, &outcome).await {
+        Ok(ownership) => ownership,
+        Err(_) => {
+            return (
+                superseded_build_outcome("The built image failed ownership verification."),
+                None,
+            );
+        }
+    };
+    (outcome, ownership)
 }
 
 async fn resolve_build_image_ownership(
@@ -520,8 +557,8 @@ fn terminal_audit_status(status: ChallengeBuildStatus) -> ChallengeBuildStatus {
 }
 
 /// Persist one completed synchronous build attempt as a `BuildRecords` audit
-/// row. This binary has no background build consumer, so a retryable internal
-/// outcome is defensively recorded as `Failed`, never as live queued work.
+/// row. A retryable internal outcome is recorded as a terminal attempt.
+/// Runtime repair deadlines live separately in ChallengeImageRepairs.
 /// Only a `Success` carries an image reference. The captured log is trimmed to
 /// a compact ~4 KiB tail for the row.
 async fn record_build(
@@ -662,10 +699,11 @@ fn cap_build_log(mut log: String) -> Option<String> {
 /// build-context selector is present it builds the selected subtree of the
 /// immutable source archive; otherwise it pulls the referenced
 /// `container_image` with `Docker::create_image`. Never panics and never
-/// surfaces a 5xx — a missing/unreachable daemon degrades to `Queued`.
-pub(crate) async fn build_challenge_image(
+/// surfaces a 5xx. A missing daemon fails this individual attempt.
+async fn build_challenge_image(
     st: &SharedState,
     challenge: &game_challenge::Model,
+    intent: BuildIntent,
 ) -> BuildOutcome {
     // Only container-backed challenges have an image to build/pull.
     let image = match challenge
@@ -798,9 +836,8 @@ pub(crate) async fn build_challenge_image(
         }
     }
 
-    // This port executes builds synchronously and has no background build
-    // consumer. A daemon failure is therefore terminal for this attempt; the
-    // operator can retry explicitly after restoring the daemon.
+    // A daemon failure ends this attempt. Only the calling service knows
+    // whether this was an explicit build or a recoverable runtime repair.
     let docker = match Docker::connect_with_local_defaults() {
         Ok(d) => d,
         Err(_) => {
@@ -864,11 +901,9 @@ pub(crate) async fn build_challenge_image(
             .await
         {
             Ok(bytes) => Some(bytes),
-            Err(error) => {
+            Err(_) => {
                 tracing::warn!(
                     challenge = challenge.id,
-                    archive = path,
-                    %error,
                     "challenge build archive load failed"
                 );
                 return BuildOutcome {
@@ -890,7 +925,16 @@ pub(crate) async fn build_challenge_image(
             log: Some("Rejected unsafe build archive: compressed archive is too large".to_string()),
             image_digest: None,
         },
-        Some(bytes) => build_from_context(&docker, &image, bytes, context_selector).await,
+        Some(bytes) => {
+            docker_io::build_archive(
+                &docker,
+                &image,
+                bytes,
+                context_selector,
+                Some((st.pg(), intent)),
+            )
+            .await
+        }
         None => {
             let portable_required = worker_runtime
                 || selected_backend != crate::services::container::ContainerBackendKind::Docker

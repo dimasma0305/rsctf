@@ -328,12 +328,18 @@ fn dependency_response(status: ReadinessStatus) -> Response {
     }
 }
 
+/// Internal only. A dependency failure or arbitrary 503 must never set this.
+#[derive(Clone, Copy)]
+pub(crate) struct DrainingProbe;
+
 fn lifecycle_response(state: RuntimeReadiness) -> Response {
     match state {
         RuntimeReadiness::Ready => unreachable!("ready state requires dependency probes"),
         RuntimeReadiness::Starting => (StatusCode::SERVICE_UNAVAILABLE, "starting").into_response(),
         RuntimeReadiness::Draining => {
-            (StatusCode::SERVICE_UNAVAILABLE, "shutting down").into_response()
+            let mut response = (StatusCode::SERVICE_UNAVAILABLE, "shutting down").into_response();
+            response.extensions_mut().insert(DrainingProbe);
+            response
         }
     }
 }

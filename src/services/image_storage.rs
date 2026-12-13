@@ -39,6 +39,8 @@ SELECT EXISTS (SELECT 1 FROM reserved),
 #[path = "image_storage/cleanup.rs"]
 mod cleanup;
 pub use cleanup::cleanup;
+#[cfg(test)]
+pub(crate) use cleanup::COMMIT_REMOVED_IDENTITY_SQL;
 pub(crate) use cleanup::{cleanup_with_deadline, ImageCleanupPass};
 
 #[derive(Clone, Debug, sqlx::FromRow)]
@@ -143,6 +145,20 @@ fn minimum_free_bytes(policy: &ContainerPolicy) -> u64 {
     u64::try_from(policy.minimum_free_storage_gib)
         .unwrap_or_default()
         .saturating_mul(GIB)
+}
+
+/// Respect the same storage floor as the cleanup supervisor. A proactive
+/// rebuild can wait while the host is reclaiming space.
+pub(crate) async fn defer_background_build(pool: &sqlx::PgPool) -> AppResult<bool> {
+    let policy = ContainerPolicy::load(pool).await?;
+    let floor = minimum_free_bytes(&policy);
+    if !policy.image_cleanup_enabled || floor == 0 {
+        return Ok(false);
+    }
+    let (_, available) = tokio::task::spawn_blocking(|| filesystem_space(Path::new("/")))
+        .await
+        .map_err(|_| AppError::unavailable("Storage check interrupted"))??;
+    Ok(available < floor)
 }
 
 pub(super) async fn storage_status_with(

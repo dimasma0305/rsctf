@@ -453,6 +453,15 @@ async fn async_main() -> anyhow::Result<()> {
         RuntimeRole::Engine | RuntimeRole::Migrate => server::build_health_router(state.clone()),
     };
 
+    let app = if matches!(role, RuntimeRole::Web | RuntimeRole::All) {
+        match server::frontend_assets::prepare(&config.storage_root).await? {
+            Some(cache) => app.layer(axum::Extension(cache)),
+            None => app,
+        }
+    } else {
+        app
+    };
+
     // Secure the listen socket before registering topology heartbeats or
     // starting any worker. If bind fails, this replica never advertises itself
     // and no detached background task can briefly claim work for a process

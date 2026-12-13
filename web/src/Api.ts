@@ -2484,7 +2484,7 @@ export type ChallengeBuildStatus =
   | "MissingDockerfile"
 
 /** Why a build was enqueued — drives audit-log filters */
-export type BuildTrigger = "Import" | "Manual" | "AutoRetry" | "Bulk"
+export type BuildTrigger = "Import" | "Manual" | "AutoRetry" | "Bulk" | "RuntimeStart" | "RuntimeRepair"
 
 /** One row of the /admin/builds history table */
 /** Which image a build attempt produced: the challenge's service image or its A&D/KotH checker image. */

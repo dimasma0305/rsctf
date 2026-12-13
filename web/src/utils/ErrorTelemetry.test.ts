@@ -200,13 +200,13 @@ test('script and rejection listeners automatically report each failure once with
     assert.equal(payloads.length, 3)
     assert.deepEqual(
       payloads.map((body) => JSON.parse(body).code),
-      ['ScriptFailure', 'UnhandledRejection', 'UnhandledRejection']
+      ['RuntimeScriptFailure', 'UnhandledRejection', 'UnhandledRejection']
     )
     for (const body of payloads) {
       assert.ok(!/private|secret|source\.ts|privateFunction|flag\{/.test(body))
       assert.deepEqual(
         Object.keys(JSON.parse(body)).filter(
-          (key) => !['code', 'route', 'browser', 'os', 'frames', 'release', 'gitSha'].includes(key)
+          (key) => !['code', 'route', 'browser', 'os', 'frames', 'release', 'gitSha', 'assetKind', 'sameOrigin', 'hashedStaticAsset', 'extensionOrigin', 'documentBeforeRelease'].includes(key)
         ),
         []
       )

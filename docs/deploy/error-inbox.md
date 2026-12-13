@@ -25,6 +25,33 @@ pull, the API returns `503` with `ChallengeAssetUnavailable`. Open the linked
 challenge and check **Administration → Builds**. The client stops automatic
 retries for this error.
 
+## Browser failures around a rollout
+
+Use the issue code and resource fields to choose the next check.
+
+| Code | What to check |
+| --- | --- |
+| `RuntimeScriptFailure` | Uncaught script execution, including an extension origin when known |
+| `DynamicChunkFailure` | Failed import or Vite preload, including [retained chunks](scaling.md#keeping-browser-tabs-working-during-updates) |
+| `AssetLoadFailure` | Script, stylesheet, image, font or other resource delivery |
+| `UnhandledRejection` | Unhandled promise rejection without a recognized import failure |
+
+Older clients may still report `ScriptFailure`. Browser reports carry a route
+category, a validated build identifier, bounded coordinates when available,
+and optional resource kind and origin/hash indicators. Resource addresses,
+queries, exception text and stack strings stay out of reports. Repeated signals
+for the same failed resource are coalesced. The client leaves unsaved work in
+place and never forces a page reload.
+
+`documentRelease` compares the document build with the receiving replica.
+`documentBeforeRelease` estimates whether the tab predates the last responding
+web replica's asset publication using its reported age. A missing observation
+leaves it unknown. During a mixed rollout different replicas can give different
+answers. Review deployment timing alongside the build IDs.
+
+Only the readiness rejection explicitly marked as graceful draining is excluded
+from automatic HTTP capture. Unexpected readiness failures still produce issues.
+
 ## Competition configuration
 
 **Docker blocks allowEgress=true for A&D and KotH** identifies the game

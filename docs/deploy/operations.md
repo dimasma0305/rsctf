@@ -131,6 +131,35 @@ its stored reference until a valid replacement commits; a failed or cancelled
 upload does not discard it. The new snapshot remains downloadable after the
 runtime is destroyed, subject to the configured retention and access policy.
 
+## Recovering a missing local challenge image
+
+In **Administration → Builds**, inspect the latest source build and the
+`RuntimeRepair` attempts separately. A failed repair leaves the published
+digest and source record intact. Check Docker availability, bridge readiness,
+registry connectivity and disk space as indicated by the repair diagnostic.
+The control role scans eligible local builds and shares a per-image lock with
+player starts. Retry delays double from 30 seconds up to 30 minutes. Deliberate
+storage evictions are restored on demand. The migration adds a repair queue,
+without reconstructing previously lost digests.
+
+If a previous release already recorded a failed source build, verify the
+repository revision, archive and build selector. Use the administrator's
+trusted rebuild or repository scan. Check for a new successful build and verify
+the immutable ID, installation scope and reference labels. Start one instance
+as an authorized disposable participant, verify the expected service and remove
+only that instance. Never recover by pointing a challenge at a mutable tag or
+editing build rows by hand.
+
+Use RSCTF's ownership-aware cleanup. A broad host prune can destroy images.
+To verify the exclusion policy **only on a disposable, isolated Docker daemon**,
+build a managed image and an unlabelled unused control, then run
+`docker image prune -af --filter 'label!=rsctf.image.scope'` there. Inspect both
+by ID. The control should disappear and the managed image must remain unchanged.
+The label protects against this filter only. Matching the installation scope,
+canonical reference and immutable identity is still required for ownership.
+An unlabelled legacy destination needs a matching ownership record before
+replacement. Investigate conflicts without relabelling or deleting foreign images.
+
 ## Update Docker Compose
 
 Back up first and export the reviewed immutable image digest. Record the same

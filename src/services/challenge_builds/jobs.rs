@@ -24,7 +24,7 @@ pub(crate) async fn enqueue_challenge_build_job(
     )
     .await?;
     let trigger = match trigger {
-        "Manual" | "AutoRetry" | "Bulk" => trigger,
+        "Manual" | "AutoRetry" | "Bulk" | "RuntimeRepair" => trigger,
         _ => return Err(AppError::bad_request("unsupported build trigger")),
     };
     let fingerprint = BuildFingerprint::from_challenge(challenge).identity();
@@ -44,6 +44,12 @@ pub(crate) async fn enqueue_challenge_build_job(
         input,
     )
     .await?;
+    // An organizer retrying a recovery audit must not invalidate the image
+    // or discard the existing retry deadline before the job is even claimed.
+    if trigger == "RuntimeRepair" {
+        crate::services::control_jobs::kick(st.clone());
+        return Ok(job);
+    }
     sqlx::query(
         r#"UPDATE "GameChallenges"
               SET build_status = $2
@@ -182,7 +188,7 @@ pub(crate) async fn execute_challenge_build_job(
     let trigger = input
         .get("trigger")
         .and_then(serde_json::Value::as_str)
-        .filter(|value| matches!(*value, "Manual" | "AutoRetry" | "Bulk"))
+        .filter(|value| matches!(*value, "Manual" | "AutoRetry" | "Bulk" | "RuntimeRepair"))
         .ok_or_else(|| AppError::internal("build job has no valid trigger"))?;
     let attempt = input
         .get("attempt")
@@ -199,6 +205,15 @@ pub(crate) async fn execute_challenge_build_job(
         return Err(AppError::conflict(
             "Challenge build definition changed after this job was queued",
         ));
+    }
+    if trigger == "RuntimeRepair" {
+        let digest = repair::restore(st, &challenge, repair::Origin::Demand).await?;
+        return Ok(serde_json::json!({
+            "buildStatus": ChallengeBuildStatus::Success,
+            "lastBuildLog": null,
+            "imageDigest": digest,
+            "auditId": null,
+        }));
     }
     let (outcome, record) =
         run_durable_challenge_build(st, &challenge, trigger, attempt, job.id).await;
@@ -269,7 +284,7 @@ async fn run_durable_challenge_build(
     .bind(challenge.id)
     .fetch_optional(st.pg())
     .await;
-    let mut outcome = match current {
+    let (mut outcome, ownership) = match current {
         Ok(Some((container_image, original_archive_blob_path, build_context_subdir))) => {
             let current = BuildFingerprint {
                 container_image,
@@ -277,34 +292,39 @@ async fn run_durable_challenge_build(
                 build_context_subdir,
             };
             if current == requested {
-                build_challenge_image(st, challenge).await
+                build_for_publication(st, challenge, BuildIntent::Requested).await
             } else {
-                superseded_build_outcome(
-                    "Build cancelled because the challenge definition changed while it was queued.",
+                (
+                    superseded_build_outcome(
+                        "Build cancelled because the challenge definition changed while it was queued.",
+                    ),
+                    None,
                 )
             }
         }
-        Ok(None) => superseded_build_outcome(
-            "Build cancelled because the challenge or event is being deleted.",
+        Ok(None) => (
+            superseded_build_outcome(
+                "Build cancelled because the challenge or event is being deleted.",
+            ),
+            None,
         ),
-        Err(error) => superseded_build_outcome(&format!(
-            "Build definition could not be revalidated: {error}"
-        )),
+        Err(error) => (
+            superseded_build_outcome(&format!(
+                "Build definition could not be revalidated: {error}"
+            )),
+            None,
+        ),
     };
-    let ownership = if outcome.status == ChallengeBuildStatus::Success {
-        match resolve_build_image_ownership(challenge, &outcome).await {
-            Ok(ownership) => ownership,
-            Err(error) => {
-                outcome = superseded_build_outcome(&format!(
-                    "The image completed but ownership validation failed: {error}"
-                ));
-                None
-            }
-        }
-    } else {
-        None
-    };
-    match publish_build_outcome(st, challenge, &requested, &outcome, ownership.as_ref()).await {
+    match publish_build_outcome(
+        st,
+        challenge,
+        &requested,
+        &outcome,
+        ownership.as_ref(),
+        None,
+    )
+    .await
+    {
         Ok(1) => {}
         Ok(_) => {
             outcome = superseded_build_outcome(

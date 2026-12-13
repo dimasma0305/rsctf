@@ -50,11 +50,15 @@ test('automatic receipt copies its reference and keeps optional details on the s
   const notice = page.locator('.mantine-Notification-root').filter({ hasText: 'This error was automatically reported' })
   await expect(notice).toContainText(reference)
   expect(writes).toHaveLength(1)
-  expect(writes[0].postDataJSON().code).toBe('ScriptFailure')
+  expect(writes[0].postDataJSON()).toMatchObject({ code: 'RuntimeScriptFailure', assetKind: 'script' })
   const dismiss = notice.getByRole('button', { name: 'Dismiss error report notice' })
   if (page.viewportSize().width === 320) {
-    const { width, height } = await dismiss.boundingBox()
-    expect(Math.min(width, height)).toBeGreaterThanOrEqual(44)
+    // Mantine animates the notification into place. A transformed bounding
+    // box can transiently be a fraction of a pixel short of the final size.
+    await expect.poll(async () => {
+      const box = await dismiss.boundingBox()
+      return box ? Math.min(box.width, box.height) : 0
+    }).toBeGreaterThanOrEqual(44)
     await expect.poll(() => notice.evaluate(el =>
       el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1
     )).toBe(true)

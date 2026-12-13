@@ -97,6 +97,17 @@ pub async fn middleware(
         session: session_hash(request.headers(), &state.config.jwt_secret),
     };
     // Ignore all client-supplied request references, including otherwise valid UUIDs.
+    let frontend_age = request
+        .uri()
+        .path()
+        .starts_with("/api/")
+        .then(|| {
+            request
+                .extensions()
+                .get::<crate::server::frontend_assets::Retention>()
+                .and_then(|cache| cache.age())
+        })
+        .flatten();
     let header = HeaderValue::from_str(&format!("ERR-{}", context.id)).ok();
     request.headers_mut().remove(HEADER);
     if let Some(value) = header.clone() {
@@ -109,6 +120,11 @@ pub async fn middleware(
                 CLIENT_ERRORS.fetch_add(1, Relaxed);
             }
             if response.status().is_server_error()
+                && !(context.route == "/healthz"
+                    && response
+                        .extensions()
+                        .get::<crate::services::health::DrainingProbe>()
+                        .is_some())
                 && !context.route.starts_with("/api/errors")
                 && !context.route.starts_with("/api/admin/errors")
             {
@@ -133,6 +149,11 @@ pub async fn middleware(
             }
             if let Some(value) = header {
                 response.headers_mut().insert(HEADER, value);
+            }
+            if let Some(age) = frontend_age {
+                response
+                    .headers_mut()
+                    .insert("x-rsctf-frontend-age-ms", age);
             }
             response
         })

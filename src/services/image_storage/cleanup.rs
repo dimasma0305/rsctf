@@ -17,6 +17,7 @@ use bollard::models::BuildPruneResponse;
 use bollard::Docker;
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use futures::StreamExt;
+use sqlx::Connection;
 use uuid::Uuid;
 
 use super::{
@@ -535,10 +536,28 @@ async fn renew_claim_for_removal(
     Ok(current)
 }
 
+pub(crate) const COMMIT_REMOVED_IDENTITY_SQL: &str = r#"WITH removed AS (
+           DELETE FROM "BuildImageOwnerships"
+            WHERE installation_scope = $1 AND canonical_ref = $2
+              AND image_id = $3 AND cleanup_claim_token = $4
+           RETURNING image_id
+        ), idle AS (
+           INSERT INTO "ChallengeImageRepairs" (challenge_id, source_digest, next_retry_at)
+           SELECT c.id, c.build_image_digest, NULL::timestamptz FROM "GameChallenges" c
+             JOIN removed ON c.build_image_digest = removed.image_id
+            WHERE c.id = ANY($5) AND c.build_status = 1 AND NOT c.deletion_pending
+            FOR SHARE OF c
+           ON CONFLICT (challenge_id) DO UPDATE SET
+               next_retry_at = NULL, claimed_until = NULL
+             WHERE "ChallengeImageRepairs".attempts = 0
+               AND "ChallengeImageRepairs".source_digest = EXCLUDED.source_digest
+        ) SELECT EXISTS(SELECT 1 FROM removed)"#;
+
 async fn commit_removed_identity(
     st: &SharedState,
     scope: &str,
     candidate: &CleanupCandidate,
+    evicted_challenges: &[i32],
 ) -> AppResult<bool> {
     let Some(token) = candidate.cleanup_claim_token else {
         return Ok(false);
@@ -548,22 +567,19 @@ async fn commit_removed_identity(
     let mut lock = crate::utils::single_flight::PgAdvisoryLock::acquire_build(st.pg(), &lock_key)
         .await
         .map_err(|error| AppError::internal(error.to_string()))?;
-    let deleted = sqlx::query(
-        r#"DELETE FROM "BuildImageOwnerships"
-            WHERE installation_scope = $1 AND canonical_ref = $2
-              AND image_id = $3 AND cleanup_claim_token = $4"#,
-    )
-    .bind(scope)
-    .bind(&candidate.canonical_ref)
-    .bind(&candidate.image_id)
-    .bind(token)
-    .execute(lock.connection_mut())
-    .await
-    .map(|result| result.rows_affected() == 1)
-    .map_err(|error| AppError::internal(error.to_string()));
-    let released = lock.release().await;
-    let deleted = deleted?;
-    released?;
+    // Only a verified intentional removal should suppress proactive repair.
+    // An already absent tag (stale ownership) passes an empty ID list.
+    let mut tx = lock.connection_mut().begin().await?;
+    let deleted = sqlx::query_scalar::<_, bool>(COMMIT_REMOVED_IDENTITY_SQL)
+        .bind(scope)
+        .bind(&candidate.canonical_ref)
+        .bind(&candidate.image_id)
+        .bind(token)
+        .bind(evicted_challenges)
+        .fetch_one(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    lock.release().await?;
     Ok(deleted)
 }
 
@@ -627,7 +643,7 @@ async fn evict_candidate(
     {
         Ok(Ok(inspected)) => inspected,
         Ok(Err(error)) if docker_not_found(&error) => {
-            let removed = commit_removed_identity(&st, &scope, &candidate)
+            let removed = commit_removed_identity(&st, &scope, &candidate, &[])
                 .await
                 .unwrap_or(false);
             if !removed {
@@ -761,7 +777,8 @@ async fn evict_candidate(
         }
     }
 
-    let (committed, ledger_note) = match commit_removed_identity(&st, &scope, &candidate).await {
+    let evicted = matching.iter().map(|c| c.id).collect::<Vec<_>>();
+    let (committed, ledger_note) = match commit_removed_identity(&st, &scope, &candidate, &evicted).await {
         Ok(true) => (true, String::new()),
         Ok(false) => (
             false,

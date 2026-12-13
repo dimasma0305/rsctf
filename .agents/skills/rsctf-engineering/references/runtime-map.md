@@ -19,6 +19,9 @@ exercise retained CREATED-container adoption after a simulated network failure.
 The [player image admission path](../../../../src/services/player_containers/image_repair.rs)
 classifies an unavailable immutable build or a missing local image without a repair archive as terminal
 for automatic retries. The Error Inbox links organizers to the affected challenge.
+For missing archive-built images, trace [repair and cooldown](../../../../src/services/challenge_builds/repair.rs)
+and the [bounded queue](../../../../src/services/challenge_builds/repair/queue.rs).
+Failed repairs preserve the successful source build. Follow the [operator checks](../../../../docs/deploy/operations.md#recovering-a-missing-local-challenge-image).
 
 Repository [checker preparation](../../../../src/services/git_sync/checker.rs) installs
 pins from either supported checker layout and [validates the staged environment](../../../../src/services/git_sync/checker/preflight.rs)

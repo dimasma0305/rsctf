@@ -50,6 +50,7 @@ async fn fixture() -> (TestDatabase, SharedState, Router, String, String) {
     let app = Router::new()
         .merge(crate::controllers::admin::router())
         .merge(crate::controllers::error_reports::router())
+        .route("/healthz", get(crate::services::health::readiness))
         .merge(crate::controllers::game::router())
         .route(
             "/fixture/{id}",
@@ -267,6 +268,78 @@ async fn http_references_privacy_feedback_and_admin_authorization() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    drop(state);
+    db.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires RSCTF_TEST_DATABASE_URL"]
+async fn rollout_diagnostics_distinguish_resources_and_only_suppress_draining() {
+    let (db, state, app, _, _) = fixture().await;
+    let session = Uuid::new_v4();
+    let mut receiver = state.error_inbox.test_receiver().unwrap();
+    let probe = || {
+        app.clone().oneshot(request(
+            "GET",
+            "/healthz",
+            None,
+            session,
+            serde_json::Value::Null,
+        ))
+    };
+    let starting = probe().await.unwrap();
+    assert_eq!(starting.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(receiver.try_recv().unwrap().code, "HttpServerFailure");
+    state.readiness.begin_shutdown();
+    let drain = probe().await.unwrap();
+    assert_eq!(drain.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        to_bytes(drain.into_body(), 64).await.unwrap(),
+        "shutting down"
+    );
+    assert!(receiver.try_recv().is_err());
+    let mut events = Vec::new();
+    for (code, kind) in [
+        ("AssetLoadFailure", "style"),
+        ("AssetLoadFailure", "image"),
+        ("DynamicChunkFailure", "script"),
+        ("RuntimeScriptFailure", "script"),
+    ] {
+        let payload = serde_json::json!({"code":code,"route":"Other","browser":"Chromium","os":"Windows","release":"0.0.1",
+            "assetKind":kind,"sameOrigin":true,"hashedStaticAsset":true,"extensionOrigin":false});
+        let post = |value| {
+            app.clone()
+                .oneshot(request("POST", "/api/errors/report", None, session, value))
+        };
+        assert_eq!(
+            post(payload.clone()).await.unwrap().status(),
+            StatusCode::ACCEPTED
+        );
+        let event = receiver.try_recv().unwrap();
+        assert_eq!(event.code, code);
+        assert_eq!(
+            event.context.document_release,
+            Some(crate::services::error_inbox::DocumentRelease::Previous)
+        );
+        events.push(event);
+        for field in ["assetKind", "sameOrigin", "url", "documentRelease", "stack"] {
+            let mut bad = payload.clone();
+            bad[field] = serde_json::json!("invalid/private");
+            assert_eq!(
+                post(bad).await.unwrap().status(),
+                StatusCode::UNPROCESSABLE_ENTITY
+            );
+        }
+    }
+    store::write_batch(state.pg(), &events).await.unwrap();
+    let distinct: i64 = sqlx::query_scalar(
+        r#"SELECT count(DISTINCT fingerprint) FROM "ErrorIssues" WHERE source='Browser'"#,
+    )
+    .fetch_one(state.pg())
+    .await
+    .unwrap();
+    assert_eq!(distinct, 4);
+    assert!(receiver.try_recv().is_err());
     drop(state);
     db.close().await;
 }
