@@ -50,10 +50,10 @@ impl ApprovedBase {
         if !challenge_images::inspect_matches_immutable_reference(image, &self.reference) {
             return Err(Failure::Base);
         }
-        let config = image.config.as_ref().ok_or(Failure::Base)?;
-        if config.volumes.as_ref().is_some_and(|v| !v.is_empty()) {
-            return Err(Failure::PersistentVolumes);
-        }
+        super::verify_image_config(image).map_err(|e| match e {
+            Failure::PersistentVolumes => e,
+            _ => Failure::Base,
+        })?;
         challenge_images::validate_image_ownership_labels(
             image,
             &docker_installation_scope(),

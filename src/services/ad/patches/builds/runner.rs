@@ -669,6 +669,7 @@ pub(super) async fn build(
     if loaded.id.as_deref() != Some(image.config.as_str()) {
         return Err(Failure::Image);
     }
+    super::verify_image_config(&loaded)?;
     Ok(Candidate {
         image,
         daemon,

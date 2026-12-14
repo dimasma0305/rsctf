@@ -135,10 +135,7 @@ pub async fn execute_job(
                 input.expected_backend_id.as_deref(),
                 image,
             )
-            .await
-            .map_err(|_| {
-                AppError::conflict("The verified patch image is unavailable on this runtime")
-            })?;
+            .await?;
         }
     }
     let initial = ad_team_service::Entity::find_by_id(input.service_id)

@@ -49,6 +49,19 @@ async fn docker_stateless_two_team_repair_and_image_gate() {
     };
     let existing = mount();
     assert!(!existing.is_empty());
+    let daemon = docker(&["info", "--format", "{{.ID}}"]);
+    let rejected = super::patches::builds::verify_local_image(
+        &state,
+        &daemon,
+        None,
+        Some(&mounted.0),
+        &image.0,
+    )
+    .await
+    .unwrap_err();
+    assert!(rejected
+        .to_string()
+        .contains(crate::services::container::stateless::VOLUMES));
     for failure in [
         state.containers.check_ad_runtime(&mounted.0).await,
         state.containers.destroy(&mounted.0).await,

@@ -670,6 +670,8 @@ async fn ad_retry_blocks_unexpected_mounts_on_terminal_pod_or_service_rejection(
 #[ignore = "requires a disposable Kubernetes cluster prepared by the live regression script"]
 async fn real_kubernetes_legacy_retry_and_authoritative_rollback() {
     const IMAGE: &str = "registry.k8s.io/e2e-test-images/agnhost@sha256:99c6b4bb4a1e1df3f0b3752168c89358794d02258ebebc26bf21c29399011a85";
+    const OTHER_IMAGE: &str =
+        "curlimages/curl@sha256:463eaf6072688fe96ac64fa623fe73e1dbe25d8ad6c34404a669ad3ce1f104b6";
     const OPERATION: &str = "rsctf-live-legacy-operation";
     if std::env::var("RSCTF_K8S_LIVE_RETRY").ok().as_deref() != Some("1") {
         eprintln!("skipping live Kubernetes retry regression without RSCTF_K8S_LIVE_RETRY=1");
@@ -747,7 +749,7 @@ async fn real_kubernetes_legacy_retry_and_authoritative_rollback() {
     assert_eq!(adopted.id, legacy_name);
     manager.check_ad_runtime(&adopted.id).await.unwrap();
     let mut changed = spec.clone();
-    changed.image = format!("registry.example/changed@sha256:{}", "b".repeat(64));
+    changed.image = OTHER_IMAGE.to_owned();
     assert!(matches!(
         manager.create(changed).await,
         Err(AppError::Conflict(_))
@@ -759,9 +761,8 @@ async fn real_kubernetes_legacy_retry_and_authoritative_rollback() {
 
     let mut cidr_bound = spec.clone();
     cidr_bound.operation_id = Some("rsctf-live-service-cidr".to_string());
-    cidr_bound.image =
-        "curlimages/curl@sha256:463eaf6072688fe96ac64fa623fe73e1dbe25d8ad6c34404a669ad3ce1f104b6"
-            .into();
+    // agnhost stays alive for readiness. The alternate image is only
+    // used for an identity conflict and an explicit one-shot command.
     let current = manager
         .create(cidr_bound.clone())
         .await
@@ -777,7 +778,7 @@ async fn real_kubernetes_legacy_retry_and_authoritative_rollback() {
     let pod_before = manager.pods().get(&current.id).await.unwrap();
     let service_before = manager.services().get(&current.id).await.unwrap();
     let patch = kube::api::Patch::Strategic(serde_json::json!({"spec":{"containers":[{
-        "name": current.id, "image": IMAGE
+        "name": current.id, "image": OTHER_IMAGE
     }]}}));
     manager
         .pods()
@@ -790,7 +791,7 @@ async fn real_kubernetes_legacy_retry_and_authoritative_rollback() {
     ));
     let after = manager.pods().get(&current.id).await.unwrap();
     assert_eq!(after.metadata.uid, pod_before.metadata.uid);
-    assert!(compat::pod_image_matches(&after, &current.id, IMAGE));
+    assert!(compat::pod_image_matches(&after, &current.id, OTHER_IMAGE));
     let service_after = manager.services().get(&current.id).await.unwrap();
     assert_eq!(service_after.metadata.uid, service_before.metadata.uid);
     assert_eq!(
@@ -810,7 +811,7 @@ async fn real_kubernetes_legacy_retry_and_authoritative_rollback() {
             "restartPolicy": "Never", "automountServiceAccountToken": false,
             "volumes": [{"name":"data","persistentVolumeClaim":{"claimName":"team-data","readOnly":true}}],
             "containers": [{
-                "name":current.id, "image":cidr_bound.image, "securityContext":challenge_security_context(),
+                "name":current.id, "image":OTHER_IMAGE, "securityContext":challenge_security_context(),
                 "command":["sh","-ec","test -s /data/installation"],
                 "volumeMounts":[{"name":"data","mountPath":"/data","readOnly":true}]
             }]

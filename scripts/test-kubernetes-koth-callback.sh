@@ -55,6 +55,7 @@ legacy_name="agnhost-sha256-${legacy_uid}"
 retry_scope="$(printf '%s\0%s' 'rsctf-retry' 'rsctf-retry' | sha256sum | cut -c1-32)"
 retry_image='registry.k8s.io/e2e-test-images/agnhost@sha256:99c6b4bb4a1e1df3f0b3752168c89358794d02258ebebc26bf21c29399011a85'
 docker pull "$retry_image"
+docker pull 'curlimages/curl@sha256:463eaf6072688fe96ac64fa623fe73e1dbe25d8ad6c34404a669ad3ce1f104b6'
 
 kubectl apply -f - <<YAML
 apiVersion: v1

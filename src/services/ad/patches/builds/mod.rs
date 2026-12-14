@@ -34,22 +34,44 @@ pub(crate) async fn verify_local_image(
     profile: Option<&str>,
     handle: Option<&str>,
     image: &str,
-) -> anyhow::Result<()> {
-    anyhow::ensure!(
-        !expected.trim().is_empty()
-            && crate::services::challenge_images::is_local_image_id(image)
-            && local_runtime(st, profile, handle),
-        "patch runtime changed"
-    );
-    let docker = base::local_docker().map_err(|_| anyhow::anyhow!("patch runtime unavailable"))?;
-    anyhow::ensure!(
-        docker.info().await?.id.as_deref() == Some(expected),
-        "patch runtime changed"
-    );
-    anyhow::ensure!(
-        docker.inspect_image(image).await?.id.as_deref() == Some(image),
-        "patch image changed"
-    );
+) -> crate::utils::error::AppResult<()> {
+    let unavailable = || {
+        crate::utils::error::AppError::conflict(
+            "The verified patch image is unavailable on this runtime",
+        )
+    };
+    if expected.trim().is_empty()
+        || !crate::services::challenge_images::is_local_image_id(image)
+        || !local_runtime(st, profile, handle)
+    {
+        return Err(unavailable());
+    }
+    let docker = base::local_docker().map_err(|_| unavailable())?;
+    if docker
+        .info()
+        .await
+        .map_err(|_| unavailable())?
+        .id
+        .as_deref()
+        != Some(expected)
+    {
+        return Err(unavailable());
+    }
+    let inspected = docker
+        .inspect_image(image)
+        .await
+        .map_err(|_| unavailable())?;
+    if inspected.id.as_deref() != Some(image) {
+        return Err(unavailable());
+    }
+    crate::services::container::stateless::check_image(&inspected, image)
+}
+
+pub(super) fn verify_image_config(image: &bollard::models::ImageInspect) -> Result<(), Failure> {
+    let config = image.config.as_ref().ok_or(Failure::Image)?;
+    if config.volumes.as_ref().is_some_and(|v| !v.is_empty()) {
+        return Err(Failure::PersistentVolumes);
+    }
     Ok(())
 }
 
