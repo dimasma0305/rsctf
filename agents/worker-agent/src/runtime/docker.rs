@@ -31,9 +31,9 @@ mod inventory;
 mod networks;
 mod preflight;
 mod state_file;
+mod stateless;
 mod support;
 mod team_terminal;
-mod team_volume;
 mod tombstones;
 mod windows_acl;
 use admission::DockerAdmission;
@@ -76,8 +76,6 @@ pub struct DockerRuntime {
     max_network_endpoints: usize,
     docker_root: std::path::PathBuf,
     minimum_free_bytes: u64,
-    state_dir: std::path::PathBuf,
-    allow_unbounded_storage: bool,
     writable_layer_bytes: Option<u64>,
     round_robin: DashMap<EndpointCacheKey, AtomicU64>,
     endpoint_cache: DashMap<EndpointCacheKey, Vec<EndpointTarget>>,
@@ -156,8 +154,6 @@ impl DockerRuntime {
             max_network_endpoints,
             docker_root,
             minimum_free_bytes: options.minimum_free_bytes,
-            state_dir: state_dir.to_owned(),
-            allow_unbounded_storage: options.allow_unbounded_storage,
             writable_layer_bytes,
             round_robin: DashMap::new(),
             endpoint_cache: DashMap::new(),
@@ -249,9 +245,12 @@ impl DockerRuntime {
             service,
             expected_replicas,
             operating_system,
-            team_volume,
+            hosted,
         } = plan;
         let (image, inspected) = self.ensure_image(&service.image).await?;
+        if hosted {
+            stateless::check_image(&inspected)?;
+        }
         let image_health = image_health_config(&inspected);
         let name = container_name(fence, &service.name, replica);
         let mut labels = base_labels(self.worker_id, fence, spec_hash);
@@ -289,7 +288,7 @@ impl DockerRuntime {
             aliases: Some(vec![service.name.clone()]),
             ..Default::default()
         };
-        let mut host_config = workload_host_config(
+        let host_config = workload_host_config(
             operating_system,
             network,
             service.resources.cpu_millis,
@@ -299,9 +298,6 @@ impl DockerRuntime {
                 service.resources.storage_bytes,
             ),
         );
-        if let Some(volume) = team_volume {
-            host_config.mounts = Some(vec![volume.mount()]);
-        }
         let config = Config {
             image: Some(image),
             env: Some(
@@ -341,10 +337,8 @@ impl DockerRuntime {
             self.secure_new_windows_container(&created.id, network)
                 .await?;
         }
-        if let Some(volume) = team_volume {
-            // Docker can auto-create an empty named volume while attaching a
-            // mount. Check the allocation labels again before starting a writer.
-            self.verify_team_volume(volume).await?;
+        if hosted {
+            self.check_stateless(&created.id).await?;
         }
         self.admission
             .lifecycle(
@@ -589,8 +583,6 @@ impl WorkerRuntime for DockerRuntime {
             max_data_lanes: 4,
             max_workload_replicas: workload_replica_capacity(self.max_network_endpoints),
             storage_quota_enforced: Some(self.writable_layer_bytes.is_some()),
-            team_data_mount: self.platform.operating_system == OperatingSystem::Linux
-                && self.allow_unbounded_storage,
         }
     }
 
@@ -747,29 +739,22 @@ impl WorkerRuntime for DockerRuntime {
                 .and_then(|value| value.parse::<u64>().ok())
                 != Some(command.fence.generation)
         });
-        let unregistered = command.spec.game_kind == rsctf_worker_protocol::GameKind::AttackDefense
-            && command.spec.team_data_mount.is_none();
-        if replacing_generation && unregistered && team_volume::has_docker_volume(&existing) {
-            return Err(RuntimeError::new(
-                CommandErrorCode::SpecConflict,
-                "cannot replace a team service with an unregistered Docker volume",
-            ));
+        let hosted = command.spec.game_kind == rsctf_worker_protocol::GameKind::AttackDefense;
+        if hosted {
+            self.check_existing_mounts(&existing).await?;
         }
-        if replacing_generation || (unregistered && existing.is_empty()) {
+        if replacing_generation || hosted {
             // Stage every image before changing the serving generation or its
             // flag receipt. A missing sidecar must leave the whole donor up.
             self.check_free_space().await?;
             for service in &command.spec.services {
                 let (_, image) = self.ensure_image(&service.image).await?;
-                if unregistered {
-                    team_volume::check_image_volumes(&image, None)?;
+                if hosted {
+                    stateless::check_image(&image)?;
                 }
             }
             self.check_free_space().await?;
         }
-        let team_volume = self
-            .prepare_team_volume(&command, !existing.is_empty())
-            .await?;
         self.flag_delivery.register(&command).await?;
         if replacing_generation {
             self.remove_containers(&existing).await?;
@@ -796,6 +781,9 @@ impl WorkerRuntime for DockerRuntime {
                         && container_image_matches(container, &service.image, &image)
                 });
                 if let Some(index) = found {
+                    if hosted {
+                        self.check_existing_mounts(&current[index..=index]).await?;
+                    }
                     self.start_if_stopped(&current[index]).await?;
                     current.swap_remove(index);
                 } else {
@@ -807,7 +795,7 @@ impl WorkerRuntime for DockerRuntime {
                             service,
                             expected_replicas,
                             operating_system: command.spec.platform.operating_system,
-                            team_volume: team_volume.as_ref(),
+                            hosted,
                         },
                         replica,
                     )
@@ -871,7 +859,7 @@ impl WorkerRuntime for DockerRuntime {
         let network = self
             .assigned_network(command.fence, &command.spec_hash)
             .await?;
-        let team_volume = self.team_volume_for_removal(&command).await?;
+        self.check_existing_mounts(&matching).await?;
         if record_tombstone {
             self.tombstones
                 .record(command.fence, &command.spec_hash)
@@ -883,9 +871,6 @@ impl WorkerRuntime for DockerRuntime {
         }
         self.invalidate_workload_endpoints(command.fence.workload_id);
         self.flag_delivery.forget(command.fence).await?;
-        if let Some(volume) = team_volume {
-            self.remove_team_volume(&volume).await?;
-        }
         Ok(WorkloadStatus {
             fence: command.fence,
             spec_hash: command.spec_hash,

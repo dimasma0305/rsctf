@@ -24,10 +24,6 @@ impl KubernetesContainerManager {
         spec: &ContainerSpec,
     ) -> AppResult<()> {
         self.validate_image_target(&spec.image).await?;
-        let data = spec.team_storage.as_ref().ok_or_else(|| {
-            AppError::conflict("Kubernetes ZIP deployment requires a registered team endpoint")
-        })?;
-        let claim = self.team_claim(data, None).await?;
         let pods = self.pods();
         let pod = pods
             .get_opt(donor)
@@ -41,7 +37,7 @@ impl KubernetesContainerManager {
                 "The team Pod changed before image staging",
             ));
         }
-        claim.check_replacement(&pod, donor)?;
+        super::storage::check_replacement(&pod)?;
         let source = pod
             .spec
             .as_ref()
@@ -115,6 +111,7 @@ impl KubernetesContainerManager {
             Err(e) if super::is_conflict(&e) => pods.get(&name).await.map_err(api_error)?,
             Err(e) => return Err(api_error(e)),
         };
+        super::storage::check_replacement(&probe)?;
         let matches = probe.spec.as_ref().is_some_and(|s| {
             s.node_name.as_ref() == Some(node)
                 && s.containers.iter().any(|c| {

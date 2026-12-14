@@ -54,6 +54,7 @@ use crate::utils::error::{AppError, AppResult};
 
 mod compat;
 mod exec;
+mod image_stage;
 mod launch;
 mod metrics;
 mod network;
@@ -62,12 +63,7 @@ mod profiles;
 mod readiness;
 #[cfg(test)]
 mod retry_tests;
-#[cfg(test)]
-pub(crate) use retry_tests::mock_storage_manager;
-mod image_stage;
 mod storage;
-mod team_claim;
-mod team_endpoint;
 #[cfg(test)]
 use launch::sanitize_image;
 use launch::{
@@ -109,6 +105,8 @@ static KUBERNETES_ENV_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::co
 pub struct KubernetesContainerManager {
     /// Live Kubernetes API client.
     client: Client,
+    #[cfg(test)]
+    fixture_image: Option<bollard::models::ImageInspect>,
     /// Namespace all challenge pods/services are created in.
     namespace: String,
     /// Stable installation scope shared by split roles using the same control
@@ -133,6 +131,16 @@ impl KubernetesContainerManager {
         Ok(Self::with_client(client))
     }
 
+    // The Pod API does not expose OCI Config.Volumes. Require the immutable
+    // image to be verifiable on the build daemon before scheduling.
+    async fn verify_team_image(&self, reference: &str) -> AppResult<()> {
+        #[cfg(test)]
+        if let Some(image) = &self.fixture_image {
+            return crate::services::container::stateless::check_image(image, reference);
+        }
+        crate::services::container::stateless::inspect_approved(reference).await
+    }
+
     /// Build a manager around an already-constructed client, pulling namespace
     /// and public-entry configuration from the environment.
     fn with_client(client: Client) -> Self {
@@ -147,6 +155,8 @@ impl KubernetesContainerManager {
         let scope = orphans::workload_scope(&namespace, control_namespace.as_deref());
         Self {
             client,
+            #[cfg(test)]
+            fixture_image: None,
             namespace,
             scope,
             public_entry,
@@ -258,64 +268,37 @@ impl ContainerManager for KubernetesContainerManager {
         self.validate_image_target(image).await
     }
 
-    async fn has_ad_data_volumes(&self, id: &str) -> AppResult<bool> {
+    async fn check_ad_runtime(&self, id: &str) -> AppResult<()> {
         let Some(pod) = self.pods().get_opt(id).await.map_err(|error| {
             AppError::unavailable(format!("Could not inspect A&D Pod storage: {error}"))
         })?
         else {
-            return Ok(false);
+            return Ok(());
         };
         if !orphans::owned_identity(&pod.metadata, id, &self.scope) {
             return Err(AppError::conflict("A&D Pod belongs to a different runtime"));
         }
-        storage::check_replacement(&pod)?;
-        Ok(false)
+        storage::check_replacement(&pod)
     }
 
     async fn check_ad_patch_image(&self, donor: &str, spec: &ContainerSpec) -> AppResult<()> {
-        self.stage_team_image(donor, spec).await
-    }
-
-    async fn prepare_team_claim(
-        &self,
-        _profile: Option<&str>,
-        data: &crate::services::container::TeamStorage,
-        mib: i32,
-        port: i32,
-    ) -> AppResult<(String, String)> {
-        let claim = self
-            .team_claim(data, data.claim_uid.is_none().then_some(mib))
-            .await?;
-        let endpoint = self.team_endpoint(data, &claim, Some(port)).await?;
-        Ok((claim.uid, endpoint.uid))
-    }
-
-    async fn ad_donor_needs_transfer(&self, id: &str, next: &ContainerSpec) -> AppResult<bool> {
-        let Some(data) = &next.team_storage else {
-            return self.has_ad_data_volumes(id).await;
-        };
-        let claim = self.team_claim(data, None).await?;
-        let endpoint = self.team_endpoint(data, &claim, None).await?;
-        if !service_ip_is_routed(
-            &endpoint.ip,
-            &ad_network_config(next.allow_egress)?.service_cidr,
-        ) {
-            return Err(AppError::conflict(
-                "The registered team endpoint is outside the routed Service CIDR",
-            ));
+        self.verify_team_image(&spec.image).await?;
+        if donor.is_empty() {
+            return Ok(());
         }
-        if let Some(pod) = self
-            .pods()
-            .get_opt(id)
-            .await
-            .map_err(|e| AppError::unavailable(format!("Could not inspect A&D Pod: {e}")))?
-        {
-            if !orphans::owned_identity(&pod.metadata, id, &self.scope) {
-                return Err(AppError::conflict("A&D Pod belongs to a different runtime"));
+        match self.stage_team_image(donor, spec).await {
+            Err(AppError::NotFound(_))
+                if self
+                    .pods()
+                    .get_opt(donor)
+                    .await
+                    .map_err(|_| AppError::unavailable("Cannot verify previous Pod"))?
+                    .is_none() =>
+            {
+                Ok(())
             }
-            claim.check_replacement(&pod, id)?;
+            result => result,
         }
-        Ok(false)
     }
 
     async fn create(&self, spec: ContainerSpec) -> AppResult<ContainerInfo> {
@@ -342,6 +325,9 @@ impl ContainerManager for KubernetesContainerManager {
             .unwrap_or((default_name, default_uid));
         let ad_internal = spec.ad_network.is_some();
         let team_service = spec.game_kind == rsctf_worker_protocol::GameKind::AttackDefense;
+        if team_service {
+            self.verify_team_image(&spec.image).await?;
+        }
         let isolated = spec.network_mode == crate::utils::enums::NetworkMode::Isolated;
         let internal_only = ad_internal || spec.proxy_only;
         let ad_config = if ad_internal {
@@ -490,7 +476,7 @@ impl ContainerManager for KubernetesContainerManager {
             ..Default::default()
         };
 
-        let mut pod = Pod {
+        let pod = Pod {
             metadata: ObjectMeta {
                 name: Some(name.clone()),
                 namespace: Some(self.namespace.clone()),
@@ -507,24 +493,6 @@ impl ContainerManager for KubernetesContainerManager {
             status: None,
         };
 
-        let team_claim = match &spec.team_storage {
-            Some(data) => {
-                if !team_service || !ad_internal {
-                    return Err(AppError::bad_request(
-                        "Team storage requires a hosted A&D service",
-                    ));
-                }
-                if data.claim_uid.is_none() || data.endpoint_uid.is_none() {
-                    return Err(AppError::conflict(
-                        "Missing registration for the team storage claim",
-                    ));
-                }
-                let claim = self.team_claim(data, None).await?;
-                claim.mount(&mut pod, data.initialize_round_flag);
-                Some(claim)
-            }
-            None => None,
-        };
         // Install isolation before the selected pod exists, eliminating the
         // startup window in which an attacker-controlled image could reach the
         // cluster or Internet. The unique selector makes a crash-orphaned policy
@@ -589,24 +557,20 @@ impl ContainerManager for KubernetesContainerManager {
                     // Admission can reject the request before returning an
                     // AlreadyExists response for an earlier attempt's Pod.
                     if team_service {
-                        self.has_ad_data_volumes(&name).await?;
+                        self.check_ad_runtime(&name).await?;
                     }
                     self.rollback_operation_workload(&name).await;
                 }
                 return Err(AppError::internal(format!("failed to create pod: {e}")));
             }
         };
-        if let Some(claim) = &team_claim {
-            claim.check_replacement(&created_pod, &name)?;
-        }
         let check_cleanup = || {
-            if let Some(claim) = &team_claim {
-                claim.check_replacement(&created_pod, &name)?;
-            } else if team_service {
+            if team_service {
                 storage::check_replacement(&created_pod)?;
             }
             Ok::<(), AppError>(())
         };
+        check_cleanup()?;
         // The launch labels survive an in-place image change. A stale
         // operation must not publish or remove the team's newer revision.
         if team_service && !compat::pod_image_matches(&created_pod, &name, &spec.image) {
@@ -656,29 +620,6 @@ impl ContainerManager for KubernetesContainerManager {
             return Err(AppError::internal(
                 "Kubernetes challenge Pod reached a terminal state before publication",
             ));
-        }
-
-        if let (Some(claim), Some(data), Some(network)) =
-            (&team_claim, &spec.team_storage, &ad_config)
-        {
-            let endpoint = self.team_endpoint(data, claim, None).await?;
-            if !service_ip_is_routed(&endpoint.ip, &network.service_cidr) {
-                return Err(AppError::conflict(
-                    "The registered team endpoint is outside the routed Service CIDR",
-                ));
-            }
-            let status = claim
-                .wait_ready(&pods, &name, &pod_uid, &spec.image)
-                .await?;
-            endpoint
-                .wait_routed(self, &claim.name, &name, &pod_uid, spec.expose_port)
-                .await?;
-            return Ok(ContainerInfo {
-                id: name,
-                ip: endpoint.ip,
-                port: endpoint.port,
-                status: status.into(),
-            });
         }
 
         // Service exposing the challenge port: A&D and PlatformProxy are not
@@ -822,7 +763,11 @@ impl ContainerManager for KubernetesContainerManager {
             (node_ip, node_port)
         };
 
-        let status = readiness::status(&created_pod);
+        let status = if team_service && readiness::status(&created_pod) == "pending" {
+            readiness::wait_for_team(&pods, &name, &pod_uid, &spec.image).await?
+        } else {
+            readiness::status(&created_pod)
+        };
         Ok(ContainerInfo {
             id: name,
             ip,
@@ -832,6 +777,21 @@ impl ContainerManager for KubernetesContainerManager {
     }
 
     async fn destroy(&self, id: &str) -> AppResult<()> {
+        if let Some(pod) = self
+            .pods()
+            .get_opt(id)
+            .await
+            .map_err(|_| AppError::unavailable("Cannot verify Pod storage"))?
+        {
+            if pod.spec.as_ref().is_some_and(|s| {
+                s.containers
+                    .iter()
+                    .flat_map(|c| c.env.iter().flatten())
+                    .any(|entry| entry.name == "RSCTF_TEAM_ID")
+            }) {
+                storage::check_replacement(&pod)?;
+            }
+        }
         orphans::destroy_owned(
             self.pods(),
             self.services(),

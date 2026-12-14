@@ -2144,7 +2144,6 @@ export interface WorkloadSpec {
   services: WorkerServiceSpec[];
   primaryEndpoint: WorkerEndpointRef;
   flagTarget?: WorkerFlagTarget | null;
-  teamDataMount?: string | null;
 }
 
 /** Result of applying the saved workload definition to active worker instances. */
@@ -4590,7 +4589,6 @@ export interface ChallengeAuditFile {
 
 /** Stored ZIP for the original source of a hosted A&D challenge. */
 export interface RegisteredAdPatchStarter extends AdPatchAccess {
-  dataMount?: string | null;
   sshSources?: { sourcePath: string; containerPath: string; retainContent?: boolean; shareAfterClose?: boolean; shareLineRangesAfterClose?: boolean }[];
   runtimeImageRef: string | null;
   awaitingImageBuild: boolean;

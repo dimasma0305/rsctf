@@ -17,6 +17,7 @@ pub(crate) fn test_process_application_name() -> &'static str {
 pub(crate) fn test_pg_connect_options(database_url: &str) -> sqlx::postgres::PgConnectOptions {
     <sqlx::postgres::PgConnectOptions as std::str::FromStr>::from_str(database_url)
         .expect("parse test database URL")
+        .options([("rsctf.stateless_ad", "on")])
         .application_name(test_process_application_name())
 }
 
@@ -249,6 +250,7 @@ pub(crate) mod m0391_ad_patch_executable_permissions;
 pub(crate) mod m0392_ad_patch_runtime_generations;
 pub(crate) mod m0393_error_inbox;
 pub(crate) mod m0394_challenge_image_repairs;
+pub(crate) mod m0395_stateless_ad;
 
 #[cfg(test)]
 pub(crate) use m0261_control_plane_jobs::UP_SQL as CONTROL_JOBS_SQL;
@@ -294,10 +296,11 @@ pub(crate) use m0348_local_container_capacity::UP_SQL as LOCAL_CONTAINER_CAPACIT
 
 pub struct Migrator;
 
-const EXCLUSIVE_CUTOVER_MIGRATIONS: [&str; 3] = [
+const EXCLUSIVE_CUTOVER_MIGRATIONS: [&str; 4] = [
     "m0089_cheat_evidence_ledger",
     "m0090_identity_observations",
     "m0091_suspicion_score_integrity",
+    "m0395_stateless_ad",
 ];
 
 #[async_trait::async_trait]
@@ -529,6 +532,7 @@ impl MigratorTrait for Migrator {
             Box::new(m0392_ad_patch_runtime_generations::Migration),
             Box::new(m0393_error_inbox::Migration),
             Box::new(m0394_challenge_image_repairs::Migration),
+            Box::new(m0395_stateless_ad::Migration),
         ]
     }
 }
@@ -584,7 +588,7 @@ async fn ensure_no_other_database_clients(pool: &sqlx::PgPool) -> anyhow::Result
     Ok(())
 }
 
-/// Enforce the stop-the-world boundary required by m0089..m0091 before the
+/// Enforce the stop-the-world boundary required by m0089..m0091 and m0395 before the
 /// migrator issues any DDL. Migration-job retries force the check even after
 /// the ledger committed because keyed post-migration bootstrap still belongs
 /// to the same cutover. Deployment prevents reconnects after this point.
@@ -673,7 +677,7 @@ mod tests {
             .map(|migration| migration.name().to_owned())
             .collect::<Vec<_>>();
 
-        assert_eq!(names.len(), 225);
+        assert_eq!(names.len(), 226);
         assert_eq!(names.iter().collect::<HashSet<_>>().len(), names.len());
         let recent = [
             "m0108_koth_observer_rotation_operations",
@@ -794,6 +798,7 @@ mod tests {
             "m0392_ad_patch_runtime_generations",
             "m0393_error_inbox",
             "m0394_challenge_image_repairs",
+            "m0395_stateless_ad",
         ];
         assert_eq!(&names[names.len() - recent.len()..], recent);
     }

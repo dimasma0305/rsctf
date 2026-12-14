@@ -11,7 +11,7 @@ import http from 'node:http'
 import net from 'node:net'
 import { setTimeout as pause } from 'node:timers/promises'
 import { rolloutShutdown } from './control-job-shutdown/rollout.mjs'
-import { removeAnonymousVolume } from './control-job-shutdown/cleanup.mjs'
+import { requireStateless } from './control-job-shutdown/cleanup.mjs'
 
 const execute = promisify(execFile)
 const binary = process.env.ARCHITECTURE_RUNTIME_BINARY
@@ -34,7 +34,6 @@ const directory = await mkdtemp(path.join(tmpdir(), 'rsctf-shutdown-'))
 const reportPath = path.resolve(process.env.SHUTDOWN_REPORT || 'tests/load/results/control-job-shutdown.json')
 const observations = []
 const images = new Set()
-const volumes = new Set()
 const resetOperations = new Set()
 const logs = []
 const gates = new Map()
@@ -159,17 +158,6 @@ async function activeCheckpoint() {
 async function resources(operation) {
   return (await docker(['ps', '-aq', '--no-trunc', '--filter', `label=rsctf.operation=${operation}`])).stdout.trim().split('\n').filter(Boolean)
 }
-async function trackVolumes(container) {
-  const inspected = JSON.parse((await docker(['inspect', container])).stdout)[0]
-  const names = []
-  for (const mount of inspected.Mounts || []) {
-    if (mount.Type !== 'volume') continue
-    assert.match(mount.Name, /^[a-f0-9]{64}$/, 'fixture must use only Docker-generated anonymous volumes')
-    volumes.add(mount.Name)
-    names.push(mount.Name)
-  }
-  return names.sort()
-}
 const gateServer = http.createServer((req, res) => {
   const gate = gates.get(req.url)
   if (!gate) { res.writeHead(404).end(); return }
@@ -185,7 +173,7 @@ async function buildFixture(challenge) {
   const gate = { entered: false, open: false, responses: new Set() }; gates.set(route, gate)
   const gateway = JSON.parse((await docker(['network', 'inspect', 'bridge'])).stdout)[0].IPAM.Config[0].Gateway
   assert.ok(net.isIPv4(gateway), 'Docker bridge IPv4 gateway required')
-  const dockerfile = `FROM ${process.env.SHUTDOWN_BASE_IMAGE || 'postgres:18.4-alpine3.24'}\nRUN wget -qO- http://${gateway}:${gateServer.address().port}${route}\nENTRYPOINT []\nCMD ["sleep", "3600"]\n`
+  const dockerfile = `FROM ${process.env.SHUTDOWN_BASE_IMAGE || 'alpine:3.22'}\nRUN wget -qO- http://${gateway}:${gateServer.address().port}${route}\nENTRYPOINT []\nCMD ["sleep", "3600"]\n`
   const archivePath = path.join(directory, `build-${challenge}.zip`)
   await execute('python3', ['-c', 'import sys,zipfile\nwith zipfile.ZipFile(sys.argv[1],"w") as z: z.writestr("Dockerfile",sys.argv[2])', archivePath, dockerfile])
   const archive = hash(await readFile(archivePath))
@@ -273,10 +261,8 @@ try {
     await sql(`UPDATE "GameChallenges" SET container_image='${imageId}',build_image_digest='${imageId}',build_status=1 WHERE id=2`)
     for (const force of [false, true, 'deadline']) {
       const previous = await sql('SELECT COALESCE(container_id,\'\') FROM "AdTeamServices" WHERE id=1')
-      const previousVolumes = previous ? await trackVolumes(previous) : []
       const job = await enqueue('AdReset', 2, { serviceId: 1, participationId: 1, expectedBackendId: previous || null, playerPolicy: false })
-      // A volume successor is unique per donor, including across process death.
-      const operation = previousVolumes.length ? `ad-volume-repair:${previous}` : `ad-reset:${job}`
+      const operation = `ad-reset:${job}`
       resetOperations.add(operation)
       await lockCheckpoint(job); await start()
       await until(async () => {
@@ -284,13 +270,11 @@ try {
         assert.notEqual(row.status, 3, `reset failed before external checkpoint: ${row.error}`)
         return activeCheckpoint()
       }, 'reset created Docker replacement and is checkpointing', 60_000)
-      assert.equal((await jobState(job)).input.preserveDataVolumes, previousVolumes.length > 0)
       const created = await resources(operation); assert.equal(created.length, 1)
-      const createdVolumes = await trackVolumes(created[0])
-      if (previousVolumes.length) assert.deepEqual(createdVolumes, previousVolumes, 'reset must transfer the donor volumes')
+      await requireStateless(docker, created[0])
       await signalWhileActive('AdReset', job, force, unlockCheckpoint, async () => {
         assert.deepEqual(await resources(operation), created, 'recovery must reuse the exact Docker replacement')
-        assert.deepEqual(await trackVolumes(created[0]), createdVolumes, 'recovery must retain the same team data')
+        await requireStateless(docker, created[0])
         const backend = await sql('SELECT container_id FROM "AdTeamServices" WHERE id=1')
         assert.equal(backend, created[0])
         assert.equal((await jobState(job)).result.reset, true)
@@ -313,10 +297,9 @@ finally {
   if (app) { app.child.kill('SIGKILL'); await app.exited; logs.push(app.log()); app = null }
   gateServer.closeAllConnections(); await new Promise(resolve => gateServer.close(resolve))
   for (const operation of resetOperations) for (const container of await resources(operation).catch(() => [])) {
-    await trackVolumes(container).catch(error => { failure ||= error })
+    try { await requireStateless(docker, container) } catch (error) { failure ||= error; continue }
     await docker(['rm', '-f', container]).catch(error => { failure ||= error })
   }
-  for (const volume of volumes) await removeAnonymousVolume(docker, volume).catch(error => { failure ||= error })
   // Include prior image IDs made dangling by rebuilding this invocation's tag.
   const scope = hash(`explicit\0${name}`).slice(0, 32)
   const builtIds = (await docker(['image', 'ls', '-aq', '--filter', `label=rsctf.image.scope=${scope}`])).stdout.trim().split('\n').filter(Boolean)

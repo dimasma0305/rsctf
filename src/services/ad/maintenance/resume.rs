@@ -267,6 +267,15 @@ async fn resume(st: &SharedState, game_id: i32, window_id: Uuid) -> AppResult<Va
     )
     .await?;
 
+    // Verify every target, including recovered Applying checkpoints, before
+    // retiring any service in the maintenance window.
+    for row in &after {
+        if let Some(value) = row.get("patchRuntime") {
+            let plan: super::patch_images::Plan = serde_json::from_value(value.clone())
+                .map_err(|_| AppError::conflict("Invalid patch runtime checkpoint"))?;
+            st.containers.check_ad_approved_image(&plan.image).await?;
+        }
+    }
     for row in &after {
         let challenge_id = id(row)?;
         crate::services::challenge_lifecycle::destroy_challenge_containers_by_id(

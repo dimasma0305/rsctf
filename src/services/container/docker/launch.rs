@@ -3,10 +3,9 @@ use super::runtime_failure;
 use crate::utils::error::ContainerRuntimePhase;
 
 impl DockerContainerManager {
-    pub(in crate::services::container) async fn create_with_donor(
+    pub(in crate::services::container) async fn launch(
         &self,
         spec: ContainerSpec,
-        donor: Option<&str>,
     ) -> AppResult<ContainerInfo> {
         validate_docker_container_spec(&spec)?;
         let docker = self.client()?;
@@ -39,6 +38,10 @@ impl DockerContainerManager {
                 ));
             }
         };
+        let hosted = spec.game_kind == rsctf_worker_protocol::GameKind::AttackDefense;
+        if hosted {
+            stateless::check_image(&inspected_image, &spec.image)?;
+        }
         let restricted_profile = image_requests_restricted_profile(&inspected_image);
 
         // 2. Environment: caller-supplied vars plus the dynamic flag contract.
@@ -72,12 +75,8 @@ impl DockerContainerManager {
         // 4. Resource limits: memory (MB → bytes), CPU quota (whole cores →
         // nano-cpus), a pids cap to blunt fork bombs, and an init process so a
         // forking PID 1 cannot accumulate zombies.
-        let mut host_config =
+        let host_config =
             docker::challenge_host_config(&spec, restricted_profile, storage_opt, port_bindings);
-
-        if let Some(id) = donor {
-            host_config.volumes_from = Some(vec![format!("{id}:rw")]);
-        }
 
         let mut labels = scoped_managed_labels(&self.scope);
         labels.insert(LAUNCH_SPEC_LABEL.to_string(), launch_fingerprint.clone());
@@ -187,6 +186,15 @@ impl DockerContainerManager {
                 }
             }
         };
+        if hosted {
+            // Reinspect exact-operation adoptions too, before starting anything.
+            let current = self
+                .inspect_scoped_container(docker, &id)
+                .await?
+                .ok_or_else(|| AppError::conflict(stateless::MOUNT))?;
+            stateless::check_container(&current)?;
+        }
+
         // 6. Start, reconciling an adopter that won the concurrent start race.
         self.start_or_reconcile_container(docker, &id, spec.operation_id.is_some(), adopted)
             .await?;
@@ -197,6 +205,9 @@ impl DockerContainerManager {
             .await?
             .map_err(|e| AppError::internal(format!("failed to inspect container: {e}")))?;
 
+        if hosted {
+            stateless::check_container(&info)?;
+        }
         let status = map_status(info.state.as_ref().and_then(|s| s.status));
 
         // A&D-over-VPN: the endpoint is the container's in-VPN IP + internal port,

@@ -4,14 +4,13 @@ use crate::services::worker::{WorkerContainerManager, WorkerHandle};
 use crate::services::worker_store::{DefinitionUpdateOutcome, UpdateWorkload};
 use rsctf_worker_protocol::{FlagTarget, GameKind, ObservedWorkloadState, ReplicaStatus};
 
-fn ad_request(worker: Uuid, mount: Option<&str>) -> PlaceWorkload {
+fn ad_request(worker: Uuid) -> PlaceWorkload {
     let mut request = placement(worker, Uuid::new_v4().to_string());
     request.owner_kind = "ad-team-service".into();
     let mut workload = spec().into_inner();
     workload.game_kind = GameKind::AttackDefense;
     workload.services[0].replicas = 1;
     workload.services[0].stateless = false;
-    workload.team_data_mount = mount.map(str::to_owned);
     workload.flag_target = Some(FlagTarget {
         service: "challenge".into(),
         path: "/flag".into(),
@@ -42,15 +41,15 @@ fn rehash(mut next: WorkloadDefinition) -> WorkloadDefinition {
 
 #[tokio::test]
 #[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
-async fn stale_team_cleanup_preserves_the_next_revision_and_its_mount() {
+async fn stale_team_cleanup_preserves_the_next_revision() {
     let fixture = AuthorityFixture::create().await;
     let store = WorkerStore::new(fixture.pool.clone());
     let backend = WorkerContainerManager::new(store.clone());
     let authority = PostgresWorkerAuthority::new(store.clone(), Duration::from_secs(30));
     let initial = fixture.insert_current_session().await;
-    for mount in [None, Some("/data")] {
-        let session = connect(&authority, &initial, true, true).await;
-        let request = ad_request(initial.worker_id, mount);
+    {
+        let session = connect(&authority, &initial, true).await;
+        let request = ad_request(initial.worker_id);
         assert!(matches!(
             store.place_workload(&request).await.unwrap(),
             PlacementOutcome::Placed(_)
@@ -60,13 +59,7 @@ async fn stale_team_cleanup_preserves_the_next_revision_and_its_mount() {
             assignment_id: request.assignment_id,
             generation: 1,
         };
-        assert_eq!(
-            backend
-                .has_ad_data_volumes(&previous.encode())
-                .await
-                .unwrap(),
-            mount.is_some()
-        );
+        backend.check_ad_runtime(&previous.encode()).await.unwrap();
         assert!(matches!(
             store
                 .update_workload_definition(&UpdateWorkload {
@@ -138,14 +131,8 @@ async fn stale_team_cleanup_preserves_the_next_revision_and_its_mount() {
             backend.destroy(&previous.encode()).await,
             Err(crate::utils::error::AppError::Conflict(_))
         ));
-        assert!(backend
-            .has_ad_data_volumes(&previous.encode())
-            .await
-            .is_err());
-        assert_eq!(
-            backend.has_ad_data_volumes(&current).await.unwrap(),
-            mount.is_some()
-        );
+        assert!(backend.check_ad_runtime(&previous.encode()).await.is_err());
+        backend.check_ad_runtime(&current).await.unwrap();
         backend.destroy(&current).await.unwrap();
         backend.destroy(&current).await.unwrap();
         assert!(inventory(vec![donor.clone()]).await.unwrap().is_empty());
@@ -182,11 +169,9 @@ async fn connect(
     authority: &PostgresWorkerAuthority,
     initial: &SessionContext,
     readback: bool,
-    storage: bool,
 ) -> SessionContext {
     let mut caps = complete_capabilities();
     caps.verified_flag_delivery = readback;
-    caps.team_data_mount = storage;
     let hello = hello(initial.worker_id, caps);
     let fence = authority
         .begin_session(
@@ -207,17 +192,17 @@ async fn connect(
 
 #[tokio::test]
 #[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
-async fn ad_placement_routes_and_reconnect_preserve_stateful_assignment() {
+async fn ad_placement_routes_and_reconnect_preserve_assignment() {
     let fixture = crate::services::ad::scoring::test_fixture::ad_scoring_fixture().await;
     let store = WorkerStore::new(fixture.pool.clone());
     let authority = PostgresWorkerAuthority::new(store.clone(), Duration::from_secs(30));
     let initial = AuthorityFixture::insert_current_session_on(&fixture.pool).await;
     let id = initial.worker_id;
-    let bare = ad_request(id, None);
-    let mut mounted = ad_request(id, Some("/data"));
-    mounted.owner_key = crate::services::ad::service_lifecycle::service_lock_key(900021, 900031);
+    let bare = ad_request(id);
+    let mut second = ad_request(id);
+    second.owner_key = crate::services::ad::service_lifecycle::service_lock_key(900021, 900031);
 
-    connect(&authority, &initial, false, true).await;
+    connect(&authority, &initial, false).await;
     assert!(matches!(
         store.place_workload(&bare).await.unwrap(),
         PlacementOutcome::NoCompatibleCapacity
@@ -229,28 +214,23 @@ async fn ad_placement_routes_and_reconnect_preserve_stateful_assignment() {
             .unwrap(),
         PlacementOutcome::Placed(_)
     ));
-    connect(&authority, &initial, true, false).await;
+    connect(&authority, &initial, true).await;
     assert!(matches!(
         store.place_workload(&bare).await.unwrap(),
         PlacementOutcome::Placed(_)
     ));
     assert!(matches!(
-        store.place_workload(&mounted).await.unwrap(),
-        PlacementOutcome::NoCompatibleCapacity
-    ));
-    connect(&authority, &initial, true, true).await;
-    assert!(matches!(
-        store.place_workload(&mounted).await.unwrap(),
+        store.place_workload(&second).await.unwrap(),
         PlacementOutcome::Placed(_)
     ));
 
     let item = InventoryItem {
         fence: WorkloadFence {
-            workload_id: mounted.id,
-            assignment_id: mounted.assignment_id,
+            workload_id: second.id,
+            assignment_id: second.assignment_id,
             generation: 1,
         },
-        spec_hash: hex::encode(mounted.definition.spec_hash_sha256),
+        spec_hash: hex::encode(second.definition.spec_hash_sha256),
         state: ObservedWorkloadState::Ready,
         replicas: vec![ReplicaStatus {
             service: "challenge".into(),
@@ -274,20 +254,19 @@ async fn ad_placement_routes_and_reconnect_preserve_stateful_assignment() {
     .await
     .unwrap();
     let backend = WorkerHandle {
-        workload_id: mounted.id,
-        assignment_id: mounted.assignment_id,
+        workload_id: second.id,
+        assignment_id: second.assignment_id,
         generation: 1,
     }
     .encode();
     // An exact inventory remains owned during a downgrade. Its Ready report alone
     // must never publish a route or authorize a player/checker data stream.
     let mut published = false;
-    for (readback, storage) in [(true, true), (true, false), (false, true), (true, true)] {
-        let session = connect(&authority, &initial, readback, storage).await;
-        let compatible = readback && storage;
+    for compatible in [true, false, true] {
+        let session = connect(&authority, &initial, compatible).await;
         let due = store.list_due_workloads(Utc::now(), 100).await.unwrap();
         assert_eq!(
-            due.iter().any(|due| due.workload.id == mounted.id),
+            due.iter().any(|due| due.workload.id == second.id),
             compatible
         );
         let cleanup = authority
@@ -295,7 +274,7 @@ async fn ad_placement_routes_and_reconnect_preserve_stateful_assignment() {
             .await
             .unwrap();
         assert!(cleanup.is_empty());
-        let route = store.ready_workload_session(mounted.id).await.unwrap();
+        let route = store.ready_workload_session(second.id).await.unwrap();
         assert_eq!(
             route.map(|route| route.fence.session_id),
             compatible.then_some(session.fence.session_id)
@@ -345,10 +324,10 @@ async fn ad_placement_routes_and_reconnect_preserve_stateful_assignment() {
             assert_eq!(
                 store
                     .update_workload_definition(&UpdateWorkload {
-                        id: mounted.id,
-                        assignment_id: mounted.assignment_id,
+                        id: second.id,
+                        assignment_id: second.assignment_id,
                         expected_generation: 1,
-                        definition: next_definition(&mounted),
+                        definition: next_definition(&second),
                     })
                     .await
                     .unwrap(),
@@ -356,22 +335,15 @@ async fn ad_placement_routes_and_reconnect_preserve_stateful_assignment() {
             );
         }
     }
-    // These definitions validate on their own, but the worker cannot change
-    // the volume registration of an existing assignment. Keep the route live.
-    let session = connect(&authority, &initial, true, true).await;
+    // A revision cannot change a hosted assignment into a different game kind.
+    let session = connect(&authority, &initial, true).await;
     authority
         .handle_inventory_snapshot(&session, Uuid::new_v4(), vec![item])
         .await
         .unwrap();
-    for (request, kind, path) in [
-        (&bare, "attackDefense", Some("/data")),
-        (&mounted, "attackDefense", None),
-        (&mounted, "attackDefense", Some("/var/lib/replacement")),
-        (&mounted, "jeopardy", None),
-    ] {
+    for request in [&bare, &second] {
         let mut definition = next_definition(request);
-        definition.spec["gameKind"] = json!(kind);
-        definition.spec["teamDataMount"] = json!(path);
+        definition.spec["gameKind"] = json!("jeopardy");
         let result = store
             .update_workload_definition(&UpdateWorkload {
                 id: request.id,
@@ -389,22 +361,15 @@ async fn ad_placement_routes_and_reconnect_preserve_stateful_assignment() {
             .await
             .unwrap();
     }
-    for request in [&bare, &mounted] {
+    for request in [&bare, &second] {
         store
             .mark_desired_absent(request.id, request.assignment_id, 1)
             .await
             .unwrap();
     }
-    connect(&authority, &initial, false, false).await;
+    connect(&authority, &initial, false).await;
     let due = store.list_due_workloads(Utc::now(), 100).await.unwrap();
     assert!(due.iter().any(|due| due.workload.id == bare.id));
-    assert!(!due.iter().any(|due| due.workload.id == mounted.id));
-    connect(&authority, &initial, false, true).await;
-    assert!(store
-        .list_due_workloads(Utc::now(), 100)
-        .await
-        .unwrap()
-        .iter()
-        .any(|due| due.workload.id == mounted.id));
+    assert!(due.iter().any(|due| due.workload.id == second.id));
     fixture.cleanup().await;
 }

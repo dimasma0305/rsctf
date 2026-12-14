@@ -204,6 +204,9 @@ pub(in crate::services::container) async fn adopt_operation_container(
         restricted_profile,
         storage_quota_enforced,
     )?;
+    if spec.game_kind == GameKind::AttackDefense {
+        crate::services::container::stateless::check_container(existing)?;
+    }
     if !operation_container_is_terminal(existing) {
         return Ok(id);
     }
@@ -351,7 +354,6 @@ mod tests {
             flag: Some("flag{legacy}".to_string()),
             ad_network: None,
             allow_egress: false,
-            team_storage: None,
             control_plane_callback_ports: Vec::new(),
             network_mode: crate::utils::enums::NetworkMode::Isolated,
             operation_id: Some("legacy-operation".to_string()),

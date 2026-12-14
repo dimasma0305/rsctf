@@ -13,20 +13,21 @@ async fn response_json(response: axum::response::Response) -> Value {
     .unwrap()
 }
 
-async fn check_service(pool: &sqlx::PgPool, expected: &str, config: &str) -> LiveService {
+async fn check_service(pool: &sqlx::PgPool, service: i32, expected: &str, config: &str) -> String {
     let (id, image, host, port): (String, String, String, i32) = sqlx::query_as(
         r#"SELECT container_id,published_image_ref,host,port FROM "AdTeamServices"
-           WHERE id=900041 AND published_image_backend=container_id"#,
+           WHERE id=$1 AND published_image_backend=container_id"#,
     )
+    .bind(service)
     .fetch_one(pool)
     .await
     .unwrap();
-    let live = LiveService(id);
-    assert_eq!(image, expected);
     assert_eq!(
-        docker(&["inspect", "--format", "{{.Image}}", &live.0]),
-        config
+        docker(&["inspect", "--format", "{{len .Mounts}}", &id]),
+        "0"
     );
+    assert_eq!(image, expected);
+    assert_eq!(docker(&["inspect", "--format", "{{.Image}}", &id]), config);
     // Use the same built-in TCP checker as an A&D round, then independently
     // verify the current fixture round was delivered to the new container.
     tokio::time::timeout(Duration::from_secs(20), async {
@@ -49,13 +50,14 @@ async fn check_service(pool: &sqlx::PgPool, expected: &str, config: &str) -> Liv
     .await
     .unwrap();
     let planted: String = sqlx::query_scalar(
-        r#"SELECT flag FROM "AdFlags" WHERE team_service_id=900041 AND round_id=900108"#,
+        r#"SELECT flag FROM "AdFlags" WHERE team_service_id=$1 AND round_id=900108"#,
     )
+    .bind(service)
     .fetch_one(pool)
     .await
     .unwrap();
-    assert!(docker(&["exec", &live.0, "cat", "/flag"]) == planted);
-    live
+    assert!(docker(&["exec", &id, "cat", "/flag"]) == planted);
+    id
 }
 
 #[tokio::test]
@@ -82,26 +84,20 @@ async fn native_repository_starter_build_activate_check_and_rollback() {
     )
     .await;
     let scope = docker_installation_scope();
-    let donor = LiveService(docker(&[
-        "run",
-        "--pull=never",
-        "-d",
-        "--network=none",
-        "--label",
-        &format!("rsctf.managed={scope}"),
-        "--label",
-        &format!("rsctf.scope={scope}"),
-        &original,
-    ]));
-    sqlx::query(
-        r#"UPDATE "AdTeamServices" SET container_id=$1,published_image_backend=$1,
-           published_image_ref=$2 WHERE id=900041"#,
-    )
-    .bind(&donor.0)
-    .bind(&digest)
-    .execute(&pool)
-    .await
-    .unwrap();
+    let (stop, rx) = tokio::sync::watch::channel(false);
+    let capture = crate::services::traffic::start_capture_reconciler(state.clone(), rx);
+    let game = crate::services::game_config::load_game(&state, fixture.game_id)
+        .await
+        .unwrap();
+    let provision = || {
+        crate::services::ad::provision::ensure_ad_containers(
+            &state, &game, None, false, false, false, None,
+        )
+    };
+    assert_eq!(provision().await.unwrap(), (2, 0));
+    let donor = LiveService(check_service(&pool, 900041, &digest, &original).await);
+    let peer = LiveService(check_service(&pool, 900042, &digest, &original).await);
+    assert_ne!(donor.0, peer.0);
     sqlx::query(r#"INSERT INTO "AdPatchUnlocks" VALUES (900041) ON CONFLICT DO NOTHING"#)
         .execute(&pool)
         .await
@@ -164,8 +160,6 @@ async fn native_repository_starter_build_activate_check_and_rollback() {
             .is_err()
     );
 
-    let (stop, rx) = tokio::sync::watch::channel(false);
-    let capture = crate::services::traffic::start_capture_reconciler(state.clone(), rx);
     let mut services = Vec::new();
     for (kind, endpoint, payload, reference, config) in [
         (
@@ -209,7 +203,11 @@ async fn native_repository_starter_build_activate_check_and_rollback() {
         )
         .await
         .unwrap());
-        let live = check_service(&pool, reference, config).await;
+        let live = LiveService(check_service(&pool, 900041, reference, config).await);
+        assert_eq!(
+            check_service(&pool, 900042, &digest, &original).await,
+            peer.0
+        );
         if reference == &candidate {
             assert_eq!(
                 docker(&["exec", &live.0, "cat", "/app/revision"]),
@@ -220,6 +218,16 @@ async fn native_repository_starter_build_activate_check_and_rollback() {
         }
         services.push(live);
     }
+    // Repair one stopped service after rollback without disturbing its peer.
+    let restored = &services.last().unwrap().0;
+    docker(&["stop", "-t", "1", restored]);
+    assert_eq!(provision().await.unwrap(), (1, 0));
+    let repaired = LiveService(check_service(&pool, 900041, &digest, &original).await);
+    assert_ne!(&repaired.0, restored);
+    assert_eq!(
+        check_service(&pool, 900042, &digest, &original).await,
+        peer.0
+    );
     stop.send_replace(true);
     capture.await.unwrap();
     pool.close().await;

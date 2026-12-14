@@ -42,26 +42,18 @@ fn ssh_starter(registration: &[u8]) -> Vec<u8> {
 }
 
 #[test]
-fn data_directory_is_an_optional_single_normalized_application_path() {
-    for (bytes, valid) in [
-        (b"/data\r\n".as_slice(), true),
-        (b"/var/lib/rehearsal", true),
-        (b"/data/../root", false),
-        (b"/", false),
-        (b"/var/lib/a\n/var/lib/b", false),
-    ] {
-        let zip = archive(
-            &[("Dockerfile", b"FROM scratch"), (".rsctf-data-dir", bytes)],
+fn starter_rejects_legacy_storage_markers_even_when_nested() {
+    for path in [".rsctf-data-dir", "app/.rsctf-data-dir"] {
+        let bytes = archive(
+            &[("Dockerfile", b"FROM scratch"), (path, b"/data")],
             zip::CompressionMethod::Stored,
         );
-        assert_eq!(Registration::from_zip(&zip).is_ok(), valid);
-    }
-    assert!(
-        Registration::from_zip(&zip(b"FROM scratch", zip::CompressionMethod::Stored))
+        assert!(Registration::from_zip(&bytes)
+            .err()
             .unwrap()
-            .data_mount
-            .is_none()
-    );
+            .contains("stateless"));
+    }
+    assert!(Registration::from_zip(&zip(b"FROM scratch", zip::CompressionMethod::Stored)).is_ok());
 }
 
 #[test]
@@ -175,14 +167,6 @@ async fn starter_http_scope_replay_and_concurrent_registration() {
             .execute(&db.pool)
             .await
             .unwrap();
-        sqlx::raw_sql(crate::migrations::m0381_ad_team_storage::UP_SQL)
-            .execute(&db.pool)
-            .await
-            .unwrap();
-        sqlx::raw_sql(crate::migrations::m0382_ad_team_endpoints::UP_SQL)
-            .execute(&db.pool)
-            .await
-            .unwrap();
     }
     let user = CurrentUser {
         id: Uuid::new_v4(),
@@ -206,7 +190,7 @@ async fn starter_http_scope_replay_and_concurrent_registration() {
         Arc::new(crate::services::cache::InMemoryCache::new()),
         Arc::new(crate::storage::LocalBlobStorage::new(root)),
         crate::services::token::TokenService::new("0123456789abcdef0123456789abcdef", 60),
-        Arc::new(crate::services::k8s::mock_storage_manager()),
+        Arc::new(RegistrationRuntime),
     );
     let router = crate::controllers::edit::router().with_state(st.clone());
     let v1 = zip(b"FROM scratch\n", zip::CompressionMethod::Stored);
@@ -219,76 +203,15 @@ async fn starter_http_scope_replay_and_concurrent_registration() {
         zip::CompressionMethod::Stored,
     );
     let (status, registered) = request(&router, "PUT", 17, Some(&user), with_data, None).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(registered["dataMount"], "/data");
-    assert_eq!(
-        request(&router, "GET", 17, Some(&user), vec![], None)
-            .await
-            .1["dataMount"],
-        "/data"
-    );
-    use crate::services::container::{ContainerResourceLimits, ContainerSpec, TeamStorage};
-    let spec = ContainerSpec::ad_service(
-        format!("example.test/app@sha256:{}", "a".repeat(64)),
-        ContainerResourceLimits {
-            memory_limit: 128,
-            cpu_count: 1,
-            storage_limit: 64,
-        },
-        8000,
-        1,
-        false,
-        String::new(),
-    );
-    let configure = |mut spec: ContainerSpec, participation| {
-        let state = &st;
-        async move {
-            TeamStorage::configure(state, &mut spec, 1, participation, 17)
-                .await
-                .unwrap();
-            spec.team_storage.unwrap()
-        }
-    };
-    let (first, retry, other) = tokio::join!(
-        configure(spec.clone(), 1),
-        configure(spec.clone(), 1),
-        configure(spec, 2)
-    );
-    assert!(first.claim_uid.is_some());
-    assert_eq!(first.allocation_id, retry.allocation_id);
-    assert_eq!(first.claim_uid, retry.claim_uid);
-    assert_ne!(first.allocation_id, other.allocation_id);
-    assert_ne!(first.claim_uid, other.claim_uid);
-    assert!(first.endpoint_uid.is_some());
-    assert_eq!(first.endpoint_uid, retry.endpoint_uid);
-    assert_ne!(first.endpoint_uid, other.endpoint_uid);
-    sqlx::query(r#"INSERT INTO "AdTeamServices" VALUES (44,1,17,1)"#)
-        .execute(&db.pool)
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{registered}");
+    let (status, registered) = request(&router, "PUT", 17, Some(&user), v1.clone(), None).await;
+    assert_eq!(status, StatusCode::OK, "{registered}");
+    assert!(registered.get("dataMount").is_none());
+    assert!(request(&router, "GET", 17, Some(&user), vec![], None)
         .await
-        .unwrap();
-    assert!(
-        TeamStorage::supports_patch_activation(&st, 44, None, Some("team-pod"))
-            .await
-            .unwrap()
-    );
-    assert!(
-        !TeamStorage::supports_patch_activation(&st, 45, None, Some("team-pod"))
-            .await
-            .unwrap()
-    );
-    assert_eq!(
-        request(
-            &router,
-            "PUT",
-            17,
-            Some(&user),
-            v2.clone(),
-            registered["treeId"].as_str()
-        )
-        .await
-        .0,
-        StatusCode::CONFLICT
-    );
+        .1
+        .get("dataMount")
+        .is_none());
     for method in ["GET", "PUT"] {
         assert_eq!(
             request(&router, method, 10, None, v1.clone(), None).await.0,
@@ -464,8 +387,8 @@ async fn starter_http_scope_replay_and_concurrent_registration() {
     let r1 = Registration::from_zip(&v1).unwrap();
     let r2 = Registration::from_zip(&v2).unwrap();
     let (a, b) = tokio::join!(
-        register(&db.pool, &user, 1, 14, &v1, &r1, None),
-        register(&db.pool, &user, 1, 14, &v2, &r2, None),
+        register(&st, &user, 1, 14, &v1, &r1, None),
+        register(&st, &user, 1, 14, &v2, &r2, None),
     );
     assert!(matches!(
         (&a, &b),
@@ -541,4 +464,31 @@ async fn starter_http_scope_replay_and_concurrent_registration() {
     );
     drop(router);
     db.close().await;
+}
+
+struct RegistrationRuntime;
+#[async_trait::async_trait]
+impl crate::services::container::ContainerManager for RegistrationRuntime {
+    async fn check_ad_approved_image(&self, reference: &str) -> AppResult<()> {
+        crate::services::container::stateless::check_image(
+            &bollard::models::ImageInspect {
+                id: Some(reference.to_owned()),
+                config: Some(Default::default()),
+                ..Default::default()
+            },
+            reference,
+        )
+    }
+    async fn create(
+        &self,
+        _: crate::services::container::ContainerSpec,
+    ) -> AppResult<crate::services::container::ContainerInfo> {
+        unreachable!()
+    }
+    async fn query(&self, _: &str) -> AppResult<crate::services::container::ContainerStatus> {
+        unreachable!()
+    }
+    async fn destroy(&self, _: &str) -> AppResult<()> {
+        unreachable!()
+    }
 }

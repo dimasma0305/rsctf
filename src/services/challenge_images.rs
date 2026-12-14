@@ -57,7 +57,27 @@ pub(crate) fn inspect_matches_immutable_reference(
             .as_ref()
             .into_iter()
             .flatten()
-            .any(|digest| digest == immutable_reference)
+            .any(|digest| {
+                digest == immutable_reference
+                    || (is_repository_digest(digest)
+                        && docker_repository_key(digest)
+                            == docker_repository_key(immutable_reference))
+            })
+}
+
+/// Docker can omit the default registry from RepoDigests after an explicitly
+/// qualified pull. Keep the full path and digest. A first component naming a
+/// different registry must never become equivalent to a Docker Hub namespace.
+fn docker_repository_key(reference: &str) -> &str {
+    let Some(short) = reference.strip_prefix("docker.io/") else {
+        return reference;
+    };
+    match short.split_once('/') {
+        Some((namespace, _)) if namespace != "localhost" && !namespace.contains(['.', ':']) => {
+            short
+        }
+        _ => reference,
+    }
 }
 
 /// Pulled images normally have neither reserved label and can be owned by the
@@ -295,6 +315,24 @@ pub(crate) fn runtime_worker_image(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stateless_inspection_accepts_dockers_qualified_hub_name_only_for_the_same_repository() {
+        let image = ImageInspect {
+            repo_digests: Some(vec![format!("org/service@{ID}"), REPO.into()]),
+            ..Default::default()
+        };
+        let matches = |name: &str| inspect_matches_immutable_reference(&image, name);
+        assert!(matches(&format!("docker.io/org/service@{ID}")));
+        assert!(!matches(&format!("docker.io/other/service@{ID}")));
+        assert!(!matches(&format!(
+            "docker.io/org/service@sha256:{}",
+            "c".repeat(64)
+        )));
+        assert!(!matches(&format!("docker.io/{REPO}")));
+        assert!(!matches(&format!("other.example/org/service@{ID}")));
+        assert!(!matches("docker.io/org/service:latest"));
+    }
 
     const ID: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const REPO: &str =

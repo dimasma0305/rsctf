@@ -428,7 +428,7 @@ impl WorkerAuthority for PostgresWorkerAuthority {
                     && workload.definition.spec_hash_sha256 == spec_hash
             });
             if !exact {
-                // A revision transition reuses the assignment and its volume.
+                // A revision transition reuses the assignment.
                 // The reconciler owns its replacement or final deletion. An
                 // inventory snapshot can race either command in both directions.
                 if current.is_some_and(|workload| {
@@ -479,8 +479,8 @@ impl WorkerAuthority for PostgresWorkerAuthority {
         }
 
         for workload in assigned.into_values() {
-            // Container inventory cannot attest that a team volume was deleted.
-            // Keep deletion pending for the current EnsureAbsent acknowledgement.
+            // An older generation may still be serving during a handoff.
+            // Only the current assignment can acknowledge final teardown.
             let state = if workload.owner_kind == "ad-team-service" {
                 if workload.desired_state == WorkloadDesiredState::Absent {
                     continue;

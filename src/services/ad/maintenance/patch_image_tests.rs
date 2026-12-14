@@ -24,6 +24,15 @@ struct Runtime {
 
 #[async_trait::async_trait]
 impl ContainerManager for Runtime {
+    async fn check_ad_approved_image(&self, image: &str) -> AppResult<()> {
+        assert!(crate::services::challenge_images::is_repository_digest(
+            image
+        ));
+        Ok(())
+    }
+    async fn check_ad_runtime(&self, _id: &str) -> AppResult<()> {
+        Ok(())
+    }
     async fn pull_image(&self, image: &str) -> AppResult<()> {
         self.pulls.lock().unwrap().push(image.to_owned());
         Err(AppError::unavailable("injected reset preflight failure"))

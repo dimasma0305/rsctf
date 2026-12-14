@@ -54,8 +54,8 @@ pub(super) async fn register_service_with_recipe(
         .unwrap()
         .tree_id();
     sqlx::query(
-        r#"INSERT INTO "AdPatchStarters"(challenge_id,tree_id,archive,data_mount,build_dockerfile)
-        VALUES(900031,$1,$2,'/data',$3)"#,
+        r#"INSERT INTO "AdPatchStarters"(challenge_id,tree_id,archive,build_dockerfile)
+        VALUES(900031,$1,$2,$3)"#,
     )
     .bind(tree)
     .bind(archive)
@@ -264,7 +264,12 @@ pub(crate) async fn exercise(
         let (ip,new_port,id,image) = sqlx::query_as::<_,(String,i32,String,String)>(
             r#"SELECT host,port,container_id,published_image_ref FROM "AdTeamServices" WHERE id=900041 AND published_image_backend=container_id"#)
             .fetch_one(pool).await.unwrap();
-        assert_eq!((&ip, new_port), (&host, port));
+        if crate::services::worker::parse_worker_handle(&id).is_some() {
+            assert_eq!((&ip, new_port), (&host, port));
+        } else {
+            assert!(!ip.is_empty());
+            assert_eq!(new_port, port);
+        }
         assert_eq!(image, expected);
         assert_ne!(id, serving);
         verify(&id, label).await;

@@ -160,7 +160,7 @@ fn large_approved_image_streams_through_verification_and_import() {
         hasher.update(zeros);
     }
     let layer_id = format!("sha256:{}", hex::encode(hasher.finalize()));
-    let config = serde_json::to_vec(&serde_json::json!({"os":"linux","architecture":"amd64","rootfs":{"type":"layers","diff_ids":[layer_id]},"config":{}})).unwrap();
+    let config = serde_json::to_vec(&serde_json::json!({"os":"linux","architecture":"amd64","config":{},"rootfs":{"type":"layers","diff_ids":[layer_id]}})).unwrap();
     let id = archive::digest(&config);
     let budget = Budget {
         archive: 2048 * MIB,
@@ -203,13 +203,12 @@ fn large_approved_image_streams_through_verification_and_import() {
     assert_eq!(verified.expanded, payload);
 }
 
-#[test]
-fn compressed_layers_cannot_bypass_the_expanded_image_budget() {
+fn candidate_image(settings: serde_json::Value) -> Spool {
     let raw = vec![0; 2 * 1024 * 1024];
     let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     gzip.write_all(&raw).unwrap();
     let compressed = gzip.finish().unwrap();
-    let config=serde_json::to_vec(&serde_json::json!({"os":"linux","architecture":"amd64","rootfs":{"type":"layers","diff_ids":[archive::digest(&raw)]}})).unwrap();
+    let config=serde_json::to_vec(&serde_json::json!({"os":"linux","architecture":"amd64","config":settings,"rootfs":{"type":"layers","diff_ids":[archive::digest(&raw)]}})).unwrap();
     let descriptor = |bytes: &[u8], media: &str| serde_json::json!({"digest":archive::digest(bytes),"size":bytes.len(),"mediaType":media});
     let manifest=serde_json::to_vec(&serde_json::json!({"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":descriptor(&config,"application/vnd.oci.image.config.v1+json"),"layers":[descriptor(&compressed,"application/vnd.oci.image.layer.v1.tar+gzip")]})).unwrap();
     let index=serde_json::to_vec(&serde_json::json!({"schemaVersion":2,"manifests":[descriptor(&manifest,"application/vnd.oci.image.manifest.v1+json")]})).unwrap();
@@ -232,7 +231,31 @@ fn compressed_layers_cannot_bypass_the_expanded_image_budget() {
         .unwrap();
     }
     tar.finish().unwrap();
-    let archive = Spool::from_bytes(&tar.into_inner().unwrap());
+    Spool::from_bytes(&tar.into_inner().unwrap())
+}
+
+#[test]
+fn stateless_candidate_rejects_declared_volumes_even_with_valid_oci_digests() {
+    let verify = |settings| {
+        archive::verify(
+            candidate_image(settings),
+            Budget {
+                archive: 16 * MIB,
+                expanded: 16 * MIB,
+                oversized: Failure::OutputTooLarge,
+            },
+        )
+    };
+    assert!(verify(serde_json::json!({"Volumes": {}})).is_ok());
+    assert!(matches!(
+        verify(serde_json::json!({"Volumes": {"/data": {}}})),
+        Err(Failure::PersistentVolumes)
+    ));
+}
+
+#[test]
+fn compressed_layers_cannot_bypass_the_expanded_image_budget() {
+    let archive = candidate_image(serde_json::json!({}));
     assert!(matches!(
         super::archive::verify(
             archive,

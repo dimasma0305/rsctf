@@ -1,4 +1,4 @@
-//! Managed worker image transitions and durable team data.
+//! Managed worker image transitions and stateless team replacements.
 use super::*;
 use crate::app_state::SharedState;
 use crate::services::ad_engine::{AdvancedRound, ProvisionFlag};
@@ -89,10 +89,9 @@ pub(super) async fn exercise(
     assert_eq!(receipts.as_array().unwrap().len(), 2);
     let id = team_container(worker, current).await;
     let peer_id = team_container(worker, peer).await;
-    let save = "printf %s \"$1\" > /data/team-marker";
+    let save = "printf %s \"$1\" > /tmp/team-marker";
     docker(&["exec", &id, "sh", "-ec", save, "sh", "initial"]).await;
     docker(&["exec", &peer_id, "sh", "-ec", save, "sh", "peer"]).await;
-    let mut previous_marker = "initial";
     let mut first_patch = None;
     for (image, marker) in [
         (patch.as_str(), "first"),
@@ -163,15 +162,11 @@ pub(super) async fn exercise(
         let id = team_container(worker, next).await;
         let actual = docker(&["inspect", "--format", "{{.Image}}", &id]).await;
         assert_eq!(std::str::from_utf8(&actual).unwrap().trim(), image);
-        assert_eq!(
-            docker(&["exec", &id, "cat", "/data/team-marker"]).await,
-            previous_marker.as_bytes()
-        );
+        docker(&["exec", &id, "sh", "-ec", "test ! -e /tmp/team-marker"]).await;
         docker(&["exec", &id, "sh", "-ec", save, "sh", marker]).await;
-        previous_marker = marker;
         assert_eq!(team_container(worker, peer).await, peer_id);
         assert_eq!(
-            docker(&["exec", &peer_id, "cat", "/data/team-marker"]).await,
+            docker(&["exec", &peer_id, "cat", "/tmp/team-marker"]).await,
             b"peer"
         );
         verify_team_flag(worker, peer, &peer_flag.flag).await;

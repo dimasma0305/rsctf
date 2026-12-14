@@ -49,6 +49,39 @@ pub(super) fn status(pod: &Pod) -> &'static str {
     }
 }
 
+pub(super) async fn wait_for_team(
+    pods: &kube::Api<Pod>,
+    name: &str,
+    uid: &str,
+    image: &str,
+) -> crate::utils::error::AppResult<&'static str> {
+    use crate::utils::error::AppError;
+    use std::time::Duration;
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            let pod = pods
+                .get(name)
+                .await
+                .map_err(|_| AppError::unavailable("Cannot inspect team Pod"))?;
+            if pod.metadata.uid.as_deref() != Some(uid)
+                || !super::compat::pod_image_matches(&pod, name, image)
+            {
+                return Err(AppError::conflict(
+                    "Team Pod changed while waiting for readiness",
+                ));
+            }
+            super::storage::check_replacement(&pod)?;
+            match status(&pod) {
+                "running" => return Ok("running"),
+                "pending" => tokio::time::sleep(Duration::from_secs(1)).await,
+                _ => return Err(AppError::unavailable("Team Pod stopped before readiness")),
+            }
+        }
+    })
+    .await
+    .map_err(|_| AppError::unavailable("Timed out waiting for team Pod readiness"))?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

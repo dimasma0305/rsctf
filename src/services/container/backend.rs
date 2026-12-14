@@ -4,12 +4,6 @@ use rsctf_worker_protocol::{GameKind, ValidatedWorkloadSpec};
 use super::{ContainerInfo, ContainerSpec};
 use crate::utils::error::{AppError, AppResult};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum AdVolumeChange {
-    RepairStopped,
-    Reset,
-}
-
 #[derive(Clone, Debug, Default)]
 pub struct ContainerExecAdmission(std::sync::Arc<std::sync::atomic::AtomicBool>);
 
@@ -111,17 +105,16 @@ pub trait ContainerManager: Send + Sync {
     }
 
     /// A profile edit can leave the current team service on its original backend.
-    /// Docker can transfer data from the donor. Kubernetes capability also depends on the team's persisted claim and endpoint.
     fn supports_ad_patch_activation(&self, profile: Option<&str>, donor: Option<&str>) -> bool {
+        let Ok(target) = self.profile_backend_kind(profile) else {
+            return false;
+        };
         matches!(
-            self.profile_backend_kind(profile),
-            Ok(ContainerBackendKind::Docker)
-        ) && donor.filter(|id| !id.is_empty()).is_some_and(|id| {
-            matches!(
-                self.runtime_backend_kind(id),
-                Ok(ContainerBackendKind::Docker)
-            )
-        })
+            target,
+            ContainerBackendKind::Docker | ContainerBackendKind::Kubernetes
+        ) && donor
+            .filter(|id| !id.is_empty())
+            .is_some_and(|id| self.runtime_backend_kind(id).ok() == Some(target))
     }
 
     fn profile_requires_proxy(&self, profile: Option<&str>) -> AppResult<bool> {
@@ -197,26 +190,12 @@ pub trait ContainerManager: Send + Sync {
 
     async fn create(&self, spec: ContainerSpec) -> AppResult<ContainerInfo>;
 
-    async fn has_ad_data_volumes(&self, _id: &str) -> AppResult<bool> {
-        Ok(false)
+    async fn check_ad_approved_image(&self, reference: &str) -> AppResult<()> {
+        super::stateless::inspect_approved(reference).await
     }
 
-    /// Resolve or allocate a team's claim before the first workload uses it.
-    async fn prepare_team_claim(
-        &self,
-        _profile: Option<&str>,
-        _storage: &super::TeamStorage,
-        _mib: i32,
-        _port: i32,
-    ) -> AppResult<(String, String)> {
-        Err(AppError::bad_request(
-            "The selected runtime does not support team storage claims",
-        ))
-    }
-
-    /// Prove that the replacement can remount a separately owned claim before retiring its Pod.
-    async fn ad_donor_needs_transfer(&self, id: &str, _next: &ContainerSpec) -> AppResult<bool> {
-        self.has_ad_data_volumes(id).await
+    async fn check_ad_runtime(&self, _id: &str) -> AppResult<()> {
+        Err(AppError::conflict(super::stateless::MOUNT))
     }
 
     /// Validate the replacement while the old endpoint can still serve the team.
@@ -224,24 +203,6 @@ pub trait ContainerManager: Send + Sync {
         Err(AppError::conflict(
             "This runtime cannot verify patch image volumes",
         ))
-    }
-
-    /// Verify the target and donor before the reset withdraws the live endpoint.
-    async fn check_ad_volume_reset(&self, _id: &str, _spec: &ContainerSpec) -> AppResult<()> {
-        Err(AppError::conflict(
-            "This runtime cannot transfer team data volumes",
-        ))
-    }
-
-    /// Start a replacement while a stopped hosted service still owns its data.
-    /// None leaves ordinary provisioning in charge of stateless workloads.
-    async fn repair_ad_volumes(
-        &self,
-        _previous: &str,
-        _spec: &ContainerSpec,
-        _change: AdVolumeChange,
-    ) -> AppResult<Option<ContainerInfo>> {
-        Ok(None)
     }
 
     async fn create_workload(

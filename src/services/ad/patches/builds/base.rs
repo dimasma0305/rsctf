@@ -8,7 +8,7 @@ fn local_endpoint(host: Option<&str>) -> bool {
     host.is_none_or(|s| s.starts_with("unix:///"))
 }
 
-pub(super) fn local_docker() -> Result<Docker, Failure> {
+pub(crate) fn local_docker() -> Result<Docker, Failure> {
     // Bollard otherwise silently falls back to the default socket for TCP.
     let host = std::env::var_os("DOCKER_HOST");
     if !local_endpoint(host.as_ref().map(|s| s.to_str().unwrap_or_default())) {
@@ -50,6 +50,10 @@ impl ApprovedBase {
         if !challenge_images::inspect_matches_immutable_reference(image, &self.reference) {
             return Err(Failure::Base);
         }
+        super::verify_image_config(image).map_err(|e| match e {
+            Failure::PersistentVolumes => e,
+            _ => Failure::Base,
+        })?;
         challenge_images::validate_image_ownership_labels(
             image,
             &docker_installation_scope(),
@@ -131,9 +135,16 @@ mod tests {
         let local = ApprovedBase::new(id.clone(), None, false).unwrap();
         let mut image = ImageInspect {
             id: Some(id.clone()),
+            config: Some(Default::default()),
             ..Default::default()
         };
         assert_eq!(local.checked_id(&image), Ok(id.as_str()));
+        image.config.as_mut().unwrap().volumes = Some(std::collections::HashMap::from([(
+            "/data".to_string(),
+            Default::default(),
+        )]));
+        assert_eq!(local.checked_id(&image), Err(Failure::PersistentVolumes));
+        image.config.as_mut().unwrap().volumes = None;
         assert_eq!(base.checked_id(&image), Err(Failure::Base));
         image.repo_digests = Some(vec![
             digest.replace("/test/", "/other/"),
@@ -159,6 +170,7 @@ mod tests {
         let pulled = ApprovedBase::new(digest.clone(), configured, false).unwrap();
         let mut image = ImageInspect {
             id: Some(id.clone()),
+            config: Some(Default::default()),
             repo_digests: Some(vec![digest]),
             ..Default::default()
         };

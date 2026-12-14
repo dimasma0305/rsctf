@@ -37,8 +37,6 @@ struct ResetJobInput {
     prepared_image_ref: Option<String>,
     #[serde(default)]
     replacement_backend_id: Option<String>,
-    #[serde(default)]
-    preserve_data_volumes: bool,
     previous_image_ref: Option<String>,
     candidate_image_ref: Option<String>,
     candidate_revision: Option<i32>,
@@ -137,10 +135,7 @@ pub async fn execute_job(
                 input.expected_backend_id.as_deref(),
                 image,
             )
-            .await
-            .map_err(|_| {
-                AppError::conflict("The verified patch image is unavailable on this runtime")
-            })?;
+            .await?;
         }
     }
     let initial = ad_team_service::Entity::find_by_id(input.service_id)
@@ -220,7 +215,7 @@ pub async fn execute_job(
     }
     if activation
         && (input.candidate_runtime_profile != challenge.runtime_profile
-            || !crate::services::container::TeamStorage::supports_patch_activation(
+            || !crate::services::container::stateless::supports_patch_activation(
                 st,
                 service.id,
                 challenge.runtime_profile.as_deref(),
@@ -336,63 +331,31 @@ pub async fn execute_job(
     );
     spec.runtime_profile = challenge.runtime_profile.clone();
     spec.operation_id = Some(format!("ad-reset:{}", job.operation_id));
-    let worker_donor = input
+    let worker_handle = input
         .expected_backend_id
         .as_deref()
         .map(crate::services::worker::WorkerHandle::from_backend_id)
         .transpose()?
         .flatten();
-    if worker_donor.is_none() {
-        crate::services::container::TeamStorage::configure(
-            st,
-            &mut spec,
-            job.game_id,
-            part.id,
-            challenge.id,
-        )
-        .await?;
-    }
     // Live challenge settings and deployment limits can change between launches.
     // Check the replacement while the team's existing endpoint still serves.
     crate::services::container::validate_container_spec(&spec)?;
-    // A durable preparation records which image to use. A reclaimed job may
-    // run after that image disappeared, while the retired container still
-    // holds the team's files. Stage the image again before removing it.
-    if worker_donor.is_none()
-        && (!resuming || (recovering_preparation && retained_backend.is_some()))
-    {
+    // Repeat inspection even on reclaimed jobs before retiring the current endpoint.
+    if worker_handle.is_none() {
         st.containers
             .profile_pull_image(challenge.runtime_profile.as_deref(), &image)
             .await?;
-    }
-    let source = if resuming {
-        retained_backend
-    } else {
-        service.container_id.as_deref()
-    };
-    let mut preserve_volumes = input.preserve_data_volumes;
-    if !replacement_checkpointed {
+        let source = if resuming {
+            retained_backend
+        } else {
+            service.container_id.as_deref()
+        };
         if let Some(id) = source {
-            if worker_donor.is_some() {
-                // The worker keeps the same workload and data even for a
-                // service without a separate mount. Leave its donor attached.
-                preserve_volumes = true;
-            } else if st.containers.ad_donor_needs_transfer(id, &spec).await? || preserve_volumes {
-                preserve_volumes = true;
-                st.containers.check_ad_volume_reset(id, &spec).await?;
-            } else if spec.team_storage.is_some() || (activation && !resuming) {
-                // Repeat the pull check if a prepared job still has a donor.
-                // A crash after deletion can leave just its durable backend ID.
-                match st.containers.check_ad_patch_image(id, &spec).await {
-                    Err(AppError::NotFound(_)) if resuming && spec.team_storage.is_some() => {}
-                    result => result?,
-                }
-            }
-        } else if preserve_volumes {
-            return Err(AppError::conflict(
-                "The reset could not locate the team's data volume donor",
-            ));
+            st.containers.check_ad_runtime(id).await?;
         }
+        st.containers
+            .check_ad_patch_image(source.unwrap_or_default(), &spec)
+            .await?;
     }
     let prepared = if resuming {
         None
@@ -411,7 +374,6 @@ pub async fn execute_job(
                 job.id,
                 claimed.lease_token,
                 &image,
-                preserve_volumes,
                 reason,
             )
             .await?,
@@ -456,11 +418,11 @@ pub async fn execute_job(
         None if recovering_preparation => retained_backend,
         None => None,
     };
-    spec.set_ad_launch_flag(flag.clone(), prepared_round_id.is_some());
-    let volume_donor = retired.filter(|_| preserve_volumes);
-    let (info, retained_backend) = if let Some(id) = volume_donor {
+    spec.flag = Some(flag.clone());
+    let worker_backend = retired.filter(|_| worker_handle.is_some());
+    let (info, retained_backend) = if let Some((id, handle)) = retired.zip(worker_handle) {
         crate::services::traffic::fence_container_capture_stop(st, id).await?;
-        let candidate = if let Some(handle) = worker_donor {
+        let candidate =
             crate::services::worker::WorkerContainerManager::new(st.worker_store.clone())
                 .revise_team_service(
                     handle,
@@ -469,15 +431,7 @@ pub async fn execute_job(
                     &image,
                     &job.operation_id.to_string(),
                 )
-                .await?
-        } else {
-            st.containers
-                .repair_ad_volumes(id, &spec, crate::services::container::AdVolumeChange::Reset)
-                .await?
-                .ok_or_else(|| {
-                    AppError::conflict("The team's data volume disappeared during reset")
-                })?
-        };
+                .await?;
         if candidate.status != "running"
             || candidate.ip.trim().is_empty()
             || !(1..=65535).contains(&candidate.port)
@@ -515,15 +469,14 @@ pub async fn execute_job(
         .initialize(st, part.id, challenge.id, &backend_id, retained_backend)
         .await
     {
-        // The candidate has never been published. A volume donor still holds
-        // the team's current files and must survive a failed acknowledgement.
-        if worker_donor.is_none() {
+        // Only the worker owns the lifetime of its durable assignment.
+        if worker_handle.is_none() {
             super::service_lifecycle::destroy_team_backend(st, part.id, challenge.id, &backend_id)
                 .await?;
         }
         return Err(error);
     }
-    if volume_donor.is_none() {
+    if worker_backend.is_none() {
         crate::services::ad_engine::checkpoint_reset_replacement(
             st.pg(),
             job.game_id,
@@ -550,8 +503,8 @@ pub async fn execute_job(
             (!resuming || pinned.is_some()).then_some(image.as_str()),
             rollback || activation,
             challenge.runtime_profile.as_deref(),
-            volume_donor.map(|donor| crate::services::ad_engine::ResetVolumeTransfer {
-                donor,
+            worker_backend.map(|previous| crate::services::ad_engine::WorkerReplacement {
+                previous,
                 job: job.id,
                 lease: claimed.lease_token,
             }),
@@ -585,18 +538,9 @@ pub async fn execute_job(
         }
     };
     if !published {
-        if volume_donor.is_some() {
-            if worker_donor.is_none() {
-                super::service_lifecycle::destroy_team_backend(
-                    st,
-                    part.id,
-                    challenge.id,
-                    &backend_id,
-                )
-                .await?;
-            }
+        if worker_backend.is_some() {
             return Err(AppError::conflict(
-                "The service changed before its volume transfer could be published",
+                "The service changed before its worker generation could be published",
             ));
         }
         crate::services::ad::service_lifecycle::rollback_created_backend(
@@ -609,13 +553,6 @@ pub async fn execute_job(
         return Err(AppError::conflict(
             "Service eligibility changed while the replacement was launching",
         ));
-    }
-    if let Some(id) = volume_donor.filter(|_| worker_donor.is_none()) {
-        if let Err(error) =
-            super::service_lifecycle::destroy_team_backend(st, part.id, challenge.id, id).await
-        {
-            tracing::warn!(backend_id=id,%error,"published reset; stopped donor awaits cleanup");
-        }
     }
     distributed.release().await?;
     finish_publication(st, &backend_id, challenge.enable_traffic_capture).await?;

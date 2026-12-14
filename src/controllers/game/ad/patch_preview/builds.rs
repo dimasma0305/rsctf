@@ -115,7 +115,7 @@ pub async fn build(
     }
     roster.release().await?;
     if build.can_activate {
-        build.can_activate = crate::services::container::TeamStorage::supports_patch_activation(
+        build.can_activate = crate::services::container::stateless::supports_patch_activation(
             &st,
             service,
             build.runtime_profile.as_deref(),

@@ -94,42 +94,11 @@ impl ContainerManager for HybridWorkerContainerManager {
         }
     }
 
-    async fn has_ad_data_volumes(&self, id: &str) -> AppResult<bool> {
+    async fn check_ad_runtime(&self, id: &str) -> AppResult<()> {
         if Self::is_worker_id(id) {
-            return self.worker.has_ad_data_volumes(id).await;
+            return self.worker.check_ad_runtime(id).await;
         }
-        self.local.has_ad_data_volumes(id).await
-    }
-
-    async fn prepare_team_claim(
-        &self,
-        profile: Option<&str>,
-        storage: &crate::services::container::TeamStorage,
-        mib: i32,
-        port: i32,
-    ) -> AppResult<(String, String)> {
-        self.local
-            .prepare_team_claim(profile, storage, mib, port)
-            .await
-    }
-
-    async fn ad_donor_needs_transfer(&self, id: &str, next: &ContainerSpec) -> AppResult<bool> {
-        if Self::is_worker_id(id) {
-            return self.worker.ad_donor_needs_transfer(id, next).await;
-        }
-        self.local.ad_donor_needs_transfer(id, next).await
-    }
-
-    async fn repair_ad_volumes(
-        &self,
-        previous: &str,
-        spec: &ContainerSpec,
-        change: crate::services::container::AdVolumeChange,
-    ) -> AppResult<Option<ContainerInfo>> {
-        if Self::is_worker_id(previous) {
-            return Ok(None);
-        }
-        self.local.repair_ad_volumes(previous, spec, change).await
+        self.local.check_ad_runtime(id).await
     }
 
     async fn check_ad_patch_image(&self, donor: &str, spec: &ContainerSpec) -> AppResult<()> {
@@ -137,15 +106,6 @@ impl ContainerManager for HybridWorkerContainerManager {
             return self.worker.check_ad_patch_image(donor, spec).await;
         }
         self.local.check_ad_patch_image(donor, spec).await
-    }
-
-    async fn check_ad_volume_reset(&self, id: &str, spec: &ContainerSpec) -> AppResult<()> {
-        if Self::is_worker_id(id) {
-            return Err(AppError::conflict(
-                "The worker cannot transfer local Docker data volumes",
-            ));
-        }
-        self.local.check_ad_volume_reset(id, spec).await
     }
 
     async fn create_workload(
@@ -303,7 +263,6 @@ mod tests {
             flag: None,
             ad_network: None,
             allow_egress: false,
-            team_storage: None,
             control_plane_callback_ports: Vec::new(),
             network_mode: crate::utils::enums::NetworkMode::Open,
             operation_id: None,

@@ -332,12 +332,10 @@ your running service unchanged. Choose **Deploy revision** when the verified
 image is ready and you want to run it.
 
 Keep a backup and a repeatable patch script outside the running container.
-A hosted reset replaces the container's writable layer. On local Docker,
-the replacement keeps the current contents of compatible team data volumes.
-Resetting to the starter restores its program image. It cannot undo a database
-migration or restore older files in those volumes. If your team has a previous
-published image, **Restore previous image** brings that version back with the
-current flag. It shares the reset cooldown.
+Hosted A&D ZIP-patch services are stateless. Deployment, reset, rollback and
+automatic repair replace the running service. Files written inside it are
+lost. **Restore previous image** starts the previous program with the current
+flag and shares the reset cooldown. Refresh the target list after replacement.
 
 ### 3.4 Defend without breaking the service
 
