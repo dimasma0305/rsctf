@@ -279,6 +279,19 @@ pub(super) fn verify(input: Spool, budget: Budget) -> Result<Image, Failure> {
     }
     let (config_part, config_id) = blob(&input, &files, &manifest["config"])?;
     let config = json(&input, config_part)?;
+    let runtime = config
+        .get("config")
+        .and_then(serde_json::Value::as_object)
+        .ok_or(Failure::Image)?;
+    // Do not ignore a differently cased field interpreted by a Go runtime.
+    for (_, value) in runtime
+        .iter()
+        .filter(|(key, _)| key.eq_ignore_ascii_case("Volumes"))
+    {
+        if !value.is_null() && !value.as_object().is_some_and(|v| v.is_empty()) {
+            return Err(Failure::PersistentVolumes);
+        }
+    }
     if config["os"].as_str() != Some("linux")
         || config["rootfs"]["type"] != "layers"
         || !matches!(config["architecture"].as_str(), Some("amd64" | "arm64"))

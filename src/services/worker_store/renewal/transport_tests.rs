@@ -63,7 +63,6 @@ async fn connect(
             },
             capabilities: WorkerCapabilities {
                 storage_quota_enforced: None,
-                team_data_mount: false,
                 ensure_workload: true,
                 write_flag: true,
                 verified_flag_delivery: true,

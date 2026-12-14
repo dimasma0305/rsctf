@@ -10,7 +10,6 @@ use sqlx::PgConnection;
 pub(crate) struct Registration {
     pub(crate) tree_id: String,
     pub(crate) ssh_sources: Vec<SshSource>,
-    pub(crate) data_mount: Option<String>,
 }
 
 impl Registration {
@@ -20,36 +19,29 @@ impl Registration {
     }
 
     pub(crate) fn from_manifest(archive: &[u8], manifest: &PatchManifest) -> Result<Self, String> {
+        let zip = zip::ZipArchive::new(std::io::Cursor::new(archive)).map_err(|e| e.to_string())?;
+        for entry in zip.file_names() {
+            let path = entry.map_err(|e| e.to_string())?;
+            if path.split('/').any(|part| part == ".rsctf-data-dir") {
+                return Err("Remove .rsctf-data-dir from the starter ZIP. Hosted A&D ZIP-patch services are stateless. Use bounded memory or recreate data at startup.".into());
+            }
+        }
         Ok(Self {
             tree_id: manifest.tree_id(),
             ssh_sources: manifest.ssh_sources(archive)?,
-            data_mount: Self::data_mount(archive)?,
         })
     }
+}
 
-    fn data_mount(archive: &[u8]) -> Result<Option<String>, String> {
-        use std::io::{Cursor, Read};
-        let mut zip = zip::ZipArchive::new(Cursor::new(archive)).map_err(|e| e.to_string())?;
-        let file = match zip.by_name(".rsctf-data-dir") {
-            Ok(file) => file,
-            Err(zip::result::ZipError::FileNotFound) => return Ok(None),
-            Err(error) => return Err(error.to_string()),
-        };
-        let mut text = String::new();
-        file.take(257)
-            .read_to_string(&mut text)
-            .map_err(|_| "Invalid .rsctf-data-dir")?;
-        let path = text
-            .strip_suffix("\r\n")
-            .or_else(|| text.strip_suffix('\n'))
-            .unwrap_or(&text);
-        if !crate::services::container::application_data_path(path) {
-            return Err(
-                ".rsctf-data-dir must contain /data or one directory under /var/lib".into(),
-            );
-        }
-        Ok(Some(path.to_owned()))
-    }
+/// Lock the same source row used by the starter-binding trigger. An unbuilt
+/// starter remains pending until build_for_publication verifies its first image.
+pub(crate) async fn registration_image(
+    connection: &mut PgConnection,
+    challenge_id: i32,
+) -> AppResult<Option<String>> {
+    let approved=sqlx::query_scalar::<_,Option<String>>(r#"SELECT CASE WHEN build_status=1 THEN build_image_digest END FROM "GameChallenges" WHERE id=$1 FOR UPDATE"#)
+        .bind(challenge_id).fetch_one(connection).await.map_err(|e|AppError::internal(e.to_string()))?;
+    Ok(approved)
 }
 
 /// Seed the organizer's starter before kickoff. An existing starter belongs to
@@ -63,6 +55,9 @@ pub(crate) async fn seed_from_repository(
     zip_patch: bool,
     allow_download: bool,
 ) -> AppResult<()> {
+    if let Some(reference) = registration_image(connection, challenge_id).await? {
+        crate::services::container::stateless::inspect_approved(&reference).await?;
+    }
     sqlx::query(
         r#"WITH hosted AS MATERIALIZED (
              SELECT c.id, g.start_time_utc
@@ -71,11 +66,9 @@ pub(crate) async fn seed_from_repository(
                 AND NOT c.ad_self_hosted AND NOT c.deletion_pending AND NOT g.deletion_pending
               FOR SHARE OF g FOR UPDATE OF c
            )
-           INSERT INTO "AdPatchStarters" (challenge_id,tree_id,archive,ssh_sources,data_mount,zip_patch_enabled,allow_starter_download)
-           SELECT h.id,$4,$5,$6,$7,$8,$9 FROM hosted h
+           INSERT INTO "AdPatchStarters" (challenge_id,tree_id,archive,ssh_sources,zip_patch_enabled,allow_starter_download)
+           SELECT h.id,$4,$5,$6,$7,$8 FROM hosted h
             WHERE h.start_time_utc > clock_timestamp()
-              AND ($7::text IS NULL OR NOT EXISTS (
-                   SELECT 1 FROM "AdTeamServices" WHERE challenge_id=h.id))
            ON CONFLICT (challenge_id) DO NOTHING"#,
     )
     .bind(game_id)
@@ -84,7 +77,6 @@ pub(crate) async fn seed_from_repository(
     .bind(&registration.tree_id)
     .bind(archive)
     .bind(sqlx::types::Json(&registration.ssh_sources))
-    .bind(registration.data_mount.as_deref())
     .bind(zip_patch)
     .bind(allow_download)
     .execute(connection)

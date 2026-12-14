@@ -127,6 +127,7 @@ pub async fn connect(url: &str) -> anyhow::Result<DatabaseConnection> {
     let application_name = process_application_name(budget.role);
     let connect_options = url
         .parse::<PgConnectOptions>()?
+        .options([("rsctf.stateless_ad", "on")])
         .application_name(&application_name)
         .disable_statement_logging();
     let pool = pool_options(budget.max_connections)

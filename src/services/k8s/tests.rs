@@ -358,6 +358,15 @@ async fn emit_managed_koth_callback_policy_for_live_test() {
         }
     });
     let manager = KubernetesContainerManager {
+        fixture_image: Some(bollard::models::ImageInspect {
+            id: Some(format!("sha256:{}", "b".repeat(64))),
+            repo_digests: Some(vec![format!(
+                "registry.example/challenge@sha256:{}",
+                "a".repeat(64)
+            )]),
+            config: Some(Default::default()),
+            ..Default::default()
+        }),
         runtime_class: None,
         client: Client::new(service, "rsctf-challenges"),
         namespace: "rsctf-challenges".to_string(),
@@ -380,7 +389,6 @@ async fn emit_managed_koth_callback_policy_for_live_test() {
                 flag: Some("flag{live-policy-fixture}".to_string()),
                 ad_network: Some("rsctf-ad".to_string()),
                 allow_egress: false,
-                team_storage: None,
                 control_plane_callback_ports: vec![8080],
                 network_mode: crate::utils::enums::NetworkMode::Open,
                 operation_id: Some(operation_id),
@@ -463,7 +471,6 @@ async fn changed_routing_identity_does_not_adopt_a_kubernetes_crash_orphan() {
         flag: Some("flag{test}".to_string()),
         ad_network: Some("rsctf-ad".to_string()),
         allow_egress: false,
-        team_storage: None,
         control_plane_callback_ports: vec![8080],
         network_mode: crate::utils::enums::NetworkMode::Open,
         operation_id: Some(operation_id.to_string()),
@@ -584,6 +591,15 @@ async fn changed_routing_identity_does_not_adopt_a_kubernetes_crash_orphan() {
         }
     });
     let manager = KubernetesContainerManager {
+        fixture_image: Some(bollard::models::ImageInspect {
+            id: Some(format!("sha256:{}", "b".repeat(64))),
+            repo_digests: Some(vec![format!(
+                "registry.example/challenge@sha256:{}",
+                "a".repeat(64)
+            )]),
+            config: Some(Default::default()),
+            ..Default::default()
+        }),
         runtime_class: None,
         client: Client::new(service, "rsctf-challenges"),
         namespace: "rsctf-challenges".to_string(),

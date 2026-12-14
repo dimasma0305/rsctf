@@ -3,22 +3,22 @@ import { execFile, spawnSync } from 'node:child_process'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { removeAnonymousVolume } from '../control-job-shutdown/cleanup.mjs'
+import { requireStateless } from '../control-job-shutdown/cleanup.mjs'
 
 const script = fileURLToPath(new URL('../control-job-shutdown.mjs', import.meta.url))
 
-test('shutdown cleanup accepts only the exact already-removed anonymous volume', async () => {
-  const name = 'a'.repeat(64)
-  const remove = stderr => async () => { throw Object.assign(new Error('Docker failed'), { stderr }) }
-  assert.equal(await removeAnonymousVolume(remove(`Error response from daemon: get ${name}: no such volume\n`), name), false)
-  for (const message of ['permission denied', 'volume is in use', 'daemon unavailable',
-    `Error response from daemon: get ${'b'.repeat(64)}: no such volume`]) {
-    await assert.rejects(removeAnonymousVolume(remove(message), name), /Docker failed/)
+test('shutdown cleanup requires explicit proof of an empty mount list', async () => {
+  const inspect = Mounts => async args => {
+    assert.deepEqual(args, ['inspect', 'fixture'])
+    return { stdout: JSON.stringify([{ Mounts }]) }
   }
-  await assert.rejects(removeAnonymousVolume(async () => assert.fail('must not call Docker'), 'named-production-data'), /only tracked anonymous/)
+  await requireStateless(inspect([]), 'fixture')
+  for (const mounts of [undefined, null, [{}], [{ Type: 'bind' }], [{ Type: 'volume' }]]) {
+    await assert.rejects(requireStateless(inspect(mounts), 'fixture'), /stateless/)
+  }
 })
 
-test('real Docker cleanup handles volumes removed by container teardown and retains in-use errors', {
+test('real Docker cleanup leaves an unexpected mount attached', {
   skip: !process.env.RSCTF_REAL_DOCKER_RETRY_IMAGE,
 }, async () => {
   const execute = promisify(execFile)
@@ -28,12 +28,9 @@ test('real Docker cleanup handles volumes removed by container teardown and reta
   try {
     const inspect = JSON.parse((await docker(['inspect', id])).stdout)[0]
     const volume = inspect.Mounts.find(mount => mount.Destination === '/audit-cleanup').Name
-    await assert.rejects(removeAnonymousVolume(docker, volume), /in use/)
-    await docker(['rm', '--volumes', id])
-    assert.equal(await removeAnonymousVolume(docker, volume), false)
-    const loose = (await docker(['volume', 'create'])).stdout.trim()
-    assert.equal(await removeAnonymousVolume(docker, loose), true)
-    assert.equal(await removeAnonymousVolume(docker, loose), false)
+    await assert.rejects(requireStateless(docker, id), /stateless/)
+    const after = JSON.parse((await docker(['inspect', id])).stdout)[0]
+    assert.equal(after.Mounts.find(mount => mount.Destination === '/audit-cleanup').Name, volume)
   } finally {
     await docker(['rm', '--force', '--volumes', id]).catch(() => {})
   }

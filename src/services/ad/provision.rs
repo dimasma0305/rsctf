@@ -624,23 +624,6 @@ pub(crate) async fn ensure_ad_containers(
             spec.runtime_profile = c.runtime_profile.clone();
             spec.operation_id = operation_id;
             let remote = crate::services::challenge_images::remote_team_challenge(st, &c);
-            let storage = if remote {
-                Ok(())
-            } else {
-                crate::services::container::TeamStorage::configure(
-                    st, &mut spec, game.id, p.id, c.id,
-                )
-                .await
-            };
-            if let Err(error) = storage {
-                tracing::warn!(challenge = c.id, participation = p.id, %error, "could not prepare the team's registered storage");
-                failures += 1;
-                distributed.release().await?;
-                if is_manual_operation_conflict(&error, reconcile_operation_id) {
-                    return Err(error);
-                }
-                continue;
-            }
             let seed = retired_backend.or(spec.operation_id.as_deref());
             let flag = match (remote, &prepared_flag.official, seed) {
                 // The worker definition persists across scoring rounds. Only
@@ -668,12 +651,9 @@ pub(crate) async fn ensure_ad_containers(
                     continue;
                 }
             };
-            spec.set_ad_launch_flag(flag, prepared_flag.official.is_some());
+            spec.flag = Some(flag);
             if let Some((service, cid)) = existing.as_ref().zip(retired_backend) {
-                match prepared_flag
-                    .repair_data_volumes(st, service, &spec, cid)
-                    .await
-                {
+                match prepared_flag.repair_stopped(st, service, &spec, cid).await {
                     Ok(Some(id)) => {
                         launched += 1;
                         distributed.release().await?;
@@ -684,7 +664,7 @@ pub(crate) async fn ensure_ad_containers(
                     }
                     Err(error) => {
                         tracing::warn!(challenge = c.id, participation = p.id, backend_id = %cid,
-                                %error, "could not recover A&D service data volumes");
+                                %error, "could not safely replace A&D service");
                         failures += 1;
                         distributed.release().await?;
                         if is_manual_operation_conflict(&error, reconcile_operation_id) {

@@ -360,14 +360,14 @@ async fn scenario() {
             .session(
                 &state,
                 &key,
-                &format!("printf {marker} > /data/ssh-proof\nexit\n"),
+                &format!("printf {marker} > /tmp/ssh-proof\nexit\n"),
             )
             .await;
     }
     for ((_, handle), marker) in targets.iter().zip(["first", "second"]) {
         let id = team_container(worker, *handle).await;
         assert_eq!(
-            docker(&["exec", &id, "cat", "/data/ssh-proof"]).await,
+            docker(&["exec", &id, "cat", "/tmp/ssh-proof"]).await,
             marker.as_bytes()
         );
     }
@@ -454,15 +454,15 @@ async fn scenario() {
             };
             let actual = docker(&["inspect", "--format", "{{.Image}}", &container]).await;
             assert_eq!(std::str::from_utf8(&actual).unwrap().trim(), expected);
-            assert_eq!(
-                docker(&["exec", &container, "cat", "/data/team-marker"]).await,
-                b"starter"
-            );
+            docker(&[
+                "exec",
+                &container,
+                "sh",
+                "-ec",
+                "test ! -e /tmp/team-marker && test ! -e /tmp/ssh-proof",
+            ])
+            .await;
             verify_team_flag(worker, handle, &first.flag).await;
-            assert_eq!(
-                docker(&["exec", &container, "cat", "/data/ssh-proof"]).await,
-                b"first"
-            );
             assert_eq!(
                 revisions::scored_receipts(state.pg(), round.id).await,
                 receipts

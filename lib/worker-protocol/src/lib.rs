@@ -15,10 +15,9 @@ pub use enrollment::*;
 pub use framing::*;
 pub use workload::*;
 
-/// Second revision of the trusted worker wire protocol. Revision 2 carries a
-/// per-service writable-layer limit so the control plane cannot silently lose
-/// an author-selected storage boundary at the worker handoff.
-pub const PROTOCOL_REVISION: u16 = 2;
+/// Revision 3 removes persistent hosted A&D storage. Both peers require exact
+/// agreement so an older worker cannot revive a mounted generation.
+pub const PROTOCOL_REVISION: u16 = 3;
 
 /// ALPN selected by the long-lived control connection.
 pub const CONTROL_ALPN: &[u8] = b"rsctf-worker-control/1";

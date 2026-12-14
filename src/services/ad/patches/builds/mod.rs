@@ -3,6 +3,7 @@
 
 mod archive;
 mod base;
+pub(crate) use base::local_docker;
 mod diagnostics;
 mod limits;
 mod oci;
@@ -81,6 +82,7 @@ pub(crate) enum Failure {
     Recipe,
     Build,
     Image,
+    PersistentVolumes,
     Timeout,
     Storage,
     BaseTooLarge,
@@ -98,6 +100,7 @@ impl Failure {
             Self::Base => "BaseUnavailable",
             Self::Recipe => "RecipeRejected",
             Self::Build => "CompilationFailed",
+            Self::PersistentVolumes => "PersistentVolumes",
             Self::Image => "ImageRejected",
             Self::Timeout => "BuildTimeout",
             Self::Storage => "BuildStorageFailed",

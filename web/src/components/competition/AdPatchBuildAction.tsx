@@ -175,6 +175,10 @@ export function AdPatchBuildAction({
       'game.ad.patch.failure.source',
       'The saved source no longer passes the challenge policy. Refresh and upload an allowed patch.'
     ),
+    PersistentVolumes: t(
+      'game.ad.patch.build.persistent_volumes',
+      'Hosted A&D ZIP-patch images must not declare persistent volumes',
+    ),
     BaseUnavailable: t(
       'game.ad.patch.failure.base',
       'The approved starter image is unavailable. An organizer must restore it before retrying.'

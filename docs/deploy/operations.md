@@ -322,3 +322,36 @@ docker compose down --volumes --remove-orphans
 ```
 
 Do not run it unless a tested backup exists and permanent data deletion is intended. Dynamically created challenge containers are separate Docker objects; review containers carrying both `rsctf.managed` and `rsctf.scope` labels before deleting them. Their values are hashed installation identities, not secrets.
+
+## Stateless hosted A&D cutover
+
+**Breaking change.** Hosted A&D ZIP-patch services are stateless. This
+upgrade requires a maintenance window. A rolling upgrade from the previous
+release is unsupported. Complete this inventory before deploying any replica.
+
+1. Pause scoring and new work. Finish pending replacements. Inventory every
+   hosted service and its actual backend, including stopped containers,
+   worker assignments, in-flight operations and orphaned Pods. Record each
+   immutable starter, candidate and rollback image. Inspect image configuration
+   for declared volumes. Check actual mounts, bind sources, inherited mounts,
+   Pod volumes, devices and retained PVCs on every node. Treat missing or
+   ambiguous evidence as a blocker.
+2. Back up PostgreSQL and all existing team data separately and verify the
+   backups. Rebuild affected starters and images without declared volumes.
+   Authors must keep mutable state in bounded memory or recreate it at startup.
+   Stage and verify the approved immutable digests before accepting new work.
+3. Resolve legacy allocations with the data owners. Drain hosted endpoints
+   using the previous release only after the data is safe. Do not prune volumes
+   or clear database records to force the migration. Stop all server roles
+   and workers and drain database clients. Migration m0395 refuses outstanding
+   claims, claimed starters, mounted worker definitions, pending transfers
+   and attached hosted endpoints, even when a live mount cannot be inspected.
+   It never removes external storage.
+4. Run one migration job, then start matching server and worker binaries
+   together with protocol revision 3. Older agents cannot reconnect. Verify
+   that the new endpoints have no mounts, run checker cycles for two teams,
+   and exercise activation and rollback before resuming scoring.
+5. If the preflight fails, leave the previous release stopped until inventory
+   is reconciled or return to it on the unchanged schema. After cutover,
+   rolling back the platform requires restoring the pre-upgrade database
+   and matching binaries in a maintenance window.

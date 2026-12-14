@@ -1,8 +1,8 @@
 use super::*;
-use crate::services::{ad::maintenance::database_error, ad::service_lifecycle::service_lock_key};
+use crate::services::ad::service_lifecycle::service_lock_key;
 
 impl WorkerContainerManager {
-    /// Keep the durable assignment, private listener and storage allocation
+    /// Keep the durable assignment and private listener
     /// while the worker stages the requested image. An operation receipt in
     /// the definition distinguishes an explicit restart of the same image.
     pub(crate) async fn revise_team_service(
@@ -35,6 +35,7 @@ impl WorkerContainerManager {
         let mut spec = spec.into_inner();
         let service = &mut spec.services[0];
         service.image = image;
+        service.stateless = true;
         service
             .environment
             .insert("RSCTF_PATCH_OPERATION".into(), operation.to_string());
@@ -93,14 +94,6 @@ impl WorkerContainerManager {
         if platform.operating_system != OperatingSystem::Linux {
             return Err(AppError::bad_request("A hosted team worker requires Linux"));
         }
-        let mount = sqlx::query_scalar::<_, String>(
-            r#"UPDATE "AdPatchStarters" SET data_mount_claimed=TRUE
-            WHERE challenge_id=$1 AND data_mount IS NOT NULL RETURNING data_mount"#,
-        )
-        .bind(challenge)
-        .fetch_optional(self.store.pool())
-        .await
-        .map_err(database_error)?;
         let workload = ValidatedWorkloadSpec::try_from(WorkloadSpec {
             game_kind: GameKind::AttackDefense,
             platform,
@@ -108,7 +101,7 @@ impl WorkerContainerManager {
                 name: "challenge".into(),
                 image,
                 replicas: 1,
-                stateless: false,
+                stateless: true,
                 resources: ResourceLimits {
                     cpu_millis: (spec.cpu_count as u32)
                         .checked_mul(1000)
@@ -132,7 +125,6 @@ impl WorkerContainerManager {
                 service: "challenge".into(),
                 path: "/flag".into(),
             }),
-            team_data_mount: mount,
         })
         .map_err(|e| AppError::bad_request(e.to_string()))?;
         let workload =

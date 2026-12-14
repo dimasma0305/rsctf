@@ -1,5 +1,5 @@
 use crate::services::ad::service_lifecycle::{
-    destroy_team_backend, publish_managed_backend_if_eligible, ManagedBackendPublication,
+    publish_managed_backend_if_eligible, ManagedBackendPublication,
 };
 use crate::utils::error::{AppError, AppResult};
 
@@ -136,17 +136,14 @@ impl ProvisionFlag {
         self.publish_over(pool, endpoint, None).await
     }
 
-    /// Called under the team/service publication lock. Keep the stopped donor
-    /// attached until its verified successor is committed.
-    pub(crate) async fn repair_data_volumes(
+    /// Worker revisions retain their assignment until the endpoint switch commits.
+    pub(crate) async fn repair_stopped(
         &self,
         state: &crate::app_state::SharedState,
         service: &crate::models::data::ad_team_service::Model,
         spec: &crate::services::container::ContainerSpec,
         donor: &str,
     ) -> AppResult<Option<String>> {
-        // Returning None lets the caller remove a stateless donor. Its
-        // writable layer still belongs to the team if the next launch is invalid.
         crate::services::container::validate_container_spec(spec)?;
         if let Some(handle) = crate::services::worker::WorkerHandle::from_backend_id(donor)? {
             let p = service.participation_id;
@@ -178,114 +175,13 @@ impl ProvisionFlag {
             }
             return Ok(Some(info.id));
         }
-        if !state
+        state.containers.check_ad_runtime(donor).await?;
+        state
             .containers
-            .ad_donor_needs_transfer(donor, spec)
-            .await?
-        {
-            return Ok(None);
-        }
-        crate::services::traffic::fence_container_capture_stop(state, donor).await?;
-        let info = state
-            .containers
-            .repair_ad_volumes(
-                donor,
-                spec,
-                crate::services::container::AdVolumeChange::RepairStopped,
-            )
-            .await?
-            .ok_or_else(|| {
-                AppError::conflict("The service's data volumes changed before repair")
-            })?;
-        if info.ip.is_empty() || info.status != "running" {
-            destroy_team_backend(
-                state,
-                service.participation_id,
-                service.challenge_id,
-                &info.id,
-            )
+            .profile_pull_image(spec.runtime_profile.as_deref(), &spec.image)
             .await?;
-            return Err(AppError::unavailable(
-                "The replacement service has no running endpoint",
-            ));
-        }
-        let endpoint = ManagedBackendPublication {
-            game_id: service.game_id,
-            participation_id: service.participation_id,
-            challenge_id: service.challenge_id,
-            host: &info.ip,
-            port: info.port,
-            backend_id: &info.id,
-            image_ref: &spec.image,
-        };
-        if let Err(error) = self
-            .initialize(
-                state,
-                service.participation_id,
-                service.challenge_id,
-                &info.id,
-                Some(donor),
-            )
-            .await
-        {
-            destroy_team_backend(
-                state,
-                service.participation_id,
-                service.challenge_id,
-                &info.id,
-            )
-            .await?;
-            return Err(error);
-        }
-        self.publish_volume_repair(state, endpoint, donor).await?;
-        Ok(Some(info.id))
-    }
-
-    async fn publish_volume_repair(
-        &self,
-        state: &crate::app_state::SharedState,
-        endpoint: ManagedBackendPublication<'_>,
-        donor: &str,
-    ) -> AppResult<()> {
-        let destroy = async |id: &str| {
-            destroy_team_backend(state, endpoint.participation_id, endpoint.challenge_id, id).await
-        };
-        match self.publish_over(state.pg(), endpoint, Some(donor)).await {
-            Ok(true) => {}
-            Ok(false) => {
-                destroy(endpoint.backend_id).await?;
-                return Err(AppError::conflict(
-                    "The service changed during volume recovery",
-                ));
-            }
-            Err(error) => {
-                // A commit can succeed even when its acknowledgement is lost.
-                // If this read also fails, leave both holders intact for retry.
-                let committed: bool = sqlx::query_scalar(
-                    r#"SELECT EXISTS(
-                    SELECT 1 FROM "AdTeamServices" WHERE game_id=$1 AND participation_id=$2
-                      AND challenge_id=$3 AND container_id=$4 AND host=$5 AND port=$6)"#,
-                )
-                .bind(endpoint.game_id)
-                .bind(endpoint.participation_id)
-                .bind(endpoint.challenge_id)
-                .bind(endpoint.backend_id)
-                .bind(endpoint.host)
-                .bind(endpoint.port)
-                .fetch_one(state.pg())
-                .await
-                .map_err(|e| AppError::internal(e.to_string()))?;
-                if !committed {
-                    destroy(endpoint.backend_id).await?;
-                    return Err(error);
-                }
-            }
-        }
-        // Generic orphan cleanup also removes the stopped donor after a crash.
-        if let Err(error) = destroy(donor).await {
-            tracing::warn!(backend_id=donor,%error,"published volume repair; old container awaits cleanup");
-        }
-        Ok(())
+        state.containers.check_ad_patch_image(donor, spec).await?;
+        Ok(None)
     }
 
     async fn publish_over(

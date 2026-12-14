@@ -82,7 +82,6 @@ pub(crate) async fn prepare_service_reset(
     job_id: uuid::Uuid,
     lease_token: uuid::Uuid,
     image_ref: &str,
-    preserve_data_volumes: bool,
     reason: &str,
 ) -> AppResult<ServiceResetPreparation> {
     let mut control = super::koth_auth::acquire_game_lock(db, game_id).await?;
@@ -231,7 +230,6 @@ pub(crate) async fn prepare_service_reset(
         lease_token,
         serde_json::json!({
             "resetPrepared": true,
-            "preserveDataVolumes": preserve_data_volumes,
             "preparedImageRef": image_ref,
             "preparedRoundId": round_id,
             "retiredBackendId": retired_container_id,
@@ -301,8 +299,8 @@ pub(crate) async fn checkpoint_reset_replacement(
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct ResetVolumeTransfer<'a> {
-    pub donor: &'a str,
+pub(crate) struct WorkerReplacement<'a> {
+    pub previous: &'a str,
     pub job: uuid::Uuid,
     pub lease: uuid::Uuid,
 }
@@ -322,7 +320,7 @@ pub(crate) async fn publish_service_reset(
     image_ref: Option<&str>,
     require_patch_access: bool,
     runtime_profile: Option<&str>,
-    volume_transfer: Option<ResetVolumeTransfer<'_>>,
+    worker_replacement: Option<WorkerReplacement<'_>>,
     activated_revision: Option<i32>,
 ) -> AppResult<bool> {
     if !valid_replacement_endpoint(host, port, container_id) {
@@ -356,7 +354,7 @@ pub(crate) async fn publish_service_reset(
         .bind(require_running_game)
         .bind(prepared_round_id)
         .bind(image_ref)
-        .bind(volume_transfer.map_or(container_id, |transfer| transfer.donor))
+        .bind(worker_replacement.map_or(container_id, |transfer| transfer.previous))
         .bind(require_patch_access)
         .bind(runtime_profile)
         .execute(&mut **control.transaction_mut())
@@ -369,9 +367,9 @@ pub(crate) async fn publish_service_reset(
             .bind(service_id).bind(revision).execute(&mut **control.transaction_mut()).await
             .map_err(|error| AppError::internal(error.to_string()))?;
     }
-    if let Some(transfer) = volume_transfer.filter(|_| published) {
-        // Commit the replacement receipt and the donor-to-successor endpoint
-        // switch together. Until then the service row still owns the donor.
+    if let Some(transfer) = worker_replacement.filter(|_| published) {
+        // Commit the replacement receipt and the worker generation endpoint
+        // switch together. Until then the service row still owns the previous generation.
         crate::services::control_jobs::checkpoint_input(
             &mut **control.transaction_mut(),
             transfer.job,

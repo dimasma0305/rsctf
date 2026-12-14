@@ -319,7 +319,6 @@ test('organizer registers a starter and sees the original after the event starts
   const sshSources = [{ sourcePath: 'src/game.py', containerPath: '/app/game.py' }]
   zip.file('src/game.py', 'print(1)\n')
   zip.file('.rsctf-ssh.json', JSON.stringify(sshSources))
-  zip.file('.rsctf-data-dir', '/var/lib/rehearsal\n')
   const bytes = await zip.generateAsync({ type: 'nodebuffer' })
   const file = { name: 'starter.zip', mimeType: 'application/zip', buffer: bytes }
   let starter = null
@@ -342,7 +341,7 @@ test('organizer registers a starter and sees the original after the event starts
     if (url.pathname === challenge + '/patch-starter') {
       if (req.method() === 'PUT') {
         writes.push({ expected: req.headers()['x-rsctf-expected-tree'], type: req.headers()['content-type'], body: req.postDataBuffer() })
-        starter = { treeId: 'a'.repeat(64), archiveBytes: bytes.length, runtimeImageRef: null, awaitingImageBuild: true, sshSources, dataMount: '/var/lib/rehearsal',
+        starter = { treeId: 'a'.repeat(64), archiveBytes: bytes.length, runtimeImageRef: null, awaitingImageBuild: true, sshSources,
           zipPatchEnabled: starter?.zipPatchEnabled ?? true, allowStarterDownload: starter?.allowStarterDownload ?? false }
       } else if (req.method() === 'PATCH') {
         const access = req.postDataJSON()
@@ -371,7 +370,7 @@ test('organizer registers a starter and sees the original after the event starts
   await patches.click()
   await expect(patches).not.toBeChecked()
   expect(accessWrites).toEqual([{ allowStarterDownload: true }, { zipPatchEnabled: false }])
-  await expect(panel.getByText('Kubernetes team data directory · /var/lib/rehearsal')).toBeVisible()
+  await expect(panel.getByText(/Hosted A&D ZIP-patch services are stateless/)).toBeVisible()
   await panel.getByText('Registered SSH source files (1)').click()
   await expect(panel.getByText('/app/game.py', { exact: true })).toBeVisible()
   await input.setInputFiles(file)

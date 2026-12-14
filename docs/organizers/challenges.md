@@ -346,42 +346,17 @@ with its files intact. A round change during launch makes RSCTF
 discard the stale replacement. Existing services begin recording history at
 their next publication. Keep portable digests available in your own registry.
 
-For local Docker services, put team data in image-declared anonymous volumes
-at `/data` or `/var/lib/<name>`. An automatic repair reuses those volumes with
-the same image. Docker can also preserve existing anonymous volumes declared at
-`/tmp` and `/var/log/ctf`. Files at those destinations survive replacement
-when they are volumes. A player reset to the starter or an organizer restart can switch
-images when both declare the same set of data volumes on the same Docker runtime.
-If the running service has no persistent volume, its ZIP patch must also
-declare none. Adding a volume would leave the starter unable to reuse it on rollback.
-RSCTF checks compatibility before withdrawing the endpoint or recording reset
-downtime. It stops the old writer before starting its replacement and retains
-the old container until the endpoint and reset job receipt commit together.
-Files in the container's writable layer start fresh. Unverified persistent
-mounts leave the reset pending or rejected with the team's data still attached.
-The replacement reads the current contents of those volumes, so both image
-versions must be able to read the team's stored data format.
+Hosted A&D ZIP-patch services are **stateless**. Keep mutable state in
+bounded memory or recreate it during startup. Check every base image as
+well as the final stage. Even an inherited Dockerfile VOLUME declaration
+makes an image ineligible. Do not rely on a writable layer surviving a
+reset, patch, rollback, repair, or move to another host.
 
-For hosted Kubernetes challenges, include a file named `.rsctf-data-dir` in the
-root of the organizer's starter ZIP before provisioning. Give it one line with
-the directory the service uses, such as `/data` or `/var/lib/rehearsal`.
-Each team starts with an empty claim at that directory. Have the service initialize
-its files on first use. Reset and automatic repair mount the same team's claim.
-The first deployment pins the mount path, the claim and a private Kubernetes
-Service. Deploying a ZIP or rolling back creates a new Pod behind that Service.
-The team keeps its original ClusterIP and port. Before taking the old service
-offline, RSCTF checks that the cluster can pull the selected image using the
-team Pod's credentials. During a scored round, the replacement writes and
-reads back the current flag before Kubernetes routes traffic to it. The image
-must allow its service user to write `RSCTF_FLAG_FILE` (default `/flag`).
-
-On Kubernetes, reset and automatic repair inspect the existing Pod. If it
-has an unregistered persistent volume claim, an `emptyDir`, or another application volume,
-RSCTF keeps the Pod so the organizer can recover the team's files. Projected
-configuration such as ConfigMaps and Secrets can be recreated.
-If retrying a launch finds a stopped Pod with application storage, the error
-names the claim or volume. The same check runs if Kubernetes rejects the
-Service for that Pod. You can inspect the storage before retrying.
+RSCTF validates the approved starter and patch output and rechecks the
+chosen image before replacement. If it encounters a persistent or unknown
+mount, replacement stops. An administrator must preserve the existing data
+and recreate the service from a stateless starter. Follow the
+[mandatory upgrade inventory](../deploy/operations.md#stateless-hosted-ad-cutover).
 
 For a hosted challenge with player resets enabled, **Restore previous image**
 selects the last different image that actually served that team. The platform
@@ -453,11 +428,11 @@ Staging leaves the active service running. On Docker with player resets enabled,
 owning team can open **Team revision history**, select the build and choose
 **Deploy revision** after its cooldown. The service must already have a
 recorded running image and a registered starter image. Before replacing it,
-RSCTF rechecks the selected build attempt and its registry digest. If you
-change the runtime profile, the current backend must still own the team's data.
-Local Docker supports ZIP deployment. Kubernetes supports it for starters
-provisioned with a registered data directory and private team Service. Give
-the challenge namespace pull access to the registry holding the staged image.
+RSCTF rechecks the selected build attempt and its registry digest.
+Docker and Kubernetes use ordinary replacement workloads. Give the
+challenge namespace pull access to the registry holding the staged image
+and keep each immutable digest available for inspection on the build daemon.
+A Kubernetes replacement may have a different endpoint. Refresh the target list.
 
 #### Reclaim space in a dedicated patch registry
 
@@ -504,8 +479,8 @@ To rehearse with five hosted services, generate a separate hidden event from
 the bundled example repository. Each service includes a starter ZIP, two
 working patch revisions, a ZIP that fails to build, and a checker. Record the
 value of `GET /installation` for each team's service before the first patch.
-After activation or rollback, the same value indicates that the team's
-SQLite record in `/var/lib/rehearsal` survived the replacement.
+After activation or rollback, verify that the replaced service has a new
+process identity while the peer and any failed-build target stay unchanged.
 
 ```sh
 git submodule update --init examples/challenge-repository

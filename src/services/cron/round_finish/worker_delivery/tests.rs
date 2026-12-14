@@ -142,7 +142,6 @@ async fn worker_reset_checks_the_owner_before_retirement_checkpoint_and_publicat
             job,
             lease,
             "fixture-image",
-            false,
             "fixture reset",
         )
         .await

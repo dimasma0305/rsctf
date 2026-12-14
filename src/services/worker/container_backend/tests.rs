@@ -55,7 +55,6 @@ fn aggregate_workload(flag_target: bool) -> ValidatedWorkloadSpec {
             service: "app".into(),
             port: "http".into(),
         },
-        team_data_mount: None,
         flag_target: flag_target.then(|| FlagTarget {
             service: "app".into(),
             path: "/flag".into(),

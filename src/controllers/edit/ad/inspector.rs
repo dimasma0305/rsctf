@@ -201,7 +201,6 @@ pub async fn ad_spawn_inspector(
                 flag: None,
                 ad_network: None,
                 allow_egress: false,
-                team_storage: None,
                 control_plane_callback_ports: Vec::new(),
                 network_mode: crate::utils::enums::NetworkMode::Isolated,
                 operation_id,

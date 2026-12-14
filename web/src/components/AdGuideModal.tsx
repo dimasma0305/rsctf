@@ -818,7 +818,7 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({
                       {sshEnabled
                         ? t(
                             'game.content.ad.guide.container.patch',
-                            'Keep a copy of your SSH patches outside the container. Replacing the container discards edits in its writable layer. On local Docker, compatible team data volumes keep their current contents.'
+                            'Keep a copy of your SSH patches outside the container. Hosted A&D ZIP-patch services are stateless. Replacing the container discards local edits and runtime data.'
                           )
                         : t(
                             'game.content.ad.guide.container.zip_patch',

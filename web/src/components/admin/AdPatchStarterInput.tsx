@@ -125,11 +125,9 @@ export function AdPatchStarterInput({ gameId, challengeId, started, disabled }: 
               : t('admin.ad.patch_starter.no_image', 'An original runtime image was never recorded for this ZIP.')}
         </Text>
       )}
-      {data?.dataMount && (
-        <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
-          {t('admin.ad.patch_starter.data_mount', 'Kubernetes team data directory')} · <code>{data.dataMount}</code>
-        </Text>
-      )}
+      <Text size="sm" c="dimmed">
+        {t('admin.ad.patch_starter.stateless', 'Hosted A&D ZIP-patch services are stateless. Keep mutable state in bounded memory or recreate it at startup.')}
+      </Text>
       {!!data?.sshSources?.length && <details>
         <summary>{t('admin.ad.patch_starter.ssh_sources', 'Registered SSH source files ({{count}})', { count: data.sshSources.length })}</summary>
         <ul>{data.sshSources.map(({ sourcePath, containerPath, retainContent, shareAfterClose, shareLineRangesAfterClose }) => (

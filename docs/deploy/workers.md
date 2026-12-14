@@ -334,8 +334,9 @@ The free-space watchdog remains active but is not a per-container disk limit.
 
 The agent applies the smaller of that worker-wide ceiling and each service's
 `resources.storageBytes` request. Legacy stored workload definitions receive a
-512 MiB default when revalidated. This field is part of worker protocol revision
-2, so control servers and agents must be rolled to the same release.
+512 MiB default when revalidated. Protocol revision 3 requires a coordinated
+server and worker upgrade. Hosted A&D ZIP-patch services are stateless.
+See the [pre-deployment inventory](operations.md#stateless-hosted-ad-cutover).
 
 Give Docker an explicit, bounded address pool sized for the event. For example,
 `/etc/docker/daemon.json` can reserve 256 isolated `/24` workload networks:

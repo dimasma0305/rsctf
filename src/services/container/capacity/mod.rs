@@ -143,26 +143,10 @@ impl CapacityGatedDockerManager {
         }
     }
 
-    async fn create_reserved(
-        &self,
-        spec: ContainerSpec,
-        donor: Option<&str>,
-    ) -> AppResult<ContainerInfo> {
+    async fn create_reserved(&self, spec: ContainerSpec) -> AppResult<ContainerInfo> {
         let request = Reservation::for_spec(&spec)?;
-        match donor {
-            Some(id) => {
-                store::reserve_replacing(
-                    &self.pool,
-                    &self.host_key,
-                    &self.capacity,
-                    &request,
-                    Some(id),
-                )
-                .await?
-            }
-            None => store::reserve(&self.pool, &self.host_key, &self.capacity, &request).await?,
-        }
-        match self.inner.create_with_donor(spec, donor).await {
+        store::reserve(&self.pool, &self.host_key, &self.capacity, &request).await?;
+        match self.inner.create(spec).await {
             Ok(info) => {
                 if let Err(error) =
                     store::attach(&self.pool, &self.host_key, &request.key, &info.id).await
@@ -178,9 +162,6 @@ impl CapacityGatedDockerManager {
                 }
                 Ok(info)
             }
-            // The repaired workload may already exist after a lost response.
-            // The deterministic operation and inventory reconcile its slot.
-            Err(error) if donor.is_some() => Err(error),
             Err(error) => {
                 if let Err(release_error) =
                     store::release_key(&self.pool, &self.host_key, &request.key).await
@@ -293,51 +274,15 @@ impl ContainerManager for CapacityGatedDockerManager {
     }
 
     async fn create(&self, spec: ContainerSpec) -> AppResult<ContainerInfo> {
-        self.create_reserved(spec, None).await
+        self.create_reserved(spec).await
     }
 
-    async fn has_ad_data_volumes(&self, id: &str) -> AppResult<bool> {
-        self.inner.has_ad_data_volumes(id).await
-    }
-
-    async fn prepare_team_claim(
-        &self,
-        profile: Option<&str>,
-        storage: &crate::services::container::TeamStorage,
-        mib: i32,
-        port: i32,
-    ) -> AppResult<(String, String)> {
-        self.inner
-            .prepare_team_claim(profile, storage, mib, port)
-            .await
-    }
-
-    async fn ad_donor_needs_transfer(&self, id: &str, next: &ContainerSpec) -> AppResult<bool> {
-        self.inner.ad_donor_needs_transfer(id, next).await
-    }
-
-    async fn repair_ad_volumes(
-        &self,
-        previous: &str,
-        spec: &ContainerSpec,
-        change: super::AdVolumeChange,
-    ) -> AppResult<Option<ContainerInfo>> {
-        let Some((id, repair)) = self
-            .inner
-            .prepare_volume_launch(previous, spec, change)
-            .await?
-        else {
-            return Ok(None);
-        };
-        self.create_reserved(repair, Some(&id)).await.map(Some)
+    async fn check_ad_runtime(&self, id: &str) -> AppResult<()> {
+        self.inner.check_ad_runtime(id).await
     }
 
     async fn check_ad_patch_image(&self, donor: &str, spec: &ContainerSpec) -> AppResult<()> {
         self.inner.check_ad_patch_image(donor, spec).await
-    }
-
-    async fn check_ad_volume_reset(&self, id: &str, spec: &ContainerSpec) -> AppResult<()> {
-        self.inner.check_ad_volume_reset(id, spec).await
     }
 
     async fn destroy(&self, id: &str) -> AppResult<()> {

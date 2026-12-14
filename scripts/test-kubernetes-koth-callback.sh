@@ -54,6 +54,7 @@ legacy_uid="$(printf '%s' "$operation_id" | sha256sum | cut -c1-16)"
 legacy_name="agnhost-sha256-${legacy_uid}"
 retry_scope="$(printf '%s\0%s' 'rsctf-retry' 'rsctf-retry' | sha256sum | cut -c1-32)"
 retry_image='registry.k8s.io/e2e-test-images/agnhost@sha256:99c6b4bb4a1e1df3f0b3752168c89358794d02258ebebc26bf21c29399011a85'
+docker pull "$retry_image"
 
 kubectl apply -f - <<YAML
 apiVersion: v1
@@ -195,8 +196,8 @@ RSCTF_K8S_LIVE_RETRY='1' \
 [[ "$(kubectl get pod -n rsctf-retry team-storage-donor -o jsonpath='{.metadata.uid}')" == "$donor_uid" ]]
 [[ "$(kubectl exec -n rsctf-retry team-storage-donor -- cat /data/installation)" == "$donor_record" ]]
 
-source "$(dirname "$0")/test-kubernetes-team-storage.sh"
-test_team_storage
+source "$(dirname "$0")/test-kubernetes-team-stateless.sh"
+test_team_stateless
 
 kubectl apply -f - <<'YAML'
 apiVersion: v1

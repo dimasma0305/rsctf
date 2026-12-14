@@ -416,10 +416,10 @@ impl ContainerManager for WorkerContainerManager {
         true
     }
 
-    async fn has_ad_data_volumes(&self, id: &str) -> AppResult<bool> {
+    async fn check_ad_runtime(&self, id: &str) -> AppResult<()> {
         let handle = parse_worker_handle(id)
             .ok_or_else(|| AppError::bad_request("invalid worker container identity"))?;
-        let (workload, spec) = self
+        let (workload, _spec) = self
             .current_rollout_workload(handle)
             .await?
             .ok_or_else(|| {
@@ -430,7 +430,7 @@ impl ContainerManager for WorkerContainerManager {
         if workload.generation != handle.generation {
             return Err(AppError::conflict("The worker workload revision changed"));
         }
-        Ok(spec.team_data_mount.is_some())
+        Ok(())
     }
 
     async fn create(&self, spec: ContainerSpec) -> AppResult<ContainerInfo> {
@@ -479,7 +479,6 @@ impl ContainerManager for WorkerContainerManager {
                 service: "challenge".into(),
                 port: "service".into(),
             },
-            team_data_mount: None,
             flag_target: Some(FlagTarget {
                 service: "challenge".into(),
                 path: "/flag".into(),

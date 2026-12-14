@@ -1,13 +1,16 @@
 use super::*;
 use crate::services::ad::reset_fixture::runtime_state;
-use crate::services::container::{ContainerResourceLimits, ContainerSpec, TeamStorage};
+use crate::services::container::{ContainerResourceLimits, ContainerSpec};
 use crate::services::k8s::KubernetesContainerManager;
 use std::sync::Arc;
 
 #[tokio::test]
-#[ignore = "requires disposable Kind, CSI, a registry, and PostgreSQL"]
+#[ignore = "requires disposable Kind, a registry, and PostgreSQL"]
 async fn player_kubernetes_patch_activation_and_rollbacks() {
-    assert_eq!(std::env::var("RSCTF_K8S_LIVE_STORAGE").as_deref(), Ok("1"));
+    assert_eq!(
+        std::env::var("RSCTF_K8S_LIVE_STATELESS").as_deref(),
+        Ok("1")
+    );
     let _ = tokio_rustls::rustls::crypto::aws_lc_rs::default_provider().install_default();
     let starter = std::env::var("RSCTF_K8S_TEST_STARTER").unwrap();
     let previous = std::env::var("RSCTF_K8S_TEST_REVISION_ONE").unwrap();
@@ -43,10 +46,7 @@ async fn player_kubernetes_patch_activation_and_rollbacks() {
         false,
         String::new(),
     );
-    TeamStorage::configure(&state, &mut spec, 900001, 900021, 900031)
-        .await
-        .unwrap();
-    spec.set_ad_launch_flag(flag.clone(), true);
+    spec.flag = Some(flag.clone());
     let first = state.containers.create(spec).await.unwrap();
     let installed = state
         .containers
@@ -54,24 +54,11 @@ async fn player_kubernetes_patch_activation_and_rollbacks() {
         .await
         .unwrap();
     assert_eq!(installed.trim(), flag);
-    assert_eq!(
-        state
-            .containers
-            .exec(
-                &first.id,
-                [
-                    "sh",
-                    "-ec",
-                    "echo team-one > /data/installation && cat /data/installation"
-                ]
-                .map(String::from)
-                .to_vec()
-            )
-            .await
-            .unwrap()
-            .trim(),
-        "team-one"
-    );
+    state
+        .containers
+        .exec(&first.id, vec!["touch".into(), "/tmp/installation".into()])
+        .await
+        .unwrap();
     sqlx::query(
         r#"UPDATE "AdTeamServices" SET host=$1,port=$2,container_id=$3,published_image_backend=$3,
         published_image_ref=$4 WHERE id=900041"#,
@@ -97,14 +84,14 @@ async fn player_kubernetes_patch_activation_and_rollbacks() {
                     [
                         "sh",
                         "-ec",
-                        "printenv RSCTF_TEST_REVISION && cat /data/installation /flag",
+                        "test ! -e /tmp/installation && printenv RSCTF_TEST_REVISION && cat /flag",
                     ]
                     .map(String::from)
                     .to_vec(),
                 )
                 .await
                 .unwrap();
-            assert_eq!(files.trim(), format!("{label}\nteam-one\n{flag}"));
+            assert_eq!(files.trim(), format!("{label}\n{flag}"));
         },
     )
     .await;

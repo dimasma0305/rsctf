@@ -83,7 +83,7 @@ pub(crate) async fn activate(
         })?;
         input["candidateDaemonId"] = expected.into();
     }
-    if !crate::services::container::TeamStorage::supports_patch_activation(
+    if !crate::services::container::stateless::supports_patch_activation(
         &st,
         service,
         profile.as_deref(),

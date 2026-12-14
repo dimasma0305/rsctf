@@ -1488,8 +1488,7 @@ jobs:
             hosted_team_ssh_disconnect_records_only_its_registered_source
             provisioning_cannot_publish_after_the_round_changes
             reconcile_preserves_uncertain_backends_and_reclaimed_reset
-            docker_repair_preserves_each_teams_anonymous_data_volume
-            stopped_service_can_transfer_its_slot_on_a_full_host
+            docker_stateless_two_team_repair_and_image_gate
             image_history_tracks_distinct_publications_and_protects_only_retained_images
             stale_conditional_delete_cannot_destroy_a_real_replacement_runtime
             newly_issued_sessions_work_immediately_after_a_cached_credential_rotation
@@ -1514,7 +1513,7 @@ jobs:
           ARCHITECTURE_RUNTIME_BINARY: /usr/local/bin/rsctf-architecture
           SHUTDOWN_PG_CONTAINER: ${{ job.services.postgres.id }}
           RSCTF_SHUTDOWN_DISPOSABLE: '1'
-          SHUTDOWN_BASE_IMAGE: postgres:18-alpine
+          SHUTDOWN_BASE_IMAGE: alpine:3.22
           SHUTDOWN_REPORT: ${{ runner.temp }}/architecture-runtime/control-job-shutdown.json
         run: sudo --preserve-env "$(command -v node)" tests/load/control-job-shutdown.mjs
 

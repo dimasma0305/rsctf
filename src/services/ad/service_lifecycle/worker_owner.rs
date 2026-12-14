@@ -128,6 +128,9 @@ pub(crate) async fn destroy_team_backend(
     id: &str,
 ) -> AppResult<()> {
     check_destroy_owner(state, participant, challenge, id).await?;
+    if crate::services::worker::parse_worker_handle(id).is_none() {
+        state.containers.check_ad_runtime(id).await?;
+    }
     state.containers.destroy(id).await
 }
 
@@ -138,5 +141,8 @@ pub(crate) async fn destroy_team_backend_after_capture(
     id: &str,
 ) -> AppResult<()> {
     check_destroy_owner(state, participant, challenge, id).await?;
+    if crate::services::worker::parse_worker_handle(id).is_none() {
+        state.containers.check_ad_runtime(id).await?;
+    }
     crate::services::traffic::destroy_container_after_capture_fence(state, id).await
 }

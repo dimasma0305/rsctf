@@ -123,12 +123,32 @@ fn managed_runner_is_offline_bounded_and_has_no_host_mounts_or_credentials() {
 }
 
 fn saved_image() -> (Vec<u8>, String) {
+    saved_with_config(serde_json::json!({}))
+}
+
+#[test]
+fn both_starter_and_candidate_archives_reject_declared_volumes() {
+    for config in [
+        serde_json::json!({"Volumes":{"/data":{}}}),
+        serde_json::json!({"volumes":{"/tmp":{}}}),
+    ] {
+        let (saved, id) = saved_with_config(config);
+        // base_layout repacks Docker exports and calls the same OCI verifier
+        // as the worker uses on an untrusted candidate.
+        assert!(matches!(
+            base_layout(&saved, &id),
+            Err(Failure::PersistentVolumes)
+        ));
+    }
+}
+
+fn saved_with_config(runtime: serde_json::Value) -> (Vec<u8>, String) {
     let mut layer = tar::Builder::new(Vec::new());
     archive::append(&mut layer, "version", b"starter", 0o644).unwrap();
     layer.finish().unwrap();
     let layer = layer.into_inner().unwrap();
     let config = serde_json::to_vec(&serde_json::json!({"os":"linux","architecture":"amd64",
-        "rootfs":{"type":"layers","diff_ids":[archive::digest(&layer)]},"config":{}}))
+        "rootfs":{"type":"layers","diff_ids":[archive::digest(&layer)]},"config":runtime}))
     .unwrap();
     let id = archive::digest(&config);
     let mut saved = tar::Builder::new(Vec::new());

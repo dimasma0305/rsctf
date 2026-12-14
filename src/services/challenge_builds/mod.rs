@@ -487,6 +487,18 @@ async fn build_for_publication(
     if outcome.status != ChallengeBuildStatus::Success {
         return (outcome, None);
     }
+    if challenge.challenge_type == crate::utils::enums::ChallengeType::AttackDefense
+        && !challenge.ad_self_hosted
+        && !crate::services::challenge_images::remote_team_challenge(st, challenge)
+    {
+        if let Err(error) = crate::services::container::stateless::inspect_approved(
+            outcome.image_digest.as_deref().unwrap_or_default(),
+        )
+        .await
+        {
+            return (superseded_build_outcome(&error.to_string()), None);
+        }
+    }
     let ownership = match resolve_build_image_ownership(challenge, &outcome).await {
         Ok(ownership) => ownership,
         Err(_) => {

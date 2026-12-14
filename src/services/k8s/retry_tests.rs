@@ -10,7 +10,6 @@ use tower::service_fn;
 use super::*;
 
 type ResourceStore = Arc<Mutex<HashMap<String, serde_json::Value>>>;
-mod team_storage;
 
 #[tokio::test]
 async fn ad_replacement_checks_actual_pod_storage_before_withdrawing_the_donor() {
@@ -19,29 +18,20 @@ async fn ad_replacement_checks_actual_pod_storage_before_withdrawing_the_donor()
     let created = manager.create(retry_spec(false)).await.unwrap();
     let id = created.id;
     let path = format!("/api/v1/namespaces/rsctf-challenges/pods/{id}");
-    assert!(!manager.has_ad_data_volumes(&id).await.unwrap());
-    for (volume, safe) in [
-        (serde_json::json!({"configMap":{"name":"settings"}}), true),
-        (serde_json::json!({"secret":{"secretName":"cert"}}), true),
-        (serde_json::json!({"projected":{"sources":[]}}), true),
-        (serde_json::json!({"downwardAPI":{"items":[]}}), true),
-        (
-            serde_json::json!({"persistentVolumeClaim":{"claimName":"team-a"}}),
-            false,
-        ),
-        (serde_json::json!({"emptyDir":{}}), false),
-        (serde_json::json!({"hostPath":{"path":"/data"}}), false),
+    manager.check_ad_runtime(&id).await.unwrap();
+    for mut volume in [
+        serde_json::json!({"projected":{"sources":[]}}),
+        serde_json::json!({"persistentVolumeClaim":{"claimName":"team-a"}}),
+        serde_json::json!({"emptyDir":{}}),
+        serde_json::json!({"hostPath":{"path":"/var/run/docker.sock"}}),
     ] {
-        let mut volume = volume;
         volume["name"] = serde_json::json!("application");
         resources.lock().unwrap().get_mut(&path).unwrap()["spec"]["volumes"] =
             serde_json::json!([volume]);
-        let result = manager.has_ad_data_volumes(&id).await;
-        if safe {
-            assert!(!result.unwrap());
-        } else {
-            assert!(matches!(result, Err(AppError::Conflict(_))));
-        }
+        assert!(matches!(
+            manager.check_ad_runtime(&id).await,
+            Err(AppError::Conflict(_))
+        ));
     }
     let pod = resources.lock().unwrap().get(&path).unwrap().clone();
     let mut foreign = pod;
@@ -49,11 +39,11 @@ async fn ad_replacement_checks_actual_pod_storage_before_withdrawing_the_donor()
     foreign["metadata"]["labels"]["rsctf.scope"] = serde_json::json!("other-installation");
     resources.lock().unwrap().insert(path.clone(), foreign);
     assert!(matches!(
-        manager.has_ad_data_volumes(&id).await,
+        manager.check_ad_runtime(&id).await,
         Err(AppError::Conflict(_))
     ));
     assert!(resources.lock().unwrap().remove(&path).is_some());
-    assert!(!manager.has_ad_data_volumes(&id).await.unwrap());
+    manager.check_ad_runtime(&id).await.unwrap();
 }
 
 #[tokio::test]
@@ -173,10 +163,6 @@ fn api_error(code: StatusCode, reason: &str, message: &str) -> Response<Body> {
         .unwrap()
 }
 
-pub(crate) fn mock_storage_manager() -> KubernetesContainerManager {
-    mock_manager(ServiceFailure::None).0
-}
-
 fn mock_manager(failure: ServiceFailure) -> (KubernetesContainerManager, ResourceStore) {
     let resources = Arc::new(Mutex::new(HashMap::<String, serde_json::Value>::new()));
     let captured_resources = Arc::clone(&resources);
@@ -196,17 +182,6 @@ fn mock_manager(failure: ServiceFailure) -> (KubernetesContainerManager, Resourc
             let body = request.into_body().collect_bytes().await.unwrap();
 
             if method == Method::GET {
-                if path.ends_with("/endpointslices") {
-                    let list =
-                        team_storage::endpoint_slices(&resources, selector.as_deref().unwrap());
-                    return Ok::<_, std::io::Error>(
-                        Response::builder()
-                            .status(StatusCode::OK)
-                            .header(CONTENT_TYPE, "application/json")
-                            .body(Body::from(list.to_string().into_bytes()))
-                            .unwrap(),
-                    );
-                }
                 if let Some(value) = resources.lock().unwrap().get(&path).cloned() {
                     return Ok::<_, std::io::Error>(
                         Response::builder()
@@ -307,18 +282,12 @@ fn mock_manager(failure: ServiceFailure) -> (KubernetesContainerManager, Resourc
                     "phase": "Running",
                     "hostIP": "192.0.2.10"
                 });
-                if value["metadata"]["annotations"]["rsctf.io/data-claim-uid"].is_string() {
-                    value["status"]["conditions"] =
-                        serde_json::json!([{"type":"Ready","status":"True"}]);
-                }
             } else if path.ends_with("/services") {
                 value["spec"]["clusterIP"] = serde_json::json!("10.96.12.34");
                 if value["spec"]["type"] == "NodePort" {
                     value["spec"]["ports"][0]["nodePort"] = serde_json::json!(30080);
                 }
-            } else if !path.ends_with("/networkpolicies")
-                && !path.ends_with("/persistentvolumeclaims")
-            {
+            } else if !path.ends_with("/networkpolicies") {
                 panic!("unexpected Kubernetes collection path: {path}");
             }
             resources
@@ -344,6 +313,15 @@ fn mock_manager(failure: ServiceFailure) -> (KubernetesContainerManager, Resourc
     });
     (
         KubernetesContainerManager {
+            fixture_image: Some(bollard::models::ImageInspect {
+                id: Some(format!("sha256:{}", "b".repeat(64))),
+                repo_digests: Some(vec![format!(
+                    "registry.example/challenge@sha256:{}",
+                    "a".repeat(64)
+                )]),
+                config: Some(Default::default()),
+                ..Default::default()
+            }),
             runtime_class: None,
             client: Client::new(service, "rsctf-challenges"),
             namespace: "rsctf-challenges".to_string(),
@@ -369,7 +347,6 @@ fn retry_spec(proxy_only: bool) -> ContainerSpec {
         flag: Some("flag{stable-retry}".to_string()),
         ad_network: None,
         allow_egress: false,
-        team_storage: None,
         control_plane_callback_ports: Vec::new(),
         network_mode: crate::utils::enums::NetworkMode::Open,
         operation_id: Some("jeopardy-instance:41:team:7".to_string()),
@@ -616,9 +593,8 @@ async fn ad_retry_verifies_the_named_containers_current_image_before_adoption() 
     {
         let mut store = resources.lock().unwrap();
         let pod = store.get_mut(&path).unwrap();
-        pod["spec"]["volumes"] = serde_json::json!([{
-            "name":"data","persistentVolumeClaim":{"claimName":"team-records"}
-        }]);
+        assert!(pod["spec"]["volumes"].is_null());
+        assert!(pod["spec"]["containers"][0]["volumeMounts"].is_null());
         let containers = pod["spec"]["containers"].as_array_mut().unwrap();
         containers[0]["image"] = serde_json::json!(format!("mirror.example/service@{digest}"));
         containers.insert(0, serde_json::json!({"name":"sidecar","image":spec.image}));
@@ -640,7 +616,7 @@ async fn ad_retry_verifies_the_named_containers_current_image_before_adoption() 
 }
 
 #[tokio::test]
-async fn ad_retry_retains_team_storage_on_terminal_pod_or_service_rejection() {
+async fn ad_retry_blocks_unexpected_mounts_on_terminal_pod_or_service_rejection() {
     let _environment_lock = KUBERNETES_ENV_TEST_LOCK.lock().await;
     let _environment = RestoreEnv::set(&[
         ("RSCTF_K8S_AD_SERVICE_CIDR", "10.96.0.0/12"),
@@ -662,7 +638,7 @@ async fn ad_retry_retains_team_storage_on_terminal_pod_or_service_rejection() {
     }
     let snapshot = resources.lock().unwrap().clone();
     let error = manager.create(spec.clone()).await.unwrap_err();
-    assert!(matches!(error, AppError::Conflict(reason) if reason.contains("team-records")));
+    assert!(matches!(error, AppError::Conflict(reason) if reason.contains("stateless starter")));
     assert_eq!(*resources.lock().unwrap(), snapshot);
 
     // The Pod survived an interrupted creation, but the Service did not.
@@ -677,7 +653,7 @@ async fn ad_retry_retains_team_storage_on_terminal_pod_or_service_rejection() {
     running.get_mut(&path).unwrap()["status"]["phase"] = serde_json::json!("Running");
     *resources.lock().unwrap() = running.clone();
     let error = rejected.create(spec.clone()).await.unwrap_err();
-    assert!(matches!(error, AppError::Conflict(reason) if reason.contains("team-records")));
+    assert!(matches!(error, AppError::Conflict(reason) if reason.contains("stateless starter")));
     assert_eq!(*resources.lock().unwrap(), running);
 
     let (stateless, resources) = mock_manager(ServiceFailure::ApiOnce);
@@ -708,9 +684,9 @@ async fn real_kubernetes_legacy_retry_and_authoritative_rollback() {
     let manager = KubernetesContainerManager::connect()
         .await
         .expect("connect to the disposable Kubernetes cluster");
-    let storage = manager.has_ad_data_volumes("team-storage-donor").await;
+    let storage = manager.check_ad_runtime("team-storage-donor").await;
     assert!(
-        matches!(storage, Err(AppError::Conflict(ref message)) if message.contains("cannot transfer"))
+        matches!(storage, Err(AppError::Conflict(ref message)) if message.contains("stateless starter"))
     );
     let spec = ContainerSpec {
         runtime_profile: None,
@@ -726,7 +702,6 @@ async fn real_kubernetes_legacy_retry_and_authoritative_rollback() {
         flag: None,
         ad_network: Some("rsctf-ad".to_string()),
         allow_egress: false,
-        team_storage: None,
         control_plane_callback_ports: Vec::new(),
         network_mode: crate::utils::enums::NetworkMode::Open,
         operation_id: Some(OPERATION.to_string()),
@@ -770,7 +745,7 @@ async fn real_kubernetes_legacy_retry_and_authoritative_rollback() {
         .await
         .expect("adopt the previous release's workload name");
     assert_eq!(adopted.id, legacy_name);
-    assert!(!manager.has_ad_data_volumes(&adopted.id).await.unwrap());
+    manager.check_ad_runtime(&adopted.id).await.unwrap();
     let mut changed = spec.clone();
     changed.image = format!("registry.example/changed@sha256:{}", "b".repeat(64));
     assert!(matches!(
@@ -860,7 +835,7 @@ async fn real_kubernetes_legacy_retry_and_authoritative_rollback() {
     .await
     .expect("kubelet did not finish the storage fixture");
     let error = manager.create(cidr_bound).await.unwrap_err();
-    assert!(matches!(error, AppError::Conflict(reason) if reason.contains("team-data")));
+    assert!(matches!(error, AppError::Conflict(reason) if reason.contains("stateless starter")));
     assert_eq!(
         manager.pods().get(&current.id).await.unwrap().metadata.uid,
         Some(expected_uid)
@@ -869,6 +844,7 @@ async fn real_kubernetes_legacy_retry_and_authoritative_rollback() {
     let quota_namespace = std::env::var("RSCTF_K8S_REJECTION_NAMESPACE")
         .expect("rejection namespace configured by the live script");
     let quota_manager = KubernetesContainerManager {
+        fixture_image: None,
         runtime_class: None,
         client: manager.client.clone(),
         scope: orphans::workload_scope(&quota_namespace, None),

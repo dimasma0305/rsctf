@@ -12,7 +12,7 @@ use crate::utils::error::{AppError, AppResult};
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Plan {
-    image: String,
+    pub(super) image: String,
     previous_base: Option<String>,
     generation: i64,
     tree: String,

@@ -55,12 +55,10 @@ mod logging;
 mod naming;
 mod operation_lookup;
 mod policy;
-mod team_storage;
-pub(crate) use rsctf_worker_protocol::application_data_path;
-pub use team_storage::TeamStorage;
 pub mod profiles;
 #[cfg(test)]
 mod real_docker_tests;
+pub(crate) mod stateless;
 #[cfg(test)]
 mod tests;
 pub(crate) use self::docker::launch_spec_fingerprint;
@@ -74,9 +72,9 @@ use self::docker::{
     SNAPSHOT_EXPORT_ADMISSION_TIMEOUT, SNAPSHOT_EXPORT_MAX_DURATION,
 };
 pub use backend::{
-    should_use_platform_proxy, AdVolumeChange, ContainerBackendKind, ContainerExecAdmission,
-    ContainerExecError, ContainerFile, ContainerLiveness, ContainerManager, ContainerStatus,
-    FileChange, NoopContainerManager,
+    should_use_platform_proxy, ContainerBackendKind, ContainerExecAdmission, ContainerExecError,
+    ContainerFile, ContainerLiveness, ContainerManager, ContainerStatus, FileChange,
+    NoopContainerManager,
 };
 pub use capacity::CapacityGatedDockerManager;
 pub use docker::{
@@ -178,8 +176,6 @@ fn labels_match_scope(labels: Option<&HashMap<String, String>>, scope: &str) -> 
 pub struct ContainerSpec {
     /// Administrator-approved runtime profile; absent preserves deployment default.
     pub runtime_profile: Option<String>,
-    /// Organizer-declared storage for a hosted Kubernetes team service.
-    pub team_storage: Option<TeamStorage>,
     /// Competition semantics for routing. Network shape is not a safe proxy:
     /// admin tests and ended-game practice can omit the A&D services network.
     pub game_kind: GameKind,
@@ -259,7 +255,6 @@ impl ContainerSpec {
             flag: Some(flag),
             ad_network: Some(crate::services::ad_vpn::services_network()),
             allow_egress,
-            team_storage: None,
             control_plane_callback_ports: Vec::new(),
             network_mode: NetworkMode::Open,
             operation_id: None,
@@ -491,48 +486,22 @@ impl ContainerManager for DockerContainerManager {
     }
 
     async fn create(&self, spec: ContainerSpec) -> AppResult<ContainerInfo> {
-        self.create_with_donor(spec, None).await
+        self.launch(spec).await
     }
 
-    async fn has_ad_data_volumes(&self, id: &str) -> AppResult<bool> {
-        self.inspect_ad_data_volumes(id).await
-    }
-
-    async fn repair_ad_volumes(
-        &self,
-        previous: &str,
-        spec: &ContainerSpec,
-        change: AdVolumeChange,
-    ) -> AppResult<Option<ContainerInfo>> {
-        let Some((id, repair)) = self.prepare_volume_launch(previous, spec, change).await? else {
-            return Ok(None);
-        };
-        self.create_with_donor(repair, Some(&id)).await.map(Some)
-    }
-
-    async fn check_ad_patch_image(&self, _donor: &str, spec: &ContainerSpec) -> AppResult<()> {
-        let image = &spec.image;
-        let config = self
-            .inspect_image(image)
-            .await?
-            .ok()
-            .and_then(|image| image.config)
-            .ok_or_else(|| AppError::conflict("Cannot verify the patch image volumes"))?;
-        if config.volumes.is_some_and(|volumes| !volumes.is_empty()) {
-            return Err(AppError::conflict(
-                "Patch adds data volumes to a service without persistent volumes",
-            ));
+    async fn check_ad_runtime(&self, id: &str) -> AppResult<()> {
+        if let Some(info) = self.inspect_scoped_container(self.client()?, id).await? {
+            stateless::check_container(&info)?;
         }
         Ok(())
     }
 
-    async fn check_ad_volume_reset(&self, id: &str, spec: &ContainerSpec) -> AppResult<()> {
-        self.ad_volume_repair_spec(id, spec, AdVolumeChange::Reset)
+    async fn check_ad_patch_image(&self, _previous: &str, spec: &ContainerSpec) -> AppResult<()> {
+        let image = self
+            .inspect_image(&spec.image)
             .await?
-            .ok_or_else(|| {
-                AppError::conflict("The service data volume disappeared before reset")
-            })?;
-        Ok(())
+            .map_err(|_| AppError::conflict("Cannot inspect the hosted A&D image"))?;
+        stateless::check_image(&image, &spec.image)
     }
 
     async fn destroy(&self, id: &str) -> AppResult<()> {
@@ -540,6 +509,17 @@ impl ContainerManager for DockerContainerManager {
         let Some(info) = self.inspect_scoped_container(docker, id).await? else {
             return Ok(());
         };
+        if info
+            .config
+            .as_ref()
+            .and_then(|c| c.env.as_ref())
+            .is_some_and(|env| {
+                env.iter()
+                    .any(|e| e.split_once('=').is_some_and(|(key, _)| key == TEAM_ENV))
+            })
+        {
+            stateless::check_container(&info)?;
+        }
         let canonical_id = info
             .id
             .as_deref()
