@@ -167,10 +167,6 @@ async fn starter_http_scope_replay_and_concurrent_registration() {
             .execute(&db.pool)
             .await
             .unwrap();
-        sqlx::raw_sql(crate::migrations::m0382_ad_team_endpoints::UP_SQL)
-            .execute(&db.pool)
-            .await
-            .unwrap();
     }
     let user = CurrentUser {
         id: Uuid::new_v4(),
