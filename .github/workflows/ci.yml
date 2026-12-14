@@ -588,9 +588,9 @@ jobs:
         run: |
           docker build --tag rsctf-worker-smoke:base \
             examples/challenge-repository/challenges/Jeopardy/Web/static-flag-service/src
-          fixture=agents/worker-agent/tests/fixtures/team-data.Dockerfile
           for revision in starter patch second; do
-            docker build --tag "rsctf-worker-smoke:$revision" --label "io.rsctf.test.revision=$revision" - < "$fixture"
+            docker build --build-arg SMOKE_IMAGE=rsctf-worker-smoke:base --tag "rsctf-worker-smoke:$revision" \
+              --label "io.rsctf.test.revision=$revision" - < tests/fixtures/ad-smoke.Dockerfile
           done
           image_id="$(docker image inspect rsctf-worker-smoke:starter --format '{{.Id}}')"
           patch_id="$(docker image inspect rsctf-worker-smoke:patch --format '{{.Id}}')"
