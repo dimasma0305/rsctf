@@ -167,7 +167,7 @@ pub(super) fn configuration(
 /// unlabeled container, another installation, or a live container younger than
 /// the independent watchdog. This also reaps inputs after a process crash.
 pub(super) async fn reap(db: &mut sqlx::PgConnection) -> Result<bool, Failure> {
-    let docker = Docker::connect_with_local_defaults().map_err(|_| Failure::Unavailable)?;
+    let docker = super::base::local_docker()?;
     let filters = HashMap::from([(
         "label".to_string(),
         vec![
@@ -443,7 +443,7 @@ pub(super) async fn build(
         expanded: limits.expanded_layers_mib * MIB,
         oversized: Failure::OutputTooLarge,
     };
-    let docker = Docker::connect_with_local_defaults().map_err(unavailable)?;
+    let docker = super::base::local_docker()?;
     let info = docker.info().await.map_err(unavailable)?;
     if info.memory_limit != Some(true)
         || info.swap_limit != Some(true)
@@ -458,18 +458,15 @@ pub(super) async fn build(
             "Docker cannot enforce the required cgroup limits",
         ));
     }
-    let daemon = info.id.ok_or(Failure::Unavailable)?;
+    let daemon = info
+        .id
+        .filter(|id| !id.trim().is_empty())
+        .ok_or(Failure::Unavailable)?;
     let apparmor = info
         .security_options
         .as_ref()
         .is_some_and(|options| options.iter().any(|s| s == "name=apparmor"));
-    let base_info = docker
-        .inspect_image(&context.base)
-        .await
-        .map_err(|_| Failure::Base)?;
-    if base_info.id.as_deref() != Some(context.base.as_str()) {
-        return Err(Failure::Base);
-    }
+    let local_id = context.base.resolve(&docker, base_budget.expanded).await?;
     if docker.inspect_image(BUILDER).await.is_err() {
         let mut pull = docker.create_image(
             Some(CreateImageOptions {
@@ -483,23 +480,16 @@ pub(super) async fn build(
             result.map_err(unavailable)?;
         }
     }
-    if base_info
-        .size
-        .is_some_and(|n| n > base_budget.expanded as i64)
-    {
-        return Err(Failure::BaseTooLarge);
-    }
     tracing::info!(%attempt, stage = "export_base", "ZIP patch build progress");
     let saved = bounded(
-        docker.export_image(&context.base),
+        docker.export_image(&local_id),
         &directory,
         base_budget.archive,
         Failure::BaseTooLarge,
     )
     .await?;
-    let approved = context.base.clone();
     let bundle = tokio::task::spawn_blocking(move || {
-        let base = archive::base_layout(saved, &approved, base_budget)?;
+        let base = archive::base_layout(saved, &local_id, base_budget)?;
         let resources =
             limits.resources(base.archive.len, base.expanded, context.source.len() as u64)?;
         let bundle_limit = base.archive.len + context.source.len() as u64 + 1024 * 1024;
@@ -531,7 +521,7 @@ pub(super) async fn build(
             bundle
                 .into_inner()
                 .map_err(|e| spool::failure(e, Failure::StorageLimit))?,
-            context.base,
+            context.base.reference,
             context.configured_recipe,
             resources,
         ))

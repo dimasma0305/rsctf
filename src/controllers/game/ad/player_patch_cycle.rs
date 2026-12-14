@@ -3,7 +3,7 @@ use crate::app_state::SharedState;
 use serde_json::json;
 use std::io::{Cursor, Write};
 
-fn source_zip(revision: &[u8]) -> Vec<u8> {
+pub(super) fn source_zip(revision: &[u8]) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (path, bytes) in [
         (
@@ -25,6 +25,16 @@ pub(crate) async fn register_service(
     rebuilt: &str,
     port: i32,
 ) -> Uuid {
+    register_service_with_recipe(pool, starter, rebuilt, port, None).await
+}
+
+pub(super) async fn register_service_with_recipe(
+    pool: &sqlx::PgPool,
+    starter: &str,
+    rebuilt: &str,
+    port: i32,
+    recipe: Option<&str>,
+) -> Uuid {
     let mut tx = pool.begin().await.unwrap();
     sqlx::raw_sql(r#"SET LOCAL rsctf.maintenance_writer='on';
         UPDATE "Games" SET start_time_utc=now()+interval '5 minutes',end_time_utc=now()+interval '2 hours' WHERE id=900001;
@@ -44,11 +54,12 @@ pub(crate) async fn register_service(
         .unwrap()
         .tree_id();
     sqlx::query(
-        r#"INSERT INTO "AdPatchStarters"(challenge_id,tree_id,archive,data_mount)
-        VALUES(900031,$1,$2,'/data')"#,
+        r#"INSERT INTO "AdPatchStarters"(challenge_id,tree_id,archive,data_mount,build_dockerfile)
+        VALUES(900031,$1,$2,'/data',$3)"#,
     )
     .bind(tree)
     .bind(archive)
+    .bind(recipe)
     .execute(&mut *tx)
     .await
     .unwrap();

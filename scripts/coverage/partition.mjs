@@ -35,6 +35,8 @@ export const databaseExclusions = Object.freeze([
   'cold_docker_pull_uses_only_the_configured_registry_credential', // Runs against the authenticated TLS registry in Rust CI.
   'rootless_builder_security_boundaries', // Rust CI supplies the cgroup-enforced daemon, AppArmor profile, and approved fixture image.
   'native_builder_reads_private_tmpfs_output', // Rust CI supplies Docker and the pinned builder image.
+  'native_starter_export_verifies_the_config_not_the_manifest', // Rust CI pushes the approved starter to its loopback registry.
+  'native_repository_starter_build_activate_check_and_rollback', // Same registry and cgroup-enforced native builder.
   'large_approved_image_streams_through_verification_and_import', // Rust CI runs the 5 GiB disk regression once.
   'native_client_profiles_keep_teammates_independent', // Privileged native-vpn fixture CI gate.
   'same_origin_ssh_kernel_regression', // Privileged network namespace gate runs in runtime CI.

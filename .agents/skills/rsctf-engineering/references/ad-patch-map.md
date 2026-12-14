@@ -17,6 +17,10 @@ The [native coordinator](../../../../src/services/ad/patches/builds/mod.rs) clai
 automatically queued revisions, reconstructs policy-checked source, and publishes
 a verified candidate. Its [runner](../../../../src/services/ad/patches/builds/runner.rs)
 uses a bounded, offline rootless BuildKit container with no host mounts or credentials.
+The [starter resolver](../../../../src/services/ad/patches/builds/base.rs) checks local
+Docker identity and ownership. It exports by config ID and preserves the approved
+repository digest for publication. The [hosted ZIP regression](../../../../src/controllers/game/ad/player_native_patch_tests.rs)
+exercises preview, save, native build, activation, the built-in checker and rollback.
 The [OCI verifier](../../../../src/services/ad/patches/builds/oci.rs) binds
 the approved base and rejects inconsistent OCI blobs, layer hashes and external descriptors.
 Its [private spools](../../../../src/services/ad/patches/builds/spool.rs) stream image

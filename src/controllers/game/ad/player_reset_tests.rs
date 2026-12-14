@@ -20,6 +20,8 @@ mod activation;
 pub(crate) mod cycle;
 #[path = "player_kubernetes_tests.rs"]
 mod kubernetes;
+#[path = "player_native_patch_tests.rs"]
+mod native;
 #[cfg(target_os = "linux")]
 #[path = "player_worker_tests.rs"]
 mod worker;

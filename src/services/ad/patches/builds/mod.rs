@@ -2,6 +2,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 
 mod archive;
+mod base;
 mod diagnostics;
 mod limits;
 mod oci;
@@ -33,8 +34,13 @@ pub(crate) async fn verify_local_image(
     handle: Option<&str>,
     image: &str,
 ) -> anyhow::Result<()> {
-    anyhow::ensure!(local_runtime(st, profile, handle), "patch runtime changed");
-    let docker = bollard::Docker::connect_with_local_defaults()?;
+    anyhow::ensure!(
+        !expected.trim().is_empty()
+            && crate::services::challenge_images::is_local_image_id(image)
+            && local_runtime(st, profile, handle),
+        "patch runtime changed"
+    );
+    let docker = base::local_docker().map_err(|_| anyhow::anyhow!("patch runtime unavailable"))?;
     anyhow::ensure!(
         docker.info().await?.id.as_deref() == Some(expected),
         "patch runtime changed"
@@ -47,16 +53,23 @@ pub(crate) async fn verify_local_image(
 }
 
 fn local_runtime(st: &SharedState, profile: Option<&str>, handle: Option<&str>) -> bool {
-    use crate::services::container::ContainerBackendKind;
-    matches!(
-        st.containers.profile_backend_kind(profile),
-        Ok(ContainerBackendKind::Docker)
-    ) && handle.is_some_and(|h| {
-        matches!(
-            st.containers.runtime_backend_kind(h),
+    use crate::services::{
+        challenge_images, container::ContainerBackendKind, worker::WorkerHandle,
+    };
+    let (Ok(backend), Some(handle)) = (st.containers.profile_backend_kind(profile), handle) else {
+        return false;
+    };
+    // Even a portable starter produces a daemon-local candidate.
+    challenge_images::supports_local_image_ids(
+        backend,
+        st.config.runtime_role,
+        challenge_images::shared_docker_daemon_acknowledged(),
+    ) && !handle.is_empty()
+        && matches!(WorkerHandle::from_backend_id(handle), Ok(None))
+        && matches!(
+            st.containers.runtime_backend_kind(handle),
             Ok(ContainerBackendKind::Docker)
         )
-    })
 }
 
 /// Fixed public error codes. Tool output can contain private source and credentials.
@@ -154,23 +167,28 @@ async fn run_pass(st: &SharedState) -> anyhow::Result<()> {
             .unwrap_or(Err(Failure::Timeout)),
     };
     if let Err(failure) = result {
-        crate::services::error_inbox::capture::linked_failure(
-            st,
-            "Build",
-            failure.code(),
-            job.attempt,
-            job.error_session_hash.clone(),
-            crate::services::error_inbox::Context {
-                request_id: job.error_request_id,
-                job_id: Some(job.attempt),
-                challenge_id: Some(challenge),
-                ..Default::default()
-            },
-        );
+        report_failure(st, challenge, &job, failure);
         queue::fail(&mut db, &job, failure, started.elapsed()).await?;
     }
     db.close().await?;
     Ok(())
+}
+
+fn report_failure(st: &SharedState, challenge: i32, job: &queue::Job, failure: Failure) {
+    crate::services::error_inbox::capture::linked_failure(
+        st,
+        "Build",
+        failure.code(),
+        job.attempt,
+        job.error_session_hash.clone(),
+        crate::services::error_inbox::Context {
+            request_id: job.error_request_id,
+            job_id: Some(job.attempt),
+            game_id: Some(job.game_id),
+            challenge_id: Some(challenge),
+            ..Default::default()
+        },
+    );
 }
 
 async fn process(st: &SharedState, db: &mut PgConnection, job: &queue::Job) -> Result<(), Failure> {
@@ -188,6 +206,14 @@ async fn process(st: &SharedState, db: &mut PgConnection, job: &queue::Job) -> R
     ) {
         return Err(Failure::Unavailable);
     }
+    // Resolve the profile-routed handle through the manager's scoped Docker
+    // inspection. A matching base on another daemon is not proof of ownership.
+    st.containers
+        .resolve_interactive_exec_target(
+            inputs.container_id.as_deref().ok_or(Failure::Unavailable)?,
+        )
+        .await
+        .map_err(|_| Failure::Unavailable)?;
     let context = tokio::task::spawn_blocking(move || archive::context(source, inputs))
         .await
         .map_err(|_| Failure::Source)??;

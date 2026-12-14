@@ -118,7 +118,8 @@ async fn fixture() -> Fixture {
     }
     sqlx::raw_sql(r#"ALTER TABLE "Games" ADD COLUMN ad_reset_cooldown_minutes integer;
         ALTER TABLE "GameChallenges" ADD COLUMN ad_allow_self_reset boolean DEFAULT false,
-          ADD COLUMN runtime_profile text, ADD COLUMN build_status integer DEFAULT 0, ADD COLUMN build_image_digest text;
+          ADD COLUMN runtime_profile text, ADD COLUMN build_status integer DEFAULT 0, ADD COLUMN build_image_digest text,
+          ADD COLUMN container_image text, ADD COLUMN build_context_subdir text;
         ALTER TABLE "AdTeamServices" ADD COLUMN host text, ADD COLUMN port integer, ADD COLUMN container_id text,
           ADD COLUMN published_image_backend text, ADD COLUMN published_image_ref text,
           ADD COLUMN previous_image_ref text, ADD COLUMN last_reset_at timestamptz;
@@ -184,6 +185,21 @@ async fn fixture() -> Fixture {
         user,
         source,
     }
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn native_revision_queue_reports_game_on_base_failure() {
+    let Fixture {
+        db, state, user, ..
+    } = fixture().await;
+    let router = super::super::web_router().with_state(state.clone());
+    assert_eq!(
+        history::save(&router, &user, 0, &zip(true)).await.status(),
+        StatusCode::OK
+    );
+    crate::services::ad::patches::builds::tests::exercise_failure(&state).await;
+    db.close().await;
 }
 
 #[tokio::test]

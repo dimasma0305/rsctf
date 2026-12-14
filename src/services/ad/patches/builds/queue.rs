@@ -10,6 +10,7 @@ pub(crate) fn profile() -> String {
 
 #[derive(sqlx::FromRow)]
 pub(super) struct Job {
+    pub game_id: i32,
     pub error_session_hash: Option<String>,
     pub error_request_id: Option<Uuid>,
     pub service_id: i32,
@@ -23,6 +24,8 @@ pub(super) struct Inputs {
     pub archive: Vec<u8>,
     pub tree_id: String,
     pub base: Option<String>,
+    pub container_image: Option<String>,
+    pub archive_build: bool,
     pub recipe: Option<String>,
     pub runtime_profile: Option<String>,
     pub container_id: Option<String>,
@@ -101,21 +104,24 @@ pub(super) async fn claim(
     challenge: i32,
 ) -> Result<Option<Job>, sqlx::Error> {
     sqlx::query_as(r#"WITH next AS (
-        SELECT b.attempt,st.runtime_generation FROM "AdPatchBuilds" b
+        SELECT b.attempt,st.runtime_generation,s.game_id FROM "AdPatchBuilds" b
         JOIN "AdPatchZipEligibleServices" e USING(service_id)
         JOIN "AdPatchStarters" st USING(challenge_id)
+        JOIN "AdTeamServices" s ON s.id=b.service_id AND s.challenge_id=e.challenge_id
         WHERE e.challenge_id=$1 AND b.status IN ('Queued','Building')
         ORDER BY (b.status='Building') DESC,b.queued_at,b.service_id LIMIT 1 FOR UPDATE OF b)
         UPDATE "AdPatchBuilds" b SET status='Building',phase='Preparing',failure_code=NULL,
             profile=$3,claim=$2,claimed_by=pg_backend_pid(),runtime_generation=next.runtime_generation
-        FROM next WHERE b.attempt=next.attempt RETURNING b.service_id,b.revision,b.attempt,b.claim,b.error_request_id,b.error_session_hash"#)
+        FROM next WHERE b.attempt=next.attempt RETURNING next.game_id,b.service_id,b.revision,
+            b.attempt,b.claim,b.error_request_id,b.error_session_hash"#)
         .bind(challenge).bind(Uuid::new_v4()).bind(profile()).fetch_optional(db).await
 }
 
 pub(super) async fn inputs(db: &mut PgConnection, job: &Job) -> Result<Inputs, sqlx::Error> {
     sqlx::query_as(
         r#"SELECT st.archive,r.tree_id,st.runtime_image_ref AS base,st.build_dockerfile AS recipe,
-        ch.runtime_profile,s.container_id
+        ch.runtime_profile,s.container_id,ch.container_image,
+        ch.build_context_subdir IS NOT NULL AS archive_build
         FROM "AdPatchBuilds" b JOIN "AdPatchRevisions" r USING(service_id,revision)
         JOIN "AdPatchZipEligibleServices" e USING(service_id)
         JOIN "AdPatchStarters" st USING(challenge_id)

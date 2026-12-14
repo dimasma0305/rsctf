@@ -187,6 +187,7 @@ jobs:
             "$RSCTF_NATIVE_PATCH_TEST_OUTPUT" "$manifest" "$config" --docker-pull
           "$RUNNER_TEMP/patch-worker/bin/python" scripts/ad-patch-builder/test_export.py
           cargo test --all-features --locked --lib native_revision_queue_recovers_and_publishes_atomically -- --ignored --nocapture
+          cargo test --all-features --locked --lib native_revision_queue_reports_game_on_base_failure -- --ignored --nocapture
           cargo test --all-features --locked --lib large_approved_image_streams_through_verification_and_import -- --ignored --nocapture
           cargo test --all-features --locked --lib player_download_preview_and_revocation_during_upload -- --ignored --nocapture
 
@@ -247,6 +248,25 @@ jobs:
             RSCTF_DOCKER_PROXY_BIND="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')" \
             RSCTF_REAL_DOCKER_RETRY_IMAGE="rsctf-server-smoke:ci" \
             cargo test --locked first_start_publishes_repaired_image_without_a_retry -- --nocapture
+
+      - name: Build a registry-pinned hosted ZIP, activate, check and roll back
+        env:
+          PATCH_REGISTRY: 127.0.0.1:${{ job.services.patchregistry.ports['5000'] }}
+          RSCTF_DOCKER_SCOPE: ci-native-starter
+          # Keep the disposable service off the subnet reserved for the profile matrix.
+          RSCTF_AD_VPN_SERVICES_NETWORK: rsctf-native-${{ github.run_id }}-${{ github.run_attempt }}
+          RSCTF_AD_VPN_SERVICES_CIDR: 10.214.104.0/24
+          RSCTF_AD_PATCH_BUILD_LIMITS: '{"baseArchiveMiB":512,"outputArchiveMiB":512,"expandedLayersMiB":1024,"workStorageMiB":3072,"memoryMiB":4096}'
+        run: |
+          repo="$PATCH_REGISTRY/native/starter"
+          docker build --build-arg SMOKE_IMAGE=rsctf-server-smoke:ci --tag "$repo:approved" - < tests/fixtures/ad-smoke.Dockerfile
+          docker push "$repo:approved"
+          export RSCTF_NATIVE_PATCH_TEST_DIGEST="$(docker image inspect "$repo:approved" --format '{{index .RepoDigests 0}}')"
+          [[ "$RSCTF_NATIVE_PATCH_TEST_DIGEST" == "$repo@sha256:"* ]]
+          export RSCTF_DOCKER_PROXY_BIND="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')"
+          cargo test --all-features --locked --lib native_starter_export_verifies_the_config_not_the_manifest -- --ignored --nocapture
+          cargo test --all-features --locked --lib native_repository_starter_build_activate_check_and_rollback -- --ignored --nocapture
+          docker network rm "$RSCTF_AD_VPN_SERVICES_NETWORK"
 
       - name: Validate bundled challenge repository with rsctf
         run: >-
