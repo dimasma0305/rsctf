@@ -1,6 +1,43 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::*;
 
+pub(crate) async fn run_native_pass(state: &SharedState) {
+    super::run_pass(state).await.unwrap();
+}
+
+pub(crate) async fn exercise_failure(state: &SharedState) {
+    assert!(!local_runtime(state, None, Some("unsupported-runtime")));
+    let pool = state.pg();
+    let mut db = pool.acquire().await.unwrap().detach();
+    assert!(queue::register(&mut db, 10).await.unwrap());
+    let job = queue::claim(&mut db, 10).await.unwrap().unwrap();
+    let (stop, rx) = watch::channel(false);
+    let writer = crate::services::error_inbox::start(state, rx);
+    report_failure(state, 10, &job, Failure::Base);
+    queue::fail(&mut db, &job, Failure::Base, Duration::ZERO)
+        .await
+        .unwrap();
+    let context: serde_json::Value = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let row = sqlx::query_scalar(
+                r#"SELECT o.context FROM "ErrorOccurrences" o JOIN "ErrorIssues" i ON i.id=o.issue_id
+                   JOIN "AdPatchBuilds" b ON b.attempt=o.id WHERE o.id=$1 AND i.source='Build'
+                   AND i.code='BaseUnavailable' AND b.failure_code=i.code AND b.status='Failed'"#,
+            ).bind(job.attempt).fetch_optional(pool).await.unwrap();
+            if let Some(context) = row {
+                break context;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }).await.unwrap();
+    assert_eq!(context["gameId"], 1);
+    assert_eq!(context["challengeId"], 10);
+    assert_eq!(context["jobId"], job.attempt.to_string());
+    stop.send_replace(true);
+    writer.await.unwrap();
+    db.close().await.unwrap();
+}
+
 fn budget() -> oci::Budget {
     oci::Budget {
         archive: limits::MAX_ARCHIVE_BYTES,
@@ -232,6 +269,8 @@ fn team_dockerfile_is_never_the_build_recipe() {
             archive: original,
             tree_id: tree,
             base: Some(format!("sha256:{}", "a".repeat(64))),
+            container_image: None,
+            archive_build: false,
             recipe: None,
             runtime_profile: None,
             container_id: None,
@@ -246,7 +285,7 @@ pub(crate) async fn exercise_queue(pool: &sqlx::PgPool, request_id: uuid::Uuid) 
     use sqlx::Connection;
     let (saved, image_id) = saved_image();
     let (oci, _) = base_layout(&saved, &image_id).unwrap();
-    let base = format!("sha256:{}", "a".repeat(64));
+    let base = format!("registry.example/starter@sha256:{}", "a".repeat(64));
     sqlx::query(r#"UPDATE "AdPatchStarters" SET runtime_image_ref=$1 WHERE challenge_id=10"#)
         .bind(&base)
         .execute(pool)
@@ -281,6 +320,7 @@ pub(crate) async fn exercise_queue(pool: &sqlx::PgPool, request_id: uuid::Uuid) 
         Some("patch-test-session")
     );
     assert_eq!(stale.service_id, 20);
+    assert_eq!(stale.game_id, 1);
     assert!(
         super::super::claimed_source(pool, stale.attempt, stale.claim)
             .await
@@ -312,7 +352,10 @@ pub(crate) async fn exercise_queue(pool: &sqlx::PgPool, request_id: uuid::Uuid) 
     let input = queue::inputs(&mut next, &recovered).await.unwrap();
     assert_eq!(input.base.as_deref(), Some(base.as_str()));
     let mut wrong = candidate();
-    wrong.base = format!("sha256:{}", "b".repeat(64));
+    wrong.base = image_id;
+    assert!(queue::publish(&mut next, &recovered, wrong).await.is_err());
+    let mut wrong = candidate();
+    wrong.base = base.replace("/starter@", "/other@");
     assert!(queue::publish(&mut next, &recovered, wrong).await.is_err());
     sqlx::query(r#"UPDATE "AdPatchStarters" SET runtime_generation=1 WHERE challenge_id=10"#)
         .execute(pool)

@@ -10,7 +10,7 @@ pub(super) struct Context {
     pub source: Vec<u8>,
     pub recipe: Vec<u8>,
     pub configured_recipe: Option<String>,
-    pub base: String,
+    pub base: super::base::ApprovedBase,
 }
 
 pub(super) use super::oci::{base_layout, for_import, verify, Image};
@@ -45,10 +45,11 @@ pub(super) fn context(mut source: File, inputs: Inputs) -> Result<Context, Failu
         }
     };
     validate_recipe(&recipe)?;
-    let base = inputs
-        .base
-        .filter(|base| crate::services::challenge_images::is_local_image_id(base))
-        .ok_or(Failure::Base)?;
+    let base = super::base::ApprovedBase::new(
+        inputs.base.ok_or(Failure::Base)?,
+        inputs.container_image.as_deref(),
+        inputs.archive_build,
+    )?;
     Ok(Context {
         source: tar,
         recipe,

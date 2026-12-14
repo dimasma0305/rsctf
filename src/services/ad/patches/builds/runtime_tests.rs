@@ -3,6 +3,48 @@
 use super::*;
 
 #[tokio::test]
+#[ignore = "requires a small local Docker image with a repository digest"]
+async fn native_starter_export_verifies_the_config_not_the_manifest() {
+    let docker = base::local_docker().unwrap();
+    let digest = std::env::var("RSCTF_NATIVE_PATCH_TEST_DIGEST").unwrap();
+    assert!(crate::services::challenge_images::is_repository_digest(
+        &digest
+    ));
+    let approved = base::ApprovedBase::new(digest.clone(), None, false).unwrap();
+    let budget = oci::Budget {
+        archive: 512 * limits::MIB,
+        expanded: 1024 * limits::MIB,
+        oversized: Failure::BaseTooLarge,
+    };
+    let id = approved.resolve(&docker, budget.expanded).await.unwrap();
+    assert_ne!(id, digest.split_once('@').unwrap().1);
+    assert_eq!(
+        approved.resolve(&docker, 1).await,
+        Err(Failure::BaseTooLarge)
+    );
+    let saved = runner::bounded(
+        docker.export_image(&id),
+        &std::env::temp_dir(),
+        budget.archive,
+        Failure::BaseTooLarge,
+    )
+    .await
+    .unwrap();
+    assert_eq!(archive::base_layout(saved, &id, budget).unwrap().config, id);
+    assert_eq!(approved.reference, digest);
+    let missing = base::ApprovedBase::new(
+        format!("missing.invalid/starter@sha256:{}", "f".repeat(64)),
+        None,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        missing.resolve(&docker, budget.expanded).await,
+        Err(Failure::Base)
+    );
+}
+
+#[tokio::test]
 #[ignore = "requires Docker and the pinned native builder image"]
 async fn native_builder_reads_private_tmpfs_output() {
     use bollard::container::{Config, LogsOptions, RemoveContainerOptions};
@@ -107,7 +149,7 @@ async fn rootless_builder_security_boundaries() {
     let source = source.into_inner().unwrap();
     let context = |action: &str| archive::Context {
         source: source.clone(),
-        base: base.clone(),
+        base: base::ApprovedBase::new(base.clone(), None, false).unwrap(),
         configured_recipe: None,
         recipe: format!("FROM rsctf-starter\nRUN [\"/probe\",\"{action}\"]\n").into_bytes(),
     };
@@ -120,6 +162,7 @@ async fn rootless_builder_security_boundaries() {
     .unwrap()
     .unwrap();
     assert!(candidate.elapsed_ms > 0);
+    assert_eq!(candidate.base, base);
     eprintln!("native rootless build: {} ms", candidate.elapsed_ms);
     if let Ok(path) = std::env::var("RSCTF_NATIVE_PATCH_TEST_OUTPUT") {
         use std::os::unix::fs::OpenOptionsExt;
@@ -175,7 +218,8 @@ async fn rootless_builder_security_boundaries() {
         );
     }
     let mut wrong = context("normal");
-    wrong.base = format!("sha256:{}", "f".repeat(64));
+    wrong.base =
+        base::ApprovedBase::new(format!("sha256:{}", "f".repeat(64)), None, false).unwrap();
     assert!(matches!(
         runner::build(uuid::Uuid::new_v4(), wrong, &std::env::temp_dir()).await,
         Err(Failure::Base)

@@ -102,6 +102,14 @@ pub(crate) fn worker_local_image(reference: &str) -> Option<(Uuid, &str)> {
     valid_sha256(image).then_some((worker, image))
 }
 
+pub(crate) fn supports_local_image_ids(
+    backend: ContainerBackendKind,
+    role: RuntimeRole,
+    shared_docker_daemon: bool,
+) -> bool {
+    backend == ContainerBackendKind::Docker && (role == RuntimeRole::All || shared_docker_daemon)
+}
+
 pub(crate) fn shared_docker_daemon_acknowledged() -> bool {
     std::env::var("RSCTF_SHARED_DOCKER_DAEMON")
         .ok()
@@ -135,9 +143,7 @@ pub(crate) fn validate_runtime_reference(
             "A worker-scoped image can only run with RSCTF_CONTAINER_BACKEND=worker.",
         ));
     }
-    if is_local_image_id(reference)
-        && backend == ContainerBackendKind::Docker
-        && (role == RuntimeRole::All || shared_docker_daemon)
+    if is_local_image_id(reference) && supports_local_image_ids(backend, role, shared_docker_daemon)
     {
         return Ok(reference.to_string());
     }
