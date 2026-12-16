@@ -197,6 +197,7 @@ test('open revision follows rollback and starter reset without reopening history
   const observer = await page.context().newPage()
   const observed = []
   const refreshFailures = []
+  let observerPort = 8080
   await page.context().route('**/*', async route => {
     const req = route.request()
     const url = new URL(req.url())
@@ -209,7 +210,7 @@ test('open revision follows rollback and starter reset without reopening history
     if (path === '/api/game/901/ad/state') return route.fulfill({ json: {
       flagsReady: true, currentRound: 1, services: [{ adTeamServiceId: 91, challengeId: 9001,
         lastResetAt, canReset: true, previousImageAvailable: true, zipPatchEnabled: true,
-        deliveryState: 'Managed', containerIp: '10.13.40.8', containerPort: 8080 }],
+        deliveryState: 'Managed', containerIp: '10.13.40.8', containerPort: req.frame().page() === observer ? observerPort : 8080 }],
     } })
     if (path === root + '/patch-preview') return route.fulfill({ json: {
       treeId: 'a'.repeat(64), archiveBytes: 512, zipPatchEnabled: true, patchUnlocked: true, allowStarterDownload: true,
@@ -252,6 +253,16 @@ test('open revision follows rollback and starter reset without reopening history
   await upload.setInputFiles({ name: 'pending.zip', mimeType: 'application/zip', buffer: Buffer.from('draft') })
   const draft = observer.getByText('pending.zip', { exact: true })
   await expect(draft).toBeVisible()
+  // A replacement withdraws the endpoint while keeping the same team service.
+  observerPort = 0
+  await expect(observer.getByRole('status').filter({ hasText: 'Waiting for your team' })).toBeVisible({ timeout: 20000 })
+  await expect(observer.getByRole('button', { name: 'Copy IP:port' })).toHaveCount(0)
+  await expect(observer.getByRole('button', { name: 'Restore previous image' })).toHaveCount(0)
+  await expect(draft).toBeHidden()
+  observerPort = 8080
+  await expect(observer.getByRole('button', { name: 'Copy IP:port' })).toHaveText('10.13.40.8:8080', { timeout: 20000 })
+  await expect(draft).toBeVisible()
+  await expect(otherChanges).toHaveAttribute('aria-expanded', 'true')
   refreshFailures.push(429, 503)
   const retry = observer.getByRole('button', { name: 'Retry A&D state' })
   await expect(retry).toBeVisible({ timeout: 20000 })

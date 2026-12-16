@@ -267,6 +267,14 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
   )
   const serviceNormalization = adScoreboard?.challenges?.find((c) => c.challengeId === challengeId)
   const isSelfHosted = selfHosted || service?.selfHosted === true
+  const address = serviceAddress(service)
+  const patchKey = active && !snapshotOnly && !isSelfHosted && service ? `${gameId}:${service.adTeamServiceId}` : null
+  // Wait for the first complete endpoint. A replacement can temporarily
+  // withdraw it without changing the service that owns the selected ZIP.
+  const [openedPatchKey, setOpenedPatchKey] = useState<string | null>(null)
+  useEffect(() => {
+    if (address || !patchKey) setOpenedPatchKey(patchKey)
+  }, [address, patchKey])
 
   // The team's post-game service backup (the defended container, as a loadable
   // Docker image). Stays available after the game ends so players can keep it.
@@ -445,8 +453,23 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
     return <LoadingState />
   }
 
-  // Scoring can create a managed row before the team has an address to connect to.
-  const address = serviceAddress(service)
+  const patchTools = service && patchKey && (address || patchKey === openedPatchKey) ? (
+    <div key={patchKey} className={panel.patchTools} hidden={!address || Boolean(stateFailure)}>
+      <AdPatchPreviewPanel
+        gameId={gameId}
+        challengeId={challengeId}
+        serviceId={service.adTeamServiceId}
+        drafts={stateOwner?.patchDrafts}
+        onUnlockResult={onPatchUnlockResult}
+        focusAfterUnlock={focusAfterPatchUnlock}
+      />
+      {/* History can still contain recoverable edits after a switch to ZIP mode. */}
+      <div className={panel.row}>
+        <ByocSourceHistory hostedSsh gameId={gameId} challengeId={challengeId} />
+      </div>
+    </div>
+  ) : null
+
   if (!isSelfHosted && !address) {
     const unavailable = service?.lastCheckStatus === 'Offline' ? (
       <StatusAlert tone="warning" title={t('game.content.ad.no_service.offline', 'Your service is offline')}>
@@ -464,10 +487,11 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
       </StatusAlert>
     )
     return (
-      <Stack gap="xs">
+      <div className={panel.root}>
         {stateFailure ?? unavailable}
+        {patchTools}
         {snapshotDownload}
-      </Stack>
+      </div>
     )
   }
   if (!service) {
@@ -598,24 +622,7 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
         )}
       </section>
 
-      {/* Keep a selected ZIP and expanded history mounted during transient refresh failures. */}
-      {active && !isSelfHosted && (
-        <div className={panel.patchTools} hidden={Boolean(stateFailure)}>
-          <AdPatchPreviewPanel
-            key={`${gameId}:${service.adTeamServiceId}`}
-            gameId={gameId}
-            challengeId={challengeId}
-            serviceId={service.adTeamServiceId}
-            drafts={stateOwner?.patchDrafts}
-            onUnlockResult={onPatchUnlockResult}
-            focusAfterUnlock={focusAfterPatchUnlock}
-          />
-          {/* History can still contain recoverable edits after a switch to ZIP mode. */}
-          <div className={panel.row}>
-            <ByocSourceHistory hostedSsh gameId={gameId} challengeId={challengeId} />
-          </div>
-        </div>
-      )}
+      {patchTools}
       {snapshotDownload}
     </div>
   )
