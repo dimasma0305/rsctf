@@ -87,7 +87,7 @@ jobs:
     name: Build BYOC agent natively
     if: github.ref == 'refs/heads/main'
     needs: [prepare]
-    uses: docker/github-builder/.github/workflows/build.yml@bb1eb9fb69408ac52395fb21f49c6b52d564529a # v1
+    uses: docker/github-builder/.github/workflows/build.yml@484676bccc2a2e573625b1b506d935e1224ee334 # v1
     permissions:
       contents: read
       id-token: write
@@ -129,7 +129,7 @@ jobs:
     name: Build server natively
     if: github.ref == 'refs/heads/main'
     needs: [prepare]
-    uses: docker/github-builder/.github/workflows/build.yml@bb1eb9fb69408ac52395fb21f49c6b52d564529a # v1
+    uses: docker/github-builder/.github/workflows/build.yml@484676bccc2a2e573625b1b506d935e1224ee334 # v1
     permissions:
       contents: read
       id-token: write
