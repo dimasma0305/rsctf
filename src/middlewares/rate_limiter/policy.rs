@@ -92,8 +92,10 @@ pub enum Policy {
     /// Appended after all integration policies to preserve their Redis keys.
     KothCapabilityAdmission,
     /// Bounded revision lists and build status polls share a per-player budget.
-    /// Keep this last to preserve existing Redis policy IDs.
     AdPatchMetadata,
+    /// ZIP comparisons have their own per-player budget. Append policies here
+    /// to preserve the Redis IDs of existing buckets.
+    AdPatchComparison,
 }
 
 /// The shape of a policy: either a sliding window (log of hit instants) or a
@@ -241,7 +243,7 @@ impl Policy {
                 capacity: 6.0,
                 refill_per_sec: 1.0 / 10.0,
             },
-            Policy::Query => Kind::Bucket {
+            Policy::Query | Policy::AdPatchComparison => Kind::Bucket {
                 capacity: 30.0,
                 refill_per_sec: 1.0 / 10.0,
             },

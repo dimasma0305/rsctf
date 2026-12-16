@@ -209,6 +209,7 @@
       "no_changes": "No files changed.",
       "count": "Files changed: {{count}}",
       "compare": "Compare files",
+      "compare_retry": "Comparison is busy. We’ll retry automatically.",
       "download": "Download starter ZIP",
       "clear": "Clear selected patch ZIP",
       "size": "Choose a ZIP of 72 MiB or smaller."

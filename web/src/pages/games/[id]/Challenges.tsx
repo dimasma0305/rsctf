@@ -2,7 +2,7 @@ import { Flex, Text } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import { mdiArchiveOutline } from '@mdi/js'
 import { Icon } from '@mdi/react'
-import { FC, useMemo } from 'react'
+import { FC, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { useUser } from '@Hooks/useUser'
@@ -16,6 +16,8 @@ import { WithGameTab } from '@Components/WithGameTab'
 import { GAME_PAGE_CONTENT_WIDTH, WithNavBar } from '@Components/WithNavbar'
 import { WithRole } from '@Components/WithRole'
 import { CompetitionStatus } from '@Components/competition/CompetitionStatus'
+import type { PatchDrafts } from '@Components/competition/AdPatchPreviewPanel'
+import { isChallengePollRetryable } from '@Utils/ChallengePolling'
 import { eventSshEnabled } from '@Utils/AdToolkitAccess'
 import { isReadOnlyGameArchive } from '@Utils/gameArchive'
 import { useAdState, useGameStatus, useGameTeamInfo } from '@Hooks/useGame'
@@ -65,7 +67,23 @@ const Challenges: FC = () => {
   }, [archived, adState, adStateError, teamInfo])
   const { user } = useUser()
   // Keep unsent entries only in this participant's open challenge workspace.
-  const patchDrafts = useMemo(() => new Map<number, string>(), [numId, user?.userId, teamInfo?.rank?.id])
+  const draftScope = `${numId}:${user?.userId}:${teamInfo?.rank?.id}`
+  const patchDrafts = useMemo<PatchDrafts>(
+    () => ({ scope: draftScope, flags: new Map(), uploads: new Map() }),
+    [draftScope]
+  )
+  useEffect(() => {
+    if (archived || (adStateError && !isChallengePollRetryable(adStateError))) {
+      patchDrafts.flags.clear()
+      patchDrafts.uploads.clear()
+      return
+    }
+    if (!adState || adStateError) return
+    const services = new Set(adState.services.filter(s => !s.selfHosted && s.zipPatchEnabled !== false).map(s => s.adTeamServiceId))
+    for (const store of [patchDrafts.flags, patchDrafts.uploads]) {
+      for (const id of store.keys()) if (!services.has(id)) store.delete(id)
+    }
+  }, [adState, adStateError, archived, patchDrafts])
   const adStateOwner = useMemo(
     () => ({ data: adState, error: adStateError, mutate: mutateAdState, patchDrafts }),
     [adState, adStateError, mutateAdState, patchDrafts]

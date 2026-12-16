@@ -5,7 +5,7 @@ import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 
 import { useTranslation } from 'react-i18next'
 import { FlagInput } from '@Components/FlagInput'
 import { downloadBlob } from '@Utils/ApiHelper'
-import { assertJsonResponse } from '@Utils/ChallengePolling'
+import { assertJsonResponse, challengePollRetryDelay } from '@Utils/ChallengePolling'
 import { type FlagVerdictKind } from '@Utils/FlagVerdict'
 import { httpErrorStatus } from '@Utils/ProfileRetry'
 import { showErrorMsg, showSuccessMsg } from '@Utils/Shared'
@@ -22,8 +22,22 @@ export interface PatchUnlockResult {
   focusTarget: () => HTMLInputElement | HTMLButtonElement | null
 }
 
+interface PatchSelection {
+  file: File | null
+  base: 'latest' | 'starter'
+  report: AdPatchPreview | null
+}
+
+export interface PatchDrafts {
+  scope: string
+  flags: Map<number, string>
+  uploads: Map<number, PatchSelection>
+}
+
+const emptySelection: PatchSelection = { file: null, base: 'latest', report: null }
+
 interface AdPatchPreviewPanelProps {
-  drafts?: Map<number, string>
+  drafts?: PatchDrafts
   gameId: number
   challengeId: number
   serviceId: number
@@ -51,17 +65,24 @@ export function AdPatchPreviewPanel({
     refreshInterval: (access) => (access?.zipPatchEnabled && !access.patchUnlocked ? 15_000 : 0),
     request,
   })
-  const [file, setFile] = useState<File | null>(null)
-  const [base, setBase] = useState<'latest' | 'starter'>('latest')
-  const [report, setReport] = useState<AdPatchPreview | null>(null)
+  const [selection, setSelection] = useState(() => drafts?.uploads.get(serviceId) ?? emptySelection)
+  const maxBytes = data?.maxZipBytes ?? 72 * 1024 * 1024
+  const { file, base } = selection
+  const report = selection.report?.starterTree === data?.treeId ? selection.report : null
+  const select = (next: PatchSelection) => {
+    setSelection(next)
+    if (next.file && next.file.size <= maxBytes) drafts?.uploads.set(serviceId, next)
+    else drafts?.uploads.delete(serviceId)
+  }
   const [busy, setBusy] = useState(false)
+  const [retrying, setRetrying] = useState(false)
   const [saving, setSaving] = useState(false)
   const [downloading, setDownloading] = useState(false)
-  const [flag, setFlag] = useState(() => drafts?.get(serviceId) ?? '')
+  const [flag, setFlag] = useState(() => drafts?.flags.get(serviceId) ?? '')
   const updateFlag = (value: string) => {
     setFlag(value)
-    if (value) drafts?.set(serviceId, value)
-    else drafts?.delete(serviceId)
+    if (value) drafts?.flags.set(serviceId, value)
+    else drafts?.flags.delete(serviceId)
   }
   const [unlocking, setUnlocking] = useState(false)
   const [testing, setTesting] = useState(false)
@@ -70,6 +91,23 @@ export function AdPatchPreviewPanel({
   const uploadId = useId()
   const pending = useRef<AbortController | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
+  const status = httpErrorStatus(error)
+  const denied = status === 401 || status === 403 || status === 404
+  useEffect(() => {
+    if (denied || data === null || data?.zipPatchEnabled === false || data?.patchUnlocked) {
+      drafts?.flags.delete(serviceId)
+      setFlag('')
+    }
+    if (denied || data === null || data?.zipPatchEnabled === false || data?.patchUnlocked === false) {
+      if (busy) {
+        pending.current?.abort()
+        setRetrying(false)
+        setBusy(false)
+      }
+      drafts?.uploads.delete(serviceId)
+      setSelection(emptySelection)
+    }
+  }, [busy, data, denied, drafts, serviceId])
 
   const submitUnlock = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -103,8 +141,7 @@ export function AdPatchPreviewPanel({
   }
 
   if (error) {
-    const status = httpErrorStatus(error)
-    if (status === 401 || status === 403 || status === 404) return null
+    if (denied) return null
     return (
       <Button size="xs" variant="subtle" onClick={() => void mutate()}>
         {t('game.ad.patch.retry', 'Retry patch preview')}
@@ -153,9 +190,7 @@ export function AdPatchPreviewPanel({
         const starter = await api.game.downloadAdPatchStarter(gameId, challengeId, { signal })
         const candidate = await makePlaytestZip(starter.data, challengeId, policy?.editableDirectory)
         if (signal.aborted) return
-        setReport(null)
-        setFile(candidate)
-        setBase('starter')
+        select({ file: candidate, base: 'starter', report: null })
         showSuccessMsg(t('game.ad.patch.dev_ready', 'Test ZIP ready. Compare files before saving.'))
       }
     } catch (cause) {
@@ -266,25 +301,43 @@ export function AdPatchPreviewPanel({
       </Stack>
     )
   }
-  const maxBytes = data.maxZipBytes ?? 72 * 1024 * 1024
   const mib = maxBytes / (1024 * 1024)
   const tooLarge = !!file && file.size > maxBytes
   const preview = async () => {
     if (!file || tooLarge || pending.current) return
     const controller = new AbortController()
     pending.current = controller
-    setReport(null)
+    select({ file, base, report: null })
     setBusy(true)
     try {
-      const response = await api.game.previewAdPatch(gameId, challengeId, file, { base, signal: controller.signal })
-      if (!controller.signal.aborted) {
-        setReport(assertJsonResponse(response))
-      }
+      const { signal } = controller
+      const compare = () => api.game.previewAdPatch(gameId, challengeId, file, { base, signal })
+      // This POST only computes a diff. Never replay a save, build or deployment.
+      const response = await compare().catch(async (cause: unknown) => {
+        if (signal.aborted || httpErrorStatus(cause) !== 429) throw cause
+        const delay = challengePollRetryDelay(cause, 0)
+        if (delay === null || delay > 30_000) throw cause
+        setRetrying(true)
+        await new Promise<void>((resolve, reject) => {
+          const timer = window.setTimeout(resolve, delay + Math.round(Math.random() * 500))
+          signal.addEventListener('abort', () => {
+            window.clearTimeout(timer)
+            reject(cause)
+          }, { once: true })
+        })
+        signal.throwIfAborted()
+        setRetrying(false)
+        return compare()
+      })
+      if (!signal.aborted) select({ file, base, report: assertJsonResponse(response) })
     } catch (cause) {
       if (!controller.signal.aborted) showErrorMsg(cause, t)
     } finally {
       pending.current = null
-      if (!controller.signal.aborted) setBusy(false)
+      if (!controller.signal.aborted) {
+        setRetrying(false)
+        setBusy(false)
+      }
     }
   }
   return (
@@ -338,10 +391,7 @@ export function AdPatchPreviewPanel({
                   </Text>
                 )
           }
-          onChange={(next) => {
-            setFile(next)
-            setReport(null)
-          }}
+          onChange={(next) => select({ file: next, base, report: null })}
         />
       </Stack>
       {data.starterDownloadAfterUnlock === false && !data.allowStarterDownload && (
@@ -359,15 +409,17 @@ export function AdPatchPreviewPanel({
               { value: 'latest', label: t('game.ad.patch.latest_team_source', 'Latest team revision') },
               { value: 'starter', label: t('game.ad.patch.original', 'Starter ZIP') },
             ]}
-            onChange={(event) => {
-              setBase(event.currentTarget.value === 'starter' ? 'starter' : 'latest')
-              setReport(null)
-            }}
+            onChange={(event) => select({ file, base: event.currentTarget.value === 'starter' ? 'starter' : 'latest', report: null })}
           />
           <Button loading={busy} disabled={tooLarge || saving} onClick={() => void preview()}>
             {t('game.ad.patch.compare', 'Compare files')}
           </Button>
         </div>
+      )}
+      {retrying && (
+        <Text size="sm" role="status">
+          {t('game.ad.patch.compare_retry', 'Comparison is busy. We’ll retry automatically.')}
+        </Text>
       )}
       <div className={`${classes.deployNote} ${panel.label}`}>
         <Icon path={mdiInformationOutline} size={0.7} aria-hidden="true" />

@@ -131,6 +131,100 @@ test('hosted service waits for a complete address before offering player control
   expect(await page.evaluate(() => window.copied)).toBe('[2001:db8::7]:8080')
 })
 
+test('closing a patch drawer keeps the ZIP and comparison and cancels deferred retries', async ({ page }) => {
+  const game = createCompetitionFixture()
+  game.challenges[0].type = 'AttackDefense'
+  Object.assign(game.responses['/api/game/901/challenges/9001'], { type: 'AttackDefense', adSelfHosted: false })
+  const root = '/api/game/901/ad/challenges/9001'
+  const attempts = []
+  let limited = false
+  await page.route('**/*', async route => {
+    const req = route.request()
+    const url = new URL(req.url())
+    if (url.origin !== server.origin) return route.abort()
+    const path = url.pathname.toLowerCase()
+    if (!path.startsWith('/api/') && !path.startsWith('/hub')) return route.continue()
+    if (path === '/api/game/901/ad/state') return route.fulfill({ json: {
+      flagsReady: true, currentRound: 1, services: [{ adTeamServiceId: 91, challengeId: 9001,
+        zipPatchEnabled: true, deliveryState: 'Managed', containerIp: '10.13.40.8', containerPort: 8080 }],
+    } })
+    if (path === root + '/patch-preview') {
+      if (req.method() === 'GET') return route.fulfill({ json: {
+        treeId: 'a'.repeat(64), archiveBytes: 512, zipPatchEnabled: true, patchUnlocked: true, allowStarterDownload: true,
+      } })
+      attempts.push({ at: Date.now(), base: url.searchParams.get('base') })
+      if (limited) {
+        limited = false
+        return route.fulfill({ status: 429, headers: { 'Retry-After': '2' }, json: { title: 'Too many requests' } })
+      }
+      return route.fulfill({ json: { patchAllowed: true, starterTree: 'a'.repeat(64), candidateTree: 'b'.repeat(64),
+        baseRevision: 0, changes: [{ path: 'note.txt', kind: 'Added' }] } })
+    }
+    if (path === root + '/patch-revisions' || path === root + '/patch-activity') {
+      expect(req.method()).toBe('GET')
+      return route.fulfill({ json: [] })
+    }
+    const result = game.fixture(url.pathname + url.search, req.method())
+    return route.fulfill({ status: result.status ?? 200, json: result.body ?? null })
+  })
+  await page.goto(server.origin + '/games/901/challenges')
+  // The compact list paginates the 100 fixture challenges.
+  await page.getByLabel('Find a challenge', { exact: true }).fill(game.challenges[0].title, { timeout: 10000 })
+  const panel = page.locator('[data-ad-patch-preview]')
+  const open = async () => {
+    // Cards prefix the title with the action. Compact list links add the category.
+    await page.getByRole('region', { name: 'Challenge list' })
+      .getByRole('link', { name: game.challenges[0].title }).click({ timeout: 10000 })
+    await expect(panel).toBeVisible()
+  }
+  const close = async () => {
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(panel).toHaveCount(0)
+  }
+  const draft = panel.getByText('local.zip', { exact: true })
+  const compare = panel.getByRole('button', { name: 'Compare files' })
+  const base = panel.getByRole('combobox', { name: 'Compare with' })
+  const result = panel.getByText(/Files changed: 1/)
+  await open()
+  await panel.locator('input[type=file]').setInputFiles({ name: 'local.zip', mimeType: 'application/zip', buffer: Buffer.from('draft') })
+  await base.selectOption('starter')
+  await compare.click()
+  await expect(result).toBeVisible()
+  await close()
+  await open()
+  await expect(draft).toBeVisible()
+  await expect(base).toHaveValue('starter')
+  await expect(result).toBeVisible()
+  expect(attempts).toHaveLength(1)
+
+  limited = true
+  await base.selectOption('latest')
+  await compare.click()
+  const retry = panel.getByRole('status').filter({ hasText: /retry automatically/i })
+  await expect(retry).toBeVisible()
+  await expect(compare).toBeDisabled()
+  await expect(result).toBeVisible()
+  expect(attempts.map(a => a.base)).toEqual(['starter', 'latest', 'latest'])
+  expect(attempts[2].at - attempts[1].at).toBeGreaterThanOrEqual(1950)
+
+  limited = true
+  await compare.click()
+  await expect(retry).toBeVisible()
+  await close()
+  await open()
+  await expect(draft).toBeVisible()
+  await expect(result).toHaveCount(0)
+  await expect(compare).toBeEnabled()
+  await panel.getByRole('button', { name: 'Clear selected patch ZIP' }).click()
+  await close()
+  await open()
+  await expect(draft).toHaveCount(0)
+  await expect(compare).toHaveCount(0)
+  // Wait past the deferred comparison deadline and check no upload survived the close.
+  await expect.poll(() => Date.now() - attempts[3].at).toBeGreaterThan(2700)
+  expect(attempts).toHaveLength(4)
+})
+
 test('deployment preserves a 503 when no job exists and recovers a lost receipt', async ({ page }) => {
   const game = createCompetitionFixture()
   game.challenges[0].type = 'AttackDefense'

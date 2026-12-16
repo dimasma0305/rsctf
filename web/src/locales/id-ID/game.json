@@ -181,6 +181,7 @@
       "no_changes": "Tidak ada berkas yang berubah.",
       "count": "{{count}} berkas berubah.",
       "compare": "Bandingkan berkas",
+      "compare_retry": "Perbandingan sedang sibuk. Kami akan mencoba lagi secara otomatis.",
       "download": "Unduh ZIP awal",
       "clear": "Hapus pilihan ZIP patch",
       "size": "Pilih ZIP berukuran maksimal 72 MiB."

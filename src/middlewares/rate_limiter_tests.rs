@@ -224,6 +224,29 @@ fn ad_submit_default_allows_four_max_batches_per_participation() {
 }
 
 #[test]
+fn patch_comparisons_do_not_compete_with_downloads_and_history() {
+    let key = format!("patch-comparison-{}", uuid::Uuid::new_v4());
+    let preview = Policy::AdPatchComparison;
+    assert_eq!(preview as u8, Policy::AdPatchMetadata as u8 + 1);
+    for (policy, capacity) in [(Policy::Query, 30), (Policy::AdPatchMetadata, 18)] {
+        assert_ne!(redis_key(preview, &key), redis_key(policy, &key));
+        assert_eq!(check_weighted(policy, key.clone(), capacity), Ok(()));
+        assert!(check(policy, key.clone()).is_err());
+    }
+    // Five rounds of two tabs on each of three services, then throttle.
+    for _ in 0..5 {
+        assert_eq!(check_weighted(preview, key.clone(), 6), Ok(()));
+    }
+    assert!(matches!(check(preview, key.clone()), Err(1..=10)));
+    for policy in [preview, Policy::AdPatchMetadata, Policy::Query] {
+        shard_for(policy, &key)
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .remove(&(policy, key.clone()));
+    }
+}
+
+#[test]
 fn patch_metadata_reads_are_bounded_independently_of_zip_work() {
     let key = format!("patch-metadata-{}", uuid::Uuid::new_v4());
     let metadata = Policy::AdPatchMetadata;

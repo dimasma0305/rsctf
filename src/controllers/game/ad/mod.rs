@@ -100,7 +100,7 @@ fn common_router() -> Router<SharedState> {
         .route(
             "/api/game/{id}/ad/challenges/{challengeId}/patch-preview",
             get(patch_preview::info).merge(limited(
-                Policy::Query,
+                Policy::AdPatchComparison,
                 post(patch_preview::preview).layer(DefaultBodyLimit::max(
                     crate::utils::upload::SOURCE_ARCHIVE_BLOB_BYTES,
                 )),

@@ -8,7 +8,7 @@ import useSWR, { type KeyedMutator, useSWRConfig } from 'swr'
 import { SnapshotDownloadButton } from '@Components/SnapshotDownloadButton'
 import { VpnAvailability } from '@Components/VpnAvailability'
 import { invalidateServiceBuilds } from '@Components/competition/AdPatchBuildAction'
-import { AdPatchPreviewPanel, type PatchUnlockResult } from '@Components/competition/AdPatchPreviewPanel'
+import { AdPatchPreviewPanel, type PatchDrafts, type PatchUnlockResult } from '@Components/competition/AdPatchPreviewPanel'
 import { ByocSourceHistory } from '@Components/competition/ByocSourceHistory'
 import { CompetitionPanelHeader } from '@Components/competition/CompetitionPanelHeader'
 import { CompetitionValue } from '@Components/competition/CompetitionValue'
@@ -51,7 +51,7 @@ interface AdChallengePanelProps {
 }
 
 export interface AdStateOwner {
-  patchDrafts?: Map<number, string>
+  patchDrafts?: PatchDrafts
   data?: AdStateModel
   error?: unknown
   mutate: KeyedMutator<AdStateModel>
@@ -268,7 +268,9 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
   const serviceNormalization = adScoreboard?.challenges?.find((c) => c.challengeId === challengeId)
   const isSelfHosted = selfHosted || service?.selfHosted === true
   const address = serviceAddress(service)
-  const patchKey = active && !snapshotOnly && !isSelfHosted && service ? `${gameId}:${service.adTeamServiceId}` : null
+  const patchKey = active && !snapshotOnly && !isSelfHosted && service
+    ? `${stateOwner?.patchDrafts?.scope ?? gameId}:${challengeId}:${service.adTeamServiceId}`
+    : null
   // Wait for the first complete endpoint. A replacement can temporarily
   // withdraw it without changing the service that owns the selected ZIP.
   const [openedPatchKey, setOpenedPatchKey] = useState<string | null>(null)
