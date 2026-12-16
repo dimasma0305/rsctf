@@ -45,9 +45,12 @@ docker run --rm --network none \
       if dash /bootstrap.sh --allow-http-from "$cidrs" --server-url http://192.168.1.10 2>/tmp/error; then exit 1; fi
       grep -q "trusted private CIDRs" /tmp/error
     done
-    printf "#!/bin/sh\\nwhile [ \"\$1\" != -o ]; do shift; done\\nprintf ok >\"\$2\"\\nprintf 200\\n" >/usr/local/bin/curl
+    printf "#!/bin/sh\\nwhile [ \"\$1\" != -o ]; do shift; done\\nprintf ok >\"\$2\"\\nprintf 302\\n" >/usr/local/bin/curl
     printf "#!/bin/sh\\nexit 1\\n" >/usr/local/bin/wget
     chmod +x /usr/local/bin/wget
+    if dash /bootstrap.sh --allow-http-from 192.168.1.0/24,10.22.5.0/24 --server-url http://192.168.1.10:8181 >/tmp/result 2>&1; then exit 1; fi
+    grep -q "Private HTTP health check failed" /tmp/result
+    sed -i "s/printf 302/printf 200/" /usr/local/bin/curl
     if dash /bootstrap.sh --allow-http-from 192.168.1.0/24,10.22.5.0/24 --server-url http://192.168.1.10:8181 >/tmp/result 2>&1; then exit 1; fi
     grep -q "Verified RSCTF server health at http://192.168.1.10:8181/healthz" /tmp/result
   '
@@ -154,12 +157,15 @@ docker run --rm \
   --volume "$REPOSITORY_ROOT/scripts/test-worker-installer-shim.sh:/usr/local/sbin/wget:ro" \
   "$TEST_IMAGE" \
   bash -ceu '
+    printf "#!/bin/sh\\ntouch /tmp/unexpected-curl\\nexit 1\\n" >/usr/local/bin/curl
+    chmod +x /usr/local/bin/curl
     if dash /bootstrap.sh --server-url https://ctf.example --version v0.1.0 \
         >/tmp/bootstrap-output 2>&1; then
       printf "bootstrap accepted an unhealthy RSCTF server\n" >&2
       exit 1
     fi
     grep -q "download failed" /tmp/bootstrap-output
+    test ! -e /tmp/unexpected-curl
     test "$(wc -l < /tmp/wget.log)" -eq 1
     grep -q "https://ctf.example/healthz$" /tmp/wget.log
   '

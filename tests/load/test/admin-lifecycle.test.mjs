@@ -484,6 +484,8 @@ function sampleBody(kind, status) {
       return [];
     case "page":
       return { data: [], total: 0, length: 0 };
+    case "honeypot-activity":
+      return { sources: [], recent: [], uniqueSources: 0, hasMore: false };
     case "flag-egress-backfill":
       return { events: [], nextCursor: 0, hasMore: false };
     case "message":
@@ -722,15 +724,15 @@ function sampleResponse(operation) {
   return { status, body: sampleBody(operation.responseKind, status), headers };
 }
 
-test("catalog covers all 98 HTTP operations and keeps SignalR as separate surfaces", () => {
-  assert.equal(ADMIN_OPERATIONS.length, 98);
-  assert.equal(new Set(ADMIN_OPERATION_IDS).size, 98);
+test("catalog covers all 99 HTTP operations and keeps SignalR as separate surfaces", () => {
+  assert.equal(ADMIN_OPERATIONS.length, 99);
+  assert.equal(new Set(ADMIN_OPERATION_IDS).size, 99);
   assert.deepEqual(
     ADMIN_OPERATIONS.reduce((counts, operation) => {
       counts[operation.method] = (counts[operation.method] || 0) + 1;
       return counts;
     }, {}),
-    { GET: 45, PUT: 9, POST: 31, DELETE: 12, PATCH: 1 },
+    { GET: 46, PUT: 9, POST: 31, DELETE: 12, PATCH: 1 },
   );
   const enroll = ADMIN_OPERATIONS.find(({ id }) => id === "worker_enroll");
   assert.deepEqual(
@@ -799,7 +801,7 @@ test("fixed-rate admin load uses one bounded instance batch and never a per-row 
 test("authorization classes keep Admin, manager, and enrollment-token surfaces explicit", () => {
   assert.equal(
     ADMIN_OPERATIONS.filter(({ auth }) => auth === "admin").length,
-    96,
+    97,
   );
   assert.deepEqual(
     ADMIN_OPERATIONS.filter(({ auth }) => auth !== "admin").map(
@@ -1031,11 +1033,11 @@ test("read-origin matrix covers every live read on every eligible replica exactl
 test("repository router source and lifecycle catalog have exact bidirectional coverage", () => {
   const sources = repositoryRouterSources();
   assert.deepEqual(assertRouterCoverage(sources), {
-    operations: 98,
+    operations: 99,
     signalR: 2,
   });
   const parsed = parseAdminRouterOperations(sources);
-  assert.equal(parsed.operations.length, 98);
+  assert.equal(parsed.operations.length, 99);
   assert.equal(parsed.signalR.length, 2);
 });
 
@@ -1078,10 +1080,17 @@ test("router parser ignores route-like text in Rust comments and strings", () =>
   );
 });
 
+test("activity summary rejects an oversized page and a history-only response", () => {
+  const valid = (body) => validateAdminResponse("admin_honeypot_activity_get", { status: 200, body });
+  const summary = sampleBody("honeypot-activity", 200);
+  assert.equal(valid({ ...summary, sources: Array(21).fill({}) }), false);
+  assert.equal(valid({ history: [], hasMore: false }), false);
+});
+
 test("coverage accounting rejects omissions, duplicates, and unknown operations", () => {
   assert.deepEqual(assertCompleteCoverage(ADMIN_OPERATION_IDS), {
-    covered: 98,
-    required: 98,
+    covered: 99,
+    required: 99,
     missing: [],
     extra: [],
   });
@@ -1106,8 +1115,8 @@ test("coverage accounting rejects omissions, duplicates, and unknown operations"
   assert.deepEqual(
     assertCompleteCoverage(allSurfaces, { includeSignalR: true }),
     {
-      covered: 100,
-      required: 100,
+      covered: 101,
+      required: 101,
       missing: [],
       extra: [],
     },

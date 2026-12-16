@@ -2547,6 +2547,7 @@ async function observabilityAndRuntime() {
     "instance stats omitted cpuPercent",
   );
 
+  await call("GET", "/api/admin/honeypot-activity", "/api/admin/honeypot-activity");
   const antiCheat = await call(
     "GET",
     "/api/admin/anticheatblocks",

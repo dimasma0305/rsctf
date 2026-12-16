@@ -419,6 +419,9 @@ export const ADMIN_OPERATIONS = Object.freeze([
       params: { gameId: "gameId" },
     },
   ),
+  operation("admin_honeypot_activity_get", "GET", "/api/admin/honeypot-activity", {
+    responseKind: "honeypot-activity",
+  }),
   operation("admin_anticheat_blocks_get", "GET", "/api/admin/anticheatblocks", {
     poll: true,
     responseKind: "array",
@@ -1615,6 +1618,16 @@ export function validateAdminResponse(operationId, response) {
       return Array.isArray(body);
     case "page":
       return validPage(body);
+    case "honeypot-activity":
+      return (
+        object(body) &&
+        Array.isArray(body.sources) &&
+        body.sources.length <= 20 &&
+        Array.isArray(body.recent) &&
+        Number.isSafeInteger(body.uniqueSources) &&
+        body.uniqueSources >= 0 &&
+        typeof body.hasMore === "boolean"
+      );
     case "flag-egress-backfill":
       return (
         object(body) &&

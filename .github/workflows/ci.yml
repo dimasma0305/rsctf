@@ -1646,9 +1646,14 @@ jobs:
             echo "::error::The Linux worker lifecycle contains a Bash- or GNU-wget-only construct."
             exit 1
           fi
-          if grep -Eq '(^|[[:space:]])curl([[:space:]]|$)' \
-              scripts/bootstrap-worker.sh scripts/install-worker.sh; then
-            echo "::error::The Linux worker lifecycle still requires curl instead of wget."
+          # Only the opt-in private HTTP health check needs curl to reject
+          # redirects before connecting. HTTPS and release downloads use wget.
+          if grep -Eq '(^|[[:space:]])curl([[:space:]]|$)' scripts/install-worker.sh ||
+              awk '/^if \[ -n "\$HTTP_CIDRS" \]; then$/ { private_http = 1 }
+                   /^(else|fi)$/ { private_http = 0 }
+                   !private_http && /(^|[[:space:]])curl([[:space:]]|$)/ { found = 1 }
+                   END { exit !found }' scripts/bootstrap-worker.sh; then
+            echo "::error::Only private HTTP worker enrollment may require curl."
             exit 1
           fi
           if scripts/bootstrap-worker.sh \
