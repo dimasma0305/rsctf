@@ -10,6 +10,23 @@ pub(crate) struct AdScoringFixture {
 }
 
 impl AdScoringFixture {
+    /// For reset transaction tests without a running capture reconciler.
+    pub(crate) async fn seed_capture_owner(&self, draining: bool, lifetime_seconds: i32) {
+        sqlx::query(
+            r#"UPDATE "TrafficCaptureOwnerState"
+                  SET owner_id=$1, owner_epoch=owner_epoch+1, draining=$2,
+                      heartbeat_at=clock_timestamp(),
+                      lease_expires_at=clock_timestamp()+($3 * interval '1 second')
+                WHERE id=1"#,
+        )
+        .bind(uuid::Uuid::new_v4())
+        .bind(draining)
+        .bind(lifetime_seconds)
+        .execute(&self.pool)
+        .await
+        .unwrap();
+    }
+
     pub(crate) async fn cleanup(self) {
         self.pool.close().await;
         sqlx::query(&format!(r#"DROP SCHEMA "{}" CASCADE"#, self.schema))

@@ -52,7 +52,7 @@ mod player_reset_tests;
 // ---------------------------------------------------------------------------
 
 fn common_router() -> Router<SharedState> {
-    Router::new()
+    let router = Router::new()
         .route(
             "/api/game/{id}/ad/challenges/{challengeId}/ssh-source",
             limited(Policy::Query, get(patch_preview::ssh_history)),
@@ -71,14 +71,12 @@ fn common_router() -> Router<SharedState> {
         )
         .route(
             "/api/game/{id}/ad/challenges/{challengeId}/patch-revisions",
-            limited(
-                Policy::Query,
-                get(patch_preview::revisions::list).post(patch_preview::revisions::save),
-            ),
+            limited(Policy::AdPatchMetadata, get(patch_preview::revisions::list))
+                .merge(limited(Policy::Query, post(patch_preview::revisions::save))),
         )
         .route(
             "/api/game/{id}/ad/challenges/{challengeId}/patch-revisions/{revision}/build",
-            limited(Policy::Query, get(patch_preview::builds::build)).merge(limited(
+            limited(Policy::AdPatchMetadata, get(patch_preview::builds::build)).merge(limited(
                 Policy::Container,
                 post(patch_preview::builds::build),
             )),
@@ -210,7 +208,10 @@ fn common_router() -> Router<SharedState> {
         .route(
             "/api/Game/{id}/Ad/Byoc/Compose/{challengeId}",
             get(byoc_compose),
-        )
+        );
+    #[cfg(debug_assertions)]
+    let router = patch_preview::playtest::configure(router);
+    router
 }
 
 /// Complete monolithic A&D surface, including process-local BYOC endpoints.

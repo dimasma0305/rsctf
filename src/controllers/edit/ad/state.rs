@@ -6,6 +6,16 @@
 
 use super::*;
 
+// Both projections keep the latest row, including the new round's placeholder.
+// Its status is non-null but provisional until sla_credit is written. Withhold
+// the override ID until then. A missing row has neither a status nor an ID.
+fn operator_check_label(id: Option<i32>, status: Option<i16>) -> Option<String> {
+    status.map(|value| match id {
+        Some(_) => ad_check_status_label(value).to_owned(),
+        None => "Checking".to_owned(),
+    })
+}
+
 /// One indexed latest-row probe is performed for each requested service.
 pub(crate) const LATEST_AD_CHECKS_SQL: &str = r#"
     SELECT requested.team_service_id,
@@ -13,7 +23,8 @@ pub(crate) const LATEST_AD_CHECKS_SQL: &str = r#"
            latest.status AS last_check_status
       FROM unnest($1::integer[]) AS requested(team_service_id)
  LEFT JOIN LATERAL (
-           SELECT result.id, result.status
+           SELECT CASE WHEN result.sla_credit IS NOT NULL THEN result.id END AS id,
+                  result.status
              FROM "AdCheckResults" result
             WHERE result.team_service_id = requested.team_service_id
             ORDER BY result.checked_at DESC, result.id DESC
@@ -42,7 +53,8 @@ pub(crate) const AD_LIVE_SERVICES_SQL: &str = r#"
        AND challenge.game_id = service.game_id
        AND challenge."Type" = $3
  LEFT JOIN LATERAL (
-           SELECT result.id, result.status
+           SELECT CASE WHEN result.sla_credit IS NOT NULL THEN result.id END AS id,
+                  result.status
              FROM "AdCheckResults" result
             WHERE result.team_service_id = service.id
             ORDER BY result.checked_at DESC, result.id DESC
@@ -98,6 +110,8 @@ pub struct AdTeamRowModel {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdGameStateModel {
+    pub start_round: Option<i32>,
+    pub practice_mode: bool,
     pub current_round: Option<i32>,
     #[serde(with = "crate::utils::datetime::millis_opt")]
     pub round_started_at: Option<DateTime<Utc>>,
@@ -137,6 +151,8 @@ pub struct AdLiveCellModel {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdLiveStateModel {
+    pub start_round: Option<i32>,
+    pub practice_mode: bool,
     pub current_round: Option<i32>,
     #[serde(with = "crate::utils::datetime::millis_opt")]
     pub round_started_at: Option<DateTime<Utc>>,
@@ -160,6 +176,8 @@ struct LatestAdCheckRow {
 
 #[derive(Debug, sqlx::FromRow)]
 struct AdLiveGameRow {
+    start_round: Option<i32>,
+    practice_mode: bool,
     scoring_paused: bool,
     control_revision: i64,
     scoring_paused_at: Option<DateTime<Utc>>,
@@ -213,7 +231,8 @@ async fn load_ad_live_projection(
 ) -> AppResult<(AdLiveGameRow, Vec<AdLiveCellRow>)> {
     record_ad_live_query();
     let game = sqlx::query_as::<_, AdLiveGameRow>(
-        r#"SELECT game.ad_scoring_paused AS scoring_paused,
+        r#"SELECT game.ad_scoring_start_round AS start_round, game.practice_mode,
+                  game.ad_scoring_paused AS scoring_paused,
                   game.ad_control_revision AS control_revision,
                   game.ad_scoring_paused_at AS scoring_paused_at,
                   round.id AS round_id, round.number AS current_round,
@@ -296,13 +315,13 @@ pub async fn ad_live_state(
         .map(|row| AdLiveCellModel {
             ad_team_service_id: row.ad_team_service_id,
             last_check_id: row.last_check_id,
-            last_check_status: row
-                .last_check_status
-                .map(|status| ad_check_status_label(status).to_string()),
+            last_check_status: operator_check_label(row.last_check_id, row.last_check_status),
             current_flag: row.current_flag,
         })
         .collect();
     Ok(RequestResponse::ok(AdLiveStateModel {
+        start_round: game.start_round,
+        practice_mode: game.practice_mode,
         current_round: game.current_round,
         round_started_at: game.round_started_at,
         round_ends_at: game.round_ends_at,
@@ -417,8 +436,7 @@ pub async fn ad_state(
                             service.container_id.clone().filter(|id| !id.is_empty())
                         },
                         last_check_status: latest.and_then(|row| {
-                            row.last_check_status
-                                .map(|status| ad_check_status_label(status).to_string())
+                            operator_check_label(row.last_check_id, row.last_check_status)
                         }),
                         last_check_id: latest.and_then(|row| row.last_check_id),
                         current_flag: current_flags.get(&service.id).cloned(),
@@ -460,6 +478,8 @@ pub async fn ad_state(
         })
         .collect();
     Ok(RequestResponse::ok(AdGameStateModel {
+        start_round: game.ad_scoring_start_round,
+        practice_mode: game.practice_mode,
         current_round: current_round.as_ref().map(|round| round.number),
         round_started_at: current_round.as_ref().map(|round| round.start_time_utc),
         round_ends_at: current_round.as_ref().map(|round| round.end_time_utc),

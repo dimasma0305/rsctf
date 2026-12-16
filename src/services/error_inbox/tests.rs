@@ -91,6 +91,7 @@ async fn runtime_failure_groups_safe_typed_context_once() {
         &db.pool,
         store::ListQuery {
             status: None,
+            reference: None,
             before: None,
             before_id: None,
         },
@@ -181,6 +182,7 @@ async fn grouping_recurrence_feedback_ownership_and_retention() {
         .unwrap();
     let query = || store::ListQuery {
         status: None,
+        reference: None,
         before: None,
         before_id: None,
     };
@@ -188,6 +190,17 @@ async fn grouping_recurrence_feedback_ownership_and_retention() {
     assert_eq!(issues.len(), 1);
     assert_eq!(issues[0].occurrences, 1);
     let issue = issues[0].id;
+    let by_reference = |reference| store::ListQuery {
+        reference: Some(reference),
+        ..query()
+    };
+    let found = store::list(&db.pool, by_reference(event.id)).await.unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].id, issue);
+    assert!(store::list(&db.pool, by_reference(Uuid::new_v4()))
+        .await
+        .unwrap()
+        .is_empty());
     let mut replay = event.clone();
     replay.code = "AlternateClassification";
     store::write_batch(&db.pool, &[replay]).await.unwrap();
@@ -341,6 +354,7 @@ async fn total_storage_caps_and_equal_timestamp_pagination() {
         &db.pool,
         store::ListQuery {
             status: None,
+            reference: None,
             before: None,
             before_id: None,
         },
@@ -352,6 +366,7 @@ async fn total_storage_caps_and_equal_timestamp_pagination() {
         &db.pool,
         store::ListQuery {
             status: None,
+            reference: None,
             before: Some(last.last_seen),
             before_id: Some(last.id),
         },

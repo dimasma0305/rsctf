@@ -2,8 +2,8 @@ use chrono::{DateTime, Duration, Utc};
 use sqlx::{Connection, PgConnection};
 
 use super::{
-    load_epoch_evidence, load_epoch_meta, load_latest_check_statuses, EvidenceRange,
-    StableServiceRow,
+    load_epoch_evidence, load_epoch_meta, load_latest_check_statuses, load_projected_evidence,
+    EvidenceRange, StableServiceRow,
 };
 use crate::services::ad_engine::AdCheckStatus;
 
@@ -38,9 +38,7 @@ fn services() -> Vec<StableServiceRow> {
         .collect()
 }
 
-#[tokio::test]
-#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
-async fn event_end_projects_late_checker_attack_and_round_boundaries() {
+async fn scoring_fixture() -> PgConnection {
     let database_url = std::env::var("RSCTF_TEST_DATABASE_URL")
         .expect("RSCTF_TEST_DATABASE_URL must point to a disposable PostgreSQL database");
     let mut connection = PgConnection::connect(&database_url).await.unwrap();
@@ -95,6 +93,75 @@ async fn event_end_projects_late_checker_attack_and_round_boundaries() {
     .await
     .unwrap();
 
+    connection
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn live_sla_waits_for_both_checkers_and_counts_terminal_failures() {
+    let mut connection = scoring_fixture().await;
+    sqlx::raw_sql(
+        r#"INSERT INTO "AdRounds" VALUES
+             (1, 41, 1, now() - interval '2 minutes', TRUE), (2, 41, 2, now(), FALSE);
+           INSERT INTO "AdFlags" VALUES
+             (201, 1, 101, TRUE, 1.0), (202, 1, 102, TRUE, 1.0),
+             (203, 2, 101, TRUE, 1.0), (204, 2, 102, TRUE, 1.0);
+           INSERT INTO "AdCheckResults" VALUES
+             (1, 101, 0, NULL, now(), 1.0, TRUE), (1, 102, 0, NULL, now(), 1.0, TRUE),
+             (2, 101, 3, NULL, now(), NULL, FALSE), (2, 102, 3, NULL, now(), NULL, FALSE)"#,
+    )
+    .execute(&mut connection)
+    .await
+    .unwrap();
+    let live = EvidenceRange {
+        round_cutoff: None,
+        checker_cutoff: None,
+        attack_cutoff: None,
+        ..range(Utc::now(), false)
+    };
+    let next_epoch = EvidenceRange {
+        epoch_ticks: 1,
+        ..live
+    };
+    let epochs = load_epoch_meta(&mut connection, GAME_ID, next_epoch)
+        .await
+        .unwrap();
+    assert_eq!(epochs[1].projected_round_count(), 0);
+    for completed in 0..=2 {
+        let meta = load_epoch_meta(&mut connection, GAME_ID, live)
+            .await
+            .unwrap();
+        let rows = load_projected_evidence(&mut connection, GAME_ID, live, &meta)
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 2);
+        let ticks = if completed == 2 { 2 } else { 1 };
+        assert_eq!(meta[0].projected_round_count(), ticks);
+        assert_eq!(meta[0].all_checks_complete, completed == 2);
+        assert!(rows.iter().all(|row| row.sla_tick_count == ticks));
+        assert_eq!(rows[0].sla_credit_sum, 1.0);
+        assert_eq!(rows[1].sla_credit_sum, ticks as f64);
+        if completed < 2 {
+            sqlx::query(
+                r#"UPDATE "AdCheckResults"
+                      SET status = $1, sla_credit = $2, flag_verified = $3
+                    WHERE round_id = 2 AND team_service_id = $4"#,
+            )
+            .bind(if completed == 0 { 2_i16 } else { 0_i16 })
+            .bind(f64::from(completed))
+            .bind(completed == 1)
+            .bind(101 + completed)
+            .execute(&mut connection)
+            .await
+            .unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn event_end_projects_late_checker_attack_and_round_boundaries() {
+    let mut connection = scoring_fixture().await;
     let end: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
         .fetch_one(&mut connection)
         .await

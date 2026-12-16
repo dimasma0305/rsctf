@@ -176,6 +176,7 @@ async fn missing_reset_image_preserves_live_endpoint_and_scoring() {
         .execute(pool)
         .await
         .unwrap();
+    fixture.seed_capture_owner(false, 60).await;
     let prepared = crate::services::ad_engine::prepare_service_reset(
         &state.db,
         fixture.game_id,

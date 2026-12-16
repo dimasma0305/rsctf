@@ -121,6 +121,10 @@ async fn credentials_are_transient_even_when_clone_fails() {
     }
     let logs = Arc::new(Mutex::new(Vec::new()));
     let writer = LogBuffer(logs.clone());
+    // Other parallel fixtures can register the staging callsite first on a
+    // thread with no subscriber. Keep both dispatches registered so tracing
+    // checks per-thread interest instead of caching that thread's "never".
+    let _silent = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
     let _subscriber = tracing::subscriber::set_default(
         tracing_subscriber::fmt()
             .with_max_level(tracing::Level::INFO)

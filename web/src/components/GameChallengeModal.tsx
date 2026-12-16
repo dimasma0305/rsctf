@@ -222,6 +222,10 @@ export const GameChallengeModal: FC<GameChallengeModalProps> = (props) => {
         : null,
     active: readEnabled,
     refreshInterval: 30_000,
+    // Tab switching must not trigger a second fetch or bypass Retry-After.
+    revalidateOnFocus: false,
+    revalidateOnReconnect: false,
+    slowRecoveryMs: 60_000,
     recoveryOwner,
     recoveryKey: 'challenge-solvers',
     request: solverRequest,

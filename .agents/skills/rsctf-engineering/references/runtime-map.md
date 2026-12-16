@@ -5,6 +5,13 @@ Read [architecture-data.md](architecture-data.md) for ownership/security rules a
 
 ## Roles and startup
 
+For an active event stuck on **Awaiting round** in source development, check
+[`RSCTF_DEV_RUNTIME`](../../../../docs/reference/source-development.md#run-scheduled-events-with-hot-reload).
+The [source runner](../../../../scripts/dev.mjs) defaults to preview. Docker
+mode runs the combined role inside the development image with a private
+network namespace. Run the [launcher tests](../../../../tests/load/test/development-workflow.test.mjs)
+and verify automatic ticks and checker results separately in A&D Ops.
+
 [Competition readiness](../../../../src/services/ad/runtime_readiness.rs) checks
 the selected runtime for Docker egress conflicts. The
 [scheduler](../../../../src/services/cron/scheduler.rs) skips blocked warmup launches.
@@ -38,7 +45,7 @@ not prove every queue has a consumer: inspect startup and test the topology.
 | Role | HTTP surface | Background/runtime ownership |
 | --- | --- | --- |
 | `all` | Public API, SPA and stateful routes | Combined maintenance, rounds and network; default monolith |
-| `development` | API/SPA preview | API-focused development; no production network/round engine |
+| `development` | API/SPA preview | Optional [private HTTP worker enrollment](../../../../docs/reference/source-development.md#enroll-a-development-worker-on-a-private-network) through the [development runner](../../../../scripts/dev.mjs) and [startup policy](../../../../src/startup_policy.rs). Container provisioning and the round engine stay disabled. |
 | `web` | Public API and SPA | Scalable requests/feeds; no process-local tunnel owner |
 | `control` | Narrow stateful API | Singleton combined maintenance, rounds, network |
 | `engine` | Health and authenticated metrics | Scalable maintenance and managed rounds |
@@ -79,6 +86,10 @@ For a stuck job, follow enqueue → durable row/operation ID → eligible role �
 claim/expiry → execution → receipt. Search callers as well as the loop. Cancellation
 of an HTTP request does not prove external Docker/Git/checker work stopped.
 Control execution uses [supervised lanes](../../../../src/services/control_jobs/supervisor.rs).
+[Deployment and rollback admission](../../../../src/services/control_jobs/admission.rs) retries brief
+lock contention and team capacity delays with the original operation and image.
+[PostgreSQL tests](../../../../src/services/control_jobs/supervisor_pg_tests.rs)
+cover simultaneous requests, replay and sustained overload.
 The [runtime tests](../../../../src/runtime_worker_tests.rs) exercise registered
 consumers. Runtime shutdown and sustained cross-game fairness still need the
 end-to-end evidence tracked in TODO.md.
@@ -98,6 +109,7 @@ end-to-end evidence tracked in TODO.md.
 | Participant BYOC agent and transport | [agents/byoc-agent/src/](../../../../agents/byoc-agent/src/), [src/services/byoc_tunnel/](../../../../src/services/byoc_tunnel/), [src/controllers/game/ad/byoc/](../../../../src/controllers/game/ad/byoc/) |
 | Private BYOC source history | [Agent sampler](../../../../agents/byoc-agent/src/source.rs), [tunnel collector](../../../../src/services/byoc_tunnel/source.rs), [history response](../../../../src/services/byoc_tunnel/source/history.rs), [team and admin viewer](../../../../web/src/components/competition/ByocSourceHistory.tsx) |
 | Hosted A&D service reset, previous-image rollback and recovery | [Player actions](../../../../src/controllers/game/ad/scoreboard.rs), [eligible previous image](../../../../src/migrations/m0374_ad_previous_image_rollback.rs), [Reset job](../../../../src/services/ad/reset.rs), [endpoint retirement and scoring transaction](../../../../src/services/ad/engine/service_reset.rs), [automatic repair and round flag](../../../../src/services/ad/engine/provision_flag.rs), [PostgreSQL recovery test](../../../../src/services/ad/engine/service_reset_pg_tests.rs) |
+| IP retention during hosted Docker patch activation and rollback | [Retired address checkpoint](../../../../src/services/ad/engine/service_reset.rs), [Docker address request and verification](../../../../src/services/container/docker/launch.rs), [reverse-order replacement and retry test](../../../../src/services/container/profiles/real_tests.rs) |
 | Stateless hosted A&D | [Image and mount checks](../../../../src/services/container/stateless.rs), [two-team repair and cutover](../../../../src/services/ad/stateless_tests.rs) |
 | Kubernetes A&D replacement, image identity on retry, and existing Pod storage | [Pod inspection](../../../../src/services/k8s.rs), [image and storage regressions](../../../../src/services/k8s/retry_tests.rs), [live PVC fixture](../../../../scripts/test-kubernetes-koth-callback.sh) |
 | Hosted starter and Kubernetes replacement | [Registration](../../../../src/controllers/edit/ad/patch_starter.rs), [Pod inspection](../../../../src/services/k8s/storage.rs), [player lifecycle](../../../../src/controllers/game/ad/player_kubernetes_tests.rs), [cutover inventory](../../../../docs/deploy/operations.md#stateless-hosted-ad-cutover) |
@@ -150,8 +162,11 @@ reconnection must be tested separately from process exit.
 
 ## Deployment entry points
 
-- [Simple maintenance commands](../../../../scripts/manage.py), exposed through
-  [the launcher](../../../../rsctf), support basic local-storage installs. Update
+- [The launcher](../../../../rsctf) dispatches through [manage.py](../../../../scripts/manage.py).
+  [Service discovery and providers](../../../../scripts/rsctf_services.py) handle
+  status, doctor, logs and restart for [installation manifests](../../../../docs/deploy/operations.md#installation-manifests).
+  The [source runner](../../../../scripts/dev.mjs) and [guided installer](../../../../scripts/install.sh)
+  write profiles. Release maintenance supports basic local-storage installs. Update
   verifies a new bundle, captures a consistent backup and invokes the established
   cutover. Restore uses a fresh Compose project and preserves file ownership.
   [Maintenance regressions](../../../../scripts/test-manage.py) include an opt-in

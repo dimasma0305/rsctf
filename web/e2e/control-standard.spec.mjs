@@ -36,6 +36,38 @@ async function openFixture(
   return writes
 }
 
+test('bulk challenge actions work without the secure-context UUID API', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(crypto, 'randomUUID', { value: undefined }))
+  const path = '/api/edit/games/19/challenges'
+  const list = fixture(path, 'GET').body.map(c => ({ ...c, configurationRevision: 7 }))
+  const requests = []
+  const writes = await openFixture(page, '/admin/games/19/challenges', 'Admin', undefined, undefined, {
+    fixture(url) {
+      if (new URL(url).pathname === path) return { body: list }
+    },
+  })
+  await page.route('**' + path + '/bulk', route => {
+    const body = route.request().postDataJSON()
+    requests.push(body)
+    return route.fulfill({ json: {
+      operationId: body.operationId, state: 'Complete', configurationRevision: 8,
+      outcomes: body.challengeIds.map(challengeId => ({ challengeId, status: 'Changed' })),
+    } })
+  })
+  const select = page.getByRole('checkbox', { name: 'Select all', exact: true })
+  await select.press('Space')
+  const action = { name: 'Activate selected', exact: true }
+  await page.getByRole('button', action).press('Enter')
+  await page.getByRole('dialog').getByRole('button', action).press('Enter')
+  await expect(select).not.toBeChecked()
+  expect(requests).toEqual([{
+    action: 'Enable', expectedRevision: 7, challengeIds: list.map(c => c.id),
+    operationId: expect.stringMatching(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i),
+  }])
+  expect(writes).toEqual([])
+  await checkLayout(page)
+})
+
 async function checkLayout(page) {
   await page.addScriptTag({ path: axePath })
   const issues = await page.evaluate(async () =>

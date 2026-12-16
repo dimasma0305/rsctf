@@ -1,3 +1,8 @@
+.editorPanel {
+  min-width: 0;
+  background: var(--app-raised-surface);
+}
+
 .formContent {
   min-width: 0;
 }

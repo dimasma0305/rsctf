@@ -7,6 +7,10 @@
   overflow-wrap: anywhere;
 }
 
+.patchTools:not([hidden]) {
+  display: contents;
+}
+
 .section {
   display: flex;
   flex-direction: column;

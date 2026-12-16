@@ -53,7 +53,7 @@ new resolution.
 role. Unspecified fields use these defaults:
 
 ```json
-{"baseArchiveMiB":2048,"outputArchiveMiB":2048,"expandedLayersMiB":4096,"workStorageMiB":8192,"memoryMiB":10240}
+{"baseArchiveMiB":2048,"outputArchiveMiB":2048,"expandedLayersMiB":4096,"workStorageMiB":8192,"memoryMiB":10240,"snapshotter":"overlayfs"}
 ```
 
 Field names are case-sensitive. Invalid values or unknown fields fail the build
@@ -63,6 +63,11 @@ The memory ceiling must exceed the storage ceiling by at least 512 MiB.
 Keep these values identical across cooperating replicas. Compose accepts the
 JSON through its environment file; Helm installations can use the role's extra
 environment variables.
+
+The `snapshotter` field selects `overlayfs` or `native`. Choose `native` for
+hosts where rootless OverlayFS cannot remove files inherited from the starter.
+It copies snapshots inside the private build volume and can need more storage.
+Both modes require nested user namespaces.
 
 Each build's private `/work` tmpfs uses `workStorageMiB` as its size limit and
 its cgroup uses `memoryMiB` as its memory limit; swap is disabled. These are
@@ -497,8 +502,16 @@ requires `(control or network)` only when the integrated VPN is enabled.
 `control` and `network` are self-contained gates. `all` and the one-shot
 `migrate` role do not use topology heartbeats.
 
-Authenticated API traffic is primarily limited per account. The additional
-shared-source backstop is configured with
+Signed-in browser sessions have a shared allowance of 150 requests per minute
+for game metadata, challenge lists and details, participant updates, paged
+solver lists, A&D state and the A&D scoreboard. All games and tabs share
+that allowance. Other requests, including patch actions, use a separate
+150-request window. Route-specific limits still apply. A solver list that
+keeps failing temporarily retries about once a minute while visible and online.
+Longer server retry delays take precedence. Delays over five minutes require
+a manual retry.
+
+The additional shared-source backstop is configured with
 `RSCTF_AUTH_IP_BACKSTOP_PER_MINUTE` (default `120000`, valid
 `12000..1000000`). `RSCTF_CREDENTIAL_IP_ADMISSION_PER_MINUTE` (default
 `30000`, valid `3000..1000000`) bounds work from rotating invalid credentials

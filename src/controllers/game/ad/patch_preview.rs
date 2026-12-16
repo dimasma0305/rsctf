@@ -22,6 +22,8 @@ use std::sync::Arc;
 pub(super) mod activation;
 pub(super) mod activity;
 pub(super) mod builds;
+#[cfg(debug_assertions)]
+pub(super) mod playtest;
 pub(super) mod revisions;
 pub(super) mod source;
 pub(super) mod ssh_comparison;
@@ -259,6 +261,7 @@ pub async fn info(
     State(st): State<SharedState>,
     user: CurrentUser,
     Path((game, challenge)): Path<(i32, i32)>,
+    #[cfg(debug_assertions)] scope: Option<axum::Extension<playtest::Scope>>,
 ) -> AppResult<Response> {
     let who = caller(&st, &user, game).await?;
     let (mut roster, _, access) = lock_starter(st.pg(), who, challenge).await?;
@@ -267,6 +270,9 @@ pub async fn info(
     struct Info {
         #[serde(flatten)]
         access: StarterAccess,
+        #[cfg(debug_assertions)]
+        #[serde(skip_serializing_if = "Option::is_none")]
+        dev_playtest: Option<bool>,
         patch_policy: Option<crate::services::ad::patches::edit_policy::PlayerPatchPolicy>,
         max_zip_bytes: usize,
     }
@@ -287,6 +293,12 @@ pub async fn info(
             access
                 .filter(|a| a.zip_patch_enabled || a.allow_starter_download)
                 .map(|access| Info {
+                    #[cfg(debug_assertions)]
+                    dev_playtest: scope
+                        .filter(|s| {
+                            access.zip_patch_enabled && s.permits(st.pg(), &user, who, challenge)
+                        })
+                        .map(|_| true),
                     access,
                     patch_policy: policy,
                     max_zip_bytes: crate::utils::upload::SOURCE_ARCHIVE_BLOB_BYTES,
@@ -305,7 +317,7 @@ pub async fn download(
     let starter = authorized_download(st.pg(), who, challenge).await?;
     let permit = match st
         .bulk_export_admission
-        .try_acquire(Arc::clone(&st.cache), starter.archive_bytes as usize * 2)
+        .acquire_starter(Arc::clone(&st.cache), starter.archive_bytes as usize * 2)
         .await
     {
         Ok(permit) => Arc::new(permit),

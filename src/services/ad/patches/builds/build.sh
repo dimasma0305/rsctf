@@ -26,8 +26,10 @@ cp /work/input/Dockerfile /work/recipe/Dockerfile
 base=$(cat /work/input/base-digest)
 rm -rf /work/input
 stage=bootstrap
+# A rootless overlay cannot always remove files inherited from the starter.
+# Keep snapshot copies inside the same size-limited private build volume.
 buildkitd --root /work/state --addr unix:///work/run/buildkit.sock \
-  --oci-worker=true --containerd-worker=false --oci-worker-snapshotter=overlayfs \
+  --oci-worker=true --containerd-worker=false --oci-worker-snapshotter="$RSCTF_SNAPSHOTTER" \
   --oci-worker-net=host >/dev/null 2>&1 &
 daemon=$!
 ctl() { buildctl --addr unix:///work/run/buildkit.sock "$@"; }

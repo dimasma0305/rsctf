@@ -9,6 +9,7 @@ import {
   Group,
   Image,
   Input,
+  Menu,
   NumberInput,
   Paper,
   SimpleGrid,
@@ -46,12 +47,14 @@ import dayjs from 'dayjs'
 import localizedFormat from 'dayjs/plugin/localizedFormat'
 import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { useNavigate, useParams } from 'react-router'
 import { IconTabs } from '@Components/IconTabs'
+import { RequestError } from '@Components/RequestError'
 import { AdPatchActivitySetting } from '@Components/admin/AdPatchActivitySetting'
 import { SwitchLabel } from '@Components/admin/SwitchLabel'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
+import { confirmationProps } from '@Components/ui/confirmationProps'
 import { requireApiCollection } from '@Utils/ApiCollection'
 import { downloadBlob } from '@Utils/ApiHelper'
 import { BlobUploadOperation, retainBlobUploadOperation } from '@Utils/BlobUploadOperations'
@@ -105,7 +108,7 @@ const vpnOverrideSnapshot = (payload: unknown) => {
 const GameInfoEdit: FC = () => {
   const { id } = useParams()
   const numId = parseInt(id ?? '-1')
-  const { game: gameSource, mutate } = useAdminGame(numId)
+  const { game: gameSource, mutate, error: gameError } = useAdminGame(numId)
   const { user } = useUser()
   const { config } = useConfig()
   const [game, setGame] = useState<CompatibleGameInfoModel>()
@@ -786,9 +789,14 @@ const GameInfoEdit: FC = () => {
   const sections = [
     { key: 'general', icon: mdiTextBoxOutline, label: t('admin.content.games.info.section.general', 'General') },
     {
+      key: 'content',
+      icon: mdiImageMultipleOutline,
+      label: t('admin.organizer.eventPage'),
+    },
+    {
       key: 'writeups',
       icon: mdiFileDocumentCheckOutline,
-      label: t('admin.content.games.info.section.writeups', 'Summary & writeups'),
+      label: t('admin.organizer.writeupSettings'),
     },
     {
       key: 'ad',
@@ -800,65 +808,74 @@ const GameInfoEdit: FC = () => {
       icon: mdiShieldLockOutline,
       label: t('admin.event_security.section', 'Event security'),
     },
-    {
-      key: 'content',
-      icon: mdiImageMultipleOutline,
-      label: t('admin.content.games.info.section.content', 'Description & media'),
-    },
   ]
   const [activeSection, setActiveSection] = useUrlTab(
     'section',
-    ['general', 'writeups', 'ad', 'security', 'content'],
+    ['general', 'content', 'writeups', 'ad', 'security'],
     'general'
   )
 
+  if (!gameSource && gameError) {
+    return (
+      <WithGameEditTab>
+        <RequestError name={t('common.label.game')} onRetry={() => mutate()} />
+      </WithGameEditTab>
+    )
+  }
+
   return (
     <WithGameEditTab
-      headProps={{ justify: 'space-between' }}
-      contentPos="right"
       isLoading={!game}
-      head={
-        <>
-          <Button
-            disabled={disabled}
-            color="red"
-            leftSection={<Icon path={mdiDeleteOutline} size={1} />}
-            variant="subtle"
-            onClick={() =>
-              modals.openConfirmModal({
-                title: t('admin.button.games.delete'),
-                children: <Text size="sm">{t('admin.content.games.info.delete', { name: game?.title })}</Text>,
-                onConfirm: () => onConfirmDelete(),
-                confirmProps: { color: 'red' },
-              })
-            }
-          >
-            {t('admin.button.games.delete')}
-          </Button>
-          <Button
-            leftSection={<Icon path={mdiDownload} size={1} />}
-            disabled={disabled}
-            onClick={onExportGame}
-            variant="default"
-          >
-            {t('admin.button.games.export')}
-          </Button>
-          <Button
-            leftSection={<Icon path={mdiDatabaseExportOutline} size={1} />}
-            disabled={disabled}
-            onClick={onExportGameData}
-            variant="default"
-          >
-            {t('admin.button.games.export_data')}
-          </Button>
-          <Button leftSection={<Icon path={mdiClipboard} size={1} />} disabled={disabled} onClick={onCopyPublicKey}>
-            {t('admin.button.games.copy_public_key')}
-          </Button>
-        </>
+      eventTitle={gameSource?.title}
+      eventActions={
+        <Menu position="bottom-end" withinPortal>
+          <Menu.Target>
+            <Button
+              variant="default"
+              disabled={disabled || !game}
+              leftSection={<Icon path={mdiDotsHorizontal} size={0.9} aria-hidden="true" />}
+            >
+              {t('admin.organizer.eventActions')}
+            </Button>
+          </Menu.Target>
+          <Menu.Dropdown>
+            <Menu.Item leftSection={<Icon path={mdiDownload} size={0.8} aria-hidden="true" />} onClick={onExportGame}>
+              {t('admin.button.games.export')}
+            </Menu.Item>
+            <Menu.Item
+              leftSection={<Icon path={mdiDatabaseExportOutline} size={0.8} aria-hidden="true" />}
+              onClick={onExportGameData}
+            >
+              {t('admin.button.games.export_data')}
+            </Menu.Item>
+            <Menu.Item
+              leftSection={<Icon path={mdiClipboard} size={0.8} aria-hidden="true" />}
+              onClick={onCopyPublicKey}
+            >
+              {t('admin.button.games.copy_public_key')}
+            </Menu.Item>
+            <Menu.Divider />
+            <Menu.Item
+              color="var(--app-danger-text)"
+              leftSection={<Icon path={mdiDeleteOutline} size={0.8} aria-hidden="true" />}
+              onClick={() =>
+                modals.openConfirmModal({
+                  ...confirmationProps(t, t('admin.button.games.delete')),
+                  children: <Text size="sm">{t('admin.content.games.info.delete', { name: gameSource?.title })}</Text>,
+                  onConfirm: () => onConfirmDelete(),
+                  confirmProps: { color: ACTION_COLORS.destructive },
+                })
+              }
+            >
+              {t('admin.button.games.delete')}
+            </Menu.Item>
+          </Menu.Dropdown>
+        </Menu>
       }
     >
-      <Stack gap="md" w="100%" pb={100} className={classes.formContent}>
+      <Stack gap="md" w="100%" pb={dirty ? 120 : 0} className={classes.formContent}>
         <IconTabs
+          ariaLabel={t('admin.organizer.settings')}
           idPrefix="game-info"
           active={sections.findIndex((s) => s.key === activeSection)}
           onTabChange={(_, key) => setActiveSection(key)}
@@ -881,9 +898,8 @@ const GameInfoEdit: FC = () => {
         >
           {activeSection === 'general' && (
             <Stack gap="sm">
-              <Title order={2}>{t('admin.content.games.info.section.general', 'General')}</Title>
-              <Divider />
-              <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }}>
+              <Title order={2}>{t('admin.organizer.schedule')}</Title>
+              <SimpleGrid cols={{ base: 1, md: 2 }}>
                 <TextInput
                   label={t('admin.content.games.info.title.label')}
                   description={t('admin.content.games.info.title.description')}
@@ -892,6 +908,65 @@ const GameInfoEdit: FC = () => {
                   required
                   onChange={(e) => game && setGame({ ...game, title: e.target.value })}
                 />
+                <TextInput
+                  label={t('admin.content.games.info.discord_webhook.label')}
+                  description={t('admin.content.games.info.discord_webhook.description')}
+                  placeholder={t('admin.content.games.info.discord_webhook.placeholder')}
+                  value={game?.discordWebhook || ''}
+                  disabled={disabled}
+                  onChange={(e) => game && setGame({ ...game, discordWebhook: e.target.value })}
+                />
+              </SimpleGrid>
+              <SimpleGrid cols={{ base: 1, md: 3 }}>
+                <DateTimePicker
+                  label={t('admin.content.games.info.start_time')}
+                  size="sm"
+                  value={start.toDate()}
+                  valueFormat="L LT"
+                  disabled={disabled}
+                  clearable={false}
+                  onChange={(e) => {
+                    const newDate = dayjs(e)
+                    setStart(newDate)
+                    if (newDate && end < newDate) {
+                      setEnd(newDate.add(2, 'h'))
+                    }
+                  }}
+                  required
+                />
+                <DateTimePicker
+                  label={t('admin.content.games.info.end_time')}
+                  size="sm"
+                  disabled={disabled}
+                  minDate={start.toDate()}
+                  value={end.toDate()}
+                  valueFormat="L LT"
+                  clearable={false}
+                  onChange={(e) => {
+                    setEnd(dayjs(e))
+                  }}
+                  error={endError}
+                  required
+                />
+                <DateTimePicker
+                  label={t('admin.content.games.info.freeze_time')}
+                  size="sm"
+                  disabled={disabled}
+                  minDate={start.toDate()}
+                  maxDate={end.toDate()}
+                  value={freeze?.toDate() ?? null}
+                  valueFormat="L LT"
+                  clearable
+                  onChange={(e) => setFreeze(e ? dayjs(e) : null)}
+                  error={freezeError}
+                />
+              </SimpleGrid>
+              <Text size="sm" c="dimmed">
+                {t('admin.schedule.end_description')}
+              </Text>
+              <Divider my="xs" />
+              <Title order={2}>{t('admin.organizer.access')}</Title>
+              <SimpleGrid cols={{ base: 1, md: 3 }}>
                 <NumberInput
                   label={t('admin.content.games.info.member_limit.label')}
                   description={t('admin.content.games.info.member_limit.description')}
@@ -937,60 +1012,6 @@ const GameInfoEdit: FC = () => {
                     </ActionIcon>
                   }
                 />
-                <TextInput
-                  label={t('admin.content.games.info.discord_webhook.label')}
-                  description={t('admin.content.games.info.discord_webhook.description')}
-                  placeholder={t('admin.content.games.info.discord_webhook.placeholder')}
-                  value={game?.discordWebhook || ''}
-                  disabled={disabled}
-                  onChange={(e) => game && setGame({ ...game, discordWebhook: e.target.value })}
-                />
-                <DateTimePicker
-                  label={t('admin.content.games.info.start_time')}
-                  size="sm"
-                  value={start.toDate()}
-                  valueFormat="L LT"
-                  disabled={disabled}
-                  clearable={false}
-                  onChange={(e) => {
-                    const newDate = dayjs(e)
-                    setStart(newDate)
-                    if (newDate && end < newDate) {
-                      setEnd(newDate.add(2, 'h'))
-                    }
-                  }}
-                  required
-                />
-                <DateTimePicker
-                  label={t('admin.content.games.info.end_time')}
-                  description={t(
-                    'admin.schedule.end_description',
-                    'Extend even after the event ends to resume competition. You can also move a live deadline earlier if it stays in the future. Check the freeze time and writeup deadline below.'
-                  )}
-                  size="sm"
-                  disabled={disabled}
-                  minDate={start.toDate()}
-                  value={end.toDate()}
-                  valueFormat="L LT"
-                  clearable={false}
-                  onChange={(e) => {
-                    setEnd(dayjs(e))
-                  }}
-                  error={endError}
-                  required
-                />
-                <DateTimePicker
-                  label={t('admin.content.games.info.freeze_time')}
-                  size="sm"
-                  disabled={disabled}
-                  minDate={start.toDate()}
-                  maxDate={end.toDate()}
-                  value={freeze?.toDate() ?? null}
-                  valueFormat="L LT"
-                  clearable
-                  onChange={(e) => setFreeze(e ? dayjs(e) : null)}
-                  error={freezeError}
-                />
                 <Switch
                   disabled={disabled}
                   checked={game?.acceptWithoutReview ?? false}
@@ -1021,6 +1042,10 @@ const GameInfoEdit: FC = () => {
                   )}
                   onChange={(e) => game && setGame({ ...game, allowUserSubmissions: e.target.checked })}
                 />
+              </SimpleGrid>
+              <Divider my="xs" />
+              <Title order={2}>{t('admin.organizer.submissions')}</Title>
+              <SimpleGrid cols={{ base: 1, md: 3 }}>
                 <Switch
                   disabled={disabled}
                   checked={game?.aiChatLinksEnabled ?? false}
@@ -1117,56 +1142,40 @@ const GameInfoEdit: FC = () => {
             </Stack>
           )}
           {activeSection === 'writeups' && (
-            <Stack gap="sm">
-              <Title order={2}>{t('admin.content.games.info.section.writeups', 'Summary & writeups')}</Title>
-              <Divider />
-              <Group grow justify="space-between" align="flex-start">
-                <Textarea
-                  label={t('admin.content.games.info.summary.label')}
-                  description={t('admin.content.games.info.summary.description')}
-                  value={game?.summary ?? ''}
-                  w="100%"
-                  autosize
+            <Stack gap="md">
+              <Title order={2}>{t('admin.organizer.writeupSettings')}</Title>
+              <SimpleGrid cols={{ base: 1, sm: 2 }}>
+                <Switch
                   disabled={disabled}
-                  minRows={8}
-                  maxRows={8}
-                  onChange={(e) => game && setGame({ ...game, summary: e.target.value })}
+                  checked={game?.writeupRequired ?? false}
+                  classNames={{ root: misc.switchVerticalMiddle }}
+                  label={SwitchLabel(
+                    t('admin.content.games.info.writeup_required.label'),
+                    t('admin.content.games.info.writeup_required.description')
+                  )}
+                  onChange={(e) => game && setGame({ ...game, writeupRequired: e.target.checked })}
                 />
-                <Stack gap="0.488125rem">
-                  <Group grow justify="space-between">
-                    <Switch
-                      disabled={disabled}
-                      checked={game?.writeupRequired ?? false}
-                      classNames={{ root: misc.switchVerticalMiddle }}
-                      label={SwitchLabel(
-                        t('admin.content.games.info.writeup_required.label'),
-                        t('admin.content.games.info.writeup_required.description')
-                      )}
-                      onChange={(e) => game && setGame({ ...game, writeupRequired: e.target.checked })}
-                    />
-                    <NumberInput
-                      label={t('admin.content.games.info.writeup_deadline.label')}
-                      description={t('admin.content.games.info.writeup_deadline.description')}
-                      disabled={disabled}
-                      min={0}
-                      required
-                      value={wpddl}
-                      onChange={(e) => setWpddl(getInputNumber(e))}
-                    />
-                  </Group>
-                  <Textarea
-                    label={t('admin.content.games.info.writeup_instruction')}
-                    description={t('admin.content.markdown_support')}
-                    value={game?.writeupNote ?? ''}
-                    w="100%"
-                    autosize
-                    disabled={disabled}
-                    minRows={4}
-                    maxRows={4}
-                    onChange={(e) => game && setGame({ ...game, writeupNote: e.target.value })}
-                  />
-                </Stack>
-              </Group>
+                <NumberInput
+                  label={t('admin.content.games.info.writeup_deadline.label')}
+                  description={t('admin.content.games.info.writeup_deadline.description')}
+                  disabled={disabled}
+                  min={0}
+                  required
+                  value={wpddl}
+                  onChange={(e) => setWpddl(getInputNumber(e))}
+                />
+              </SimpleGrid>
+              <Textarea
+                label={t('admin.content.games.info.writeup_instruction')}
+                description={t('admin.content.markdown_support')}
+                value={game?.writeupNote ?? ''}
+                w="100%"
+                autosize
+                disabled={disabled}
+                minRows={4}
+                maxRows={4}
+                onChange={(e) => game && setGame({ ...game, writeupNote: e.target.value })}
+              />
             </Stack>
           )}
           {activeSection === 'ad' && (
@@ -1699,31 +1708,37 @@ const GameInfoEdit: FC = () => {
           )}
           {activeSection === 'content' && (
             <Stack gap="sm">
-              <Title order={2}>{t('admin.content.games.info.section.content', 'Description & media')}</Title>
-              <Divider />
-              <Grid grow>
-                <Grid.Col span={8}>
-                  <Textarea
-                    label={
-                      <Group gap="sm">
-                        <Text size="sm">{t('admin.content.games.info.content')}</Text>
-                        <Text size="xs" c="dimmed">
-                          {t('admin.content.markdown_support')}
-                        </Text>
-                      </Group>
-                    }
-                    value={game?.content ?? ''}
-                    w="100%"
-                    autosize
-                    disabled={disabled}
-                    minRows={10}
-                    maxRows={10}
-                    onChange={(e) => game && setGame({ ...game, content: e.target.value })}
-                  />
+              <Title order={2}>{t('admin.organizer.eventPage')}</Title>
+              <Grid>
+                <Grid.Col span={{ base: 12, md: 8 }}>
+                  <Stack gap="sm">
+                    <Textarea
+                      label={t('admin.content.games.info.summary.label')}
+                      description={t('admin.content.games.info.summary.description')}
+                      value={game?.summary ?? ''}
+                      w="100%"
+                      autosize
+                      disabled={disabled}
+                      minRows={3}
+                      maxRows={6}
+                      onChange={(e) => game && setGame({ ...game, summary: e.target.value })}
+                    />
+                    <Textarea
+                      label={t('admin.organizer.description')}
+                      description={t('admin.content.markdown_support')}
+                      value={game?.content ?? ''}
+                      autosize
+                      disabled={disabled}
+                      minRows={8}
+                      maxRows={20}
+                      onChange={(e) => game && setGame({ ...game, content: e.target.value })}
+                    />
+                  </Stack>
                 </Grid.Col>
-                <Grid.Col span={4}>
+                <Grid.Col span={{ base: 12, md: 4 }}>
                   <Input.Wrapper label={t('admin.content.games.info.poster')}>
                     <Dropzone
+                      aria-label={t('admin.content.games.info.poster')}
                       onDrop={(files) => onUpdatePoster(files[0])}
                       onReject={() => {
                         showNotification({
@@ -1765,36 +1780,38 @@ const GameInfoEdit: FC = () => {
           )}
         </Stack>
       </Stack>
-      {/* Sticky save bar (mirrors /admin/settings), so Save is always reachable
-          without scrolling regardless of which section tab is open. */}
-      <Affix position={{ bottom: 16, left: '50%' }} className={classes.saveAffix} withinPortal={false}>
-        <Paper radius="md" p="sm" withBorder className={classes.saveBar}>
-          <Group gap="md" align="center">
-            <Group gap={6} role="status">
-              <Box
-                w={8}
-                h={8}
-                style={{
-                  borderRadius: '50%',
-                  background: dirty ? 'var(--app-warning-text)' : 'var(--app-positive-text)',
-                }}
-              />
-              <Text size="sm" c="dimmed">
-                {dirty
-                  ? t('admin.content.settings.save_bar.unsaved', 'Unsaved changes')
-                  : t('admin.content.settings.save_bar.saved', 'All changes saved')}
-              </Text>
+      {!dirty ? (
+        <Text size="sm" c="dimmed" role="status">
+          {t('admin.content.settings.save_bar.saved', 'All changes saved')}
+        </Text>
+      ) : (
+        <Affix position={{ bottom: 16, left: '50%' }} className={classes.saveAffix} withinPortal={false}>
+          <Paper radius="md" p="sm" withBorder className={classes.saveBar}>
+            <Group gap="md" align="center">
+              <Group gap={6} role="status">
+                <Box
+                  w={8}
+                  h={8}
+                  style={{
+                    borderRadius: '50%',
+                    background: 'var(--app-warning-text)',
+                  }}
+                />
+                <Text size="sm" c="dimmed">
+                  {t('admin.content.settings.save_bar.unsaved', 'Unsaved changes')}
+                </Text>
+              </Group>
+              <Button
+                leftSection={<Icon path={disabled ? mdiDotsHorizontal : mdiContentSaveOutline} size={0.9} />}
+                disabled={disabled || timeRangeInvalid || vpnPolicyReasonInvalid}
+                onClick={onUpdateInfo}
+              >
+                {t('admin.button.save')}
+              </Button>
             </Group>
-            <Button
-              leftSection={<Icon path={disabled ? mdiDotsHorizontal : mdiContentSaveOutline} size={0.9} />}
-              disabled={disabled || !dirty || timeRangeInvalid || vpnPolicyReasonInvalid}
-              onClick={onUpdateInfo}
-            >
-              {t('admin.button.save')}
-            </Button>
-          </Group>
-        </Paper>
-      </Affix>
+          </Paper>
+        </Affix>
+      )}
     </WithGameEditTab>
   )
 }

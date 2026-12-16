@@ -20,7 +20,7 @@ const state: AdStateModel = {
   scoringPaused: false,
   services: [],
 }
-const render = async (snapshot: AdStateModel | undefined, hasAd = true) => {
+const render = async (snapshot: AdStateModel | undefined, hasAd = true, onRetry?: () => void) => {
   const i18n = i18next.createInstance()
   await i18n.init({ lng: 'en', resources: { en: { translation: {} } } })
   return renderToStaticMarkup(
@@ -32,6 +32,7 @@ const render = async (snapshot: AdStateModel | undefined, hasAd = true) => {
         { i18n },
         createElement(CompetitionStatus, {
           state: snapshot,
+          onRetry,
           nowMs: now,
           hasAd,
           hasKoth: true,
@@ -79,8 +80,30 @@ test('round strip keeps paused, warmup, loading and KotH-only states honest', as
   assert.match(warmup, /Warmup/)
   assert.doesNotMatch(warmup, /Awaiting round update/)
   assert.match(warmup, /<dt>Epoch<\/dt><dd>—<\/dd>/)
+  const runningWarmup = await render({
+    ...state,
+    currentRound: 43,
+    startRound: null,
+    roundEndsAt: now + 50_000,
+    flagDeliveryFailures: 0,
+  })
+  assert.match(runningWarmup, /Warmup/)
+  assert.match(runningWarmup, /50s/)
+  assert.doesNotMatch(runningWarmup, /No round notices/)
   const koth = await render(state, false)
   assert.doesNotMatch(koth, /flag deliveries|A&amp;D Toolkit|<dt>Epoch/)
+})
+
+test('a failed read replaces the loading message and a failed refresh preserves the last round', async () => {
+  const retry = () => undefined
+  const failed = await render(undefined, true, retry)
+  assert.match(failed, /Round status unavailable/)
+  assert.match(failed, /Retry/)
+  assert.doesNotMatch(failed, /Loading round status/)
+  const stale = await render(state, true, retry)
+  assert.match(stale, /Showing the last update/)
+  assert.match(stale, /<dd>178<\/dd>/)
+  assert.match(stale, /Retry/)
 })
 
 test('round presentation cannot add polling or duplicate route-owned state reads', () => {

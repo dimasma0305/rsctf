@@ -1,0 +1,84 @@
+.filter {
+  flex: 0 1 20rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Size the scrolling element to its rows until it reaches the dialog budget. */
+.review :global(.mantine-ScrollArea-viewport) {
+  max-height: clamp(12rem, 100dvh - 26rem, 34rem);
+}
+
+.table {
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+}
+
+.table :is(th, td):last-child {
+  text-align: center;
+}
+
+@media (min-width: 62em) {
+  .table label {
+    display: none;
+  }
+}
+
+@media (max-width: 61.99em) {
+  .review :global(.mantine-ScrollArea-viewport) {
+    max-height: min(32rem, 75dvh);
+  }
+
+  .table thead {
+    display: none;
+  }
+
+  .table tbody {
+    display: block;
+  }
+
+  .table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--mantine-spacing-xs);
+    padding: var(--mantine-spacing-sm);
+    align-items: end;
+  }
+
+  .table tbody tr + tr {
+    border-top: 1px solid var(--app-border);
+  }
+
+  .table tbody tr[data-with-row-border]:not(:last-child) > td,
+  .table tbody tr > td {
+    padding: 0;
+    border: none;
+    min-width: 0;
+  }
+
+  .table td:only-child {
+    grid-column: 1 / -1;
+  }
+
+  .table td:last-child:not(:only-child) {
+    justify-self: end;
+  }
+}
+
+@media (max-width: 36em) {
+  .filter {
+    flex-basis: 100%;
+  }
+
+  .table tbody tr {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .table td:not(:first-child, :last-child) {
+    grid-column: 1 / -1;
+  }
+
+  .table td:last-child:not(:only-child) {
+    grid-area: 1 / 2;
+  }
+}

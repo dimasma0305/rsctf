@@ -1,10 +1,5 @@
-//! Ported from RSCTF `Controllers/AdminController.cs` (+ `Services/Config/ConfigService.cs`).
-//!
-//! Route prefix `/api/admin`, every endpoint requires `AdminUser`. Paths mirror
-//! the documented frontend contract exactly — all lowercase except the `MyIp`
-//! diagnostic, which the client requests with capitalised casing.
-//! Core and operational endpoints are grouped into focused sibling modules;
-//! the router below preserves the existing React client paths and wire models.
+//! Platform administration under `/api/admin`. Every route requires `AdminUser`.
+//! Preserve the client's lowercase paths except for the `MyIp` diagnostic.
 
 pub mod ad;
 pub(crate) mod agent_signatures;
@@ -141,6 +136,10 @@ pub fn router() -> Router<SharedState> {
         .route(
             "/api/admin/cheat-reports",
             limited(Policy::Query, get(cheat_reports)),
+        )
+        .route(
+            "/api/admin/honeypot-activity",
+            limited(Policy::Query, get(honeypot_activity)),
         )
         .route(
             "/api/admin/writeups",
@@ -334,6 +333,7 @@ mod dashboard_route_admission_tests {
             ("/api/admin/submissiontrend", "submission_trend"),
             ("/api/admin/reviews", "reviews"),
             ("/api/admin/cheat-reports", "cheat_reports"),
+            ("/api/admin/honeypot-activity", "honeypot_activity"),
             ("/api/admin/writeups", "all_writeups"),
             ("/api/admin/writeups/{id}", "game_writeups"),
             ("/api/admin/writeups/{id}/all", "download_all_writeups"),
@@ -350,9 +350,9 @@ mod dashboard_route_admission_tests {
             let signature_start = handler_sources
                 .find(&format!("pub async fn {handler}"))
                 .unwrap_or_else(|| panic!("missing handler {handler}"));
-            let signature_end = (signature_start + 320).min(handler_sources.len());
+            let (signature, _) = handler_sources[signature_start..].split_once('{').unwrap();
             assert!(
-                handler_sources[signature_start..signature_end].contains("AdminUser"),
+                signature.contains("AdminUser"),
                 "{handler} must retain backend admin authentication"
             );
         }

@@ -1,20 +1,16 @@
 import {
-  ActionIcon,
   Anchor,
   Badge,
   Button,
   Checkbox,
-  Code,
-  CopyButton,
   Group,
   Paper,
   SimpleGrid,
   Stack,
   Text,
   Title,
-  Tooltip,
 } from '@mantine/core'
-import { mdiCheck, mdiContentCopy, mdiDeleteOutline, mdiRefresh, mdiTextBoxOutline } from '@mdi/js'
+import { mdiDeleteOutline, mdiRefresh, mdiTextBoxOutline } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
@@ -23,6 +19,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { ChallengeBuildAuditModel } from '@Api'
 import classes from '@Styles/AdminBuilds.module.css'
+import { BuildImageReference } from './BuildImageReference'
 import { BUILD_STATUS_COLOR, BUILD_STATUS_VARIANT, formatBuildDuration } from './buildPresentation'
 
 dayjs.extend(relativeTime)
@@ -48,8 +45,6 @@ export const BuildHistoryCard: FC<BuildHistoryCardProps> = ({
 }) => {
   const { t } = useTranslation()
   const challengeName = build.challengeTitle || `#${build.challengeId}`
-  const copyLabel = t('admin.button.builds.copy')
-  const copiedLabel = t('admin.button.builds.copied')
 
   return (
     <Paper
@@ -142,43 +137,19 @@ export const BuildHistoryCard: FC<BuildHistoryCardProps> = ({
           </div>
         </SimpleGrid>
 
-        {build.imageRef && (
+        {(build.imageRef || (build.digest && !build.errorMessage)) && (
           <Stack gap={5}>
             <Text className={classes.detailLabel}>{t('admin.content.builds.column.image', 'Image')}</Text>
-            <Group gap="xs" wrap="nowrap">
-              <Code className={classes.cardReference} title={build.imageRef}>
-                {build.imageRef}
-              </Code>
-              <CopyButton value={build.imageRef} timeout={1500}>
-                {({ copied, copy }) => (
-                  <Tooltip label={copied ? copiedLabel : copyLabel}>
-                    <ActionIcon
-                      variant="default"
-                      color={copied ? 'teal' : undefined}
-                      aria-label={copied ? copiedLabel : copyLabel}
-                      onClick={copy}
-                    >
-                      <Icon path={copied ? mdiCheck : mdiContentCopy} size={0.8} />
-                    </ActionIcon>
-                  </Tooltip>
-                )}
-              </CopyButton>
-            </Group>
+            <BuildImageReference imageRef={build.imageRef} digest={build.digest} />
           </Stack>
         )}
 
-        {(build.errorMessage || build.digest) && (
+        {build.errorMessage && (
           <Stack gap={5}>
             <Text className={classes.detailLabel}>{t('admin.content.builds.column.detail')}</Text>
-            {build.errorMessage ? (
-              <Text size="sm" lineClamp={3} className={classes.errorText} title={build.errorMessage}>
-                {build.errorMessage}
-              </Text>
-            ) : (
-              <Code className={classes.cardReference} title={build.digest ?? undefined}>
-                {build.digest}
-              </Code>
-            )}
+            <Text size="sm" lineClamp={3} className={classes.errorText} title={build.errorMessage}>
+              {build.errorMessage}
+            </Text>
           </Stack>
         )}
 

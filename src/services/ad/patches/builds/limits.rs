@@ -6,8 +6,25 @@ pub(super) const MIB: u64 = 1024 * 1024;
 pub(crate) const MAX_ARCHIVE_BYTES: u64 = 2 * 1024 * MIB;
 
 #[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Snapshotter {
+    Overlayfs,
+    Native,
+}
+
+impl Snapshotter {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Overlayfs => "overlayfs",
+            Self::Native => "native",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Limits {
+    pub snapshotter: Snapshotter,
     #[serde(rename = "baseArchiveMiB")]
     pub base_archive_mib: u64,
     #[serde(rename = "outputArchiveMiB")]
@@ -23,6 +40,7 @@ pub(super) struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
+            snapshotter: Snapshotter::Overlayfs,
             base_archive_mib: 2048,
             output_archive_mib: 2048,
             expanded_layers_mib: 4096,

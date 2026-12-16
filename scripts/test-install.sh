@@ -45,6 +45,7 @@ make_fixture() {
   install -m 0755 \
     "$REPOSITORY_ROOT/scripts/install.sh" \
     "$REPOSITORY_ROOT/scripts/manage.py" \
+    "$REPOSITORY_ROOT/scripts/rsctf_services.py" \
     "$REPOSITORY_ROOT/scripts/compose-maintenance-cutover.sh" \
     "$REPOSITORY_ROOT/scripts/kubernetes-maintenance-cutover.sh" \
     "$REPOSITORY_ROOT/scripts/docker-proxy-firewall.sh" \
@@ -248,6 +249,19 @@ jwt="$(sed -n 's/^RSCTF_JWT_SECRET=//p' "$target/deploy/.env")"
 test "${#identity_key}" -eq 64
 test "$identity_key" != "$jwt"
 ! grep -Fq -- "$identity_key" "$output"
+test "$(stat -c %a "$target/.rsctf/installation.json")" = 600
+! grep -Fq -- "$identity_key" "$target/.rsctf/installation.json"
+! grep -Fq -- "$jwt" "$target/.rsctf/installation.json"
+python3 - "$target/.rsctf/installation.json" <<'PY'
+import json, sys
+with open(sys.argv[1]) as f:
+    profile = json.load(f)
+assert profile['generatedBy'] == 'installer'
+assert profile['defaultService'] == 'rsctf'
+assert set(profile['services']) == {'db', 'redis', 'rsctf'}
+assert profile['services']['rsctf']['restart']
+assert not profile['services']['db']['restart']
+PY
 grep -Fxq 'RSCTF_CHALLENGE_PROXY_SUBNET=172.31.253.0/24' "$target/deploy/.env"
 grep -Fxq 'RSCTF_DOCKER_PROXY_BIND=172.31.253.1' "$target/deploy/.env"
 grep -Fxq 'RSCTF_CHALLENGE_PROXY_BRIDGE=rsctf-proxy0' "$target/deploy/.env"

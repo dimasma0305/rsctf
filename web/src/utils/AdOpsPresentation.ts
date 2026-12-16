@@ -1,10 +1,10 @@
 import type { AdTeamCellModel, AdTeamRowModel } from '@Api'
 
-export type AdOpsHealthFilter = '' | 'attention' | 'Ok' | 'Mumble' | 'Offline' | 'InternalError' | 'unchecked'
+export type AdOpsHealthFilter = '' | 'attention' | 'Ok' | 'Mumble' | 'Offline' | 'InternalError' | 'Checking' | 'unchecked'
 
 export const matchesAdOpsHealth = (cell: AdTeamCellModel | undefined, filter: AdOpsHealthFilter) => {
   if (!filter) return true
-  if (filter === 'attention') return cell?.lastCheckStatus !== 'Ok'
+  if (filter === 'attention') return cell?.lastCheckStatus !== 'Ok' && cell?.lastCheckStatus !== 'Checking'
   if (filter === 'unchecked') return !cell?.lastCheckStatus
   return cell?.lastCheckStatus === filter
 }

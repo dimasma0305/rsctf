@@ -1,6 +1,6 @@
 import { Badge, Button, Group, Stack, Text, Title } from '@mantine/core'
 import dayjs from 'dayjs'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useSWR from 'swr'
 import { StatusAlert } from '@Components/ui/StatusAlert'
@@ -100,6 +100,15 @@ export const ImagePreflightPanel = ({ eventId, enabled }: ImagePreflightPanelPro
   )
   const [starting, setStarting] = useState(false)
   const preflightFlight = useRef<Promise<void> | null>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (window.location.hash !== '#readiness-preflight') return
+    const frame = window.requestAnimationFrame(() => {
+      heading.current?.focus({ preventScroll: true })
+      heading.current?.scrollIntoView({ block: 'center' })
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [eventId])
 
   useCompletionPolling({
     key,
@@ -165,7 +174,7 @@ export const ImagePreflightPanel = ({ eventId, enabled }: ImagePreflightPanelPro
     <section className={classes.manual} aria-labelledby="readiness-preflight" data-image-preflight>
       <Stack gap="sm">
         <Group justify="space-between" align="center" gap="sm">
-          <Title order={2} size="h5" id="readiness-preflight">
+          <Title ref={heading} order={2} size="h5" id="readiness-preflight" tabIndex={-1}>
             {t('admin.readiness.preflight.title')}
           </Title>
           <Button

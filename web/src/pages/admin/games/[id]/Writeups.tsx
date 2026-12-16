@@ -1,19 +1,9 @@
-import {
-  Badge,
-  Button,
-  Group,
-  Paper,
-  Progress,
-  Select,
-  Stack,
-  Table,
-  Tabs,
-  Text,
-  Title,
-} from '@mantine/core'
+import { Badge, Button, Group, Paper, Progress, Select, Stack, Table, Tabs, Text, Title } from '@mantine/core'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
+import { Empty } from '@Components/Empty'
+import { EventTeamsEmpty } from '@Components/admin/EventTeamsEmpty'
 import { PDFViewer } from '@Components/admin/PDFViewer'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
 import { WriteupGradeRow } from '@Components/admin/WriteupGradeRow'
@@ -54,6 +44,7 @@ export default function GameWriteups() {
   const pageCount = Math.max(1, Math.ceil(rows.length / 25))
   const currentPage = Math.min(page, pageCount)
   const reviewed = selected?.team.challenges.filter((c) => c.percentage !== null).length ?? 0
+  const submissions = data?.teams.filter((team) => team.writeupUrl).length ?? 0
   const downloadAll = () =>
     downloadBlob(
       `admin:writeups:${gameId}`,
@@ -76,9 +67,14 @@ export default function GameWriteups() {
           >
             {t('admin.grading.refresh', 'Refresh scores & grades')}
           </Button>
-          <Button variant="default" loading={downloading} onClick={downloadAll}>
-            {t('admin.button.writeups.download_all')}
+          <Button variant="default" component={Link} to={`/admin/games/${gameId}/info#section=writeups`}>
+            {t('admin.organizer.writeupSettings')}
           </Button>
+          {!!submissions && !error && (
+            <Button variant="default" loading={downloading} onClick={downloadAll}>
+              {t('admin.button.writeups.download_all')}
+            </Button>
+          )}
         </Group>
       }
     >
@@ -95,14 +91,22 @@ export default function GameWriteups() {
                 'Graded points = earned points × writeup grade. Ungraded challenges retain 100%. Public scores never change.'
               )}
             </Text>
-            <Text size="xs" c="dimmed" mt={4}>
-              {t(
-                'admin.grading.formats',
-                'Overall uses the event’s format weights. Jeopardy includes solve bonuses; A&D and KoTH use finalized challenge contributions. Equal projected scores share a rank.'
-              )}
-            </Text>
-            {data && (
+            <details>
+              <Text component="summary" size="sm" fw={600} mt="xs" py="xs" style={{ cursor: 'pointer' }}>
+                {t('admin.organizer.scoringHelp')}
+              </Text>
+              <Text size="sm" c="dimmed">
+                {t(
+                  'admin.grading.formats',
+                  'Overall uses the event’s format weights. Jeopardy includes solve bonuses; A&D and KoTH use finalized challenge contributions. Equal projected scores share a rank.'
+                )}
+              </Text>
+            </details>
+            {data && !error && (
               <Text size="xs" c="dimmed" mt={4}>
+                {data.teams.length > 0 && (
+                  <>{t('admin.organizer.received', { submissions, total: data.teams.length })} · </>
+                )}
                 {t('admin.grading.snapshot', 'Score snapshot: {{time}}', {
                   time: new Date(data.generatedAt).toLocaleString(),
                 })}
@@ -120,7 +124,7 @@ export default function GameWriteups() {
         ) : isLoading ? (
           <LoadingState variant="inline" label={t('admin.grading.loading', 'Loading scores and writeups…')} showLabel />
         ) : null}
-        {data && !data.fullySettled && (
+        {data && !error && !data.fullySettled && (
           <StatusAlert tone="warning">
             {t(
               'admin.grading.unsettled',
@@ -128,10 +132,13 @@ export default function GameWriteups() {
             )}
           </StatusAlert>
         )}
-        <Text size="sm" role="status" aria-live="polite">
-          {status}
-        </Text>
-        {data && !error && (
+        {status && (
+          <Text size="sm" role="status" aria-live="polite">
+            {status}
+          </Text>
+        )}
+        {data && !error && !data.teams.length && <EventTeamsEmpty gameId={gameId} task="writeups" />}
+        {data && !error && data.teams.length > 0 && (
           <>
             <Group align="end" grow>
               <Select
@@ -298,7 +305,20 @@ export default function GameWriteups() {
                       </div>
                     </>
                   ) : (
-                    <Text>{t('admin.grading.no_teams', 'No matching teams')}</Text>
+                    <Empty
+                      title={t('admin.grading.no_teams')}
+                      action={
+                        <Button
+                          variant="default"
+                          onClick={() => {
+                            setDivision('')
+                            setPage(1)
+                          }}
+                        >
+                          {t('admin.ad_console.clear')}
+                        </Button>
+                      }
+                    />
                   )}
                 </Stack>
               </Tabs.Panel>

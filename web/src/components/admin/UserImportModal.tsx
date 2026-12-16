@@ -41,6 +41,7 @@ import { Icon } from '@mdi/react'
 import { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Metric } from '@Components/ui/Metric'
+import { SearchInput } from '@Components/ui/SearchInput'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { TableViewport } from '@Components/ui/TableViewport'
 import {
@@ -53,6 +54,7 @@ import {
 import { quoteSpreadsheetCsvCell } from '@Utils/Csv'
 import { httpErrorStatus, isRetryableHttpError } from '@Utils/HttpError'
 import api, { type Division } from '@Api'
+import classes from '@Styles/UserImportModal.module.css'
 
 // ─── Backend response types ───────────────────────────────────────────────────
 
@@ -92,6 +94,7 @@ interface EmailSendResult {
 
 const NONE = '(none)'
 const PAGE_SIZE = 50
+const importSteps = ['Upload', 'Map Columns', 'Edit & Review', 'Options', 'Result']
 const MAX_IMPORT_ROWS = 200
 const MAX_IMPORT_BYTES = 1024 * 1024
 const MAX_IMPORT_EVENTS = 10
@@ -408,6 +411,7 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
       phone: '',
       deleted: false,
     }
+    setFilterText('')
     setEditableRows((rows) => [...rows, newRow])
     // Jump to last page to show the new row
     const filtered = editableRows.filter((r) => !r.deleted)
@@ -429,7 +433,10 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
   }, [editableRows, filterText])
 
   const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE))
-  const pageRows = filteredRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const currentPage = Math.min(page, totalPages)
+  const pageRows = filteredRows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+  const reviewLabel = t('admin.content.users.import.edit_caption', 'Users to import')
+  const previewLabel = t('admin.content.users.import.preview_caption', 'Imported user preview')
 
   const deletedCount = editableRows.filter((r) => r.deleted).length
 
@@ -682,13 +689,13 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
       {...props}
       title={
         <Group gap="xs">
-          <ThemeIcon variant="light" color="blue">
+          <ThemeIcon visibleFrom="xs" variant="light" color="blue">
             <Icon path={mdiAccountMultiplePlus} size={0.9} />
           </ThemeIcon>
           <Text fw="bold">Import Users from CSV</Text>
         </Group>
       }
-      size="90%"
+      size="min(100%, 76rem)"
       closeOnClickOutside={!loading}
       closeOnEscape={!loading}
       withCloseButton={!loading}
@@ -700,13 +707,14 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
       }}
     >
       <Stack gap="lg" pt="md">
-        <Stepper active={step} size="sm" allowNextStepsSelect={false}>
-          <Stepper.Step label="Upload" description="Select file" />
-          <Stepper.Step label="Map Columns" description="Field mapping" />
-          <Stepper.Step label="Edit & Review" description="Fix mistakes" />
-          <Stepper.Step label="Options" description="Import settings" />
-          <Stepper.Step label="Result" description="Download credentials" />
+        <Stepper active={step} size="sm" visibleFrom="md" allowNextStepsSelect={false}>
+          {importSteps.map((label) => (
+            <Stepper.Step key={label} label={label} />
+          ))}
         </Stepper>
+        <Text hiddenFrom="md" size="sm" fw={600} aria-live="polite">
+          Step {step + 1} of {importSteps.length} · {importSteps[step]}
+        </Text>
 
         {/* ── Step 0: Upload ── */}
         {step === 0 && (
@@ -825,11 +833,8 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                     </Text>
                     <Badge variant="light">{parseCSVInfo(rawText).rowCount} rows total</Badge>
                   </Group>
-                  <TableViewport label={t('admin.content.users.import.preview_caption', 'Imported user preview')}>
-                    <Table striped highlightOnHover withTableBorder withColumnBorders fz="xs">
-                      <Table.Caption>
-                        {t('admin.content.users.import.preview_caption', 'Imported user preview')}
-                      </Table.Caption>
+                  <TableViewport label={previewLabel}>
+                    <Table aria-label={previewLabel} striped highlightOnHover withTableBorder withColumnBorders fz="xs">
                       <Table.Thead>
                         <Table.Tr>
                           <Table.Th scope="col">Real Name</Table.Th>
@@ -895,96 +900,80 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
         {/* ── Step 2: Edit & Review (full editable table) ── */}
         {step === 2 && (
           <Stack gap="sm">
-            <Group justify="space-between" wrap="nowrap">
-              <Group gap="sm">
-                <TextInput
-                  size="xs"
-                  aria-label={t('admin.label.users.import.filter', 'Filter imported users')}
-                  placeholder="Filter by name / email / team…"
-                  value={filterText}
-                  onChange={(e) => {
-                    setFilterText(e.currentTarget.value)
-                    setPage(1)
-                  }}
-                  w={260}
-                />
-                <Text size="sm" c="dimmed">
-                  <strong>{activeRows.length}</strong> active
-                  {deletedCount > 0 && (
-                    <>
-                      ,{' '}
-                      <Text span c="orange">
-                        {deletedCount} deleted
-                      </Text>
-                    </>
-                  )}
-                </Text>
-                {hasErrors && (
-                  <Badge color="red" variant="light">
-                    {invalidEmails.length + duplicateEmails.size} error(s)
-                  </Badge>
+            <Group gap="sm">
+              <SearchInput
+                className={classes.filter}
+                label={t('admin.label.users.import.filter', 'Filter imported users')}
+                placeholder="Name, email or team"
+                value={filterText}
+                onChange={(value) => {
+                  setFilterText(value)
+                  setPage(1)
+                }}
+              />
+              <Text size="sm" c="dimmed">
+                <strong>{activeRows.length}</strong> active
+                {deletedCount > 0 && (
+                  <>
+                    ,{' '}
+                    <Text span c="orange">
+                      {deletedCount} deleted
+                    </Text>
+                  </>
                 )}
-              </Group>
-              <Button size="xs" variant="default" leftSection={<Icon path={mdiPlus} size={0.8} />} onClick={addRow}>
+              </Text>
+              {hasErrors && (
+                <Badge color="red" variant="light">
+                  {invalidEmails.length + duplicateEmails.size} error(s)
+                </Badge>
+              )}
+              <Button
+                ms="auto"
+                size="xs"
+                variant="default"
+                leftSection={<Icon path={mdiPlus} size={0.8} />}
+                onClick={addRow}
+              >
                 Add Row
               </Button>
             </Group>
 
-            <StatusAlert tone="info" p="xs">
-              <Text size="xs">
-                Edit any cell inline. <strong>Username Override</strong> — leave blank to auto-generate from Real Name.
-                Red X deletes the row (undo by clicking Restore). Deleted rows are not imported.
-              </Text>
-            </StatusAlert>
+            <Text size="sm" c="dimmed">
+              Leave Username Override blank to generate a username from the real name.
+            </Text>
 
             <Paper withBorder>
-              <TableViewport
-                label={t('admin.content.users.import.edit_caption', 'Users to import')}
-                h="calc(100dvh - 460px)"
-                mih={200}
-              >
-                <Table striped highlightOnHover withColumnBorders fz="xs" style={{ minWidth: 780 }}>
-                  <Table.Caption>{t('admin.content.users.import.edit_caption', 'Users to import')}</Table.Caption>
+              <TableViewport label={reviewLabel} className={classes.review}>
+                <Table aria-label={reviewLabel} stickyHeader highlightOnHover className={classes.table}>
                   <Table.Thead>
                     <Table.Tr>
-                      <Table.Th scope="col" style={{ width: 160 }}>
+                      <Table.Th scope="col" style={{ width: '20%' }}>
                         Real Name
                       </Table.Th>
-                      <Table.Th scope="col" style={{ width: 200 }}>
+                      <Table.Th scope="col" style={{ width: '26%' }}>
                         Email *
                       </Table.Th>
-                      <Table.Th scope="col" style={{ width: 140 }}>
-                        <Tooltip label="Leave blank to auto-generate from Real Name" position="top" withArrow>
-                          <Text size="xs" style={{ cursor: 'help', textDecoration: 'underline dotted' }}>
-                            Username Override
-                          </Text>
-                        </Tooltip>
+                      <Table.Th scope="col" style={{ width: '19%' }}>
+                        Username Override
                       </Table.Th>
-                      <Table.Th scope="col" style={{ width: 130 }}>
+                      <Table.Th scope="col" style={{ width: '16%' }}>
                         Team
                       </Table.Th>
-                      <Table.Th scope="col" style={{ width: 100 }}>
-                        Student ID
-                      </Table.Th>
-                      <Table.Th scope="col" style={{ width: 30 }} aria-label={t('common.label.action', 'Actions')} />
+                      <Table.Th scope="col">Student ID</Table.Th>
+                      <Table.Th scope="col" w="4rem" aria-label={t('common.label.action', 'Actions')} />
                     </Table.Tr>
                   </Table.Thead>
                   <Table.Tbody>
                     {pageRows.map((row, rowIndex) => {
-                      const accessibleRow = (page - 1) * PAGE_SIZE + rowIndex + 1
-                      const emailInvalid = row.email !== '' && !row.email.includes('@')
+                      const accessibleRow = (currentPage - 1) * PAGE_SIZE + rowIndex + 1
+                      const emailInvalid = !row.email.includes('@')
                       const emailDupe = duplicateEmails.has(row.email.toLowerCase())
                       return (
-                        <Table.Tr
-                          key={row.id}
-                          style={
-                            emailInvalid || emailDupe ? { backgroundColor: 'var(--mantine-color-red-0)' } : undefined
-                          }
-                        >
+                        <Table.Tr key={row.id}>
                           <Table.Td>
                             <TextInput
-                              size="xs"
-                              variant="unstyled"
+                              size="sm"
+                              label="Real Name"
                               aria-label={t('admin.label.users.import.real_name_row', 'Real name, row {{row}}', {
                                 row: accessibleRow,
                               })}
@@ -994,24 +983,20 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                             />
                           </Table.Td>
                           <Table.Td>
-                            <Tooltip
-                              label={emailDupe ? 'Duplicate email' : emailInvalid ? 'Invalid email' : undefined}
-                              disabled={!emailInvalid && !emailDupe}
-                              color="red"
-                            >
-                              <TextInput
-                                size="xs"
-                                variant="unstyled"
-                                aria-label={t('admin.label.users.import.email_row', 'Email, row {{row}}', {
-                                  row: accessibleRow,
-                                })}
-                                value={row.email}
-                                onChange={(e) => updateRow(row.id, 'email', e.currentTarget.value)}
-                                placeholder="user@example.com"
-                                ff="monospace"
-                                error={emailInvalid || emailDupe}
-                              />
-                            </Tooltip>
+                            <TextInput
+                              size="sm"
+                              label="Email"
+                              withAsterisk
+                              aria-required
+                              aria-label={t('admin.label.users.import.email_row', 'Email, row {{row}}', {
+                                row: accessibleRow,
+                              })}
+                              value={row.email}
+                              onChange={(e) => updateRow(row.id, 'email', e.currentTarget.value)}
+                              placeholder="user@example.com"
+                              ff="monospace"
+                              error={emailDupe ? 'Duplicate email' : emailInvalid ? 'Enter a valid email' : undefined}
+                            />
                           </Table.Td>
                           <Table.Td>
                             <Tooltip
@@ -1019,8 +1004,8 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                               position="top"
                             >
                               <TextInput
-                                size="xs"
-                                variant="unstyled"
+                                size="sm"
+                                label="Username Override"
                                 aria-label={t(
                                   'admin.label.users.import.username_override_row',
                                   'Username override, row {{row}}',
@@ -1028,7 +1013,7 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                                 )}
                                 value={row.userNameOverride}
                                 onChange={(e) => updateRow(row.id, 'userNameOverride', e.currentTarget.value)}
-                                placeholder={`auto: ${previewUsername(row.realName, '')}`}
+                                placeholder={previewUsername(row.realName, '') || 'Username'}
                                 ff="monospace"
                                 maxLength={15}
                               />
@@ -1036,8 +1021,8 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                           </Table.Td>
                           <Table.Td>
                             <TextInput
-                              size="xs"
-                              variant="unstyled"
+                              size="sm"
+                              label="Team"
                               aria-label={t('admin.label.users.import.team_row', 'Team, row {{row}}', {
                                 row: accessibleRow,
                               })}
@@ -1048,8 +1033,8 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                           </Table.Td>
                           <Table.Td>
                             <TextInput
-                              size="xs"
-                              variant="unstyled"
+                              size="sm"
+                              label="Student ID"
                               aria-label={t('admin.label.users.import.student_id_row', 'Student ID, row {{row}}', {
                                 row: accessibleRow,
                               })}
@@ -1080,9 +1065,9 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                       editableRows
                         .filter((r) => r.deleted)
                         .map((row) => (
-                          <Table.Tr key={row.id} style={{ opacity: 0.35 }}>
+                          <Table.Tr key={row.id}>
                             <Table.Td colSpan={5}>
-                              <Text size="xs" ff="monospace">
+                              <Text size="sm" c="dimmed" td="line-through">
                                 {row.realName} — {row.email} — {row.teamName}
                               </Text>
                             </Table.Td>
@@ -1100,7 +1085,7 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                           </Table.Tr>
                         ))}
 
-                    {filteredRows.length === 0 && (
+                    {filteredRows.length === 0 && (filterText || !deletedCount) && (
                       <Table.Tr>
                         <Table.Td colSpan={6}>
                           <Text ta="center" c="dimmed" size="sm" py="md">
@@ -1119,20 +1104,20 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
               <Group justify="center" gap="xs">
                 <ActionIcon
                   size="md"
-                  disabled={page <= 1}
+                  disabled={currentPage <= 1}
                   aria-label={t('common.pagination.previous', 'Previous page')}
-                  onClick={() => setPage((p) => p - 1)}
+                  onClick={() => setPage(currentPage - 1)}
                 >
                   ‹
                 </ActionIcon>
                 <Text size="sm">
-                  Page {page} / {totalPages}
+                  Page {currentPage} / {totalPages}
                 </Text>
                 <ActionIcon
                   size="md"
-                  disabled={page >= totalPages}
+                  disabled={currentPage >= totalPages}
                   aria-label={t('common.pagination.next', 'Next page')}
-                  onClick={() => setPage((p) => p + 1)}
+                  onClick={() => setPage(currentPage + 1)}
                 >
                   ›
                 </ActionIcon>
@@ -1154,7 +1139,7 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                 ← Back
               </Button>
               <Button disabled={activeRows.length === 0} onClick={() => setStep(3)}>
-                Options → ({activeRows.length} rows)
+                Options →
               </Button>
             </Group>
           </Stack>
@@ -1184,7 +1169,10 @@ export const UserImportModal: FC<UserImportModalProps> = ({ onImportComplete, ..
                 <Switch
                   label="Auto-confirm email — users can log in immediately without email verification"
                   checked={opts.emailConfirmed}
-                  onChange={(e) => setOpts((o) => ({ ...o, emailConfirmed: e.currentTarget.checked }))}
+                  onChange={(event) => {
+                    const emailConfirmed = event.currentTarget.checked
+                    setOpts((previous) => ({ ...previous, emailConfirmed }))
+                  }}
                 />
               </Stack>
             </Paper>

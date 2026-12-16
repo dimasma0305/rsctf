@@ -5,6 +5,12 @@ export interface ArenaLiveRoutes {
   game: string
 }
 
+export const arenaRankingTeams = <T extends { adRanked?: boolean }>(
+  teams: readonly T[],
+  mode: 'ad' | 'koth' | 'jeopardy',
+  preview: boolean
+) => mode === 'ad' && !preview ? teams.filter((team) => team.adRanked) : [...teams]
+
 export const arenaLiveRoutes = (gameId: string | number): ArenaLiveRoutes => {
   const encoded = encodeURIComponent(String(gameId))
   return {

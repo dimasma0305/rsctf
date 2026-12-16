@@ -1,6 +1,6 @@
 use std::net::SocketAddr;
 
-use axum::extract::{ConnectInfo, Request};
+use axum::extract::{ConnectInfo, MatchedPath, Request};
 use sha2::{Digest, Sha256};
 
 use super::Policy;
@@ -21,6 +21,32 @@ pub(super) fn client_ip(req: &Request) -> String {
 /// named route policies without hashing the same claims twice.
 #[derive(Clone)]
 pub(super) struct VerifiedSessionPartitionKey(pub(super) String);
+
+/// All open player tabs share one extra Global window for live game reads.
+/// Never partition by game, challenge, URL parameters or tab. Named policies
+/// still use the original session key, and both windows charge the IP backstop.
+pub(super) fn session_window_key(req: &Request, mut session: String) -> String {
+    if req.method() == axum::http::Method::GET
+        && matches!(
+            req.extensions()
+                .get::<MatchedPath>()
+                .map(MatchedPath::as_str),
+            Some(
+                "/api/game/{id}"
+                    | "/api/game/{id}/details"
+                    | "/api/game/{id}/details/participant"
+                    | "/api/game/{id}/challenges/{challengeId}"
+                    | "/api/game/{id}/challenges/{challengeId}/solvers/page"
+                    | "/api/Game/{id}/Ad/State"
+                    | "/api/Game/{id}/Ad/Scoreboard"
+                    | "/api/game/{id}/ad/scoreboard"
+            )
+        )
+    {
+        session.push_str(":game-read");
+    }
+    session
+}
 
 pub(super) fn partition_key(policy: Policy, req: &Request) -> String {
     if matches!(

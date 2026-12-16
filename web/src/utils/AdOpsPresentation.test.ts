@@ -17,6 +17,18 @@ const teams = [
   { participationId: 3, teamName: 'New team', services: [] },
 ] as AdTeamRowModel[]
 
+test('pending checks are separate from actionable failures and missing checks', () => {
+  const pending = { ...teams[0].services[0], lastCheckStatus: 'Checking', lastCheckId: null }
+  assert.equal(matchesAdOpsHealth(pending, 'Checking'), true)
+  for (const filter of ['attention', 'unchecked', 'InternalError', 'Ok'] as const) {
+    assert.equal(matchesAdOpsHealth(pending, filter), false)
+  }
+  const failed = { ...pending, lastCheckStatus: 'InternalError', lastCheckId: 12 }
+  assert.equal(matchesAdOpsHealth(failed, 'attention'), true)
+  assert.equal(matchesAdOpsHealth(failed, 'InternalError'), true)
+  assert.equal(matchesAdOpsHealth(failed, 'Checking'), false)
+})
+
 test('operator filters retain missing and unchecked services as attention states', () => {
   assert.equal(matchesAdOpsHealth(undefined, 'attention'), true)
   assert.equal(matchesAdOpsHealth(undefined, 'unchecked'), true)

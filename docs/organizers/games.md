@@ -2,6 +2,21 @@
 
 A game is the event container for teams, divisions, notices, challenges, scoreboards, submissions, and writeups. Challenge type determines the play format, so one game can mix Jeopardy, Attack & Defense, and King of the Hill challenges.
 
+## Find your next task
+
+Open **Admin → Games** and choose the event. On a phone, use **Game administration sections** to switch pages.
+
+| Task | Where to go |
+| --- | --- |
+| Check the dates and see which challenges are enabled | **Getting started** |
+| Change the schedule, team limits or registration rules | **Information → General** |
+| Edit the summary, description or poster | **Information → Event page**. The summary appears in the game list. |
+| Edit a challenge | **Getting started → Edit challenge**. Use **Details** for the description and **Hints and scoring** for Jeopardy points. |
+| Find issues before opening the event | **Readiness → Show only unresolved checks**. Open the relevant settings, save your changes, then return and select **Refresh checks**. |
+| Confirm tasks that need a person | **Readiness → Manual checks**. Checkmarks are saved in this browser. |
+| Review team registrations | **Teams**. Expand a team to see who joined, who is captain and which contact details members provided. |
+| Set the writeup deadline or submission instructions | **Information → Writeup settings**. You can also open **Writeup settings** from **Writeups**. |
+
 ## Core schedule and visibility
 
 Set the title, start time, end time, summary, content, and poster. A hidden game is **unlisted**: it stays out of public event discovery, but anyone with its direct `/games/{id}` link can open it and signed-in users can join under the normal invitation-code, team, division, and review rules. Hidden is not an access restriction; keep unfinished challenges disabled and use an invitation code when registration should be restricted. Verify the rendered event page with a non-admin account; administrator access can hide permission mistakes.
@@ -44,11 +59,9 @@ When at least two challenge formats are active, the public scoreboard opens on a
 
 ## Back up and restore competition data
 
-Two buttons move one event's results between installations: **Export Data**
-on the game's Info page (game managers and administrators), and **Import
-Data** on the admin games list (administrators only). Export produces
-`game-{id}-data.zip`; Import accepts that archive and creates a new hidden game
-from it.
+Game managers and administrators can select **Information → Event actions → Export Data**
+to download `game-{id}-data.zip`. To restore the archive, an administrator selects
+**Import Data** on the admin games list. The import creates a new unlisted game.
 
 The archive contains the game definition, its attachments and writeups, the
 roster (teams, members, participations), every Jeopardy record (submissions,

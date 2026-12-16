@@ -129,13 +129,15 @@ test('admin dashboard keeps popular-game metrics visible and action labels intac
 
 test('intentionally shortened operational values expose their full text', () => {
   const gameCards = readFileSync('src/components/GameCard.tsx', 'utf8')
-  const buildCards = readFileSync('src/components/admin/builds/BuildHistoryCard.tsx', 'utf8')
+  const buildImage = readFileSync('src/components/admin/builds/BuildImageReference.tsx', 'utf8')
   const bindings = readFileSync('src/pages/admin/repo-bindings.tsx', 'utf8')
   const cheatInfo = readFileSync('src/components/monitor/CheatInfo.tsx', 'utf8')
 
   assert.match(gameCards, /<Title[^>]*className=\{classes\.title\}>\s*\{eventTitle\}/)
   assert.doesNotMatch(gameCards, /<Title[^>]*lineClamp/)
-  assert.match(buildCards, /className=\{classes\.cardReference\} title=\{build\.imageRef\}/)
+  assert.match(buildImage, /title=\{image\.reference\}/)
+  assert.match(buildImage, /title=\{image\.digest\}/)
+  assert.match(buildImage, /CopyButton value=\{image\.reference\}/)
   assert.match(bindings, /lineClamp=\{1\} title=\{b\.currentActivity\}/)
   assert.match(bindings, /lineClamp=\{2\}\s+ff="monospace"\s+title=\{b\.lastScanMessage\}/)
   assert.match(cheatInfo, /className=\{classes\.truncate\} title=\{teamName\}/)
@@ -167,6 +169,13 @@ test('repeated mobile action landmarks use entity-specific names', () => {
   const userActions = readFileSync('src/components/admin/UserActions.tsx', 'utf8')
   assert.match(userActions, /role="group"[\s\S]*?interface\.users\.actions_for/)
   assert.match(readFileSync('src/pages/admin/Users.tsx', 'utf8'), /<UserActions[\s\S]*?user=\{user\}/)
+})
+
+test('admin accounts show recovery guidance instead of a direct reset action', () => {
+  const source = readFileSync('src/components/admin/UserActions.tsx', 'utf8')
+  assert.match(source, /selfServiceOnly = props\.user\.role === Role\.Admin/)
+  assert.match(source, /selfServiceOnly \? \([\s\S]*?interface\.users\.admin_password_help[\s\S]*?: \([\s\S]*?setAction\('reset'\)/)
+  assert.match(source, /action === 'reset' && selfServiceOnly/)
 })
 
 test('game notices keep one realtime connection across ordinary rerenders', () => {

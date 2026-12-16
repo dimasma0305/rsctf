@@ -23,6 +23,8 @@ const state: AdStateModel = {
       adTeamServiceId: 91,
       challengeId: 7,
       challengeTitle: 'Service',
+      containerIp: '10.13.40.8',
+      containerPort: 8080,
       canReset: true,
       snapshotAvailable: true,
       deliveryState: AdServiceDeliveryState.Managed,
@@ -38,6 +40,17 @@ test('A&D presentation states keep managed and BYOC lifecycle guidance distinct'
   const base = state.services[0]
   assert.equal(adServicePresentationState(undefined, false), 'managed-absent')
   assert.equal(adServicePresentationState(base, false), 'managed')
+  for (const invalid of [
+    { containerIp: '  ' },
+    { containerIp: 'bad host' },
+    { containerPort: null },
+    { containerPort: 0 },
+    { containerPort: -1 },
+    { containerPort: 0.5 },
+    { containerPort: 65536 },
+  ]) {
+    assert.equal(adServicePresentationState({ ...base, ...invalid }, false), 'managed-absent')
+  }
   assert.equal(adServicePresentationState(undefined, true), 'byoc-absent')
   assert.equal(
     adServicePresentationState(
@@ -186,7 +199,7 @@ test('A&D failures stay retryable and a missing BYOC row never requests managed 
     const failedByocText = mounted.container.textContent ?? ''
     assert.match(failedByocText, /access was revoked/i)
     assert.match(failedByocText, /run sh setup-13-50\.sh/i)
-    assert.doesNotMatch(failedByocText, /No service for your team yet|Ensure containers/i)
+    assert.doesNotMatch(failedByocText, /Waiting for your team|Ensure containers/i)
     assert.ok(mounted.container.querySelector('button'))
     assert.match(mounted.container.textContent ?? '', /Download setup script/)
     assert.match(mounted.container.textContent ?? '', /Bring your own service/)
@@ -209,9 +222,18 @@ test('A&D failures stay retryable and a missing BYOC row never requests managed 
     )
 
     await act(async () => mounted.root.unmount())
+    mounted = await mount(false, state)
+    assert.match(mounted.container.textContent ?? '', /access was revoked/i)
+    assert.doesNotMatch(mounted.container.textContent ?? '', /10\.13\.40\.8|Restore previous image/i)
+    await act(async () => mounted.root.unmount())
+
+    // Cached service data is usable only during a transient outage.
+    gameApi.gameAdState = (async () => {
+      throw { response: { status: 503 } }
+    }) as typeof api.game.gameAdState
     mounted = await mount(false, { ...state, services: [] })
     assert.match(mounted.container.textContent ?? '', /could not be refreshed/i)
-    assert.match(mounted.container.textContent ?? '', /No service for your team yet/i)
+    assert.doesNotMatch(mounted.container.textContent ?? '', /Waiting for your team/i)
     assert.ok(mounted.container.querySelector('button[aria-label="Retry A&D state"]'))
 
     await act(async () => mounted.root.unmount())
@@ -220,7 +242,7 @@ test('A&D failures stay retryable and a missing BYOC row never requests managed 
     mounted = await mount(false, { ...state, services: [] }, true, 13, 50)
     const byocText = mounted.container.textContent ?? ''
     assert.match(byocText, /Docker Compose starts the service and reporting agent in the background/i)
-    assert.doesNotMatch(byocText, /No service for your team yet|Ensure containers/i)
+    assert.doesNotMatch(byocText, /Waiting for your team|Ensure containers/i)
     assert.match(byocText, /Download setup script/)
     assert.match(mounted.container.textContent ?? '', /Bring your own service/)
 
@@ -287,19 +309,45 @@ test('A&D failures stay retryable and a missing BYOC row never requests managed 
     assert.doesNotMatch(mounted.container.textContent ?? '', /Ensure containers/i)
 
     await act(async () => mounted.root.unmount())
-    mounted = await mount(false, { ...state, services: [] }, false)
+    let freshState: AdStateModel = { ...state, services: [] }
+    gameApi.gameAdState = (async () => ({
+      status: 200, data: freshState, headers: { 'content-type': 'application/json' },
+    })) as typeof api.game.gameAdState
+    mounted = await mount(false, freshState)
     assert.doesNotMatch(mounted.container.textContent ?? '', /BYOC (?:agent|service)/i)
     assert.equal(mounted.container.querySelector('a[href*="/Ad/Byoc/"]'), null)
-    assert.match(mounted.container.textContent ?? '', /No service for your team yet/i)
-    assert.match(mounted.container.textContent ?? '', /Ensure containers/i)
+    assert.match(mounted.container.querySelector('[role="status"]')?.textContent ?? '', /appear here automatically/i)
+    assert.doesNotMatch(mounted.container.textContent ?? '', /Ensure containers/i)
     assert.doesNotMatch(mounted.container.textContent ?? '', /Restore previous image/i)
 
+    await act(async () => mounted.root.unmount())
+    const pending = {
+      ...state.services[0],
+      containerIp: '',
+      containerPort: 0,
+      zipPatchEnabled: true,
+      previousImageAvailable: true,
+    }
+    freshState = { ...state, services: [pending] }
+    mounted = await mount(false, freshState)
+    assert.match(mounted.container.textContent ?? '', /IP and port will appear here automatically/i)
+    assert.doesNotMatch(mounted.container.textContent ?? '', /Reset|Restore previous image|ZIP patch|SSH edit history/i)
+    assert.equal(mounted.container.querySelector('button[aria-label="Copy IP:port"]'), null)
+
+    await act(async () => mounted.root.unmount())
+    freshState = { ...state, services: [{ ...pending, lastCheckStatus: 'Offline' }] }
+    mounted = await mount(false, freshState)
+    assert.match(mounted.container.textContent ?? '', /service is offline.*Report challenge/i)
+    assert.doesNotMatch(mounted.container.textContent ?? '', /Waiting for your team|Reset/i)
+
     const withPrevious = { ...state, services: [{ ...state.services[0], previousImageAvailable: true }] }
+    freshState = withPrevious
     await act(async () => mounted.root.unmount())
     mounted = await mount(false, withPrevious, true)
     assert.doesNotMatch(mounted.container.textContent ?? '', /Restore previous image/i)
     await act(async () => mounted.root.unmount())
     mounted = await mount(false, withPrevious)
+    assert.equal(mounted.container.querySelector('button[aria-label="Copy IP:port"]')?.textContent, '10.13.40.8:8080')
     const restore = Array.from(mounted.container.querySelectorAll('button')).find(
       button => button.textContent === 'Restore previous image'
     )

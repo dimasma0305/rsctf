@@ -227,22 +227,18 @@ const GameChallengeEdit: FC = () => {
       previous?.expectedRevision === expectedRevision &&
       previous.action === action &&
       previous.challengeIds.join(',') === canonicalIds.join(',')
-    if (!sameIntent) {
-      bulkOperation.current = {
-        operationId: crypto.randomUUID(),
-        expectedRevision,
-        action,
-        challengeIds: canonicalIds,
-      }
-    }
     bulkMutationOwner.current = true
     setDisabled(true)
     try {
-      let response = await api.edit.editMutateGameChallengesBulk(numId, bulkOperation.current!)
+      const operation = sameIntent && previous
+        ? previous
+        : { operationId: createOperationId(), expectedRevision, action, challengeIds: canonicalIds }
+      bulkOperation.current = operation
+      let response = await api.edit.editMutateGameChallengesBulk(numId, operation)
       let pollCount = 0
       while (response.data.state === 'Pending' && pollCount < 150) {
         await new Promise((resolve) => window.setTimeout(resolve, 2000))
-        response = await api.edit.editMutateGameChallengesBulk(numId, bulkOperation.current!)
+        response = await api.edit.editMutateGameChallengesBulk(numId, operation)
         pollCount += 1
       }
       if (response.data.state === 'Pending') {

@@ -1,14 +1,27 @@
 import { Button, Group, Text } from '@mantine/core'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import useSWR from 'swr'
+import useSWR, { type ScopedMutator } from 'swr'
 import { ReportProblem } from '@Components/ReportProblem'
 import { assertJsonResponse, createChallengePollOwner } from '@Utils/ChallengePolling'
-import { createOperationId, waitForControlJob } from '@Utils/ControlJobs'
-import { httpErrorStatus } from '@Utils/ProfileRetry'
+import { createOperationId, recoverAdServiceJob, waitForControlJob } from '@Utils/ControlJobs'
 import { showErrorMsg } from '@Utils/Shared'
+import { swrRequestPath } from '@Utils/ViewerIdentity'
 import { CompletionPollSWRConfig, useCompletionPolling } from '@Hooks/useCompletionPolling'
 import api from '@Api'
+
+const revisionRoot = (gameId: number, challengeId: number) =>
+  `/api/game/${gameId}/ad/challenges/${challengeId}/patch-revisions/`
+
+// A rollback can make one revision inactive and another active. Refresh both
+// saved and expanded builds without dropping the selected diff or ZIP draft.
+export function invalidateServiceBuilds(mutate: ScopedMutator, gameId: number, challengeId: number, serviceId: number) {
+  const root = revisionRoot(gameId, challengeId)
+  return mutate((key) => {
+    const path = swrRequestPath(key)
+    return !!path && path.startsWith(root) && path.includes(`/build?service=${serviceId}&commit=`)
+  }, undefined, { revalidate: true })
+}
 
 export function AdPatchBuildAction({
   gameId,
@@ -35,7 +48,7 @@ export function AdPatchBuildAction({
     },
     [reader]
   )
-  const key = `/api/game/${gameId}/ad/challenges/${challengeId}/patch-revisions/${revision}/build?service=${serviceId}&commit=${commitId}`
+  const key = `${revisionRoot(gameId, challengeId)}${revision}/build?service=${serviceId}&commit=${commitId}`
   const { data, error, mutate, isValidating } = useSWR(
     key,
     async () => {
@@ -105,10 +118,7 @@ export function AdPatchBuildAction({
           await api.game.activateAdPatch(gameId, challengeId, revision, serviceId, data.attempt, operation, { signal })
         ).data
       } catch (error) {
-        const status = httpErrorStatus(error)
-        if (signal.aborted || (status && status < 500)) throw error
-        job = (await api.game.gameAdResetJobByOperation(gameId, operation, { signal })).data
-        if (job.kind !== 'AdActivate' || job.scopeKey !== `ad-service:${serviceId}`) throw error
+        job = await recoverAdServiceJob(error, gameId, serviceId, operation, 'AdActivate', signal)
       }
       await waitForControlJob(
         job,

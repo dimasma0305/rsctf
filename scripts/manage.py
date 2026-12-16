@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Small, fail-closed maintenance commands for the guided single-server install."""
+"""Service operations and fail-closed maintenance for guided installations."""
 
 import argparse
 import datetime as dt
@@ -16,6 +16,8 @@ import subprocess
 import sys
 import tarfile
 import uuid
+
+import rsctf_services as services
 
 ROOT = Path(__file__).resolve().parent.parent
 DIGEST = re.compile(r"ghcr\.io/dimasma0305/rsctf@sha256:[0-9a-f]{64}")
@@ -76,7 +78,7 @@ class Installation:
         self.deploy = self.root / 'deploy'
         self.env_path = self.deploy / '.env'
         if not self.env_path.is_file():
-            fail('No installation settings found. Run scripts/install.sh first.')
+            fail('No installation settings found. Supply --config PATH, run the development runner with --write-manifest, or use the guided installer.')
         self.values = read_env(self.env_path)
         self.environment = {key: value for key, value in os.environ.items() if not key.startswith(('RSCTF_', 'POSTGRES_', 'REDIS_', 'COMPOSE_'))}
         self.environment.update(self.values)
@@ -113,9 +115,10 @@ class Installation:
     def read(self, *args):
         return self.call(*args, stdout=subprocess.PIPE).stdout.decode()
 
-    def runtime(self):
-        ids = output(['docker', 'ps', '-aq', '--filter', f'label=com.docker.compose.project={self.project}']).split()
-        entries = json.loads(output(['docker', 'inspect', *ids])) if ids else []
+    def runtime(self, *, docker_env=None):
+        ids = output(['docker', 'ps', '-aq', '--filter', f'label=com.docker.compose.project={self.project}'],
+                     env=docker_env).split()
+        entries = json.loads(output(['docker', 'inspect', *ids], env=docker_env)) if ids else []
         runtime = []
         for entry in entries:
             labels = entry['Config'].get('Labels') or {}
@@ -337,6 +340,8 @@ def restore(path, destination, port):
                   RSCTF_CHALLENGE_PROXY_BRIDGE='rc-' + uuid.uuid4().hex[:10])
     write_env(destination / 'deploy/.env', values)
     installation = Installation(destination)
+    services.record(destination, services.guided(installation.project, installation.config['services'],
+                                                 installation.environment.get('DOCKER_HOST')))
     try:
         installation.call('up', '-d', '--wait', 'db', 'redis', stdout=subprocess.DEVNULL)
         installation.call('create', 'rsctf', stdout=subprocess.DEVNULL)
@@ -378,8 +383,20 @@ def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(prog='./rsctf', description='Keep RSCTF running with simple commands.')
     commands = parser.add_subparsers(dest='command', required=True)
-    for name in ('update', 'status', 'logs', 'doctor'):
-        commands.add_parser(name)
+    parser.add_argument('--config', type=Path, help='Select a service manifest instead of checkout discovery')
+    commands.add_parser('update', help='Back up and update a guided installation')
+    for name, description in (
+        ('status', 'Report the state of every configured service'),
+        ('doctor', 'Check installation health and suggest fixes'),
+        ('logs', 'Read recent service logs'),
+        ('restart', 'Restart one explicitly enabled service'),
+    ):
+        operation = commands.add_parser(name, help=description)
+        operation.add_argument('--config', type=Path, default=argparse.SUPPRESS, help='Select a service manifest')
+        if name in ('logs', 'restart'):
+            operation.add_argument('service', nargs='?', help='Configured service name (defaults to defaultService)')
+        if name == 'logs':
+            operation.add_argument('--tail', type=int, default=100, help='Recent lines per replica, 1 to 1000')
     snapshot = commands.add_parser('backup')
     snapshot.add_argument('--keep', type=int, help='Keep this many completed backups; default keeps all')
     recovery = commands.add_parser('restore', help='Restore a verified backup into a new, local installation')
@@ -389,21 +406,58 @@ def main():
     automatic = commands.add_parser('backups', help='Schedule daily backups (briefly pauses the game)')
     automatic.add_argument('action', choices=['enable', 'disable'])
     automatic.add_argument('--time', default='03:00')
+    parser.set_defaults(service=None, tail=100)
     args = parser.parse_args()
-    if args.command == 'doctor':
-        run(['bash', ROOT / 'scripts/install.sh', '--doctor'])
+    profile = services.discover(ROOT, args.config)
+    if args.command == 'logs' and not 1 <= args.tail <= 1000:
+        fail('Choose a log tail between 1 and 1000.')
+    if args.command not in services.OPERATIONS and (
+        args.config is not None or (profile and profile.generator != 'installer')
+    ):
+        fail(f'{args.command} requires the guided installation in this checkout. Service profiles cannot run release maintenance.')
+    guided = profile is not None and profile.generator == 'installer'
+    app = profile.services.get('rsctf') if guided else None
+    if guided and (not isinstance(app, services.Compose) or app.service != 'rsctf'):
+        fail('The guided profile must identify the rsctf Compose service.')
+    if args.command == 'doctor' and (profile is None or (not args.config and guided)):
+        if profile is None:
+            run(['bash', ROOT / 'scripts/install.sh', '--doctor'])
+            return
+        try:
+            run(['bash', ROOT / 'scripts/install.sh', '--doctor'], env=app.env)
+        except RuntimeError:
+            profile.run('doctor')
+            fail('The guided installation host checks failed. Review the diagnostics above.')
+    if profile and args.command in ('status', 'doctor', 'logs'):
+        profile.run(args.command, args.service, args.tail)
         return
+    if args.command == 'restart' and guided:
+        if args.config and args.config.resolve() != (ROOT / services.MANIFEST).resolve():
+            fail('Run ./rsctf restart in the selected guided installation to verify its release and maintenance state.')
+        if (args.service or profile.default) != 'rsctf':
+            fail('The guided installer only enables restart for the application service.')
     with (ROOT / '.rsctf-maintenance.lock').open('a') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            fail('Another backup, restore, or update is running. Try again after it finishes.')
+            fail('Another maintenance operation is running. Try again after it finishes.')
         if args.command == 'restore':
             if not 1 <= args.port <= 65535:
                 fail('Choose a port between 1 and 65535.')
             restore(args.backup.resolve(), args.to.resolve(), args.port)
             return
+        if args.command == 'restart' and ((ROOT / '.rsctf-update.json').exists() or
+                                          (ROOT / 'deploy/.easy-cutover.json').exists()):
+            fail('Finish the pending update before restarting services.')
+        if profile and args.command == 'restart' and not guided:
+            profile.run('restart', args.service)
+            return
         installation = Installation(ROOT)
+        if profile:
+            if app.project != installation.project:
+                fail('The manifest and guided installation disagree. Check the selected Compose project.')
+            if args.command != 'restart' and app.host and app.host != installation.environment.get('DOCKER_HOST'):
+                fail('Select the guided installation Docker socket before running maintenance.')
         if args.command == 'backup':
             if args.keep is not None and not 1 <= args.keep <= 365:
                 fail('--keep must be between 1 and 365.')
@@ -419,8 +473,11 @@ def main():
             update(installation)
         elif args.command == 'backups':
             schedule(installation, args.action == 'enable', args.time)
-        else:
-            installation.call('ps' if args.command == 'status' else 'logs', *([] if args.command == 'status' else ['--tail', '100', 'rsctf']))
+        elif args.command in services.OPERATIONS:
+            if args.command == 'restart':
+                installation.runtime(docker_env=app.env if guided else None)
+            selected = profile or services.Profile(services.guided(installation.project, installation.config['services']))
+            selected.run(args.command, args.service, args.tail)
 
 
 if __name__ == '__main__':

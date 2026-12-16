@@ -202,6 +202,72 @@ test('permanent challenge failures stop while 429 honors Retry-After with one re
   }
 })
 
+test('solver throttling survives the fast retry budget and recovers without a manual retry', async (context) => {
+  const browser = new Window({ url: 'https://rsctf.test/games/1/challenges' })
+  const restoreDom = installTestDom(browser)
+  context.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 })
+  context.mock.method(Math, 'random', () => 0)
+  const { createChallengeRecoveryOwner } = await import('../utils/ChallengePolling')
+  const { useChallengePolling } = await import('./useChallengePolling')
+  const { SWRConfig } = await import('swr')
+  const { createRoot } = await import('react-dom/client')
+  const container = browser.document.createElement('div')
+  const root = createRoot(container)
+  const recoveryOwner = createChallengeRecoveryOwner()
+  let calls = 0
+  let visible = true
+  const Probe: FC = () => {
+    const { data } = useChallengePolling({
+      key: '/challenge/solvers',
+      active: true,
+      refreshInterval: 30_000,
+      revalidateOnFocus: false,
+      revalidateOnReconnect: false,
+      slowRecoveryMs: 60_000,
+      recoveryOwner,
+      request: async () => {
+        calls++
+        if (calls === 5) return 'recovered'
+        if (calls > 5) throw { response: { status: 403 } }
+        throw { response: { status: 429, headers: { 'retry-after': calls === 3 ? '75' : '5' } } }
+      },
+    })
+    return createElement('output', null, data)
+  }
+  const tick = async (ms: number) => act(async () => context.mock.timers.tick(ms))
+  ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  try {
+    await act(async () => root.render(createElement(SWRConfig, {
+      value: { provider: () => new Map(), isVisible: () => visible, isOnline: () => true },
+    }, createElement(Probe))))
+    await tick(5_000)
+    await tick(5_000)
+    assert.equal(calls, 3)
+    assert.equal(recoveryOwner.pendingTimerCount(), 1)
+    await tick(74_999)
+    assert.equal(calls, 3)
+    await tick(1)
+    assert.equal(calls, 4)
+    visible = false
+    await tick(60_000)
+    assert.equal(calls, 4)
+    visible = true
+    await tick(60_000)
+    assert.equal(container.textContent, 'recovered')
+    assert.equal(recoveryOwner.pendingTimerCount(), 0)
+    await tick(30_000)
+    assert.equal(calls, 6)
+    await tick(120_000)
+    assert.equal(calls, 6, 'a permanent access failure stops polling')
+  } finally {
+    await act(async () => root.unmount())
+    context.mock.timers.reset()
+    delete (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT
+    await browser.happyDOM.close()
+    restoreDom()
+  }
+})
+
 test('detail and solver recovery share one timer without merging their request results', async (context) => {
   const browser = new Window({ url: 'https://rsctf.test/games/1/challenges' })
   const restoreDom = installTestDom(browser)

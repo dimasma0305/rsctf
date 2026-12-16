@@ -222,7 +222,7 @@ pub(super) async fn publish(
     sqlx::query(
         r#"INSERT INTO "AdPatchCandidates"(service_id,revision,digest,archive_bytes,
         manifest_digest,config_digest,local_image_ref,local_daemon_id)
-        VALUES($1,$2,$3,$4,$5,$6,$6,$7)"#,
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8)"#,
     )
     .bind(job.service_id)
     .bind(job.revision)
@@ -230,6 +230,7 @@ pub(super) async fn publish(
     .bind(i64::try_from(candidate.image.archive.len)?)
     .bind(&candidate.image.manifest)
     .bind(&candidate.image.config)
+    .bind(&candidate.local_id)
     .bind(&candidate.daemon)
     .execute(&mut *tx)
     .await?;

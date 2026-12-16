@@ -24,7 +24,7 @@ import classes from '@Styles/AdminWorkers.module.css'
 
 interface WorkerDialogsProps {
   busy: boolean
-  commands: WorkerInstallCommands
+  commands: WorkerInstallCommands | null
   createOpened: boolean
   deleteConfirmation: string
   deleteTarget: Worker | null
@@ -105,105 +105,107 @@ export const WorkerDialogs: FC<WorkerDialogsProps> = ({
         </Stack>
       </Modal>
 
-      <Modal
-        opened={enrollment !== null}
-        onClose={onCloseEnrollment}
-        title={t('admin.workers.enrollment.title', 'Install and enroll this worker')}
-        size="xl"
-        closeOnClickOutside={false}
-      >
-        <Stack gap="lg">
-          <StatusAlert
-            tone="warning"
-            title={t('admin.workers.enrollment.dedicated_title', 'Dedicated challenge host required')}
-          >
-            {t(
-              'admin.workers.enrollment.dedicated_description',
-              'Do not enroll a daily-use computer or a machine containing unrelated secrets. The installer verifies the server and release before changing the host.'
-            )}
-          </StatusAlert>
-
-          <Paper withBorder p="md" className={classes.tokenPanel}>
-            <Stack gap="sm">
-              <Group justify="space-between" align="flex-start" wrap="wrap">
-                <Stack gap={2}>
-                  <Text fw={700}>{t('admin.workers.enrollment.token', 'One-time enrollment token')}</Text>
-                  <Text size="xs" c="dimmed">
-                    {t('admin.workers.enrollment.expires', 'Expires {{time}} and is shown only once.', {
-                      time: enrollment ? dayjs(enrollment.expiresAt).fromNow() : '',
-                    })}
-                  </Text>
-                </Stack>
-                <Badge color="orange">{t('admin.workers.enrollment.sensitive', 'Sensitive')}</Badge>
-              </Group>
-              <Code block className={classes.token}>
-                {enrollment?.token}
-              </Code>
-              <CopyButton value={enrollment?.token ?? ''} timeout={1800}>
-                {({ copied, copy }) => (
-                  <Button
-                    color={copied ? 'teal' : 'orange'}
-                    variant="subtle"
-                    leftSection={<Icon path={copied ? mdiCheck : mdiContentCopy} size={0.8} />}
-                    onClick={copy}
-                  >
-                    {copied
-                      ? t('admin.workers.enrollment.token_copied', 'Token copied')
-                      : t('admin.workers.enrollment.copy_token', 'Copy one-time token')}
-                  </Button>
-                )}
-              </CopyButton>
-            </Stack>
-          </Paper>
-
-          <Stack gap={4}>
-            <Title order={3} size="h5">
-              {t('admin.workers.enrollment.run_installer', 'Run the installer')}
-            </Title>
-            <Text size="sm" c="dimmed">
+      {commands && (
+        <Modal
+          opened={enrollment !== null}
+          onClose={onCloseEnrollment}
+          title={t('admin.workers.enrollment.title', 'Install and enroll this worker')}
+          size="xl"
+          closeOnClickOutside={false}
+        >
+          <Stack gap="lg">
+            <StatusAlert
+              tone="warning"
+              title={t('admin.workers.enrollment.dedicated_title', 'Dedicated challenge host required')}
+            >
               {t(
-                'admin.workers.enrollment.prompt_note',
-                'The token is intentionally kept out of the command so it does not remain in shell history. Paste it only when the installer prompts.'
+                'admin.workers.enrollment.dedicated_description',
+                'Do not enroll a daily-use computer or a machine containing unrelated secrets. The installer verifies the server and release before changing the host.'
               )}
-            </Text>
-          </Stack>
+            </StatusAlert>
 
-          <Tabs defaultValue="linux">
-            <Tabs.List grow>
-              <Tabs.Tab value="linux">{t('admin.workers.platform.linux', 'Linux')}</Tabs.Tab>
-              <Tabs.Tab value="windows">
-                {t('admin.workers.platform.windows_admin', 'Windows · Administrator PowerShell')}
-              </Tabs.Tab>
-            </Tabs.List>
-            <Tabs.Panel value="linux" pt="md">
-              <CopyCommand
-                command={commands.linux}
-                label={t('admin.workers.copy_linux_install', 'Copy Linux install command')}
-                copiedLabel={t('common.content.copied', 'Copied')}
-              />
-              <Text size="xs" c="dimmed" mt="sm">
+            <Paper withBorder p="md" className={classes.tokenPanel}>
+              <Stack gap="sm">
+                <Group justify="space-between" align="flex-start" wrap="wrap">
+                  <Stack gap={2}>
+                    <Text fw={700}>{t('admin.workers.enrollment.token', 'One-time enrollment token')}</Text>
+                    <Text size="xs" c="dimmed">
+                      {t('admin.workers.enrollment.expires', 'Expires {{time}} and is shown only once.', {
+                        time: enrollment ? dayjs(enrollment.expiresAt).fromNow() : '',
+                      })}
+                    </Text>
+                  </Stack>
+                  <Badge color="orange">{t('admin.workers.enrollment.sensitive', 'Sensitive')}</Badge>
+                </Group>
+                <Code block className={classes.token}>
+                  {enrollment?.token}
+                </Code>
+                <CopyButton value={enrollment?.token ?? ''} timeout={1800}>
+                  {({ copied, copy }) => (
+                    <Button
+                      color={copied ? 'teal' : 'orange'}
+                      variant="subtle"
+                      leftSection={<Icon path={copied ? mdiCheck : mdiContentCopy} size={0.8} />}
+                      onClick={copy}
+                    >
+                      {copied
+                        ? t('admin.workers.enrollment.token_copied', 'Token copied')
+                        : t('admin.workers.enrollment.copy_token', 'Copy one-time token')}
+                    </Button>
+                  )}
+                </CopyButton>
+              </Stack>
+            </Paper>
+
+            <Stack gap={4}>
+              <Title order={3} size="h5">
+                {t('admin.workers.enrollment.run_installer', 'Run the installer')}
+              </Title>
+              <Text size="sm" c="dimmed">
                 {t(
-                  'admin.workers.enrollment.linux_note',
-                  'Uses systemd when available and Docker supervision otherwise. Disk quotas are applied when supported; otherwise the worker warns and continues.'
+                  'admin.workers.enrollment.prompt_note',
+                  'The token is intentionally kept out of the command so it does not remain in shell history. Paste it only when the installer prompts.'
                 )}
               </Text>
-            </Tabs.Panel>
-            <Tabs.Panel value="windows" pt="md">
-              <CopyCommand
-                command={commands.windows}
-                label={t('admin.workers.copy_windows_install', 'Copy Windows install command')}
-                copiedLabel={t('common.content.copied', 'Copied')}
-              />
-              <Text size="xs" c="dimmed" mt="sm">
-                {t(
-                  'admin.workers.enrollment.windows_note',
-                  'Native Windows workers require Docker in Windows-container mode. Run PowerShell as Administrator.'
-                )}
-              </Text>
-            </Tabs.Panel>
-          </Tabs>
-        </Stack>
-      </Modal>
+            </Stack>
+
+            <Tabs defaultValue="linux">
+              <Tabs.List grow>
+                <Tabs.Tab value="linux">{t('admin.workers.platform.linux', 'Linux')}</Tabs.Tab>
+                <Tabs.Tab value="windows">
+                  {t('admin.workers.platform.windows_admin', 'Windows · Administrator PowerShell')}
+                </Tabs.Tab>
+              </Tabs.List>
+              <Tabs.Panel value="linux" pt="md">
+                <CopyCommand
+                  command={commands.linux}
+                  label={t('admin.workers.copy_linux_install', 'Copy Linux install command')}
+                  copiedLabel={t('common.content.copied', 'Copied')}
+                />
+                <Text size="xs" c="dimmed" mt="sm">
+                  {t(
+                    'admin.workers.enrollment.linux_note',
+                    'Uses systemd when available and Docker supervision otherwise. Disk quotas are applied when supported; otherwise the worker warns and continues.'
+                  )}
+                </Text>
+              </Tabs.Panel>
+              <Tabs.Panel value="windows" pt="md">
+                <CopyCommand
+                  command={commands.windows}
+                  label={t('admin.workers.copy_windows_install', 'Copy Windows install command')}
+                  copiedLabel={t('common.content.copied', 'Copied')}
+                />
+                <Text size="xs" c="dimmed" mt="sm">
+                  {t(
+                    'admin.workers.enrollment.windows_note',
+                    'Native Windows workers require Docker in Windows-container mode. Run PowerShell as Administrator.'
+                  )}
+                </Text>
+              </Tabs.Panel>
+            </Tabs>
+          </Stack>
+        </Modal>
+      )}
 
       <Modal
         opened={deleteTarget !== null}

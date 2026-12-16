@@ -1,12 +1,14 @@
 [CmdletBinding()]
 param(
-    [ValidatePattern('^https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?$')]
+    [ValidatePattern('^https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?\z')]
     [string]$ServerUrl,
 
     [ValidatePattern('^v[0-9]+\.[0-9]+\.[0-9]+$')]
     [string]$Version,
 
-    [switch]$Uninstall
+    [switch]$Uninstall,
+    [ValidatePattern('^[0-9.,/]+\z')]
+    [string]$AllowHttpFrom
 )
 
 $ErrorActionPreference = 'Stop'
@@ -26,11 +28,54 @@ $taskName = 'RSCTF Worker Agent'
 $connectionTimeoutSeconds = 45
 $identityNames = @('worker-key.pem', 'worker-cert.pem', 'worker-ca.pem', 'worker.json')
 
+function ConvertTo-IPv4Number([string]$Address) {
+    $parsed = [IPAddress]::Parse($Address)
+    if ($parsed.AddressFamily -ne 'InterNetwork' -or $parsed.ToString() -cne $Address) {
+        throw 'Expected a canonical IPv4 address'
+    }
+    [long]$number = 0
+    foreach ($octet in $parsed.GetAddressBytes()) { $number = $number * 256 + $octet }
+    return $number
+}
+
+function Assert-PrivateRoute {
+    if ($ServerUrl -cnotmatch '^http://([0-9.]+)(?::[1-9][0-9]{0,4})?\z') {
+        throw 'Expected a private HTTP IPv4 origin'
+    }
+    $address = $Matches[1]
+    $server = ConvertTo-IPv4Number $address
+    if (([Uri]$ServerUrl).Host -cne $address) { throw 'Invalid server address' }
+    $route = Find-NetRoute -RemoteIPAddress $address | Where-Object { $_.PSObject.Properties['IPAddress'] }
+    $source = ConvertTo-IPv4Number $route.IPAddress
+    $fromAllowed = $false
+    $toAllowed = $false
+    foreach ($block in $AllowHttpFrom.Split(',')) {
+        if ($block -notmatch '^([0-9.]+)/([1-9]|[12][0-9]|3[0-2])\z') { throw 'Invalid trusted CIDR' }
+        $network = $Matches[1]
+        $prefix = [int]$Matches[2]
+        $base = ConvertTo-IPv4Number $network
+        $size = [Math]::Pow(2, 32 - $prefix)
+        $a, $b, $null = ([IPAddress]$network).GetAddressBytes()
+        if ($base % $size -ne 0 -or -not (
+            ($a -eq 10 -and $prefix -ge 8) -or
+            ($a -eq 172 -and $b -ge 16 -and $b -le 31 -and $prefix -ge 12) -or
+            ($a -eq 192 -and $b -eq 168 -and $prefix -ge 16) -or
+            ($a -eq 100 -and $b -ge 64 -and $b -le 127 -and $prefix -ge 10)
+        )) { throw 'Expected a private or shared IPv4 network' }
+        if ($source -ge $base -and $source -lt $base + $size) { $fromAllowed = $true }
+        if ($server -ge $base -and $server -lt $base + $size) { $toAllowed = $true }
+    }
+    if (-not ($fromAllowed -and $toAllowed)) {
+        throw 'HTTP enrollment requires the server and route source in trusted private CIDRs'
+    }
+}
+
 function Get-HttpsFile {
-    param([string]$Uri, [string]$Destination, [long]$MaximumBytes)
+    param([string]$Uri, [string]$Destination, [long]$MaximumBytes, [switch]$PrivateHealth)
 
     $handler = [System.Net.Http.HttpClientHandler]::new()
-    $handler.AllowAutoRedirect = $true
+    $handler.AllowAutoRedirect = -not $PrivateHealth
+    $handler.UseProxy = -not $PrivateHealth
     $handler.MaxAutomaticRedirections = 5
     $client = [System.Net.Http.HttpClient]::new($handler)
     $client.Timeout = [TimeSpan]::FromMinutes(5)
@@ -39,7 +84,9 @@ function Get-HttpsFile {
         $response = $client.GetAsync($Uri, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
         [void]$response.EnsureSuccessStatusCode()
         $finalUri = $response.RequestMessage.RequestUri
-        if ($finalUri.Scheme -ne 'https') { throw "download redirected outside HTTPS: $finalUri" }
+        if ($PrivateHealth) {
+            if ($finalUri.AbsoluteUri -cne "$ServerUrl/healthz" -or $response.StatusCode -ne 200) { throw 'Private HTTP health check failed' }
+        } elseif ($finalUri.Scheme -ne 'https') { throw "download redirected outside HTTPS: $finalUri" }
         if ($response.Content.Headers.ContentLength -and $response.Content.Headers.ContentLength -gt $MaximumBytes) {
             throw "download exceeds $MaximumBytes bytes"
         }
@@ -202,13 +249,15 @@ try {
         throw 'run this command from an Administrator PowerShell window'
     }
     if ($Uninstall) {
-        if ($ServerUrl -or $Version) { throw '-Uninstall cannot be combined with -ServerUrl or -Version' }
+        if ($ServerUrl -or $Version -or $AllowHttpFrom) { throw '-Uninstall cannot be combined with install options' }
         Uninstall-Worker
         return
     }
     if ([string]::IsNullOrWhiteSpace($ServerUrl)) {
         throw '-ServerUrl is required unless -Uninstall is used'
     }
+    if ($AllowHttpFrom) { Assert-PrivateRoute }
+    elseif ($ServerUrl -notmatch '^https://') { throw '-ServerUrl requires HTTPS' }
     $presentIdentityNames = @($identityNames | Where-Object {
         Test-Path -LiteralPath (Join-Path $stateDirectory $_) -PathType Leaf
     })
@@ -220,7 +269,7 @@ try {
     New-Item -ItemType Directory -Path $temporaryDirectory -ErrorAction Stop | Out-Null
     Protect-TemporaryDirectory -Path $temporaryDirectory
     $healthPath = Join-Path $temporaryDirectory 'healthz'
-    [void](Get-HttpsFile -Uri "$ServerUrl/healthz" -Destination $healthPath -MaximumBytes 16)
+    [void](Get-HttpsFile -Uri "$ServerUrl/healthz" -Destination $healthPath -MaximumBytes 16 -PrivateHealth:([bool]$AllowHttpFrom))
     $healthBody = [System.IO.File]::ReadAllText($healthPath)
     if ($healthBody -cne 'ok') {
         throw 'RSCTF health check returned an unexpected response; installation did not start'
@@ -262,12 +311,20 @@ try {
         $hostConfirmation = $null
         $secureToken = Read-Host 'One-time enrollment token' -AsSecureString
         $tokenPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureToken)
+        $originalNoProxy = $env:NO_PROXY
         try {
+            $options = @()
+            if ($AllowHttpFrom) {
+                Assert-PrivateRoute
+                $env:NO_PROXY = ([Uri]$ServerUrl).Host
+                $options = @('--allow-insecure-enrollment')
+            }
             $plainToken = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($tokenPointer)
             if ([string]::IsNullOrWhiteSpace($plainToken)) { throw 'the enrollment token must not be empty' }
-            $plainToken | & $agentPath enroll --server-url $ServerUrl --token-stdin --state-dir $stateDirectory --windows-service-account 'S-1-5-18'
+            $plainToken | & $agentPath enroll --server-url $ServerUrl --token-stdin --state-dir $stateDirectory --windows-service-account 'S-1-5-18' @options
             if ($LASTEXITCODE -ne 0) { throw "worker enrollment exited with code $LASTEXITCODE" }
         } finally {
+            $env:NO_PROXY = $originalNoProxy
             if ($tokenPointer -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($tokenPointer) }
             $plainToken = $null
             $secureToken.Dispose()

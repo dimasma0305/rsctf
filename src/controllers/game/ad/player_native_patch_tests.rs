@@ -3,6 +3,58 @@ use super::*;
 use crate::services::{ad::patches::builds, ad_engine};
 use serde_json::json;
 
+#[derive(Debug, Clone, Copy)]
+enum RollbackStage {
+    Prepared,
+    WaitingForCapture,
+}
+
+/// The capture timeout starts only after the Stop request commits. The job
+/// can still be running with its new revision until the supervisor requeues it.
+async fn wait_for_rollback(pool: &sqlx::PgPool, job: Uuid, stage: RollbackStage) {
+    let mut last = None;
+    let result = tokio::time::timeout(Duration::from_secs(45), async {
+        loop {
+            let row = sqlx::query_as::<_, (i16, i32, bool, bool)>(
+                r#"SELECT j.status, j.input_revision,
+                          COALESCE(j.input @> '{"resetPrepared":true}'
+                            AND s.host='' AND s.port=0
+                            AND s.container_id=j.input->>'retiredBackendId', FALSE),
+                          EXISTS (SELECT 1 FROM "TrafficCaptureReconcileRequests" r
+                            WHERE r.generation=(j.input->>'captureStopGeneration')::bigint
+                              AND r.container_id=s.container_id AND r.action='Stop'
+                              AND r.succeeded IS NULL)
+                     FROM "ControlPlaneJobs" j
+                     JOIN "AdTeamServices" s ON s.id=(j.input->>'serviceId')::integer
+                    WHERE j.id=$1 AND j.kind='AdRollback' AND s.id=900041"#,
+            )
+            .bind(job)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            last = Some(row);
+            let (status, revision, retired, pending) = row;
+            assert!(
+                matches!(status, 0 | 1),
+                "rollback ended before {stage:?}: {row:?}"
+            );
+            match stage {
+                RollbackStage::Prepared if status == 1 && retired => {
+                    assert_eq!((revision, pending), (1, false));
+                    return;
+                }
+                RollbackStage::WaitingForCapture if status == 0 => {
+                    assert_eq!((revision, retired, pending), (2, true, true));
+                    return;
+                }
+                _ => tokio::time::sleep(Duration::from_millis(100)).await,
+            }
+        }
+    })
+    .await;
+    assert!(result.is_ok(), "rollback {job} timed out before {stage:?}, last (status, revision, retired, pending) = {last:?}");
+}
+
 async fn response_json(response: axum::response::Response) -> Value {
     assert_eq!(response.status(), StatusCode::OK);
     serde_json::from_slice(
@@ -85,7 +137,7 @@ async fn native_repository_starter_build_activate_check_and_rollback() {
     .await;
     let scope = docker_installation_scope();
     let (stop, rx) = tokio::sync::watch::channel(false);
-    let capture = crate::services::traffic::start_capture_reconciler(state.clone(), rx);
+    let mut capture = crate::services::traffic::start_capture_reconciler(state.clone(), rx);
     let game = crate::services::game_config::load_game(&state, fixture.game_id)
         .await
         .unwrap();
@@ -149,7 +201,7 @@ async fn native_repository_starter_build_activate_check_and_rollback() {
     let (candidate, daemon): (String, String) = sqlx::query_as(
         r#"SELECT c.local_image_ref,c.local_daemon_id FROM "AdPatchCandidates" c
            JOIN "AdTeamServices" s ON s.id=c.service_id JOIN "AdPatchStarters" st USING(challenge_id)
-           WHERE c.service_id=900041 AND c.revision=1 AND c.local_image_ref=c.config_digest
+           WHERE c.service_id=900041 AND c.revision=1 AND c.local_image_ref IN (c.config_digest,c.manifest_digest)
              AND st.runtime_image_ref=$1 AND s.published_image_ref=$1 AND s.container_id=$2"#,
     ).bind(&digest).bind(&donor.0).fetch_one(&pool).await.unwrap();
     assert_ne!(candidate, original);
@@ -182,27 +234,90 @@ async fn native_repository_starter_build_activate_check_and_rollback() {
             sqlx::query(r#"UPDATE "AdTeamServices" SET last_reset_at=now()-interval '1 day' WHERE id=900041"#)
                 .execute(&pool).await.unwrap();
         }
-        let response = player_post(&app, &token, endpoint, Uuid::new_v4(), payload)
-            .await
+        let operation = Uuid::new_v4();
+        let resend = || player_post(&app, &token, endpoint.clone(), operation, payload.clone());
+        let (first, duplicate) = tokio::join!(resend(), resend());
+        for response in [first.unwrap(), duplicate.unwrap()] {
+            let status = response.status();
+            let receipt: Value = serde_json::from_slice(
+                &axum::body::to_bytes(response.into_body(), 8192)
+                    .await
+                    .unwrap(),
+            )
             .unwrap();
-        assert_eq!(response.status(), StatusCode::ACCEPTED);
-        let job = control_jobs::claim_next(&pool, kind, Duration::from_secs(120))
+            assert_eq!(status, StatusCode::ACCEPTED, "{}", receipt["title"]);
+            assert_eq!(receipt["operationId"], operation.to_string());
+            let stored = control_jobs::get_by_operation(&pool, operation)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(receipt["id"], stored.id.to_string());
+        }
+        if kind == ControlJobKind::AdRollback {
+            let job = control_jobs::get_by_operation(&pool, operation)
+                .await
+                .unwrap()
+                .unwrap();
+            // Block only this fixture's Stop request until retirement commits.
+            // This reproduces a slow submit without a hook in the application.
+            let mut gate = pool.begin().await.unwrap();
+            sqlx::query(r#"SELECT id FROM "TrafficCaptureReconcileState" WHERE id=1 FOR UPDATE"#)
+                .fetch_one(&mut *gate)
+                .await
+                .unwrap();
+            let (finish, signal) = tokio::sync::watch::channel(false);
+            let supervisor = control_jobs::start(state.clone(), signal);
+            wait_for_rollback(&pool, job.id, RollbackStage::Prepared).await;
+            stop.send_replace(true);
+            tokio::time::timeout(Duration::from_secs(30), &mut capture)
+                .await
+                .unwrap()
+                .unwrap();
+            stop.send_replace(false);
+            let started = tokio::time::Instant::now();
+            // Inject latency beyond the old two-second margin. Never use
+            // elapsed time as evidence that the job has changed state.
+            tokio::time::sleep(Duration::from_secs(4)).await;
+            gate.rollback().await.unwrap();
+            wait_for_rollback(&pool, job.id, RollbackStage::WaitingForCapture).await;
+            eprintln!("Rollback queued for capture after {:?}", started.elapsed());
+            capture =
+                crate::services::traffic::start_capture_reconciler(state.clone(), stop.subscribe());
+            let completed = control_jobs::wait_for_terminal(&pool, job.id, Duration::from_secs(60))
+                .await
+                .unwrap();
+            assert_eq!(
+                completed.status,
+                control_jobs::ControlJobStatus::Succeeded,
+                "{:?}",
+                completed.error
+            );
+            assert_eq!(completed.operation_id, operation);
+            assert_eq!(completed.requested_generation, 2);
+            assert_eq!(completed.result.unwrap()["reset"], true);
+            eprintln!("Original rollback completed after {:?}", started.elapsed());
+            finish.send_replace(true);
+            supervisor.await.unwrap();
+        } else {
+            let job = control_jobs::claim_next(&pool, kind, Duration::from_secs(120))
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(job.model.operation_id, operation);
+            let result = crate::services::ad::reset::execute_job(&state, &job)
+                .await
+                .unwrap();
+            assert_eq!(result["reset"], true);
+            assert!(control_jobs::complete(
+                &pool,
+                job.model.id,
+                job.lease_token,
+                job.input_revision,
+                result
+            )
             .await
-            .unwrap()
-            .unwrap();
-        let result = crate::services::ad::reset::execute_job(&state, &job)
-            .await
-            .unwrap();
-        assert_eq!(result["reset"], true);
-        assert!(control_jobs::complete(
-            &pool,
-            job.model.id,
-            job.lease_token,
-            job.input_revision,
-            result
-        )
-        .await
-        .unwrap());
+            .unwrap());
+        }
         let live = LiveService(check_service(&pool, 900041, reference, config).await);
         assert_eq!(
             check_service(&pool, 900042, &digest, &original).await,

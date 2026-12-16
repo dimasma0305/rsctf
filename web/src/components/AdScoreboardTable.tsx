@@ -551,12 +551,14 @@ export const AdScoreboardTable: FC<AdScoreboardTableProps> = ({ numId, scoreboar
           selectValue={selectValue}
           hasDivisionFilter={hasDivisionFilter}
           onDivisionChange={setDivisionName}
-          myTeamName={game?.teamName ?? null}
+          myTeamName={scoreboard.teams.length ? (game?.teamName ?? null) : null}
           onFindMyTeam={findMyTeam}
           keyword={keyword}
           onKeywordChange={setKeyword}
           currentRound={scoreboard.latestRound}
           roundEndsAt={scoreboard.currentRoundEndsAt}
+          scoringPaused={scoreboard.scoringPaused}
+          scoringPausedAt={scoreboard.scoringPausedAt}
           tickSeconds={scoreboard.tickSeconds}
           frozen={scoreboard.isFrozenView}
         />
@@ -566,7 +568,7 @@ export const AdScoreboardTable: FC<AdScoreboardTableProps> = ({ numId, scoreboar
             <Text size="sm">
               {t(
                 'game.content.scoreboard.ad.epoch.not_started',
-                'Scoring is waiting for a complete roster and prepared exact checkers.'
+                'Points do not count yet. Competition scoring needs at least two approved teams, a complete service roster and ready checkers. Practice needs one team.'
               )}
             </Text>
           </StatusAlert>

@@ -34,7 +34,9 @@ async fn operator_test_pool() -> sqlx::PgPool {
           ad_scoring_paused_at TIMESTAMPTZ NULL,
           ad_control_revision BIGINT NOT NULL,
           start_time_utc TIMESTAMPTZ NOT NULL,
-          end_time_utc TIMESTAMPTZ NOT NULL
+          end_time_utc TIMESTAMPTZ NOT NULL,
+          ad_scoring_start_round INTEGER,
+          practice_mode BOOLEAN NOT NULL DEFAULT FALSE
         );
         CREATE TEMP TABLE "GameManagers" (
           id INTEGER PRIMARY KEY,
@@ -68,7 +70,8 @@ async fn operator_test_pool() -> sqlx::PgPool {
           id INTEGER PRIMARY KEY,
           team_service_id INTEGER NOT NULL,
           status SMALLINT NOT NULL,
-          checked_at TIMESTAMPTZ NOT NULL
+          checked_at TIMESTAMPTZ NOT NULL,
+          sla_credit DOUBLE PRECISION DEFAULT 0.0
         );
         CREATE TEMP TABLE "AdFlags" (
           id INTEGER PRIMARY KEY,
@@ -273,6 +276,8 @@ async fn latest_verdict_work_and_live_query_count_stay_bounded_as_history_grows(
         .await
         .expect("load compact live projection");
     assert_eq!(game.current_round, Some(41));
+    assert_eq!(game.start_round, None);
+    assert!(!game.practice_mode);
     assert_eq!(game.control_revision, 0);
     assert_eq!(cells.len(), SERVICE_COUNT as usize);
     assert_eq!(
@@ -306,4 +311,44 @@ async fn latest_verdict_work_and_live_query_count_stay_bounded_as_history_grows(
         .await
         .expect("the game manager may read live service evidence");
     assert_eq!(permitted_live.data.services.len(), SERVICE_COUNT as usize);
+
+    // A pending check supersedes a previous verdict, but has no override target.
+    // A completed infrastructure error can have the same status and zero credit.
+    sqlx::query(
+        r#"INSERT INTO "AdCheckResults" (id, team_service_id, status, checked_at, sla_credit)
+           VALUES (9000001, 1, 3, '2026-08-28', NULL),
+                  (9000002, 2, 3, '2026-08-28', 0.0)"#,
+    )
+    .execute(&pool)
+    .await
+    .expect("add provisional and completed checks");
+    let snapshot = latest_ad_checks(&pool, &[1, 2, 99]).await.expect("grid");
+    sqlx::query(r#"UPDATE "Games" SET ad_scoring_start_round = 41 WHERE id = 1"#)
+        .execute(&pool)
+        .await
+        .expect("start official scoring");
+    let (scored, live) = load_ad_live_projection(&pool, 1).await.expect("delta");
+    assert_eq!(scored.start_round, Some(41));
+    for (service, id, label) in [(1, None, "Checking"), (2, Some(9000002), "InternalError")] {
+        let cell = live
+            .iter()
+            .find(|c| c.ad_team_service_id == service)
+            .expect("service");
+        let row = &snapshot[&service];
+        for (actual_id, status) in [
+            (row.last_check_id, row.last_check_status),
+            (cell.last_check_id, cell.last_check_status),
+        ] {
+            assert_eq!(actual_id, id);
+            assert_eq!(
+                operator_check_label(actual_id, status).as_deref(),
+                Some(label)
+            );
+        }
+    }
+    let missing = &snapshot[&99];
+    assert_eq!(
+        operator_check_label(missing.last_check_id, missing.last_check_status),
+        None
+    );
 }

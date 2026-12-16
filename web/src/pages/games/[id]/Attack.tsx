@@ -25,6 +25,7 @@ import {
   arenaPollDelay,
   arenaReconnectDelay,
   mergeArenaRoster,
+  arenaRankingTeams,
   parseArenaRetryAfter,
 } from '@Utils/ArenaLive'
 import { eventVpnFetch } from '@Utils/EventVpnProof'
@@ -376,7 +377,8 @@ function runArena(
   let nextEndCheckMs = 0
   // while frozen the board shows the snapshot taken at freeze; real values keep updating underneath.
   // RANKING panel mode — switchable between the three score boards.
-  let rankMode: 'ad' | 'koth' | 'jeopardy' = 'ad'
+  type RankMode = 'ad' | 'koth' | 'jeopardy'
+  let rankMode: RankMode = 'ad'
   let rankModeChosen = false
   let selectedTeamId: string | null = null
   // during the freeze, show the snapshot captured at freeze time instead of the live value
@@ -1199,9 +1201,14 @@ function runArena(
 
   /* -------- rank + stats -------- */
   let rankInit = false
-  function rebuildRank() {
+  let renderedRankMode: RankMode | undefined
+  function rebuildRank(teams: typeof TEAMS) {
     rankEl.innerHTML = ''
-    TEAMS.forEach((t) => {
+    renderedRankMode = rankMode
+    if (!teams.length && rankMode === 'ad') {
+      rankEl.textContent = adStartRound == null ? 'Warmup · No teams ranked yet' : 'No teams ranked yet'
+    }
+    teams.forEach((t) => {
       const div = document.createElement('button')
       div.type = 'button'
       div.dataset.teamId = t.id
@@ -1238,8 +1245,10 @@ function runArena(
     rankEl.style.flexDirection = 'column'
   }
   function drawRank() {
-    if (!rankInit) rebuildRank()
-    const sorted = [...TEAMS].sort((a, b) => {
+    // The globe merges all rosters. Only official A&D rows have an A&D rank.
+    const ranked = arenaRankingTeams(TEAMS, rankMode, preview)
+    if (!rankInit || renderedRankMode !== rankMode) rebuildRank(ranked)
+    const sorted = ranked.sort((a, b) => {
       if (rankMode === 'ad') {
         return (
           validRank(shownOr(a, 'shownRank', 'officialRank')) - validRank(shownOr(b, 'shownRank', 'officialRank')) ||
@@ -1695,6 +1704,7 @@ function runArena(
         hue: Math.round((i * 137.508) % 360),
         score: Number(seed.ad?.settledTotal) || 0,
         projectedScore: Number(seed.ad?.projectedTotal) || 0,
+        adRanked: ad.started && Boolean(seed.ad),
         officialRank: row.rank || i + 1,
         offenseRate: boundedRate(seed.ad?.offenseRate),
         defenseRate: boundedRate(seed.ad?.defenseRate),
@@ -1772,6 +1782,9 @@ function runArena(
     const adById = new Map(ad.teams.map((row) => ['p' + row.participationId, row] as const))
     TEAMS.forEach((t) => {
       const row = adById.get(t.id)
+      const ranked = ad.started && Boolean(row)
+      if (ranked !== t.adRanked) rankInit = false
+      t.adRanked = ranked
       if (!row) return
       t.onOfficialBoard = true
       t.name = row.teamName

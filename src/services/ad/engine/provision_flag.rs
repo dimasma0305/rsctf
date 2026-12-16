@@ -19,7 +19,7 @@ pub(crate) fn managed_flag_command(flag: &str) -> Vec<String> {
 /// are distinct states. Never publish a workload prepared for a stale state.
 #[derive(Default, PartialEq)]
 pub(crate) struct ProvisionFlag {
-    round_id: Option<i32>,
+    pub(crate) round_id: Option<i32>,
     pub(crate) official: Option<String>,
 }
 

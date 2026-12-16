@@ -878,6 +878,7 @@ async fn prepare_round_transaction(
         .execute(&mut **tx)
         .await
         .map_err(|error| AppError::internal(error.to_string()))?;
+        crate::services::ad::reset::recovery::void_interrupted_resets(tx, game_id, round.0).await?;
     }
 
     let flags: Vec<AdvancedRoundFlag> =

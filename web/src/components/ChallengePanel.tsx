@@ -497,6 +497,7 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
                           return (
                             <ChallengeCard
                               key={chal.id}
+                              adStateOwner={adStateOwner}
                               challenge={chal}
                               iconMap={iconMap}
                               colorMap={colorMap}

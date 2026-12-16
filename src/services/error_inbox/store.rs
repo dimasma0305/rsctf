@@ -123,6 +123,7 @@ pub struct Issue {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ListQuery {
     pub status: Option<String>,
+    pub reference: Option<Uuid>,
     pub before: Option<i64>,
     pub before_id: Option<Uuid>,
 }
@@ -135,8 +136,9 @@ pub async fn list(pool: &PgPool, query: ListQuery) -> AppResult<Vec<Issue>> {
     }
     sqlx::query_as(r#"SELECT i.*,(SELECT count(DISTINCT session_hash) FROM "ErrorOccurrences" o WHERE o.issue_id=i.id) AS affected_sessions
         FROM "ErrorIssues" i WHERE ($1::text IS NULL OR status=$1) AND ($2::bigint IS NULL OR (last_seen,id)<($2,$3::uuid))
+        AND ($4::uuid IS NULL OR i.id = (SELECT issue_id FROM "ErrorOccurrences" WHERE id=$4))
         ORDER BY last_seen DESC,id DESC LIMIT 50"#)
-        .bind(query.status).bind(query.before).bind(query.before_id).fetch_all(pool).await.map_err(Into::into)
+        .bind(query.status).bind(query.before).bind(query.before_id).bind(query.reference).fetch_all(pool).await.map_err(Into::into)
 }
 #[derive(Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]

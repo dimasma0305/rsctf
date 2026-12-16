@@ -1099,6 +1099,10 @@ main() {
   fi
 
   validate_compose
+  # Standalone installer extracts may lack the optional Python management CLI.
+  if [[ -f "$REPO_ROOT/scripts/rsctf_services.py" ]] && command -v python3 >/dev/null; then
+    compose config --services | python3 "$REPO_ROOT/scripts/rsctf_services.py" "$(env_get COMPOSE_PROJECT_NAME)"
+  fi
   if [[ $CONFIGURE_ONLY -eq 1 ]]; then
     printf '\n%sConfiguration is ready.%s No containers were started.\n' "$BOLD" "$RESET"
     printf 'Start later with: cd %q && docker compose up -d\n' "$DEPLOY_DIR"

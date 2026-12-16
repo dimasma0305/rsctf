@@ -31,6 +31,18 @@ const challenge: ChallengeInfoModel = {
 const check = (key: string, changes: Partial<GameInfoModel> = {}, challenges = [challenge]) =>
   eventReadiness({ ...game, ...changes }, challenges).find((item) => item.key === key)!
 
+test('attachment tasks do not create build warnings or mask missing service builds', () => {
+  const attachments = [ChallengeType.StaticAttachment, ChallengeType.DynamicAttachment].map((type, index) => ({
+    ...challenge, id: index + 4, type, buildStatus: 'None' as const,
+  }))
+  const services = [1, 2, 3].map((id) => ({ ...challenge, id, type: ChallengeType.AttackDefense }))
+  assert.equal(check('builds', {}, [...services, ...attachments]).reason, 'builds_recorded')
+  assert.equal(check('challenges', {}, [...services, ...attachments]).count, 5)
+  const missing = check('builds', {}, [...attachments, { ...services[0], buildStatus: 'None' }])
+  assert.equal(missing.reason, 'builds_unknown')
+  assert.equal(missing.count, 1)
+})
+
 test('readiness identifies Docker conflicts and disabled VPN independently of build success', () => {
   const hill = { ...challenge, type: ChallengeType.KingOfTheHill, runtimeBlock: 'DockerEgressUnsupported' as const }
   const checks = eventReadiness(game, [hill, { ...hill, id: 2, isEnabled: false }], false)

@@ -1,4 +1,31 @@
 {
+  "organizer": {
+    "schedule": "Detail dan jadwal acara",
+    "eventActions": "Tindakan acara",
+    "settings": "Pengaturan acara",
+    "access": "Tim dan pendaftaran",
+    "submissions": "Bukti penyelesaian soal",
+    "progress": "{{enabled}} dari {{total}} soal aktif. Periksa setiap soal sebelum membukanya untuk peserta.",
+    "enabled": "Aktif",
+    "disabled": "Nonaktif",
+    "test": "Coba jawaban untuk {{title}}",
+    "edit": "Edit soal {{title}}",
+    "manage": "Kelola soal",
+    "share": "Bagikan acara",
+    "noTeams": "Belum ada tim yang diterima",
+    "operations": "Tim yang sudah diterima akan muncul di sini beserta status layanannya.",
+    "writeups": "Setelah menerima tim, Anda dapat meninjau writeup dan memantau penilaian di sini.",
+    "reviewTeams": "Tinjau tim",
+    "writeupSettings": "Pengaturan writeup",
+    "eventPage": "Halaman acara",
+    "description": "Deskripsi",
+    "scoringHelp": "Cara menghitung proyeksi skor",
+    "received": "Writeup diterima dari {{submissions}} dari {{total}} tim",
+    "savedChecks": "Pemeriksaan konfigurasi",
+    "issues": "Hanya tampilkan yang perlu diperiksa ({{total}})",
+    "manual": "Pemeriksaan manual ({{done}}/{{total}})",
+    "scoring": "Petunjuk dan skor"
+  },
   "ad": {
     "team_patching": {
       "choose_zip": "Pilih berkas ZIP…",
@@ -35,7 +62,7 @@
     "change_title": "Ubah jadwal kompetisi?",
     "confirm": "Simpan jadwal",
     "confirm_description": "Skor akan mengikuti rentang waktu yang baru. Submission latihan sebelumnya yang masuk dalam rentang tersebut bisa ikut dihitung. Bukti dan temuan lama tetap disimpan; anti-cheat berjalan lagi dan difinalisasi setelah deadline baru. Telemetri yang tidak direkam saat event ditutup tidak dapat dipulihkan.",
-    "end_description": "Perpanjang deadline, termasuk setelah event selesai, untuk melanjutkan kompetisi. Deadline yang masih berjalan juga bisa dimajukan selama tetap di masa depan. Periksa waktu pembekuan skor dan deadline writeup di bawah."
+    "end_description": "Memperpanjang acara yang sudah berakhir akan melanjutkan kompetisi. Periksa waktu pembekuan skor dan tenggat writeup saat mengubah waktu selesai."
   },
   "readiness": {
     "title": "Kesiapan",
@@ -265,6 +292,7 @@
     "enabled": "Diaktifkan",
     "next_tick": "Tick berikutnya · {{time}}",
     "checker_error": "Error checker",
+    "checking": "Memeriksa…",
     "scoring_help": "Waktu dan aturan penilaian",
     "koth_cadence": "Tick {{tick}}d. Hill Marker direset setiap {{cycle}} tick; arena Leaderboard dipulihkan saat tidak sehat, tanpa reset siklus terjadwal.",
     "team_search": "Nama tim",
@@ -305,8 +333,8 @@
     "repo_scope": "Kelola sinkronisasi repositori dan buka acara yang terhubung. Angka di bawah hanya untuk halaman ini.",
     "search_bindings": "Cari repositori di halaman ini",
     "binding_placeholder": "Repositori, cabang, nama atau ID acara",
-    "search_issues": "Cari masalah di halaman ini",
-    "issue_placeholder": "Sumber, jenis masalah, rute atau versi",
+    "search_issues": "Cari masalah",
+    "issue_placeholder": "Referensi ERR- lengkap atau filter halaman ini menurut sumber, jenis, rute, atau versi",
     "repo_overview": "Ringkasan repositori pada halaman ini",
     "repositories": "Repositori",
     "active": "Aktif",
@@ -683,6 +711,7 @@
       },
       "review": {
         "edit_division": "Ubah Divisi Tim",
+        "result_count_other": "{{count}} tim cocok",
         "empty": {
           "description": "Dalam proses... jangan khawatir!",
           "title": "Waduch! Belum ada tim yang bergabung di game ini"
@@ -930,6 +959,18 @@
     }
   },
   "notification": {
+    "ad_ops": {
+      "ensure": {
+        "completed": "Pemeriksaan kontainer selesai",
+        "launched_one": "{{count}} kontainer berhasil dijalankan.",
+        "launched_other": "{{count}} kontainer berhasil dijalankan.",
+        "unchanged": "Tidak ada kontainer baru yang dijalankan.",
+        "failed": "Kontainer gagal dijalankan",
+        "partial": "Sebagian kontainer gagal dijalankan",
+        "detail": "{{launched}} berhasil dijalankan, {{failures}} gagal. Jalankan pemeriksaan image untuk setiap soal sebelum mencoba lagi.",
+        "open": "Buka pemeriksaan image"
+      }
+    },
     "games": {
       "challenges": {
         "attachment": {

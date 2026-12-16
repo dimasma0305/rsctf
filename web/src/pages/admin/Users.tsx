@@ -14,7 +14,6 @@ import {
   Table,
   Text,
 } from '@mantine/core'
-import { useClipboard } from '@mantine/hooks'
 import { useModals } from '@mantine/modals'
 import { showNotification } from '@mantine/notifications'
 import { mdiAccountMultiplePlus, mdiCheck, mdiHistory } from '@mdi/js'
@@ -37,6 +36,7 @@ import {
 } from '@Utils/AdminPasswordResetOperations'
 import { isRetryableHttpError } from '@Utils/HttpError'
 import { showErrorMsg } from '@Utils/Shared'
+import { createUuid } from '@Utils/Uuid'
 import { useAdminDirectory } from '@Hooks/useAdminDirectory'
 import { useUser } from '@Hooks/useUser'
 import api, { Role, UserInfoModel } from '@Api'
@@ -62,7 +62,6 @@ const Users: FC = () => {
 
   const modals = useModals()
   const { user: currentUser } = useUser()
-  const clipboard = useClipboard()
   const { t } = useTranslation()
   const viewport = useRef<HTMLDivElement>(null)
   const resetOperations = useRef(new Map<string, string>())
@@ -114,15 +113,16 @@ const Users: FC = () => {
   const onResetPassword = async (user: UserInfoModel) => {
     if (!user.id || !currentUser?.userId || resetInFlight.current.has(user.id)) return
     resetInFlight.current.add(user.id)
-    const operationId = retainAdminPasswordResetOperation(
-      sessionStorage,
-      currentUser.userId,
-      user.id,
-      resetOperations.current.get(user.id) ?? null
-    )
-    resetOperations.current.set(user.id, operationId)
     setDisabled(true)
+    let operationId: string | undefined
     try {
+      operationId = retainAdminPasswordResetOperation(
+        sessionStorage,
+        currentUser.userId,
+        user.id,
+        resetOperations.current.get(user.id) ?? null
+      )
+      resetOperations.current.set(user.id, operationId)
       const res = await api.admin.adminResetPassword(user.id, operationId)
       resetOperations.current.delete(user.id)
       clearAdminPasswordResetOperation(sessionStorage, currentUser.userId, user.id, operationId)
@@ -137,10 +137,20 @@ const Users: FC = () => {
             <Text>
               <Trans i18nKey="admin.content.users.reset.content" />
             </Text>
-            <ScrollingText text={res.data} fw="bold" maw="25rem" />
+            <Text ff="monospace" fw="bold" style={{ overflowWrap: 'anywhere', userSelect: 'all' }}>
+              {res.data}
+            </Text>
             <Button
-              onClick={() => {
-                clipboard.copy(res.data)
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(res.data)
+                } catch {
+                  showNotification({
+                    message: t('admin.notification.users.copy_manually', 'Select the password and copy it manually.'),
+                    color: 'orange',
+                  })
+                  return
+                }
                 showNotification({
                   message: t('admin.notification.users.password_copied'),
                   color: 'teal',
@@ -154,7 +164,7 @@ const Users: FC = () => {
         ),
       })
     } catch (err: any) {
-      if (!isRetryableHttpError(err)) {
+      if (operationId && !isRetryableHttpError(err)) {
         resetOperations.current.delete(user.id)
         clearAdminPasswordResetOperation(sessionStorage, currentUser.userId, user.id, operationId)
       }
@@ -170,10 +180,10 @@ const Users: FC = () => {
   // current password unless the recipient completes the link.
   const onSendPasswordSetupEmail = async (user: UserInfoModel) => {
     if (!user.id || !user.email) return
-    const operationId = setupEmailOperations.current.get(user.id) ?? crypto.randomUUID()
-    setupEmailOperations.current.set(user.id, operationId)
     setDisabled(true)
     try {
+      const operationId = setupEmailOperations.current.get(user.id) ?? createUuid()
+      setupEmailOperations.current.set(user.id, operationId)
       await api.admin.adminSendPasswordSetupEmail(
         user.id,
         { operationId },

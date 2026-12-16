@@ -791,7 +791,8 @@ mod capture;
 mod inspector;
 
 pub(crate) use capture::{
-    destroy_container_after_capture_fence, fence_container_capture_stop, purge_expired_captures,
+    destroy_container_after_capture_fence, destroy_inactive_backend_with, poll_capture_stop,
+    purge_expired_captures,
 };
 pub use capture::{
     fence_unowned_capture_owner, start_capture_reconciler, start_container_capture,

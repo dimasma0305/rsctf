@@ -298,6 +298,7 @@ jobs:
           install -m 0755 \
             scripts/install.sh \
             scripts/manage.py \
+            scripts/rsctf_services.py \
             scripts/compose-maintenance-cutover.sh \
             scripts/kubernetes-maintenance-cutover.sh \
             scripts/docker-proxy-firewall.sh \

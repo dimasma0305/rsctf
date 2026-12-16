@@ -36,6 +36,7 @@ import {
   mdiCheckCircle,
   mdiChevronDown,
   mdiChevronRight,
+  mdiClockOutline,
   mdiCloseCircle,
   mdiConsole,
   mdiFileOutline,
@@ -53,11 +54,12 @@ import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
 import { FC, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useLocation, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { AccessibleModal } from '@Components/AccessibleModal'
 import { SnapshotDownloadButton } from '@Components/SnapshotDownloadButton'
 import { CompetitionMaintenancePanel } from '@Components/admin/CompetitionMaintenancePanel'
 import { ContainerExecModal } from '@Components/admin/ContainerExecModal'
+import { EventTeamsEmpty } from '@Components/admin/EventTeamsEmpty'
 import { KothOpsPanel } from '@Components/admin/KothOpsPanel'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
 import { ByocSourceHistory } from '@Components/competition/ByocSourceHistory'
@@ -103,6 +105,8 @@ import misc from '@Styles/Misc.module.css'
 // source of truth for how a service's health reads across the whole console.
 const statusMeta = (s?: string | null): { color: string; icon: string; label: string } => {
   switch (s) {
+    case 'Checking':
+      return { color: 'blue', icon: mdiClockOutline, label: 'Checking' }
     case 'Ok':
       return { color: 'teal', icon: mdiCheckCircle, label: 'Ok' }
     case 'Mumble':
@@ -924,6 +928,7 @@ const AdOps: FC = () => {
   const { t } = useTranslation()
   const modals = useModals()
   const [busy, setBusy] = useState(false)
+  const [launchFailure, setLaunchFailure] = useState<{ gameId: number; launched: number; failures: number } | null>(null)
   const [pendingHillStates, setPendingHillStates] = useState<Map<number, boolean>>(new Map())
   const [pendingScoringPaused, setPendingScoringPaused] = useState<boolean | null>(null)
   const resetJobsRef = useRef(new Map<number, Promise<void>>())
@@ -1053,6 +1058,7 @@ const AdOps: FC = () => {
     const operationId = operationOwner.claim()
     const task = (async () => {
       setBusy(true)
+      setLaunchFailure(null)
       try {
         let job
         try {
@@ -1069,16 +1075,18 @@ const AdOps: FC = () => {
         operationOwner.complete(operationId)
         const launched = controlJobResultCount(completed, 'launched')
         const failures = controlJobResultCount(completed, 'failures')
-        showNotification({
-          color: failures === 0 ? 'teal' : 'orange',
-          icon: <Icon path={failures === 0 ? mdiCheck : mdiAlertCircleOutline} size={1} />,
-          title: t('admin.notification.ad_ops.ensure_queued.title', 'Container reconcile completed'),
-          message: t(
-            'admin.notification.ad_ops.ensure_completed.message',
-            '{{launched}} launched, {{failures}} failed.',
-            { launched, failures }
-          ),
-        })
+        if (failures > 0) {
+          setLaunchFailure({ gameId: numId, launched, failures })
+        } else {
+          showNotification({
+            color: 'teal',
+            icon: <Icon path={mdiCheck} size={1} />,
+            title: t('admin.notification.ad_ops.ensure.completed'),
+            message: launched > 0
+              ? t('admin.notification.ad_ops.ensure.launched', { count: launched })
+              : t('admin.notification.ad_ops.ensure.unchanged'),
+          })
+        }
         await Promise.all([mutate(), mutateKoth()])
       } catch (e) {
         if (httpErrorStatus(e) === 409) operationOwner.complete(operationId)
@@ -1273,6 +1281,9 @@ const AdOps: FC = () => {
                 'Add a challenge with type Attack & Defense or King of the Hill to use this console.'
               )}
             </Text>
+            <Button component={Link} to={`/admin/games/${numId}/challenges`}>
+              {t('admin.readiness.actions.challenges')}
+            </Button>
           </Stack>
         </Center>
       </WithGameEditTab>
@@ -1301,6 +1312,9 @@ const AdOps: FC = () => {
   const roundEndsIn = roundEndsAt ? Math.max(0, dayjs(roundEndsAt).diff(timerRef, 'second')) : null
   const eventEnded = engineMetadata != null && now.valueOf() >= engineMetadata.end
   const eventUpcoming = engineMetadata != null && now.valueOf() < engineMetadata.start
+  const warmingUp = !showKoth && !eventEnded && !eventUpcoming && !scoringPaused &&
+    currentRound != null && adState.startRound === null
+  const needsTeams = warmingUp && adState.teams.length < (adState.practiceMode ? 1 : 2)
   const phaseLabel = eventEnded
     ? t('admin.ad_console.ended')
     : eventUpcoming
@@ -1309,13 +1323,16 @@ const AdOps: FC = () => {
         ? t('admin.content.ad_ops.scoring_paused', 'Scoring paused')
         : currentRound == null
           ? t('admin.ad_console.awaiting')
-          : t('admin.content.ad_ops.live', 'Live')
+          : warmingUp
+            ? t('game.content.scoreboard.ad.epoch.awaiting_roster', 'Warmup')
+            : t('admin.content.ad_ops.live', 'Live')
   // Aggregate every (team × challenge) cell into a fleet-wide health summary.
-  const counts = { Ok: 0, Mumble: 0, Offline: 0, InternalError: 0, unchecked: 0 }
+  const checkingLabel = t('admin.ad_console.checking', 'Checking…')
+  const counts = { Ok: 0, Mumble: 0, Offline: 0, InternalError: 0, Checking: 0, unchecked: 0 }
   adState.teams.forEach((r) =>
     r.services.forEach((c) => {
       const k = c.lastCheckStatus
-      if (k === 'Ok' || k === 'Mumble' || k === 'Offline' || k === 'InternalError') counts[k]++
+      if (k === 'Ok' || k === 'Mumble' || k === 'Offline' || k === 'InternalError' || k === 'Checking') counts[k]++
       else counts.unchecked++
     })
   )
@@ -1389,7 +1406,7 @@ const AdOps: FC = () => {
         <Group justify="space-between" align="center" className={ops.toolbar}>
           <Group gap="sm" wrap="wrap">
             <Text fw={700}>{t('admin.ad_console.title')}</Text>
-            <Badge variant="light" color={eventEnded || eventUpcoming ? 'gray' : scoringPaused ? 'orange' : 'teal'}>
+            <Badge variant="light" color={eventEnded || eventUpcoming ? 'gray' : scoringPaused || warmingUp ? 'orange' : 'teal'}>
               {phaseLabel}
             </Badge>
           </Group>
@@ -1405,6 +1422,17 @@ const AdOps: FC = () => {
             />
           )}
         </Group>
+        {warmingUp && (
+          <StatusAlert tone="warning">
+            {needsTeams
+              ? t('admin.ad_console.warmup_teams', {
+                  defaultValue: 'Services are running. Scoring needs {{required}} approved teams. Currently approved: {{approved}}.',
+                  required: adState.practiceMode ? 1 : 2,
+                  approved: adState.teams.length,
+                })
+              : t('admin.ad_console.warmup_checks', 'No points count yet. Check the service roster and checker readiness.')}
+          </StatusAlert>
+        )}
         {(showKoth ? kothError : error) && (
           <StatusAlert tone="warning" title={t('admin.ad_console.stale')}>
             {t('admin.ad_console.stale_hint')}
@@ -1441,6 +1469,9 @@ const AdOps: FC = () => {
                 </Text>
                 <Group gap="xs" wrap="wrap">
                   <HealthChip icon={mdiCheckCircle} color="teal" count={headerCounts.Ok} label="Ok" />
+                  {!showKoth && counts.Checking > 0 && (
+                    <HealthChip icon={mdiClockOutline} color="blue" count={counts.Checking} label={checkingLabel} />
+                  )}
                   <HealthChip icon={mdiAlertCircle} color="yellow" count={headerCounts.Mumble} label="Mumble" />
                   <HealthChip icon={mdiCloseCircle} color="red" count={headerCounts.Offline} label="Offline" />
                   <HealthChip
@@ -1475,6 +1506,7 @@ const AdOps: FC = () => {
                 leftSection={<Icon path={mdiPlayCircle} size={0.9} />}
                 variant="default"
                 disabled={busy}
+                loading={busy && pendingScoringPaused === null}
                 onClick={ensureContainers}
               >
                 {t('admin.button.ad_ops.ensure_containers', 'Ensure containers')}
@@ -1496,6 +1528,24 @@ const AdOps: FC = () => {
                       : t('admin.button.ad_ops.pause_scoring', 'Pause scoring')}
               </Button>
             </Group>
+            {launchFailure?.gameId === numId && (
+              <StatusAlert
+                tone={launchFailure.launched ? 'warning' : 'error'}
+                title={launchFailure.launched
+                  ? t('admin.notification.ad_ops.ensure.partial')
+                  : t('admin.notification.ad_ops.ensure.failed')}
+                action={
+                  <Button component={Link} to={`/admin/games/${numId}/readiness#readiness-preflight`} variant="default" size="xs">
+                    {t('admin.notification.ad_ops.ensure.open')}
+                  </Button>
+                }
+              >
+                {t('admin.notification.ad_ops.ensure.detail', {
+                  launched: launchFailure.launched,
+                  failures: launchFailure.failures,
+                })}
+              </StatusAlert>
+            )}
             <details className={ops.help}>
               <summary>{t('admin.ad_console.scoring_help')}</summary>
               <Text size="sm">
@@ -1540,7 +1590,7 @@ const AdOps: FC = () => {
               </Badge>
             </Group>
           </Group>
-          {!showKoth && (
+          {!showKoth && adState.teams.length > 0 && (
             <Stack gap="sm" mb="md">
               <div className={ops.filters}>
                 <SearchInput
@@ -1569,6 +1619,7 @@ const AdOps: FC = () => {
                   data={[
                     { value: '', label: t('admin.ad_console.any_status') },
                     { value: 'attention', label: t('admin.ad_console.attention') },
+                    { value: 'Checking', label: checkingLabel },
                     { value: 'Ok', label: 'Ok' },
                     { value: 'Mumble', label: 'Mumble' },
                     { value: 'Offline', label: 'Offline' },
@@ -1617,12 +1668,7 @@ const AdOps: FC = () => {
               onMutate={() => mutateKoth()}
             />
           ) : adState.teams.length === 0 ? (
-            <StatusAlert tone="warning">
-              {t(
-                'admin.content.ad_ops.no_teams',
-                'No accepted teams yet. Once you accept teams from the participations page, their containers will spin up automatically.'
-              )}
-            </StatusAlert>
+            <EventTeamsEmpty gameId={numId} task="operations" />
           ) : (
             <ScrollArea.Autosize
               mah="70vh"
@@ -1695,6 +1741,7 @@ const AdOps: FC = () => {
                       {visibleChallenges.map((c) => {
                         const cell = row.services.find((s) => s.challengeId === c.challengeId)
                         const sm = statusMeta(cell?.lastCheckStatus)
+                        const checking = cell?.lastCheckStatus === 'Checking'
                         return (
                           <Table.Td key={c.challengeId} data-ad-cell={cell?.adTeamServiceId}>
                             {cell ? (
@@ -1704,13 +1751,13 @@ const AdOps: FC = () => {
                                     shadow="md"
                                     position="bottom-start"
                                     withinPortal
-                                    disabled={cell.lastCheckId == null}
+                                    disabled={checking || cell.lastCheckId == null}
                                   >
                                     <Menu.Target>
                                       <UnstyledButton
-                                        disabled={cell.lastCheckId == null}
+                                        disabled={checking || cell.lastCheckId == null}
                                         className={tableClasses.statusControl}
-                                        aria-label={t('admin.tooltip.ad_ops.override_status', {
+                                        aria-label={checking ? checkingLabel : t('admin.tooltip.ad_ops.override_status', {
                                           defaultValue: 'Override SLA verdict. Current status: {{status}}',
                                           status: cell.lastCheckStatus ?? '—',
                                         })}
@@ -1722,7 +1769,7 @@ const AdOps: FC = () => {
                                           variant={cell.lastCheckStatus ? 'light' : 'outline'}
                                           leftSection={<Icon path={sm.icon} size={0.55} />}
                                         >
-                                          {cell.lastCheckStatus === 'InternalError'
+                                          {checking ? checkingLabel : cell.lastCheckStatus === 'InternalError'
                                             ? t('admin.ad_console.checker_error')
                                             : (cell.lastCheckStatus ??
                                               t('admin.content.ad_ops.health_unchecked', 'Unchecked'))}

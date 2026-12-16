@@ -59,6 +59,7 @@ authorities. A merged manifest does not prove a live setting was applied.
 | Topic | Guide / implementation navigation |
 | --- | --- |
 | Local development and test setup | [Source development](../../../../docs/reference/source-development.md), [test environments](../../../../docs/reference/testing.md), [checks map](checks-map.md) |
+| CLI service discovery, status, logs, restart and doctor | [CLI](../../../../scripts/manage.py), [providers](../../../../scripts/rsctf_services.py), [service profiles](../../../../docs/deploy/operations.md#installation-manifests), [regressions](../../../../scripts/test-manage.py) |
 | Install, bootstrap admin, upgrade, backup/restore | [Installer](../../../../docs/reference/installer.md), [operations](../../../../docs/deploy/operations.md), [runtime map](runtime-map.md) |
 | Environment, secrets, role and backend selection | [Configuration reference](../../../../docs/reference/configuration.md), [runtime profiles](../../../../docs/deploy/runtime-profiles.md), [runtime map](runtime-map.md) |
 | Event rules, teams, divisions, monitoring | [Organizer game guide](../../../../docs/organizers/games.md), [live-event operations](../../../../docs/organizers/live-event.md), [cheat-detection map](cheat-detection-map.md) |

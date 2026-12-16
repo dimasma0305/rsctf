@@ -1,5 +1,5 @@
-//! A registry manifest digest approves a starter. Docker archives are bound
-//! to a different digest, the daemon-local image configuration ID.
+//! Resolve the approved starter to a daemon ID. The archive verifier binds it
+//! to the original manifest or configuration according to the image store.
 use super::Failure;
 use crate::services::{challenge_builds, challenge_images, container::docker_installation_scope};
 use bollard::{models::ImageInspect, Docker};

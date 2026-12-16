@@ -55,6 +55,7 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AdChallengePanel } from '@Components/AdChallengePanel'
+import { AdScoringLabel } from '@Components/competition/CompetitionStatus'
 import type { AdStateOwner } from '@Components/AdChallengePanel'
 import { SourceHistoryOpenContext } from '@Components/competition/ByocSourceHistory'
 import { ChallengeDeadlineNotice } from '@Components/ChallengeDeadlineNotice'
@@ -372,7 +373,9 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
             ? t('challenge.content.archived', 'ARCHIVED')
             : isPracticeContainer
               ? t('game.arena.practice', 'Practice')
-              : t('common.workspace.live_scoring', 'Live scoring')}
+              : !isKoth && adStateOwner
+                ? <AdScoringLabel state={adStateOwner.data} error={adStateOwner.error} />
+                : t('common.workspace.live_scoring', 'Live scoring')}
         </span>
       </span>
       <span>{challenge?.title}</span>

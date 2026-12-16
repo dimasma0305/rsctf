@@ -21,6 +21,12 @@ route-owned state. [AdPatchHistory](../../../../web/src/components/competition/A
 owns the immediately visible saved-revision build status; expanded history
 reuses that status owner instead of adding another poller for the same revision.
 
+[WithGameEditTab](../../../../web/src/components/admin/WithGameEditTab.tsx) owns event navigation and header actions.
+[EventTeamsEmpty](../../../../web/src/components/admin/EventTeamsEmpty.tsx) connects operations and writeup review to team registration.
+[Information](../../../../web/src/pages/admin/games/%5Bid%5D/Info.tsx) groups the summary, description and poster under Event page and submission requirements under Writeup settings.
+[Teams](../../../../web/src/pages/admin/games/%5Bid%5D/Review.tsx) loads the roster when a team expands.
+The [event workspace journey](../../../../web/e2e/event-workspace.spec.mjs) checks roster layout, settings drafts, direct links, empty states and keyboard focus.
+
 The [first-game guide](../../../../web/src/pages/admin/games/%5Bid%5D/Setup.tsx)
 connects simple challenge creation, saved-answer testing, readiness and sharing.
 [SampleGameButton](../../../../web/src/components/admin/SampleGameButton.tsx)
@@ -35,7 +41,7 @@ checks the real editor payload/locks and the event landing badge's icon spacing.
 The A&D challenge list links to [AdminTeamPatching.tsx](../../../../web/src/components/admin/AdminTeamPatching.tsx),
 which owns the hosting and SSH controls and selects the hosted starter ZIP or BYOC guidance.
 The challenge editor also groups details, runtime resources and checker controls
-with keyboard-accessible section links. The same browser journey checks live
+under focusable headings that support direct links. The same browser journey checks live
 operational locks, the unsaved-change save bar, and the save-before-apply guard in
 [CompetitionMaintenancePanel.tsx](../../../../web/src/components/admin/CompetitionMaintenancePanel.tsx).
 
@@ -124,6 +130,12 @@ Live round layout stability is owned by
 and its CSS module: reserve the epoch/tick cells and keep notices in one persistent
 disclosure with bounded expanded content. The first challenge read uses
 [ChallengePanelSkeleton.tsx](../../../../web/src/components/competition/ChallengePanelSkeleton.tsx).
+For a stuck round status, check `useAdState` in
+[useGame.ts](../../../../web/src/hooks/useGame.ts) and its
+[completion poller](../../../../web/src/hooks/useCompletionPolling.ts).
+The public A&D timer in [AdLikeScoreboard.tsx](../../../../web/src/components/AdLikeScoreboard.tsx)
+uses the pause instant in the [scoreboard response](../../../../src/services/ad/scoring/board.rs).
+[round-status.spec.mjs](../../../../web/e2e/round-status.spec.mjs) covers pause, resume and read recovery.
 [layout-stability.mjs](../../../../tests/visual/layout-stability.mjs) delays reads,
 exercises actual polling, and measures toolbar positions from 320px to desktop.
 For jumps during route changes, run

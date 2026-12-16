@@ -32,6 +32,7 @@ pub(crate) const RETRY_AFTER_SECONDS: u64 = 3;
 #[derive(Clone)]
 pub(crate) struct BulkExportAdmission {
     tasks: Arc<Semaphore>,
+    starter_waiters: Arc<Semaphore>,
     memory: Arc<Semaphore>,
 }
 
@@ -61,6 +62,7 @@ impl BulkExportAdmission {
     fn with_limits(tasks: usize, memory_mib: usize) -> Self {
         Self {
             tasks: Arc::new(Semaphore::new(tasks)),
+            starter_waiters: Arc::new(Semaphore::new(tasks)),
             memory: Arc::new(Semaphore::new(memory_mib)),
         }
     }
@@ -74,6 +76,43 @@ impl BulkExportAdmission {
         let task = Arc::clone(&self.tasks)
             .try_acquire_owned()
             .map_err(|_| BulkExportAdmissionError::Busy)?;
+        self.reserve_memory(cache, maximum_retained_bytes, task)
+            .await
+    }
+
+    /// Multiple challenge tabs may request starters together. Queue at most
+    /// one extra batch, before fetching bytes or reserving distributed memory.
+    pub(crate) async fn acquire_starter(
+        &self,
+        cache: Arc<dyn Cache>,
+        maximum_retained_bytes: usize,
+    ) -> Result<BulkExportPermit, BulkExportAdmissionError> {
+        let task = match Arc::clone(&self.tasks).try_acquire_owned() {
+            Ok(task) => task,
+            Err(_) => {
+                let _waiter = self
+                    .starter_waiters
+                    .try_acquire()
+                    .map_err(|_| BulkExportAdmissionError::Busy)?;
+                tokio::time::timeout(
+                    Duration::from_secs(2),
+                    Arc::clone(&self.tasks).acquire_owned(),
+                )
+                .await
+                .map_err(|_| BulkExportAdmissionError::Busy)?
+                .map_err(|_| BulkExportAdmissionError::Busy)?
+            }
+        };
+        self.reserve_memory(cache, maximum_retained_bytes, task)
+            .await
+    }
+
+    async fn reserve_memory(
+        &self,
+        cache: Arc<dyn Cache>,
+        maximum_retained_bytes: usize,
+        task: OwnedSemaphorePermit,
+    ) -> Result<BulkExportPermit, BulkExportAdmissionError> {
         let memory_units = maximum_retained_bytes.max(1).div_ceil(MIB);
         let memory_units =
             u32::try_from(memory_units).map_err(|_| BulkExportAdmissionError::Busy)?;
@@ -210,6 +249,24 @@ pub(crate) fn permitted_bytes_body(bytes: Vec<u8>, permit: Arc<BulkExportPermit>
 mod tests {
     use super::*;
     use crate::services::cache::InMemoryCache;
+
+    #[tokio::test]
+    async fn starter_wait_is_bounded_and_cancellation_frees_the_queue_slot() {
+        let admission = BulkExportAdmission::with_limits(1, 1);
+        let cache: Arc<dyn Cache> = Arc::new(InMemoryCache::new());
+        let acquire = || admission.acquire_starter(Arc::clone(&cache), MIB);
+        let held = acquire().await.unwrap();
+        let mut waiting = Box::pin(acquire());
+        assert!(futures::poll!(&mut waiting).is_pending());
+        assert_eq!(admission.starter_waiters.available_permits(), 0);
+        assert_eq!(acquire().await.err(), Some(BulkExportAdmissionError::Busy));
+        drop(waiting);
+        assert_eq!(admission.starter_waiters.available_permits(), 1);
+        assert_eq!(acquire().await.err(), Some(BulkExportAdmissionError::Busy));
+        assert_eq!(admission.starter_waiters.available_permits(), 1);
+        drop(held);
+        assert!(acquire().await.is_ok());
+    }
 
     #[tokio::test]
     async fn local_and_distributed_weight_are_released_with_the_permit() {

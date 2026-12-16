@@ -1,3 +1,5 @@
+import { createUuid } from './Uuid'
+
 interface StorageLike {
   getItem(key: string): string | null
   setItem(key: string, value: string): void
@@ -60,7 +62,7 @@ export const retainAdminPasswordResetOperation = (
   adminId: string,
   userId: string,
   current: string | null,
-  createId: () => string = () => crypto.randomUUID(),
+  createId: () => string = createUuid,
   now: number = Date.now()
 ): string => {
   if (current && UUID.test(current)) return current

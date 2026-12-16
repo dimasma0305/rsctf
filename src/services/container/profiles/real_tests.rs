@@ -226,15 +226,32 @@ async fn real_docker_profiles_share_the_installation_owned_competitive_network()
         .unwrap();
     let mut owned = vec![];
     let result: AppResult<()> = async {
+        let mut replacements = Vec::new();
         for profile in ["ad-a", "ad-b"] {
             let mut spec = request(&image, profile, profile);
             spec.game_kind = rsctf_worker_protocol::GameKind::AttackDefense;
             spec.ad_network = Some(network.clone());
             spec.allow_egress = false;
-            let instance = router.create(spec).await?;
+            let instance = router.create(spec.clone()).await?;
             owned.push(instance.id.clone());
             ready(&router, &instance.id).await?;
             assert!(!instance.ip.is_empty());
+            spec.operation_id = Some(format!("replace-{profile}"));
+            replacements.push((spec, instance.ip));
+        }
+        // Free both IPs and deliberately reverse the order. First-free
+        // allocation would otherwise swap the services on this bridge.
+        while let Some(id) = owned.pop() {
+            router.destroy(&id).await?;
+        }
+        for (spec, ip) in replacements.into_iter().rev() {
+            let address = Some(ip.parse().unwrap());
+            let instance = router.create_with_ad_ip(spec.clone(), address).await?;
+            owned.push(instance.id.clone());
+            assert_eq!(instance.ip, ip);
+            ready(&router, &instance.id).await?;
+            let replay = router.create_with_ad_ip(spec, address).await?;
+            assert_eq!((replay.id, replay.ip), (instance.id, ip));
         }
         Ok(())
     }

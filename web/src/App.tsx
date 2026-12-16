@@ -90,7 +90,11 @@ const RouteAccessibility: FC = () => {
       const main = document.getElementById('main-content')
       if (!main || main === lastMain.current) return false
 
-      main.focus({ preventScroll: true })
+      // A deep link may have focused its section before the route observer runs.
+      const focused = document.activeElement
+      if (!focused?.id || location.hash !== '#' + focused.id || !main.contains(focused)) {
+        main.focus({ preventScroll: true })
+      }
       lastMain.current = main
       setAnnouncement(document.title)
       observer?.disconnect()

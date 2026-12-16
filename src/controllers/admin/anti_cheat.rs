@@ -1,6 +1,7 @@
 //! Immutable stolen-flag evidence and anti-cheat policy adjudication.
 
 use super::*;
+use crate::services::honeypot_telemetry::activity;
 use sha2::{Digest, Sha256};
 
 const MAX_PAGE_SIZE: u64 = 500;
@@ -11,6 +12,14 @@ fn bounded_page(count: u64, skip: u64) -> (i64, i64) {
         count.clamp(1, MAX_PAGE_SIZE) as i64,
         skip.min(MAX_PAGE_OFFSET) as i64,
     )
+}
+
+pub async fn honeypot_activity(
+    State(st): State<SharedState>,
+    _admin: AdminUser,
+    Query(query): Query<activity::ActivityQuery>,
+) -> AppResult<RequestResponse<activity::Report>> {
+    Ok(RequestResponse::ok(activity::recent(st.pg(), query).await?))
 }
 
 // ─── Cheat reports ─────────────────────────────────────────────────────────
@@ -773,6 +782,86 @@ pub async fn revoke_event_vpn_override(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    #[ignore = "requires disposable PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+    async fn postgres_activity_requires_platform_admin() {
+        use crate::{
+            app_state::AppState,
+            models::internal::configs::AppConfig,
+            services::{
+                cache::InMemoryCache, container::NoopContainerManager, token::TokenService,
+            },
+            storage::LocalBlobStorage,
+        };
+        use axum::{body::Body, http::Request};
+        use sea_orm::ActiveEnum;
+        use std::sync::Arc;
+        use tower::ServiceExt;
+
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .connect(&std::env::var("RSCTF_TEST_DATABASE_URL").unwrap())
+            .await
+            .unwrap();
+        sqlx::raw_sql(
+            r#"CREATE TEMP TABLE "AspNetUsers" (
+                id uuid PRIMARY KEY, role smallint, user_name text, security_stamp text
+            );
+            CREATE TEMP TABLE "Teams" (id integer, name text, captain_id uuid);
+            CREATE TEMP TABLE "TeamMembers" (team_id integer, user_id uuid);
+            CREATE TEMP TABLE "HoneypotHits" (
+                ip_hint text, attribution text DEFAULT 'legacy', session_owner uuid,
+                id serial PRIMARY KEY, user_id uuid, source_hash bytea, bait text, user_agent text,
+                game_id int, participation_id int, hit_at_utc timestamptz,
+                bucket_start_utc timestamptz, last_hit_at_utc timestamptz, hit_count bigint
+            );"#,
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let state = AppState::new(
+            sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone()),
+            Arc::new(AppConfig::default()),
+            Arc::new(InMemoryCache::new()),
+            Arc::new(LocalBlobStorage::new(std::env::temp_dir())),
+            TokenService::new("test-activity-key-for-disposable-fixtures", 60),
+            Arc::new(NoopContainerManager),
+        );
+        let router = crate::controllers::admin::router().with_state(state.clone());
+        for role in [
+            None,
+            Some(Role::Banned),
+            Some(Role::User),
+            Some(Role::Monitor),
+            Some(Role::Admin),
+        ] {
+            let mut headers = axum::http::HeaderMap::new();
+            if let Some(role) = role {
+                let id = Uuid::new_v4();
+                sqlx::query(r#"INSERT INTO "AspNetUsers" VALUES ($1, $2, 'test', 'stamp')"#)
+                    .bind(id)
+                    .bind(role.into_value())
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+                let token = state.token.issue(id, role, "test", "stamp").unwrap();
+                headers.insert("Authorization", format!("Bearer {token}").parse().unwrap());
+            }
+            for suffix in ["", "?source=0123456789abcdef0123456789abcdef"] {
+                let mut request = Request::get(format!("/api/admin/honeypot-activity{suffix}"))
+                    .body(Body::empty())
+                    .unwrap();
+                *request.headers_mut() = headers.clone();
+                let response = router.clone().oneshot(request).await.unwrap();
+                if role == Some(Role::Admin) {
+                    assert_eq!(response.status(), StatusCode::OK);
+                } else {
+                    assert!([401, 403].contains(&response.status().as_u16()), "{role:?}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn pagination_is_bounded_before_reaching_postgres() {

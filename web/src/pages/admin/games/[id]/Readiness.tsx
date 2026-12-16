@@ -1,4 +1,16 @@
-import { Badge, Button, Checkbox, Group, Paper, Skeleton, Stack, Text, Title, VisuallyHidden } from '@mantine/core'
+import {
+  Badge,
+  Button,
+  Checkbox,
+  Group,
+  Paper,
+  Skeleton,
+  Stack,
+  Switch,
+  Text,
+  Title,
+  VisuallyHidden,
+} from '@mantine/core'
 import {
   mdiAlertCircle,
   mdiCalendarClock,
@@ -66,6 +78,9 @@ export default function EventReadiness() {
   const checks = (hasSnapshot ? eventReadiness(game, challenges, deployment.config.adVpnEnabled) : []).toSorted(
     (left, right) => priority[left.state] - priority[right.state]
   )
+  const [issuesOnly, setIssuesOnly] = useState(false)
+  const issues = checks.filter((check) => check.state === 'attention' || check.state === 'unverified')
+  const filtering = issuesOnly && issues.length > 0
   const counts = readinessCounts(checks)
   const hasCompetitiveServices =
     hasSnapshot &&
@@ -245,8 +260,25 @@ export default function EventReadiness() {
                 </Text>
               </Stack>
             </Paper>
+            <Group justify="space-between" gap="sm">
+              <Title order={2} size="h3">
+                {t('admin.organizer.savedChecks')}
+              </Title>
+              <Group gap="sm">
+                {issues.length > 0 && (
+                  <Switch
+                    checked={filtering}
+                    label={t('admin.organizer.issues', { total: issues.length })}
+                    onChange={(event) => setIssuesOnly(event.currentTarget.checked)}
+                  />
+                )}
+                <Button component="a" href="#readiness-runtime" variant="default">
+                  {t('admin.organizer.manual', { done: manualDone, total: manualItems.length })}
+                </Button>
+              </Group>
+            </Group>
             <div className={classes.checks}>
-              {checks.map((check) => (
+              {(filtering ? issues : checks).map((check) => (
                 <section
                   key={check.key}
                   className={classes.check}
@@ -257,7 +289,7 @@ export default function EventReadiness() {
                   <StateIcon state={check.state} />
                   <Stack gap={4} className={classes.checkCopy}>
                     <Group gap="xs">
-                      <Title order={2} size="h5" id={`readiness-${check.key}`}>
+                      <Title order={3} size="h5" id={`readiness-${check.key}`}>
                         {t(`admin.readiness.checks.${check.key}`)}
                       </Title>
                       <Text component="span" size="xs" className={classes.status} data-state={check.state}>
@@ -273,8 +305,8 @@ export default function EventReadiness() {
                   </Stack>
                   <Button
                     component={Link}
-                    to={`${root}/${check.section}`}
-                    variant="subtle"
+                    to={`${root}/${check.section}${check.key === 'writeup' ? '#section=writeups' : check.key === 'vpn' ? '#section=security' : ''}`}
+                    variant={issues.includes(check) ? 'default' : 'subtle'}
                     size="xs"
                     mih={44}
                     aria-label={t('admin.readiness.open_check', { check: t(`admin.readiness.checks.${check.key}`) })}
@@ -287,7 +319,7 @@ export default function EventReadiness() {
             <section className={classes.manual} aria-labelledby="readiness-runtime" data-readiness-manual>
               <Stack gap="sm">
                 <Group justify="space-between" align="baseline" gap="xs">
-                  <Title order={2} size="h5" id="readiness-runtime">
+                  <Title order={2} size="h5" id="readiness-runtime" tabIndex={-1}>
                     {t('admin.readiness.runtime_title')}
                   </Title>
                   <Text size="sm" fw={600} role="status" aria-live="polite" data-readiness-manual-progress>
@@ -314,7 +346,13 @@ export default function EventReadiness() {
                           classNames={{ root: classes.manualCheck, label: classes.manualLabel }}
                         />
                         <div>
-                          <Button component={Link} to={`${root}/${item.section}`} variant="subtle" size="xs" mih={44}>
+                          <Button
+                            component={Link}
+                            to={`${root}/${item.section}${item.key === 'vpn' ? '#section=security' : ''}`}
+                            variant="subtle"
+                            size="xs"
+                            mih={44}
+                          >
                             {t(`admin.readiness.actions.${item.key}`)}
                           </Button>
                         </div>

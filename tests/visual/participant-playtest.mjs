@@ -38,6 +38,7 @@ try {
       currentRound: 7, startRound: 1, epochTicks: 8, roundEndsAt: Date.now() + 60000,
       flagsReady: true, flagDeliveryFailures: 0, scoringPaused: false,
       services: [{ adTeamServiceId: 91, challengeId: 9001, selfHosted: false,
+        containerIp: '10.13.40.8', containerPort: 8080,
         deliveryState: 'Managed', zipPatchEnabled: true, canReset: false }],
     }
     let tokenRevision = 1, sshReads = 0

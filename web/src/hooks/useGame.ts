@@ -4,11 +4,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import useSWR, { type Middleware, type SWRConfiguration, unstable_serialize } from 'swr'
 import { GameStatus } from '@Components/GameCard'
 import { isRetryableHttpError } from '@Utils/HttpError'
-import { useServerNow } from '@Utils/ServerClock'
+import { getServerNowMilliseconds, useServerNow } from '@Utils/ServerClock'
 import { useViewerIdentity, viewerScopedKey } from '@Utils/ViewerIdentity'
 import {
   CompletionPollSWRConfig,
   eventScoreboardPollDelay,
+  roundAwareDelay,
   jitterPollingDelay,
   useCompletionPolling,
 } from '@Hooks/useCompletionPolling'
@@ -585,22 +586,26 @@ export const useGameTeamInfo = (numId: number, shouldPoll: boolean = true) => {
 export const useAdState = (numId: number, doFetch: boolean = true) => {
   const { game } = useGame(numId)
   const { status } = useGameStatus(game)
-  const polling = doFetch && status === GameStatus.OnGoing
+  const enabled = doFetch && numId > 0
+  const polling = enabled && status === GameStatus.OnGoing
   const {
     data: adState,
     error,
+    isValidating,
     mutate,
-  } = api.game.useGameAdState(
-    numId,
-    {
-      ...OnceSWRConfig,
-      shouldRetryOnError: false,
-      refreshInterval: polling ? 10 * 1000 : 0,
-    },
-    doFetch
-  )
+  } = api.game.useGameAdState(numId, CompletionPollSWRConfig, enabled)
+  useCompletionPolling({
+    key: enabled ? `/api/Game/${numId}/Ad/State` : '',
+    phase: status,
+    enabled: polling,
+    data: adState,
+    error,
+    isValidating,
+    mutate,
+    successDelay: () => jitterPollingDelay(10_000),
+  })
   useRevalidateWhenPollingStops(polling, mutate)
-  return { adState, error, mutate }
+  return { adState, error, isValidating, mutate }
 }
 
 /** Official A&D epoch scoreboard poll. */
@@ -630,8 +635,12 @@ export const useAdScoreboard = (numId: number, doFetch: boolean = true) => {
     error,
     isValidating,
     mutate,
-    successDelay: (latest, completedSuccesses) =>
-      eventScoreboardPollDelay(status, latest.fullySettled, completedSuccesses, 10_000),
+    successDelay: (latest, completedSuccesses) => {
+      const delay = eventScoreboardPollDelay(status, latest.fullySettled, completedSuccesses, 10_000)
+      return status === GameStatus.OnGoing && !latest.isFrozenView && !latest.scoringPaused
+        ? roundAwareDelay(delay, latest.currentRoundEndsAt, getServerNowMilliseconds())
+        : delay
+    },
   })
   return { adScoreboard, error, mutate }
 }
@@ -938,6 +947,8 @@ export const mergeAdminAdState = (
   const liveByService = new Map(live.services.map((cell) => [cell.adTeamServiceId, cell]))
   return {
     ...snapshot,
+    startRound: live.startRound === undefined ? snapshot.startRound : live.startRound,
+    practiceMode: live.practiceMode ?? snapshot.practiceMode,
     currentRound: live.currentRound,
     roundStartedAt: live.roundStartedAt,
     roundEndsAt: live.roundEndsAt,

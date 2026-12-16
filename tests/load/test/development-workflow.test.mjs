@@ -1,16 +1,21 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 
 import {
   developmentBackendEnvironment,
+  developmentDockerCommand,
   developmentFrontendHost,
+  developmentManifest,
   developmentPorts,
+  developmentWorkers,
   loadOrCreateDevelopmentSecrets,
   parseDevelopmentPort,
+  prepareCheckerDirectories,
   sanitizedBaseEnvironment,
+  waitForBackendRemoval,
 } from "../../../scripts/dev.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
@@ -54,9 +59,62 @@ test("full-runtime development mounts one local binary cache without publishing 
   assert.match(fullRuntimeCompose, /no-new-privileges:true/);
   assert.match(fullRuntimeCompose, /NET_ADMIN/);
   assert.match(fullRuntimeCompose, /rsctf-source-dev-ad/);
-  assert.match(developmentRuntimeImage, /^FROM ubuntu:24\.04@sha256:[0-9a-f]{64}$/m);
+  assert.match(developmentRuntimeImage, /^ARG DEV_BASE=ubuntu:24\.04@sha256:[0-9a-f]{64}$/m);
+  assert.match(developmentRuntimeImage, /^FROM \$\{DEV_BASE\}$/m);
   assert.doesNotMatch(developmentRuntimeImage, /cargo|rustc/);
   assert.match(developmentRuntimeImage, /ENTRYPOINT \["\/opt\/rsctf-debug\/rsctf"\]/);
+});
+
+test("private workers require opt-in, trusted local IP and a matching endpoint", () => {
+  const ip = "192.168.70.5";
+  const origin = `http://${ip}:8181`;
+  const interfaces = { lan0: [{ address: ip }] };
+  const options = {
+    RSCTF_WORKER_ALLOW_HTTP: "true",
+    RSCTF_WORKER_TRUSTED_CIDRS: "10.0.0.0/8, 192.168.70.0/24",
+    RSCTF_WORKER_PUBLIC_ENDPOINT: `${ip}:12000`,
+  };
+  const config = developmentWorkers(options, origin, interfaces);
+  assert.equal(config.RSCTF_WORKER_LISTEN, options.RSCTF_WORKER_PUBLIC_ENDPOINT);
+  assert.equal(config.RSCTF_WORKER_SERVER_NAME, ip);
+  assert.equal(config.RSCTF_WORKER_TRUSTED_CIDRS, "10.0.0.0/8,192.168.70.0/24");
+  for (const enabled of [undefined, "false"]) {
+    assert.deepEqual(developmentWorkers({ ...options, RSCTF_WORKER_ALLOW_HTTP: enabled }, origin, interfaces), {});
+  }
+  assert.throws(() => developmentWorkers(options, origin, {}));
+  for (const value of ["", "0.0.0.0/0", "192.168.0.0/15", "10.0.0.0/8", "192.168.70.0/24,invalid"]) {
+    assert.throws(() => developmentWorkers({ ...options, RSCTF_WORKER_TRUSTED_CIDRS: value }, origin, interfaces));
+  }
+  for (const value of [undefined, "0.0.0.0:5000", `${ip}:0`, `${ip}:65536`, `${ip}:8181`]) {
+    assert.throws(() => developmentWorkers({ ...options, RSCTF_WORKER_PUBLIC_ENDPOINT: value }, origin, interfaces));
+  }
+});
+
+test("service manifests record runtime targets without inherited credentials", () => {
+  const environment = {
+    RSCTF_DEV_SYSTEMD_UNIT: "custom-preview.service",
+    RSCTF_DEV_SYSTEMD_SCOPE: "system",
+    DOCKER_HOST: "unix:///run/user/42/custom.sock",
+    RSCTF_JWT_SECRET: "sensitive",
+  };
+  const ports = { backend: 23001, frontend: 23002 };
+  const profile = developmentManifest(environment, ports, "127.0.0.1", "http://10.0.0.7:81",
+    { RSCTF_WORKER_LISTEN: "10.0.0.7:22345", RSCTF_WORKER_CA_KEY: "sensitive" }, true);
+  assert.equal(profile.defaultService, "app");
+  assert.deepEqual(profile.services.app, {
+    provider: "systemd", scope: "system", unit: environment.RSCTF_DEV_SYSTEMD_UNIT, restart: true,
+  });
+  assert.equal(profile.services.api.port, ports.backend);
+  assert.equal(profile.services.frontend.port, ports.frontend);
+  assert.equal(profile.services.http.port, 81);
+  assert.equal(profile.services.worker.port, 22345);
+  assert.equal(profile.services.postgres.dockerHost, environment.DOCKER_HOST);
+  assert.equal(profile.services.redis.service, "redis");
+  assert.equal(profile.services.gateway.service, "source-dev-gateway");
+  assert.doesNotMatch(JSON.stringify(profile), /sensitive/);
+  const interactive = developmentManifest({}, ports, "127.0.0.1", "http://localhost:23002", {}, false);
+  assert.deepEqual(Object.keys(interactive.services), ["api", "frontend", "postgres", "redis"]);
+  assert.equal(interactive.defaultService, undefined);
 });
 
 test("development runner rejects invalid and colliding ports", () => {
@@ -126,6 +184,7 @@ test("development environment cannot inherit production RSCTF or Vite settings",
         RSCTF_DATABASE_URL: "postgres://production.invalid/production",
         RSCTF_JWT_SECRET: "production-secret-must-not-pass-through",
         RSCTF_CONTAINER_BACKEND: "docker",
+        RSCTF_ROLE: "all",
         VITE_BACKEND_URL: "https://production.invalid",
       },
     });
@@ -140,9 +199,212 @@ test("development environment cannot inherit production RSCTF or Vite settings",
     assert.equal(environment.RSCTF_DB_MAX_CONNECTIONS, "29");
     assert.equal(environment.RSCTF_BIND, "127.0.0.1:18080");
     assert.equal(environment.RSCTF_PUBLIC_URL, "http://localhost:16300");
+    assert.equal(environment.RSCTF_DEV_HONEYPOT_PROXY_IP, "");
+    const source = { RSCTF_DEV_HONEYPOT_PROXY_IP: "192.0.2.1" };
+    const proxied = developmentBackendEnvironment({ directory, secrets, environment: source });
+    assert.equal(proxied.RSCTF_DEV_HONEYPOT_PROXY_IP, "192.0.2.1");
+    assert.equal(proxied.RSCTF_TRUSTED_PROXY_CIDRS, "");
+    for (const invalid of [
+      { ...source, RSCTF_DEV_FRONTEND_HOST: "192.0.2.2" },
+      { ...source, RSCTF_DEV_HONEYPOT_PROXY_IP: "192.0.2.1/24" },
+    ]) {
+      assert.throws(() => developmentBackendEnvironment({ directory, secrets, environment: invalid }), /relay mode/);
+    }
     assert.equal(environment.RSCTF_TRAFFIC_CAPTURE_ENABLED, "false");
     assert.equal(environment.RSCTF_AD_VPN_ENABLED, "false");
     assert.equal(environment.VITE_BACKEND_URL, undefined);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("Docker restart waits through cleanup, without touching another container", async () => {
+  const environment = { RSCTF_CONTAINER_BACKEND: "docker", DOCKER_HOST: "unix:///run/test.sock" };
+  let calls = 0;
+  await waitForBackendRemoval(environment, (command, args, options) => {
+    assert.equal(command, "docker");
+    assert.deepEqual(args, [
+      "container", "ls", "--all", "--quiet", "--filter", "name=^/rsctf-source-dev-live$",
+    ]);
+    assert.equal(options.env, environment);
+    return { status: 0, stdout: ++calls === 1 ? "previous-id\n" : "" };
+  });
+  assert.equal(calls, 2);
+  await assert.rejects(waitForBackendRemoval(environment, () => ({ status: 0, stdout: "busy" }), 0), /timed out/);
+  await assert.rejects(waitForBackendRemoval(environment, () => ({ status: 1, stdout: "" })), /cannot check/);
+  await waitForBackendRemoval({ RSCTF_CONTAINER_BACKEND: "none" }, () => assert.fail("preview used Docker"));
+});
+
+test("development Git access requires three explicit read-only file mounts", () => {
+  const directory = mkdtempSync(join(tmpdir(), "rsctf-dev-git-"));
+  try {
+    const environment = {
+      RSCTF_DEV_RUNTIME: "docker",
+      RSCTF_DEV_GIT_CONFIG: join(directory, "config"),
+      RSCTF_DEV_GIT_IDENTITY: join(directory, "identity"),
+      RSCTF_DEV_GIT_KNOWN_HOSTS: join(directory, "known_hosts"),
+    };
+    const live = developmentBackendEnvironment({ directory, environment });
+    const command = () => developmentDockerCommand(live, "/build/debug");
+    assert.throws(command, /RSCTF_DEV_GIT_CONFIG/);
+    writeFileSync(environment.RSCTF_DEV_GIT_CONFIG, "");
+    writeFileSync(environment.RSCTF_DEV_GIT_IDENTITY, "", { mode: 0o600 });
+    assert.throws(command, /RSCTF_DEV_GIT_KNOWN_HOSTS/);
+    writeFileSync(environment.RSCTF_DEV_GIT_KNOWN_HOSTS, "");
+    const { args, env } = command();
+    for (const [key, destination] of [
+      ["RSCTF_DEV_GIT_CONFIG", "/etc/gitconfig"],
+      ["RSCTF_DEV_GIT_IDENTITY", "/run/rsctf-git/identity"],
+      ["RSCTF_DEV_GIT_KNOWN_HOSTS", "/run/rsctf-git/known_hosts"],
+    ]) {
+      assert.ok(args.includes(`type=bind,src=${environment[key]},dst=${destination},readonly`));
+      assert.equal(env[key], undefined);
+    }
+    assert.match(developmentRuntimeImage, /openssh-client/);
+    assert.throws(() => developmentDockerCommand({ ...live, RSCTF_DEV_GIT_IDENTITY: directory }, "/build/debug"),
+      /RSCTF_DEV_GIT_IDENTITY/);
+    environment.RSCTF_DEV_RUNTIME = "preview";
+    assert.equal(developmentBackendEnvironment({ directory, environment }).RSCTF_DEV_GIT_IDENTITY, undefined);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("live development starts the scheduler and Docker together only by explicit opt-in", () => {
+  const directory = mkdtempSync(join(tmpdir(), "rsctf-source-dev-runtime-"));
+  try {
+    const environment = {
+      RSCTF_DEV_RUNTIME: "docker",
+      RSCTF_ROLE: "web",
+      RSCTF_CONTAINER_BACKEND: "none",
+      RSCTF_DATABASE_URL: "postgres://production.invalid/production",
+      RSCTF_AD_VPN_ENABLED: "false",
+      RSCTF_AD_VPN_REQUIRED: "false",
+      RSCTF_EVENT_VPN_CREDENTIAL_KEY: "unrelated-production-key",
+      DOCKER_HOST: "unix:///run/user/1000/dev.sock",
+    };
+    const live = developmentBackendEnvironment({ directory, environment });
+    assert.equal(live.RSCTF_ROLE, "all");
+    assert.equal(live.RSCTF_DEV_PLAYTEST_SCOPE, undefined);
+    const scope = "7:9:playtest-admin:2,4,6";
+    const optIn = { ...environment, RSCTF_DEV_PLAYTEST_SCOPE: scope };
+    const opted = developmentBackendEnvironment({ directory, environment: optIn });
+    assert.equal(developmentDockerCommand(opted, "/build/debug").env.RSCTF_DEV_PLAYTEST_SCOPE, scope);
+    const previewOnly = developmentBackendEnvironment({
+      directory, environment: { ...optIn, RSCTF_DEV_RUNTIME: "preview" },
+    });
+    assert.equal(previewOnly.RSCTF_DEV_PLAYTEST_SCOPE, undefined);
+    assert.equal(live.RSCTF_CONTAINER_BACKEND, "docker");
+    assert.equal(live.RSCTF_DB_MAX_CONNECTIONS, "35");
+    assert.equal(live.RSCTF_AD_VPN_SERVICES_NETWORK, "rsctf-source-dev-ad");
+    assert.equal(live.RSCTF_AD_VPN_SERVICES_CIDR, "10.13.41.0/24");
+    environment.RSCTF_DEV_AD_CIDR = "10.25.32.0/24";
+    assert.equal(developmentBackendEnvironment({ directory, environment }).RSCTF_AD_VPN_SERVICES_CIDR, "10.25.32.0/24");
+    assert.equal(live.DOCKER_HOST, environment.DOCKER_HOST);
+    assert.match(live.RSCTF_DATABASE_URL, /@127\.0\.0\.1:\d+\/rsctf_dev$/);
+    assert.equal(live.RSCTF_AD_VPN_ENABLED, "true");
+    assert.equal(live.RSCTF_AD_VPN_REQUIRED, "true");
+    assert.equal(live.RSCTF_AD_VPN_SERVER_ENDPOINT, "127.0.0.1:51821");
+    assert.equal(live.RSCTF_EVENT_VPN_CREDENTIAL_KEY, loadOrCreateDevelopmentSecrets(directory).eventVpnCredentialKey);
+    assert.equal(live.RSCTF_TRAFFIC_CAPTURE_ENABLED, "false");
+    const { args, env } = developmentDockerCommand(live, "/build/debug");
+    assert.equal(env.RSCTF_BIND, "0.0.0.0:8080");
+    assert.equal(env.RSCTF_REDIS_URL, "redis://redis:6379");
+    assert.match(env.RSCTF_DATABASE_URL, /@db:5432\/rsctf_dev$/);
+    assert.ok(args.includes("127.0.0.1:18080:8080"));
+    assert.ok(args.includes("127.0.0.1:51821:51821/udp"));
+    assert.ok(args.includes("net.ipv4.ip_forward=1"));
+    assert.ok(args.includes("RSCTF_EVENT_VPN_CREDENTIAL_KEY"));
+    assert.ok(!args.join(" ").includes(live.RSCTF_EVENT_VPN_CREDENTIAL_KEY));
+    assert.ok(args.includes("rsctf-source-dev-ad"));
+    assert.ok(args.includes("rsctf-source-dev_default"));
+    assert.ok(args.includes("type=bind,src=/run/user/1000/dev.sock,dst=/var/run/docker.sock"));
+    assert.ok(args.includes(`type=bind,src=${join("/build/debug", "rsctf")},dst=/opt/rsctf-debug/rsctf,readonly`));
+    assert.match(args.at(-1), /install -m 0555 .*&& exec \/usr\/local\/bin\/rsctf/);
+    assert.ok(args.includes("RSCTF_JWT_SECRET"));
+    assert.ok(!args.join(" ").includes(live.RSCTF_JWT_SECRET));
+    assert.ok(!args.includes("--privileged"));
+    assert.ok(!args.includes("host"));
+    assert.throws(() => developmentDockerCommand({ ...live, DOCKER_HOST: "tcp://remote" }, "/build/debug"),
+      /local Docker Unix socket/);
+    environment.RSCTF_DEV_RUNTIME = "preview";
+    const preview = developmentBackendEnvironment({ directory, environment });
+    assert.equal(preview.RSCTF_ROLE, "development");
+    assert.equal(preview.RSCTF_CONTAINER_BACKEND, "none");
+    assert.equal(preview.RSCTF_AD_VPN_SERVICES_NETWORK, undefined);
+    assert.equal(preview.RSCTF_AD_VPN_REQUIRED, "false");
+    assert.equal(preview.RSCTF_EVENT_VPN_CREDENTIAL_KEY, undefined);
+    assert.equal(preview.RSCTF_JWT_SECRET, live.RSCTF_JWT_SECRET);
+    environment.RSCTF_DEV_RUNTIME = "doker";
+    assert.throws(() => developmentBackendEnvironment({ directory, environment }), /RSCTF_DEV_RUNTIME/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("Docker checker traversal preserves private files, revision contents and symlink targets",
+  { skip: process.platform === "win32" }, () => {
+    const directory = mkdtempSync(join(tmpdir(), "rsctf-source-dev-checker-"));
+    try {
+      const files = join(directory, "files");
+      const revisions = join(files, "checkers", "1", "notes", "revisions");
+      const privatePath = join(files, "uploads");
+      const mode = (path) => statSync(path).mode & 0o777;
+      mkdirSync(join(revisions, "revision"), { recursive: true, mode: 0o700 });
+      mkdirSync(privatePath, { mode: 0o700 });
+      symlinkSync(privatePath, join(files, "checkers", "1", "external"));
+      prepareCheckerDirectories(directory);
+      prepareCheckerDirectories(directory);
+      for (const path of [files, join(files, "checkers"), join(files, "checkers", "1"),
+        join(files, "checkers", "1", "notes"), revisions]) assert.equal(mode(path), 0o711);
+      assert.equal(mode(directory), 0o700);
+      assert.equal(mode(privatePath), 0o700);
+      assert.equal(mode(join(revisions, "revision")), 0o700);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+test("WireGuard profiles and Docker use the same private endpoint behind a web gateway", () => {
+  const directory = mkdtempSync(join(tmpdir(), "rsctf-vpn-bind-"));
+  try {
+    const environment = {
+      RSCTF_DEV_RUNTIME: "docker",
+      RSCTF_DEV_PUBLIC_URL: "http://100.75.40.2",
+      RSCTF_DEV_FRONTEND_HOST: "127.0.0.1",
+    };
+    const resolveLive = () => developmentBackendEnvironment({ directory, environment });
+    assert.equal(resolveLive().RSCTF_AD_VPN_SERVER_ENDPOINT, "100.75.40.2:51821");
+    environment.RSCTF_DEV_PUBLIC_URL = "https://ctf.example.test";
+    assert.throws(resolveLive, /RSCTF_DEV_VPN_BIND_IP/);
+    for (const ip of ["0.0.0.0", "203.0.113.3", "10.1.1.1:80", "::"]) {
+      environment.RSCTF_DEV_VPN_BIND_IP = ip;
+      assert.throws(resolveLive, /RSCTF_DEV_VPN_BIND_IP/);
+    }
+    environment.RSCTF_DEV_VPN_BIND_IP = "192.168.1.40";
+    environment.RSCTF_DEV_VPN_PORT = "52000";
+    const { args, env } = developmentDockerCommand(resolveLive(), "/build/debug");
+    assert.equal(env.RSCTF_AD_VPN_SERVER_ENDPOINT, "192.168.1.40:52000");
+    assert.deepEqual(args.filter(arg => arg.endsWith("/udp")), ["192.168.1.40:52000:52000/udp"]);
+    environment.RSCTF_DEV_VPN_PORT = "0";
+    assert.throws(resolveLive, /RSCTF_DEV_VPN_PORT/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("existing dev identities survive VPN setup and missing keys are never regenerated", () => {
+  const directory = mkdtempSync(join(tmpdir(), "rsctf-vpn-secrets-"));
+  try {
+    const file = join(directory, "secrets.json");
+    const legacy = { jwtSecret: "a".repeat(64), identityHashKey: "b".repeat(64), bootstrapToken: "c".repeat(64) };
+    writeFileSync(file, JSON.stringify({ schemaVersion: 1, ...legacy }));
+    const upgraded = loadOrCreateDevelopmentSecrets(directory);
+    assert.deepEqual(upgraded, { ...legacy, schemaVersion: 2, eventVpnCredentialKey: upgraded.eventVpnCredentialKey });
+    assert.match(upgraded.eventVpnCredentialKey, /^[a-f0-9]{64}$/);
+    assert.deepEqual(loadOrCreateDevelopmentSecrets(directory), upgraded);
+    writeFileSync(file, JSON.stringify({ schemaVersion: 2, ...legacy }));
+    assert.throws(() => loadOrCreateDevelopmentSecrets(directory), /invalid/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -155,9 +417,9 @@ test("development secrets are stable, private, and independent", () => {
     const second = loadOrCreateDevelopmentSecrets(directory);
     assert.deepEqual(second, first);
     assert.equal(
-      new Set([first.jwtSecret, first.identityHashKey, first.bootstrapToken])
+      new Set([first.jwtSecret, first.identityHashKey, first.bootstrapToken, first.eventVpnCredentialKey])
         .size,
-      3,
+      4,
     );
     assert.equal(statSync(directory).mode & 0o777, 0o700);
     assert.equal(statSync(join(directory, "secrets.json")).mode & 0o777, 0o600);

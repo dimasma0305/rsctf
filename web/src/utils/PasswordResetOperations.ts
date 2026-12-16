@@ -1,3 +1,6 @@
+import { jsonSha256 } from './Sha256'
+import { createUuid } from './Uuid'
+
 export interface PasswordResetOperation {
   operationId: string
   requestSignature: string
@@ -17,11 +20,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const DIGEST = /^[0-9a-f]{64}$/
 
 /** Scope persisted recovery to the link without retaining password-derived data. */
-export const passwordResetRequestSignature = async (token: string, email: string): Promise<string> => {
-  const input = new TextEncoder().encode(JSON.stringify([token, email]))
-  const digest = await crypto.subtle.digest('SHA-256', input)
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
-}
+export const passwordResetRequestSignature = (token: string, email: string): Promise<string> =>
+  jsonSha256([token, email])
 
 export const readPasswordResetOperation = (
   storage: StorageLike,
@@ -64,7 +64,7 @@ export const retainPasswordResetOperation = (
   storage: StorageLike,
   requestSignature: string,
   current: PasswordResetOperation | null,
-  createId: () => string = () => crypto.randomUUID(),
+  createId: () => string = createUuid,
   now: number = Date.now()
 ): PasswordResetOperation => {
   if (!DIGEST.test(requestSignature)) throw new Error('Invalid password-reset request signature')

@@ -1,8 +1,10 @@
 import { ClientError } from '@Utils/Shared'
+import { sha256Digest } from './Sha256'
 
 const INVALID_DATA = 'Data to encrypt cannot be empty'
 const INVALID_KEY = 'Invalid public key'
-const ALGORITHMS = ['X25519', 'SHA-256', 'AES-GCM']
+const KEY_AGREEMENT = 'X25519'
+const CIPHER = 'AES-GCM'
 
 type Buffer = Uint8Array<ArrayBuffer>
 
@@ -26,24 +28,24 @@ async function encryptData(plainTextBytes: Buffer, recipientPublicKeyBase64: str
 
   const subtle = window.crypto.subtle
 
-  const recipientPublicKeyCryptoKey = await subtle.importKey('raw', recipientPublicKeyBytes, ALGORITHMS[0], true, [])
+  const recipientPublicKeyCryptoKey = await subtle.importKey('raw', recipientPublicKeyBytes, KEY_AGREEMENT, true, [])
 
-  const ephemeralKeyPair = (await subtle.generateKey(ALGORITHMS[0], true, ['deriveBits'])) as CryptoKeyPair
+  const ephemeralKeyPair = (await subtle.generateKey(KEY_AGREEMENT, true, ['deriveBits'])) as CryptoKeyPair
   const ephemeralPublicKeyBytes = makeBuffer(await subtle.exportKey('raw', ephemeralKeyPair.publicKey!))
   const sharedSecret = await subtle.deriveBits(
-    { name: ALGORITHMS[0], public: recipientPublicKeyCryptoKey },
+    { name: KEY_AGREEMENT, public: recipientPublicKeyCryptoKey },
     ephemeralKeyPair.privateKey!,
     256
   )
 
-  const aesKeyBytes = await subtle.digest(ALGORITHMS[1], sharedSecret)
-  const aesKeyCryptoKey = await subtle.importKey('raw', aesKeyBytes, { name: ALGORITHMS[2], length: 256 }, false, [
+  const aesKeyBytes = await sha256Digest(sharedSecret)
+  const aesKeyCryptoKey = await subtle.importKey('raw', aesKeyBytes, { name: CIPHER, length: 256 }, false, [
     'encrypt',
   ])
 
   const nonce = crypto.getRandomValues(makeBuffer(12))
   const ciphertextBytes = makeBuffer(
-    await subtle.encrypt({ name: ALGORITHMS[2], iv: nonce, tagLength: 128 }, aesKeyCryptoKey, plainTextBytes)
+    await subtle.encrypt({ name: CIPHER, iv: nonce, tagLength: 128 }, aesKeyCryptoKey, plainTextBytes)
   )
 
   const result = makeBuffer(ephemeralPublicKeyBytes.length + nonce.length + ciphertextBytes.length)

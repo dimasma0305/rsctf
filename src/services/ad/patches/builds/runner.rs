@@ -12,7 +12,7 @@ use bollard::{
     },
     exec::{CreateExecOptions, StartExecResults},
     image::{CreateImageOptions, ImportImageOptions, ListImagesOptions, RemoveImageOptions},
-    models::{HostConfig, HostConfigLogConfig},
+    models::{ContainerState, HostConfig, HostConfigLogConfig},
     Docker,
 };
 use futures::StreamExt;
@@ -33,6 +33,7 @@ fn repository() -> String {
 const BOOTSTRAP: &str = "mkdir -p /work/home /work/tmp /work/run /work/input; while [ ! -f /work/ready ]; do sleep 1; done; exec rootlesskit --net=none --copy-up=/etc --disable-host-loopback sh /work/input/rsctf-build.sh";
 
 pub(super) struct Candidate {
+    pub local_id: String,
     pub image: Image,
     pub daemon: String,
     pub base: String,
@@ -45,6 +46,16 @@ struct Capsule {
     id: String,
 }
 impl Capsule {
+    async fn transfer_failure(&self, fallback: Failure) -> Failure {
+        let state = self
+            .docker
+            .inspect_container(&self.id, None)
+            .await
+            .ok()
+            .and_then(|container| container.state);
+        classify_transfer_failure(state, fallback)
+    }
+
     async fn remove(&self) -> Result<(), Failure> {
         self.docker
             .remove_container(
@@ -58,6 +69,44 @@ impl Capsule {
             .await
             .map_err(|_| Failure::Storage)
     }
+}
+
+// Both transfers require a running builder. An interrupted Docker exec can
+// otherwise look like a local storage error or a malformed output archive.
+fn classify_transfer_failure(state: Option<ContainerState>, fallback: Failure) -> Failure {
+    match state {
+        Some(state) if state.oom_killed == Some(true) => Failure::MemoryLimit,
+        Some(state) if state.running == Some(true) => fallback,
+        _ => Failure::Unavailable,
+    }
+}
+
+#[test]
+fn interrupted_builder_is_distinct_from_storage_and_memory_failures() {
+    let mut state = ContainerState {
+        running: Some(true),
+        ..Default::default()
+    };
+    for failure in [Failure::Storage, Failure::Image, Failure::OutputTooLarge] {
+        assert_eq!(
+            classify_transfer_failure(Some(state.clone()), failure),
+            failure
+        );
+    }
+    state.running = Some(false);
+    assert_eq!(
+        classify_transfer_failure(Some(state.clone()), Failure::Storage),
+        Failure::Unavailable
+    );
+    assert_eq!(
+        classify_transfer_failure(None, Failure::Image),
+        Failure::Unavailable
+    );
+    state.oom_killed = Some(true);
+    assert_eq!(
+        classify_transfer_failure(Some(state), Failure::Storage),
+        Failure::MemoryLimit
+    );
 }
 impl Drop for Capsule {
     fn drop(&mut self) {
@@ -107,6 +156,7 @@ pub(super) fn configuration(
             "HOME=/work/home".into(),
             "TMPDIR=/work/tmp".into(),
             "XDG_RUNTIME_DIR=/work/run".into(),
+            format!("RSCTF_SNAPSHOTTER={}", limits.snapshotter.name()),
             format!("RSCTF_OUTPUT_BYTES={}", limits.output_archive_mib * MIB),
         ]),
         labels: Some(HashMap::from([
@@ -414,6 +464,54 @@ pub(super) async fn read_output(
     Ok(bytes)
 }
 
+/// Organizer preflight. Use the actual confined build and import path without
+/// touching a game, reading player source or running the resulting service.
+pub async fn check_builder(reference: String) -> anyhow::Result<()> {
+    let base = super::base::ApprovedBase::new(reference, None, false).map_err(|_| {
+        anyhow::anyhow!("Use a local sha256 ID or an image pinned by repository digest")
+    })?;
+    let attempt = Uuid::new_v4();
+    let mut source = tar::Builder::new(Vec::new());
+    archive::append(&mut source, "probe", attempt.as_bytes(), 0o600)
+        .map_err(|_| anyhow::anyhow!("Cannot prepare the build check"))?;
+    let context = Context {
+        source: source.into_inner()?,
+        recipe: b"FROM rsctf-starter\nCOPY probe /.rsctf-build-check\n".to_vec(),
+        configured_recipe: None,
+        base,
+    };
+    let docker = super::base::local_docker()
+        .map_err(|_| anyhow::anyhow!("Use a local Docker socket on the build host"))?;
+    let directory = std::env::temp_dir().join(format!("rsctf-check-{attempt}"));
+    tokio::fs::create_dir(&directory).await?;
+    let result = tokio::time::timeout(super::DEADLINE, build(attempt, context, &directory))
+        .await
+        .unwrap_or(Err(Failure::Timeout))
+        .map(drop);
+    let _ = tokio::fs::remove_dir(directory.join("patch-builds")).await;
+    let _ = tokio::fs::remove_dir(directory).await;
+    let cleanup = docker
+        .remove_image(
+            &format!("{}:{attempt}", repository()),
+            Some(RemoveImageOptions {
+                force: false,
+                noprune: true,
+            }),
+            None,
+        )
+        .await;
+    result.map_err(|failure| {
+        let hint = match failure {
+            Failure::Base | Failure::Image => "Check the local starter digest, image format and layers",
+            Failure::Unavailable => "Check Docker access, cgroup limits, the builder image, AppArmor and nested user mappings",
+            _ => "Check the patch build limits and available storage",
+        };
+        anyhow::anyhow!("{}: {hint}", failure.code())
+    })?;
+    cleanup?;
+    Ok(())
+}
+
 pub(super) async fn build(
     attempt: Uuid,
     context: Context,
@@ -558,7 +656,9 @@ pub(super) async fn build(
         .start_container(&capsule.id, None::<StartContainerOptions<String>>)
         .await
         .map_err(unavailable)?;
-    send_inputs(&docker, &capsule.id, bundle.0).await?;
+    if let Err(error) = send_inputs(&docker, &capsule.id, bundle.0).await {
+        return Err(capsule.transfer_failure(error).await);
+    }
     let mut logs = docker.logs(
         &capsule.id,
         Some(LogsOptions::<String> {
@@ -586,15 +686,16 @@ pub(super) async fn build(
     }
     if !ready {
         super::diagnostics::record(attempt, &seen);
-        if docker
+        let state = docker
             .inspect_container(&capsule.id, None)
             .await
             .ok()
-            .and_then(|c| c.state)
-            .and_then(|s| s.oom_killed)
-            == Some(true)
-        {
+            .and_then(|c| c.state);
+        if state.as_ref().is_some_and(|s| s.oom_killed == Some(true)) {
             return Err(Failure::MemoryLimit);
+        }
+        if state.is_none_or(|s| matches!(s.exit_code, Some(137 | 143))) {
+            return Err(Failure::Unavailable);
         }
         if seen
             .windows(b"RSCTF_PATCH_STORAGE_LIMIT".len())
@@ -625,7 +726,10 @@ pub(super) async fn build(
         );
     }
     tracing::info!(%attempt, stage = "retrieve_output", "ZIP patch build progress");
-    let output = read_output(&docker, &capsule.id, &directory, output_budget.archive).await?;
+    let output = match read_output(&docker, &capsule.id, &directory, output_budget.archive).await {
+        Ok(output) => output,
+        Err(error) => return Err(capsule.transfer_failure(error).await),
+    };
     capsule.remove().await?;
     tracing::info!(%attempt, stage = "verify_output", "ZIP patch build progress");
     let image = tokio::task::spawn_blocking(move || archive::verify(output, output_budget))
@@ -635,8 +739,8 @@ pub(super) async fn build(
     // Only an independently verified archive reaches the production daemon.
     let tag = format!("{}:{attempt}", repository());
     tracing::info!(%attempt, stage = "prepare_import", "ZIP patch build progress");
-    let (image, import) = tokio::task::spawn_blocking(move || {
-        archive::for_import(&image, &tag, output_budget).map(|bytes| (image, bytes))
+    let (image, import, tag) = tokio::task::spawn_blocking(move || {
+        archive::for_import(&image, &tag, output_budget).map(|bytes| (image, bytes, tag))
     })
     .await
     .map_err(|_| Failure::Image)??;
@@ -663,14 +767,16 @@ pub(super) async fn build(
         return Err(Failure::Storage);
     }
     let loaded = docker
-        .inspect_image(&image.config)
+        .inspect_image(&tag)
         .await
         .map_err(|error| image_failure("inspect imported image", error))?;
-    if loaded.id.as_deref() != Some(image.config.as_str()) {
+    let local_id = loaded.id.as_ref().ok_or(Failure::Image)?;
+    if *local_id != image.config && *local_id != image.manifest {
         return Err(Failure::Image);
     }
     super::verify_image_config(&loaded)?;
     Ok(Candidate {
+        local_id: local_id.clone(),
         image,
         daemon,
         base: bundle.1,

@@ -19,6 +19,23 @@ const storage = () => {
   }
 }
 
+test('admin password reset starts and retries on HTTP without randomUUID', () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'crypto')
+  const tab = storage()
+  try {
+    Object.defineProperty(globalThis, 'crypto', {
+      configurable: true,
+      value: { getRandomValues: (bytes: Uint8Array) => bytes.fill(0xff) },
+    })
+    const id = retainAdminPasswordResetOperation(tab, ADMIN, USER, null)
+    assert.equal(id, 'ffffffff-ffff-4fff-bfff-ffffffffffff')
+    assert.equal(readAdminPasswordResetOperation(tab, ADMIN, USER), id)
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'crypto', original)
+    else Reflect.deleteProperty(globalThis, 'crypto')
+  }
+})
+
 test('admin password reset reuses its tab-owned operation after reload', () => {
   const tab = storage()
   const first = retainAdminPasswordResetOperation(tab, ADMIN, USER, null, () => OPERATION, 1_000)

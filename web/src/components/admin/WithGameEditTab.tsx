@@ -17,6 +17,8 @@ export interface GameEditTabProps extends React.PropsWithChildren {
   headProps?: GroupProps
   contentPos?: React.CSSProperties['justifyContent']
   isLoading?: boolean
+  eventTitle?: string
+  eventActions?: React.ReactNode
   backUrl?: string
 }
 
@@ -26,6 +28,8 @@ export const WithGameEditTab: FC<GameEditTabProps> = ({
   contentPos,
   head,
   headProps,
+  eventTitle,
+  eventActions,
   backUrl,
 }) => {
   const navigate = useNavigate()
@@ -47,6 +51,7 @@ export const WithGameEditTab: FC<GameEditTabProps> = ({
 
   return (
     <AdminPage
+      eventTitle={eventTitle}
       headerActions={
         <>
           <Button
@@ -65,6 +70,7 @@ export const WithGameEditTab: FC<GameEditTabProps> = ({
           >
             {t('admin.navigation.player_view')}
           </Button>
+          {eventActions}
         </>
       }
     >
@@ -116,7 +122,12 @@ export const WithGameEditTab: FC<GameEditTabProps> = ({
         </Stack>
         <Stack miw={0} pos="relative" className={classes.eventContent}>
           <LoadingOverlay visible={isLoading ?? false} overlayProps={DEFAULT_LOADING_OVERLAY} />
-          <Stack gap="md" style={{ visibility: isLoading ? 'hidden' : undefined }} aria-busy={isLoading}>
+          <Stack
+            gap="md"
+            inert={isLoading}
+            style={{ opacity: isLoading ? 0 : 1, transitionProperty: 'none' }}
+            aria-busy={isLoading}
+          >
             {head && (
               <Group
                 wrap="wrap"

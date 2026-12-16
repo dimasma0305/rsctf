@@ -27,6 +27,7 @@
     "actions_for": "Actions for {{name}}",
     "password_link": "Send password setup link",
     "reset_password": "Reset password",
+    "admin_password_help": "Admins must change their own passwords in account security or use the emailed setup link.",
     "delete": "Delete user",
     "email_confirm": "Send a password setup email to {{name}}?",
     "email_queued": "Password setup email queued for {{email}}"

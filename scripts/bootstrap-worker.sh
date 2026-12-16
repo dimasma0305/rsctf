@@ -14,6 +14,7 @@ CONTAINER_NAME="rsctf-worker-agent"
 CONTAINER_STATE_VOLUME="rsctf-worker-state"
 CONNECTION_TIMEOUT_SECONDS="${RSCTF_WORKER_CONNECTION_TIMEOUT_SECONDS:-45}"
 SERVER_URL=""
+HTTP_CIDRS=""
 VERSION=""
 SERVICE_MODE="auto"
 SERVICE_MODE_SET=false
@@ -37,6 +38,7 @@ Usage:
                       [--service-mode auto|systemd|docker]
                       [--allow-unbounded-storage]
   bootstrap-worker.sh --uninstall
+  bootstrap-worker.sh --allow-http-from CIDRS --server-url http://IP[:PORT]
 
 This script runs with a POSIX sh and supports both GNU wget and BusyBox wget.
 The enrollment token is read privately from the controlling terminal. It is
@@ -376,6 +378,12 @@ EOF
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --allow-http-from)
+      [ "$#" -ge 2 ] && [ -n "$2" ] && [ -z "$HTTP_CIDRS" ] ||
+        die "--allow-http-from requires one comma-separated CIDR list"
+      HTTP_CIDRS=$2
+      shift 2
+      ;;
     --server-url)
       [ "$#" -ge 2 ] || die "--server-url requires a value"
       [ -z "$SERVER_URL" ] || die "--server-url may only be specified once"
@@ -420,6 +428,7 @@ done
 
 if [ "$UNINSTALL" = true ]; then
   [ -z "$SERVER_URL" ] &&
+    [ -z "$HTTP_CIDRS" ] &&
     [ -z "$VERSION" ] &&
     [ "$SERVICE_MODE_SET" = false ] &&
     [ "$ALLOW_UNBOUNDED_STORAGE_SET" = false ] ||
@@ -433,6 +442,9 @@ if [ "$(id -u)" -ne 0 ]; then
     set -- --uninstall
   else
     set -- --server-url "$SERVER_URL"
+    if [ -n "$HTTP_CIDRS" ]; then
+      set -- "$@" --allow-http-from "$HTTP_CIDRS"
+    fi
     if [ -n "$VERSION" ]; then
       set -- "$@" --version "$VERSION"
     fi
@@ -459,9 +471,59 @@ if [ "$UNINSTALL" = true ]; then
   exit 0
 fi
 
-printf '%s\n' "$SERVER_URL" |
-  grep -Eq '^https://([A-Za-z0-9-]+\.)*[A-Za-z0-9-]+(:[0-9]{1,5})?$' ||
-  die "--server-url must be an HTTPS origin without a path, query, or credentials"
+# Validate both the destination and the route's chosen source. Interface names
+# vary between operating systems, VPN providers and local networks.
+check_private_route() {
+  source_ip=$(ip -4 route get "$HTTP_IP" | awk '{for(i=1;i<NF;i++) if($i=="src"){print $(i+1);exit}}')
+  awk -v src="$source_ip" -v dst="$HTTP_IP" -v blocks="$HTTP_CIDRS" '
+    function ipv4(ip, parts, i, n) {
+      if (split(ip, parts, "[.]") != 4) exit 1
+      for (i=1; i<=4; i++) {
+        if (parts[i] !~ /^(0|[1-9][0-9]?[0-9]?)$/ || parts[i] > 255) exit 1
+        n = n * 256 + parts[i]
+      }
+      return n
+    }
+    BEGIN {
+      source = ipv4(src)
+      server = ipv4(dst)
+      count = split(blocks, list, ",")
+      for (j=1; j<=count; j++) {
+        if (split(list[j], block, "/") != 2 || block[2] !~ /^([1-9]|[12][0-9]|3[0-2])$/) exit 1
+        base = ipv4(block[1])
+        size = 2 ^ (32 - block[2])
+        split(block[1], octet, "[.]")
+        a = octet[1]; b = octet[2]; p = block[2]+0
+        if (base % size || !((a==10 && p>=8) || (a==172 && b>=16 && b<=31 && p>=12) ||
+            (a==192 && b==168 && p>=16) || (a==100 && b>=64 && b<=127 && p>=10))) exit 1
+        if (source >= base && source < base + size) from_ok = 1
+        if (server >= base && server < base + size) to_ok = 1
+      }
+      exit !(from_ok && to_ok)
+    }' || die "HTTP enrollment requires the server and route source in trusted private CIDRs"
+}
+
+set --
+if [ -n "$HTTP_CIDRS" ]; then
+  case "$HTTP_CIDRS" in *[!0-9.,/]*) die "invalid trusted CIDRs" ;; esac
+  authority=${SERVER_URL#http://}
+  case "$authority" in *[!0-9.:]*) die "expected a private HTTP IPv4 origin" ;; esac
+  [ "$SERVER_URL" = "http://$authority" ] &&
+    printf '%s\n' "$authority" | awk -F: '
+      $1 !~ /^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$/ || NF > 2 ||
+      (NF == 2 && ($2 !~ /^[1-9][0-9]*$/ || $2 > 65535)) {exit 1}' ||
+    die "expected a private HTTP IPv4 origin"
+  HTTP_IP=${authority%%:*}
+  require_command ip
+  require_command curl
+  check_private_route
+  export NO_PROXY="$HTTP_IP" no_proxy="$HTTP_IP"
+  set -- --allow-insecure-enrollment
+else
+  printf '%s\n' "$SERVER_URL" |
+    grep -Eq '^https://([A-Za-z0-9-]+\.)*[A-Za-z0-9-]+(:[0-9]{1,5})?$' ||
+    die "--server-url must be an HTTPS origin without a path, query, or credentials"
+fi
 [ -z "$VERSION" ] || is_release_version "$VERSION" ||
   die "--version must have the form vX.Y.Z"
 is_unsigned_integer "$CONNECTION_TIMEOUT_SECONDS" &&
@@ -475,7 +537,12 @@ done
 
 TEMP_DIRECTORY=$(mktemp -d /tmp/rsctf-worker-bootstrap.XXXXXX)
 HEALTH_RESPONSE="${TEMP_DIRECTORY}/healthz"
-download "${SERVER_URL}/healthz" "$HEALTH_RESPONSE" 16
+if [ -n "$HTTP_CIDRS" ]; then
+  [ "$(curl -q -fsS --noproxy '*' --max-time 30 --max-filesize 16 -w '%{http_code}' -o "$HEALTH_RESPONSE" "$SERVER_URL/healthz")" = 200 ] ||
+    die "Private HTTP health check failed"
+else
+  download "${SERVER_URL}/healthz" "$HEALTH_RESPONSE" 16
+fi
 server_health_size=$(wc -c <"$HEALTH_RESPONSE")
 server_health=$(cat "$HEALTH_RESPONSE")
 [ "$server_health_size" -eq 2 ] && [ "$server_health" = "ok" ] ||
@@ -701,7 +768,8 @@ enroll_docker_worker() {
       --pids-limit 128 \
       --tmpfs /tmp:rw,noexec,nosuid,nodev,size=67108864 \
       --mount "type=volume,src=${CONTAINER_STATE_VOLUME},dst=${STATE_DIRECTORY}" \
-      "$CONTAINER_IMAGE" enroll \
+      --env NO_PROXY --env no_proxy \
+      "$CONTAINER_IMAGE" enroll "$@" \
       --server-url "$SERVER_URL" \
       --token-stdin \
       --state-dir "$STATE_DIRECTORY"
@@ -908,17 +976,20 @@ fi
 restore_terminal
 printf '\n' >/dev/tty
 [ -n "$ENROLLMENT_TOKEN" ] || die "the enrollment token must not be empty"
+if [ -n "$HTTP_CIDRS" ]; then
+  check_private_route
+fi
 
 if [ "$SERVICE_MODE" = systemd ]; then
   if ! printf '%s\n' "$ENROLLMENT_TOKEN" | runuser -u rsctf-worker -- \
-    /usr/local/bin/rsctf-worker-agent enroll \
+    /usr/local/bin/rsctf-worker-agent enroll "$@" \
     --server-url "$SERVER_URL" \
     --token-stdin \
     --state-dir "$STATE_DIRECTORY"; then
     die "worker enrollment failed; issue a fresh token before retrying if it was consumed"
   fi
 else
-  if ! enroll_docker_worker; then
+  if ! enroll_docker_worker "$@"; then
     die "worker enrollment failed; issue a fresh token before retrying if it was consumed"
   fi
 fi

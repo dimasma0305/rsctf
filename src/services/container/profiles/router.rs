@@ -197,9 +197,17 @@ impl ContainerManager for ProfileRouter {
         self.selected(profile)?.pull_image(image).await
     }
 
-    async fn create(&self, mut spec: ContainerSpec) -> AppResult<ContainerInfo> {
+    async fn create(&self, spec: ContainerSpec) -> AppResult<ContainerInfo> {
+        self.create_with_ad_ip(spec, None).await
+    }
+
+    async fn create_with_ad_ip(
+        &self,
+        mut spec: ContainerSpec,
+        address: Option<std::net::Ipv4Addr>,
+    ) -> AppResult<ContainerInfo> {
         let Some(id) = spec.runtime_profile.take() else {
-            return self.default.create(spec).await;
+            return self.default.create_with_ad_ip(spec, address).await;
         };
         self.selected(Some(&id))?;
         let (profile, manager) = self
@@ -211,7 +219,7 @@ impl ContainerManager for ProfileRouter {
         if let Some(operation) = spec.operation_id.as_mut() {
             *operation = Self::operation(profile, operation);
         }
-        let mut info = manager.create(spec).await?;
+        let mut info = manager.create_with_ad_ip(spec, address).await?;
         info.id = Self::handle(profile, &info.id);
         Ok(info)
     }

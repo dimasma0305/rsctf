@@ -6,8 +6,11 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) mod builds;
+pub use builds::check_builder;
 pub(crate) mod checkout;
 pub mod edit_policy;
+#[cfg(debug_assertions)]
+pub(crate) mod playtest;
 pub(crate) mod public_diff;
 pub(crate) mod restore;
 pub(crate) mod revisions;

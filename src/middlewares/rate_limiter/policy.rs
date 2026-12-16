@@ -91,6 +91,9 @@ pub enum Policy {
     /// Dedicated source-IP admission for managed KotH capability exchange.
     /// Appended after all integration policies to preserve their Redis keys.
     KothCapabilityAdmission,
+    /// Bounded revision lists and build status polls share a per-player budget.
+    /// Keep this last to preserve existing Redis policy IDs.
+    AdPatchMetadata,
 }
 
 /// The shape of a policy: either a sliding window (log of hit instants) or a
@@ -241,6 +244,11 @@ impl Policy {
             Policy::Query => Kind::Bucket {
                 capacity: 30.0,
                 refill_per_sec: 1.0 / 10.0,
+            },
+            Policy::AdPatchMetadata => Kind::Bucket {
+                // Two tabs per service, each reading a list, status and one refresh.
+                capacity: 18.0,
+                refill_per_sec: 1.0,
             },
             Policy::Concurrency => Kind::Bucket {
                 capacity: 1.0,

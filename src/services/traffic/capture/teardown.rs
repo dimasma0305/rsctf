@@ -11,13 +11,22 @@ pub(super) const CLEAR_INACTIVE_BACKEND_SQL: &str = r#"UPDATE "AdTeamServices"
 /// Fence a teardown against the singleton owner without releasing its durable
 /// backend identity. Callers that destroy the runtime use this so a backend
 /// failure remains exactly retryable.
-pub(crate) async fn fence_container_capture_stop(
+async fn fence_container_capture_stop(state: &SharedState, container_id: &str) -> AppResult<()> {
+    match poll_capture_stop(state, container_id).await? {
+        None => Ok(()),
+        Some(generation) => Err(request_timeout(Generation(generation))),
+    }
+}
+
+/// Only an unacknowledged request can be parked. An explicit failure must
+/// propagate, and a resumed caller must fence the current identity again.
+pub(crate) async fn poll_capture_stop(
     state: &SharedState,
     container_id: &str,
-) -> AppResult<()> {
+) -> AppResult<Option<i64>> {
     let identity = capture_identity_state(state.pg(), container_id).await?;
     if !identity.has_identity {
-        return Ok(());
+        return Ok(None);
     }
     if identity.is_desired {
         return Err(AppError::internal(
@@ -25,7 +34,7 @@ pub(crate) async fn fence_container_capture_stop(
         ));
     }
     let generation = request_reconciliation(state, container_id, ReconcileAction::Stop).await?;
-    wait_for_request_result(state.pg(), generation).await
+    Ok((!poll_request_result(state.pg(), generation).await?).then_some(generation.0))
 }
 
 async fn clear_inactive_backend_identity<'e, E>(executor: E, container_id: &str) -> AppResult<()>
@@ -43,7 +52,7 @@ where
 /// Release the retained database pointer only after the backend operation has
 /// succeeded. Keeping this boundary injectable gives every hard-delete caller
 /// the same regression-tested retry contract.
-pub(super) async fn destroy_inactive_backend_with<'e, E, F>(
+pub(crate) async fn destroy_inactive_backend_with<'e, E, F>(
     executor: E,
     container_id: &str,
     destroy: F,

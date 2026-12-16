@@ -23,6 +23,33 @@ docker run --rm \
     test "$status" -eq 73
     grep -qx "sh /bootstrap.sh --server-url https://ctf.example --version v0.1.0" \
       /tmp/sudo.log
+    status=0
+    dash /bootstrap.sh --allow-http-from 100.72.0.0/16 --server-url http://100.72.1.2 || status=$?
+    test "$status" -eq 73
+    grep -qx "sh /bootstrap.sh --server-url http://100.72.1.2 --allow-http-from 100.72.0.0/16" /tmp/sudo.log
+  '
+
+docker run --rm --network none \
+  --volume "$REPOSITORY_ROOT/scripts/bootstrap-worker.sh:/bootstrap.sh:ro" \
+  "$TEST_IMAGE" bash -ceu '
+    if dash /bootstrap.sh --server-url http://100.72.1.2 2>/tmp/error; then exit 1; fi
+    grep -q "must be an HTTPS origin" /tmp/error
+    printf "#!/bin/sh\\necho 192.168.1.10 dev lan0 src 10.22.5.7\\n" >/usr/local/bin/ip
+    printf "#!/bin/sh\\nexit 1\\n" >/usr/local/bin/curl
+    chmod +x /usr/local/bin/ip /usr/local/bin/curl
+    for origin in http://100.128.1.2 http://192.168.1.256 http://192.168.1.3:65536 http://example.org http://192.168.1.3/path; do
+      if dash /bootstrap.sh --allow-http-from 192.168.1.0/24,10.22.5.0/24 --server-url "$origin" 2>/tmp/error; then exit 1; fi
+      grep -Eq "private HTTP IPv4 origin|trusted private CIDRs" /tmp/error
+    done
+    for cidrs in 192.168.1.0/24 10.22.5.0/24 0.0.0.0/0 192.168.1.0/24,10.22.5.0/24,8.8.8.0/24; do
+      if dash /bootstrap.sh --allow-http-from "$cidrs" --server-url http://192.168.1.10 2>/tmp/error; then exit 1; fi
+      grep -q "trusted private CIDRs" /tmp/error
+    done
+    printf "#!/bin/sh\\nwhile [ \"\$1\" != -o ]; do shift; done\\nprintf ok >\"\$2\"\\nprintf 200\\n" >/usr/local/bin/curl
+    printf "#!/bin/sh\\nexit 1\\n" >/usr/local/bin/wget
+    chmod +x /usr/local/bin/wget
+    if dash /bootstrap.sh --allow-http-from 192.168.1.0/24,10.22.5.0/24 --server-url http://192.168.1.10:8181 >/tmp/result 2>&1; then exit 1; fi
+    grep -q "Verified RSCTF server health at http://192.168.1.10:8181/healthz" /tmp/result
   '
 
 run_uninstall_fixture() {

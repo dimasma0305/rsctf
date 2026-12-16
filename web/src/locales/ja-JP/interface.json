@@ -27,6 +27,7 @@
     "actions_for": "{{name}}への操作",
     "password_link": "パスワード設定リンクを送信",
     "reset_password": "パスワードをリセット",
+    "admin_password_help": "管理者はアカウントのセキュリティ設定またはメールの設定リンクから自分でパスワードを変更してください。",
     "delete": "ユーザーを削除",
     "email_confirm": "{{name}}にパスワード設定メールを送信しますか？",
     "email_queued": "{{email}}へのパスワード設定メールを送信待ちに追加しました"

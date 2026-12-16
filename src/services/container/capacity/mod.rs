@@ -143,10 +143,14 @@ impl CapacityGatedDockerManager {
         }
     }
 
-    async fn create_reserved(&self, spec: ContainerSpec) -> AppResult<ContainerInfo> {
+    async fn create_reserved(
+        &self,
+        spec: ContainerSpec,
+        address: Option<std::net::Ipv4Addr>,
+    ) -> AppResult<ContainerInfo> {
         let request = Reservation::for_spec(&spec)?;
         store::reserve(&self.pool, &self.host_key, &self.capacity, &request).await?;
-        match self.inner.create(spec).await {
+        match self.inner.create_with_ad_ip(spec, address).await {
             Ok(info) => {
                 if let Err(error) =
                     store::attach(&self.pool, &self.host_key, &request.key, &info.id).await
@@ -274,7 +278,15 @@ impl ContainerManager for CapacityGatedDockerManager {
     }
 
     async fn create(&self, spec: ContainerSpec) -> AppResult<ContainerInfo> {
-        self.create_reserved(spec).await
+        self.create_reserved(spec, None).await
+    }
+
+    async fn create_with_ad_ip(
+        &self,
+        spec: ContainerSpec,
+        address: Option<std::net::Ipv4Addr>,
+    ) -> AppResult<ContainerInfo> {
+        self.create_reserved(spec, address).await
     }
 
     async fn check_ad_runtime(&self, id: &str) -> AppResult<()> {

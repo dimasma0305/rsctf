@@ -1,5 +1,70 @@
 # Back up and update
 
+## Manage services
+
+Run these commands from the installation directory with Python 3.9 or later.
+
+```bash
+./rsctf status
+./rsctf doctor
+./rsctf logs --tail 30
+./rsctf logs postgres --tail 10
+./rsctf restart
+./rsctf --config /path/to/preview.json status
+```
+
+`status` checks every configured service. A failure returns a nonzero exit
+code. `doctor` adds troubleshooting guidance for failed checks. The guided
+installer also runs its host checks. For logs or restart, use a service name
+from the status report or omit it to select `defaultService`. The example
+uses the development profile's `postgres` service. Logs show the most recent
+100 lines per replica by default. The CLI filters likely credential lines.
+Review logs before sharing them.
+
+`restart` affects only the selected service and requires `"restart": true`.
+Run `status` again after startup to check readiness. A Compose service restart
+includes all its existing replicas. It does not pull an image or create missing
+containers.
+
+### Installation manifests
+
+The CLI reads an explicit `--config` file first, then the checkout's
+`.rsctf/installation.json`. If neither is supplied, it uses the guided
+installation's `deploy/.env`. A missing explicit file or invalid manifest
+stops the command. The guided installer and [development runner](../reference/source-development#operations-and-overrides)
+record their settings automatically when Python is available.
+
+For a custom layout, create a private JSON file like the one below. Replace
+the example unit, scope, project, socket, service names and addresses with
+the ones you run. Use the same account that manages the services.
+
+```json
+{
+  "schemaVersion": 1,
+  "name": "preview",
+  "defaultService": "app",
+  "services": {
+    "app": { "provider": "systemd", "scope": "user", "unit": "preview.service", "restart": true },
+    "postgres": { "provider": "compose", "project": "preview", "service": "db", "dockerHost": "unix:///run/user/1001/docker.sock" },
+    "api": { "provider": "health", "host": "127.0.0.1", "port": 18100 },
+    "worker": { "provider": "listener", "host": "10.0.0.5", "port": 12000 }
+  }
+}
+```
+
+| Provider | Checks and operations |
+| --- | --- |
+| `systemd` | Use scope `user` or `system` and a concrete `.service` unit. Reads state and journal logs. Supports restart with the caller's permissions. |
+| `compose` | Uses Docker's Compose project and service labels, excluding one-off containers. Checks all replicas, reads logs and supports restart. Omit `dockerHost` for the current Docker environment or specify a local Unix socket. |
+| `health` | Requests `/healthz` over HTTP from the configured IP and port. Requires HTTP 200 with the exact body `ok`. |
+| `listener` | Uses `ss` from iproute2 to check a local TCP binding. It does not perform a TLS handshake. |
+
+Keep credentials and shell commands out of the manifest. Use file permissions
+that restrict edits to the operator. Setup refreshes profiles bearing its
+`generatedBy` marker. Omit that field from custom profiles. Release updates,
+backups, scheduling and restores use the guided workflow below. Custom
+profiles cannot redirect those operations.
+
 ## Simple commands
 
 For a basic wizard installation (one server, local uploaded files, no challenge

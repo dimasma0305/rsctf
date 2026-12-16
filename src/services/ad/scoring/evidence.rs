@@ -27,8 +27,15 @@ pub(super) struct EpochMetaRow {
     pub round_count: i64,
     pub all_finalized: bool,
     pub all_checks_complete: bool,
+    pending_rounds: Vec<i32>,
     pub end_round: i32,
     pub current_round: i32,
+}
+
+impl EpochMetaRow {
+    pub(super) fn projected_round_count(&self) -> i64 {
+        self.round_count - self.pending_rounds.len() as i64
+    }
 }
 
 #[derive(Clone, Debug, FromRow)]
@@ -205,15 +212,15 @@ pub(super) async fn load_epoch_meta(
                          THEN start_time_utc < $6
                          ELSE start_time_utc <= $6 END)
            ), completed_checks AS (
-               SELECT result.round_id, COUNT(*)::bigint AS completed
+               SELECT result.round_id, COUNT(result.sla_credit) AS completed,
+                      BOOL_OR(result.sla_credit IS NULL) AS pending
                  FROM "AdCheckResults" result
                  JOIN stable_services stable ON stable.id = result.team_service_id
                  JOIN epoch_rounds round ON round.id = result.round_id
-                WHERE result.sla_credit IS NOT NULL
-                  AND ($8::boolean OR $7::timestamptz IS NULL OR result.checked_at <= $7)
+                WHERE $8::boolean OR $7::timestamptz IS NULL OR result.checked_at <= $7
                 GROUP BY result.round_id
            ), round_completion AS (
-               SELECT round.*,
+               SELECT round.*, checks.pending,
                       COALESCE(checks.completed, 0) =
                         (SELECT COUNT(*) FROM stable_services) AS checks_complete
                  FROM epoch_rounds round
@@ -230,6 +237,9 @@ pub(super) async fn load_epoch_meta(
                   COUNT(*)::bigint AS round_count,
                   BOOL_AND(finalized) AS all_finalized,
                   BOOL_AND(checks_complete) AS all_checks_complete,
+                  COALESCE(ARRAY_AGG(number) FILTER (
+                    WHERE pending AND NOT finalized AND $6::timestamptz IS NULL AND NOT $8
+                  ), ARRAY[]::integer[]) AS pending_rounds,
                   MAX(number)::integer AS end_round,
                   (SELECT number FROM current_round) AS current_round
              FROM round_completion
@@ -264,6 +274,21 @@ pub(super) async fn load_epoch_evidence(
     game_id: i32,
     range: EvidenceRange,
 ) -> AppResult<Vec<EvidenceAggregateRow>> {
+    load_projected_evidence(connection, game_id, range, &[]).await
+}
+
+/// Publish checker evidence as a round across the frozen roster. Keep actual
+/// captures visible while checks run. Settlement never defers a sample.
+pub(super) async fn load_projected_evidence(
+    connection: &mut PgConnection,
+    game_id: i32,
+    range: EvidenceRange,
+    epochs: &[EpochMetaRow],
+) -> AppResult<Vec<EvidenceAggregateRow>> {
+    let pending: Vec<i32> = epochs
+        .iter()
+        .flat_map(|epoch| epoch.pending_rounds.iter().copied())
+        .collect();
     sqlx::query_as::<_, EvidenceAggregateRow>(
         r#"WITH scoring_rounds AS (
                SELECT id, number, ((number - $2) / $3) + 1 AS epoch
@@ -343,6 +368,7 @@ pub(super) async fn load_epoch_evidence(
                    ON delivery.round_id = check_result.round_id
                   AND delivery.team_service_id = check_result.team_service_id
                 WHERE check_result.sla_credit IS NOT NULL
+                  AND round.number <> ALL($10::integer[])
                   AND ($9::boolean OR $7::timestamptz IS NULL
                        OR check_result.checked_at <= $7)
            ), check_history AS (
@@ -387,6 +413,7 @@ pub(super) async fn load_epoch_evidence(
                SELECT stable_services.id AS team_service_id,
                       scoring_rounds.number AS round_number
                  FROM stable_services CROSS JOIN scoring_rounds
+                WHERE scoring_rounds.number <> ALL($10::integer[])
            ), credit_timeline AS (
                SELECT point.team_service_id, point.round_number,
                       history.status, history.flag_verified,
@@ -611,6 +638,7 @@ pub(super) async fn load_epoch_evidence(
     .bind(range.checker_cutoff)
     .bind(range.attack_cutoff)
     .bind(range.event_end_settlement)
+    .bind(&pending)
     .fetch_all(&mut *connection)
     .await
     .map_err(|error| AppError::internal(error.to_string()))

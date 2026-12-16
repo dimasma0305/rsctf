@@ -1,4 +1,10 @@
 {
+  "arena": {
+    "round_loading": "正在加载回合状态",
+    "round_unavailable": "暂时无法获取回合状态",
+    "round_stale": "回合状态刷新失败，当前显示上次更新的结果。",
+    "awaiting_round_update": "等待回合更新"
+  },
   "cheat_analysis": {
     "evidence_categories": "证据分类",
     "result_count": "共 {{total}} 条记录，显示 {{shown}} 条",
@@ -133,7 +139,7 @@
           "score_label": "攻防得分",
           "current_epoch": "Epoch {{epoch}}",
           "awaiting_roster": "预热中",
-          "not_started": "计分正在等待完整参赛名单和准备就绪的精确 Checker。",
+          "not_started": "热身阶段不计分。正式计分需要至少两支已获批准的队伍、完整的服务名单及就绪的检查器。练习模式只需一支队伍。",
           "load_error": "无法加载攻防计分板。",
           "captures_value": "捕获 {{count}} 次",
           "live_value": "实时 {{score}}",
@@ -192,6 +198,7 @@
     },
     "ad": {
       "round": "回合",
+      "scoring_paused": "计分已暂停",
       "round_ends": "回合结束于",
       "no_round_yet": "尚未进入回合 — 预热阶段",
       "warmup_pill": "预热中 — 暂未开始计分",
@@ -206,9 +213,12 @@
         "label": "Flag 正在同步 — 请稍后再进攻",
         "description": "本回合的 Flag 仍在同步。请等待同步完成后再进攻或更新防守 Flag。"
       },
+      "service_address": "IP 和端口",
       "no_service": {
-        "title": "你的队伍尚未分配服务",
-        "description": "如果你预期看到容器，可能是尚未配置完成。请管理员在 A&D Ops 控制台中点击 \"Ensure containers\"。"
+        "title": "正在等待队伍服务就绪",
+        "description": "服务的 IP 和端口会自动显示在这里。如果几分钟后仍未显示，请点击“报告题目”反馈。",
+        "offline": "队伍服务已离线",
+        "report": "上次检查失败，当前没有可用的地址。请点击“报告题目”通知主办方。"
       },
       "submit_via_api": "通过 API 提交 flag",
       "no_token_yet": "尚未生成 Token",

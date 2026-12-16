@@ -117,6 +117,109 @@ async function accessible(page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 }
 
+for (const role of ['Admin', 'Monitor']) {
+  test(`honeypot activity is scoped to platform administrators (${role})`, async ({ page }) => {
+    const report = reviewReport()
+    const now = Date.now()
+    let reads = 0
+    await page.addInitScript({
+      content: guideSetup +
+        `localStorage.setItem('rsctf-player-guide:${player.profile.userId}', localStorage.getItem('rsctf-player-guide:guest'))`,
+    })
+    await page.route('**/*', (route) => {
+      const req = route.request()
+      const url = new URL(req.url())
+      if (url.origin !== server.origin) return route.abort()
+      const path = url.pathname.toLowerCase()
+      if (!/^\/(api\/|hub)/.test(path)) return route.continue()
+      if (path === '/api/game/901/cheatreport') return route.fulfill({ json: report })
+      if (path === '/api/admin/honeypot-activity') {
+        reads++
+        expect(req.method()).toBe('GET')
+        if (reads === 1) return route.fulfill({ json: {
+          updatedAt: now, estimatedHits: 0, activeMinutes: 0, recent: [], sources: [], hasMore: false,
+          uniqueSources: 0, identifiedAccounts: 0, unattributedHits: 0,
+        } })
+        if (reads === 2) return route.fulfill({ json: { recent: 'invalid' } })
+        const named = {
+          key: 'a'.repeat(32), sourceLabel: '0123456789ab', username: 'Alice', activeMinutes: 1,
+          sessionOwner: null, ipHint: '192.0.2.x', shared: false, teams: ['Test Team'], attribution: 'verified',
+          firstSeen: now - 12000, lastSeen: now - 5000, estimatedHits: 34,
+        }
+        const anonymous = {
+          ...named, key: 'b'.repeat(32), username: null, firstSeen: now - 65000, lastSeen: now - 65000, estimatedHits: 1,
+          teams: [], attribution: 'sessionOnly', sessionOwner: 'Bob',
+        }
+        if (url.searchParams.has('source')) {
+          const source = url.searchParams.get('source')
+          expect([named.key, anonymous.key]).toContain(source)
+          const account = source === named.key
+          return route.fulfill({ json: {
+            history: [{
+              ...(account ? named : anonymous), id: 11, category: 'diagnostics',
+              userAgent: account ? 'ExampleBrowser Windows Edg/130 ' + 'x'.repeat(300) : null,
+            }], hasMore: false,
+          } })
+        }
+        return route.fulfill({ json: {
+          updatedAt: now, estimatedHits: 35, activeMinutes: 2,
+          uniqueSources: 1, identifiedAccounts: 1, unattributedHits: 1,
+          sources: [named, anonymous], hasMore: false,
+          recent: [{ lastHitAt: now - 5000, estimatedHits: 34 }, { lastHitAt: now - 65000, estimatedHits: 1 }],
+        } })
+      }
+      const result = fixture(path + url.search, req.method(), role)
+      return route.fulfill({ status: result.status ?? 200, json: result.body ?? null })
+    })
+    const url = server.origin + '/games/901/monitor/cheatcheck'
+    await page.goto(role === 'Monitor' ? url + '#tab=honeypot' : url)
+    const tab = page.getByRole('tab', { name: 'Honeypot Activity' })
+    await expect(page.getByRole('region', { name: 'Suspicion rankings' })).toBeVisible()
+    expect(reads).toBe(0)
+    if (role === 'Monitor') {
+      await expect(tab).toHaveCount(0)
+      return
+    }
+    await page.addScriptTag({ path: axePath })
+    await tab.press('Enter')
+    await expect(page).toHaveURL(/#tab=honeypot/)
+    const panel = page.getByRole('tabpanel', { name: 'Honeypot Activity' })
+    await expect(panel.getByText('No hits recorded in the last 24 hours')).toBeVisible()
+    await accessible(page)
+    await panel.getByRole('button', { name: 'Refresh' }).click()
+    await expect(panel.locator('[data-request-error]')).toBeVisible()
+    await panel.getByRole('button', { name: /retry/i }).click()
+    await expect(panel.getByText('35', { exact: true })).toBeVisible()
+    await expect(panel.getByText('192.0.2.x')).toHaveCount(2)
+    await expect(panel.getByText('Bob')).toHaveCount(0)
+    await accessible(page)
+    await panel.getByRole('button', { name: /Investigate.*Alice/ }).press('Enter')
+    const dialog = page.getByRole('dialog', { name: /Activity history/ })
+    await expect(dialog.getByText('Diagnostics')).toBeVisible()
+    await expect(dialog.getByText('Test Team')).toBeVisible()
+    await dialog.getByText('Edge · Windows').click()
+    await expect(dialog.getByText(/ExampleBrowser/)).toBeVisible()
+    await expect(dialog).toHaveCSS('opacity', '1')
+    await accessible(page)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await panel.getByRole('button', { name: /Investigate.*Unattributed/ }).click()
+    await expect(dialog.getByText('Bob')).toBeVisible()
+    await expect(dialog.getByText(/not counted as the visitor/)).toBeVisible()
+    await expect(dialog.getByText('Not recorded')).toBeVisible()
+    await expect(dialog.getByText('Alice')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await panel.getByText('Hits by minute').click()
+    await expect(panel.getByRole('row')).toHaveCount(6)
+    await expect(panel.getByRole('row').nth(4)).toContainText('34')
+    await accessible(page)
+    await page.reload()
+    await panel.getByText('Hits by minute').click()
+    await expect(panel.getByRole('row')).toHaveCount(6)
+  })
+}
+
 test('organizer filters teams and opens only unambiguous evidence by keyboard', async ({ page }) => {
   const report = reviewReport()
   const compact = page.viewportSize().width <= 320

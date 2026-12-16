@@ -100,6 +100,7 @@ async fn worker_reset_checks_the_owner_before_retirement_checkpoint_and_publicat
         boot_id: Uuid::new_v4(),
     };
     let handles = register_targets(pool, &context).await;
+    fixture.seed_capture_owner(false, 60).await;
     let own = handles[0].encode();
     let peer = handles[1].encode();
     let job = Uuid::new_v4();

@@ -20,6 +20,7 @@ pub use cancellation::request as request_cancellation;
 pub(crate) use cancellation::{finish as finish_cancellation, requested as cancellation_requested};
 #[path = "control_jobs/admission.rs"]
 mod admission;
+pub use admission::enqueue;
 #[path = "control_jobs/execution.rs"]
 mod execution;
 #[path = "control_jobs/supervisor.rs"]
@@ -269,9 +270,8 @@ fn can_coalesce_active(
 /// Atomically return an exact retry, coalesce with the active scope, or admit a
 /// new job. The short transaction-wide admission lock makes the deployment-wide
 /// active bound exact without retaining a connection during external work.
-// Keep the established public call shape stable for controllers and integrations.
 #[allow(clippy::too_many_arguments)]
-pub async fn enqueue(
+async fn enqueue_once(
     pool: &sqlx::PgPool,
     kind: ControlJobKind,
     scope_key: &str,
@@ -281,18 +281,18 @@ pub async fn enqueue(
     fingerprint: &str,
     mut input: Value,
 ) -> AppResult<ControlJobModel> {
-    validate_enqueue(scope_key, fingerprint, &input)?;
     let mut transaction = pool.begin().await.map_err(database_error)?;
-    let admitted: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock($1)")
-        .bind(ADMISSION_LOCK_KEY)
-        .fetch_one(&mut *transaction)
-        .await
-        .map_err(database_error)?;
-    if !admitted {
+    if let Some(busy) = admission::try_admit(&mut transaction, kind, operation_id).await? {
         transaction.rollback().await.map_err(database_error)?;
-        if let Some(job) =
-            admission::recover_exact_after_busy(pool, kind, scope_key, operation_id, fingerprint)
-                .await?
+        if let Some(job) = admission::recover_exact_after_busy(
+            pool,
+            kind,
+            scope_key,
+            operation_id,
+            fingerprint,
+            busy,
+        )
+        .await?
         {
             return Ok(job);
         }
@@ -438,10 +438,7 @@ pub async fn enqueue(
             .map_err(database_error)?;
             if participation_active >= MAX_ACTIVE_RESETS_PER_PARTICIPATION {
                 transaction.rollback().await.map_err(database_error)?;
-                return Err(AppError::overloaded(
-                    "Team reset capacity is full; retry later",
-                    2,
-                ));
+                return Err(AppError::overloaded(admission::TEAM_FULL, 2));
             }
         }
     }
@@ -799,6 +796,10 @@ async fn claim_matching(
         r#"WITH candidate AS (
                SELECT candidate.id, candidate.status AS previous_status FROM "ControlPlaneJobs" candidate
                 WHERE candidate.kind = ANY($1)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM "TrafficCaptureReconcileRequests" pending
+                       WHERE pending.generation = (candidate.input->>'captureStopGeneration')::bigint
+                         AND pending.succeeded IS NULL)
                   AND (status = 0 OR (
                        status = 1 AND lease_expires_at_utc <= clock_timestamp()
                   ))

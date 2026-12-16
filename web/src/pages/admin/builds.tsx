@@ -48,6 +48,7 @@ import { AccessibleModal } from '@Components/AccessibleModal'
 import { AdminPage } from '@Components/admin/AdminPage'
 import { BuildImagesPanel } from '@Components/admin/BuildImagesPanel'
 import { BuildHistoryCard } from '@Components/admin/builds/BuildHistoryCard'
+import { BuildImageReference } from '@Components/admin/builds/BuildImageReference'
 import {
   BUILD_STATUS_COLOR,
   BUILD_STATUS_VARIANT,
@@ -761,18 +762,12 @@ const Builds: FC = () => {
                                           {b.errorMessage}
                                         </Code>
                                       </Tooltip>
-                                    ) : b.digest ? (
-                                      <Code>{b.digest.slice(0, 19)}</Code>
-                                    ) : (
+                                    ) : !b.imageRef && !b.digest ? (
                                       <Text size="xs" c="dimmed">
                                         —
                                       </Text>
-                                    )}
-                                    {b.imageRef && (
-                                      <Code className={classes.tableReference} title={b.imageRef}>
-                                        {b.imageRef}
-                                      </Code>
-                                    )}
+                                    ) : null}
+                                    <BuildImageReference imageRef={b.imageRef} digest={b.errorMessage ? null : b.digest} />
                                   </Table.Td>
                                   <Table.Td>
                                     <Group gap={4} wrap="nowrap" justify="flex-end">

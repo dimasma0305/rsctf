@@ -23,15 +23,6 @@
   background: var(--app-raised-surface);
 }
 
-.tableReference {
-  display: block;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  margin-top: 0.3rem;
-  font-size: 0.7rem;
-}
-
 .tableScroll :global(.mantine-ScrollArea-viewport) {
   max-width: 100%;
 }
@@ -141,12 +132,10 @@
   font-weight: 650;
 }
 
-.cardReference {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.imageReference {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .errorText {

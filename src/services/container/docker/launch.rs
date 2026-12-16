@@ -6,8 +6,16 @@ impl DockerContainerManager {
     pub(in crate::services::container) async fn launch(
         &self,
         spec: ContainerSpec,
+        address: Option<std::net::Ipv4Addr>,
     ) -> AppResult<ContainerInfo> {
         validate_docker_container_spec(&spec)?;
+        if address.is_some()
+            && (spec.game_kind != GameKind::AttackDefense || spec.ad_network.is_none())
+        {
+            return Err(AppError::conflict(
+                "Only a hosted A&D service can retain an address",
+            ));
+        }
         let docker = self.client()?;
         let storage_quota_enforced = self.detect_storage_quota_enforcement().await?;
         docker::require_storage_quota(storage_quota_enforced, self.allow_unbounded_storage)?;
@@ -92,8 +100,15 @@ impl DockerContainerManager {
         let networking_config = if let Some(net) = spec.ad_network.as_ref() {
             let services_cidr = crate::services::ad_vpn::services_cidr();
             self.ensure_network(net, services_cidr.as_str()).await?;
+            let endpoint = EndpointSettings {
+                ipam_config: address.map(|ip| bollard::models::EndpointIpamConfig {
+                    ipv4_address: Some(ip.to_string()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
             Some(NetworkingConfig {
-                endpoints_config: HashMap::from([(net.clone(), EndpointSettings::default())]),
+                endpoints_config: HashMap::from([(net.clone(), endpoint)]),
             })
         } else {
             None
@@ -221,6 +236,12 @@ impl DockerContainerManager {
                 .and_then(|ep| ep.ip_address.clone())
                 .filter(|s| !s.is_empty())
                 .unwrap_or_default();
+            // This also checks exact-operation adoption after a lost launch receipt.
+            if address.is_some_and(|expected| ip.parse().ok() != Some(expected)) {
+                return Err(AppError::conflict(
+                    "Docker did not retain the service address",
+                ));
+            }
             return Ok(ContainerInfo {
                 id,
                 ip,

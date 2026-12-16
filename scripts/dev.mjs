@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 
 import { spawn, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   unlinkSync,
@@ -14,8 +15,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { isIP } from "node:net";
-import { dirname, join, resolve } from "node:path";
+import { homedir, networkInterfaces } from "node:os";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { trustedWorkerOrigin } from "../web/src/utils/workerNetwork.mjs";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const composeFile = join(repositoryRoot, "deploy", "compose.development.yml");
@@ -26,6 +30,8 @@ const publicComposeFile = join(
 );
 const stateDirectory = join(repositoryRoot, ".rsctf-dev");
 const projectName = "rsctf-source-dev";
+const backendContainerName = `${projectName}-live`;
+const runtimeImage = `${projectName}-backend:latest`;
 
 const DEFAULT_PORTS = Object.freeze({
   backend: 18080,
@@ -106,13 +112,12 @@ function validSecret(value) {
 }
 
 function validateSecrets(value) {
+  const keys = [value?.jwtSecret, value?.identityHashKey, value?.bootstrapToken];
+  if (value?.schemaVersion === 2) keys.push(value.eventVpnCredentialKey);
   if (
-    value?.schemaVersion !== 1 ||
-    !validSecret(value.jwtSecret) ||
-    !validSecret(value.identityHashKey) ||
-    !validSecret(value.bootstrapToken) ||
-    new Set([value.jwtSecret, value.identityHashKey, value.bootstrapToken])
-      .size !== 3
+    ![1, 2].includes(value?.schemaVersion) ||
+    !keys.every(validSecret) ||
+    new Set(keys).size !== keys.length
   ) {
     fail(
       ".rsctf-dev/secrets.json is invalid; repair it instead of silently rotating identity data",
@@ -130,20 +135,25 @@ export function loadOrCreateDevelopmentSecrets(directory = stateDirectory) {
   chmodSync(directory, 0o700);
 
   const path = join(directory, "secrets.json");
+  let existing;
   if (existsSync(path)) {
     const metadata = lstatSync(path);
     if (!metadata.isFile() || metadata.isSymbolicLink()) {
       fail(`${path} must be a regular file, not a symbolic link`);
     }
     chmodSync(path, 0o600);
-    return validateSecrets(JSON.parse(readFileSync(path, "utf8")));
+    existing = validateSecrets(JSON.parse(readFileSync(path, "utf8")));
+    if (existing.schemaVersion === 2) return existing;
   }
 
   const secrets = {
-    schemaVersion: 1,
-    jwtSecret: randomBytes(32).toString("hex"),
-    identityHashKey: randomBytes(32).toString("hex"),
-    bootstrapToken: randomBytes(32).toString("hex"),
+    ...(existing ?? {
+      jwtSecret: randomBytes(32).toString("hex"),
+      identityHashKey: randomBytes(32).toString("hex"),
+      bootstrapToken: randomBytes(32).toString("hex"),
+    }),
+    schemaVersion: 2,
+    eventVpnCredentialKey: randomBytes(32).toString("hex"),
   };
   const temporary = join(directory, `secrets.${process.pid}.tmp`);
   try {
@@ -186,12 +196,75 @@ function canonicalDevelopmentOrigin(value, frontendPort) {
   return url.origin;
 }
 
+export function developmentWorkers(environment, publicUrl, interfaces = networkInterfaces()) {
+  const enabled = environment.RSCTF_WORKER_ALLOW_HTTP;
+  if (enabled === undefined || enabled === "false") return {};
+  if (enabled !== "true") throw new Error("RSCTF_WORKER_ALLOW_HTTP must be true or false");
+  const cidrs = environment.RSCTF_WORKER_TRUSTED_CIDRS?.split(",")
+    .map((block) => block.trim()).join(",");
+  const url = new URL(publicUrl);
+  const ip = url.hostname;
+  const endpoint = environment.RSCTF_WORKER_PUBLIC_ENDPOINT;
+  const port = Number(endpoint?.split(":")[1]);
+  if (
+    !trustedWorkerOrigin(publicUrl, cidrs) ||
+    !Object.values(interfaces).some((addresses) => addresses?.some(({ address }) => address === ip)) ||
+    !Number.isInteger(port) || port < 1 || port > 65535 ||
+    port === Number(url.port || 80) || endpoint !== `${ip}:${port}`
+  ) {
+    throw new Error(
+      "Private worker enrollment requires a local HTTP origin within RSCTF_WORKER_TRUSTED_CIDRS and RSCTF_WORKER_PUBLIC_ENDPOINT on that IP with a distinct port",
+    );
+  }
+  const pki = join(homedir(), ".config", "rsctf-dev", "worker-pki");
+  return {
+    RSCTF_WORKER_ALLOW_HTTP: "true",
+    RSCTF_WORKER_TRUSTED_CIDRS: cidrs,
+    RSCTF_WORKER_LISTEN: endpoint,
+    RSCTF_WORKER_PUBLIC_ENDPOINT: endpoint,
+    RSCTF_WORKER_SERVER_NAME: ip,
+    RSCTF_WORKER_CA_CERT: join(pki, "worker-ca.crt"),
+    RSCTF_WORKER_CA_KEY: join(pki, "worker-ca.key"),
+    RSCTF_WORKER_SERVER_CERT: join(pki, "worker-server.crt"),
+    RSCTF_WORKER_SERVER_KEY: join(pki, "worker-server.key"),
+  };
+}
+
+function developmentVpn(environment, publicUrl, secrets) {
+  const host = new URL(publicUrl).hostname;
+  const ip = environment.RSCTF_DEV_VPN_BIND_IP ?? (host === "localhost" ? "127.0.0.1" : host);
+  const privateNetworks = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10";
+  if (ip !== "127.0.0.1" && (isIP(ip) !== 4 || !trustedWorkerOrigin(`http://${ip}`, privateNetworks))) {
+    fail("Set RSCTF_DEV_VPN_BIND_IP to one local private IPv4 address for player WireGuard");
+  }
+  // Match compose.dev.yml and leave the standard WireGuard port for the host.
+  const port = parseDevelopmentPort("RSCTF_DEV_VPN_PORT", environment.RSCTF_DEV_VPN_PORT, 51821);
+  return {
+    RSCTF_AD_VPN_SERVER_ENDPOINT: `${ip}:${port}`,
+    RSCTF_AD_VPN_LISTEN_PORT: String(port),
+    RSCTF_EVENT_VPN_CREDENTIAL_KEY: secrets.eventVpnCredentialKey,
+  };
+}
+
+// Opt in as a set. Never pass the host's general Git config or SSH directory.
+const devGitFiles = {
+  RSCTF_DEV_GIT_CONFIG: "/etc/gitconfig",
+  RSCTF_DEV_GIT_IDENTITY: "/run/rsctf-git/identity",
+  RSCTF_DEV_GIT_KNOWN_HOSTS: "/run/rsctf-git/known_hosts",
+};
+
 export function developmentBackendEnvironment({
   environment = process.env,
   ports = developmentPorts(environment),
   secrets,
   directory = stateDirectory,
 } = {}) {
+  // Pair the scheduler with a real runtime. The preview role cannot provision
+  // containers, and ambient production role/backend settings must stay ignored.
+  const runtime = environment.RSCTF_DEV_RUNTIME ?? "preview";
+  if (runtime !== "preview" && runtime !== "docker") {
+    fail("RSCTF_DEV_RUNTIME must be preview or docker");
+  }
   const resolvedSecrets = secrets ?? loadOrCreateDevelopmentSecrets(directory);
   const publicUrl = canonicalDevelopmentOrigin(
     environment.RSCTF_DEV_PUBLIC_URL,
@@ -199,16 +272,28 @@ export function developmentBackendEnvironment({
   );
   const files = join(directory, "files");
   mkdirSync(files, { recursive: true, mode: 0o700 });
+  const relay = environment.RSCTF_DEV_HONEYPOT_PROXY_IP;
+  if (relay && (!isIP(relay) || developmentFrontendHost(environment) !== "127.0.0.1")) {
+    fail("Honeypot relay mode requires a single proxy IP and a loopback Vite listener");
+  }
   return {
     ...sanitizedBaseEnvironment(environment),
+    ...developmentWorkers(environment, publicUrl),
     CARGO_TERM_COLOR: "always",
     RUST_BACKTRACE: "1",
     RUST_LOG: environment.RSCTF_DEV_RUST_LOG || "rsctf=debug,tower_http=debug",
-    RSCTF_ROLE: "development",
+    RSCTF_ROLE: runtime === "docker" ? "all" : "development",
+    ...(runtime === "docker"
+      ? Object.fromEntries(Object.keys(devGitFiles).filter(key => environment[key]).map(key => [key, environment[key]]))
+      : {}),
+    ...(runtime === "docker" && environment.RSCTF_DEV_PLAYTEST_SCOPE
+      ? { RSCTF_DEV_PLAYTEST_SCOPE: environment.RSCTF_DEV_PLAYTEST_SCOPE }
+      : {}),
     RSCTF_BIND: `127.0.0.1:${ports.backend}`,
     RSCTF_DATABASE_URL: `postgres://rsctf_dev:rsctf_dev@127.0.0.1:${ports.postgres}/rsctf_dev`,
     RSCTF_REDIS_URL: `redis://127.0.0.1:${ports.redis}`,
-    RSCTF_DB_MAX_CONNECTIONS: "29",
+    // The combined role reserves connections for scheduled work and VPN ownership.
+    RSCTF_DB_MAX_CONNECTIONS: runtime === "docker" ? "35" : "29",
     RSCTF_PROVISIONING_CONCURRENCY: "4",
     RSCTF_REPO_SCAN_CONCURRENCY: "1",
     RSCTF_MIGRATE: "1",
@@ -218,18 +303,82 @@ export function developmentBackendEnvironment({
     RSCTF_PUBLIC_URL: publicUrl,
     RSCTF_COOKIE_SECURE: publicUrl.startsWith("https://") ? "true" : "false",
     RSCTF_TRUSTED_PROXY_CIDRS: "",
+    // Vite always proxies the request. An empty value means its upstream
+    // did not supply a trusted address, so never present Vite as the client.
+    RSCTF_DEV_HONEYPOT_PROXY_IP: relay || "",
     RSCTF_STORAGE_ROOT: files,
     RSCTF_STATIC_DIR: join(directory, "no-static-build"),
-    RSCTF_CONTAINER_BACKEND: "none",
+    RSCTF_CONTAINER_BACKEND: runtime === "docker" ? "docker" : "none",
+    ...(runtime === "docker" && {
+      ...developmentVpn(environment, publicUrl, resolvedSecrets),
+      // Keep managed services off the default installation's bridge.
+      RSCTF_AD_VPN_SERVICES_NETWORK: "rsctf-source-dev-ad",
+      RSCTF_AD_VPN_SERVICES_CIDR: environment.RSCTF_DEV_AD_CIDR || "10.13.41.0/24",
+    }),
     RSCTF_TRAFFIC_CAPTURE_ENABLED: "false",
-    RSCTF_AD_VPN_ENABLED: "false",
-    RSCTF_AD_VPN_REQUIRED: "false",
+    RSCTF_AD_VPN_ENABLED: String(runtime === "docker"),
+    RSCTF_AD_VPN_REQUIRED: String(runtime === "docker"),
     RSCTF_DISTRIBUTED_RATELIMIT: "false",
     RSCTF_EMAIL_CONFIRM: "false",
     RSCTF_ADMIN_CONFIRM: "false",
     RSCTF_ACTIVE_ON_REGISTER: "true",
     RSCTF_USE_CAPTCHA: "false",
   };
+}
+
+// Record the settings used by this runner. An interactive process has health
+// checks but no supervisor to provide logs or restarts.
+export function developmentManifest(environment, ports, host, publicUrl, workers, gateway) {
+  const dependency = (service) => ({
+    provider: "compose",
+    project: projectName,
+    service,
+    ...(environment.DOCKER_HOST && { dockerHost: environment.DOCKER_HOST }),
+  });
+  const unit = environment.RSCTF_DEV_SYSTEMD_UNIT;
+  const services = {
+    ...(unit && { app: {
+      provider: "systemd",
+      scope: environment.RSCTF_DEV_SYSTEMD_SCOPE || "user",
+      unit,
+      restart: true,
+    }}),
+    api: { provider: "health", host: "127.0.0.1", port: ports.backend },
+    frontend: { provider: "health", host, port: ports.frontend },
+    postgres: dependency("db"),
+    redis: dependency("redis"),
+    ...(gateway && { gateway: dependency("source-dev-gateway") }),
+  };
+  const url = new URL(publicUrl);
+  if (url.protocol === "http:" && isIP(url.hostname) === 4 &&
+      (url.hostname !== host || Number(url.port || 80) !== ports.frontend)) {
+    services.http = { provider: "health", host: url.hostname, port: Number(url.port || 80) };
+  }
+  if (workers.RSCTF_WORKER_LISTEN) {
+    const [address, port] = workers.RSCTF_WORKER_LISTEN.split(":");
+    services.worker = { provider: "listener", host: address, port: Number(port) };
+  }
+  return {
+    schemaVersion: 1,
+    name: "source-development",
+    generatedBy: "development",
+    ...(unit && { defaultService: "app" }),
+    services,
+  };
+}
+
+function recordDevelopment(ports, host, publicUrl, workers, gateway, required = false) {
+  const document = developmentManifest(process.env, ports, host, publicUrl, workers, gateway);
+  const result = spawnSync("python3", [join(repositoryRoot, "scripts", "rsctf_services.py")], {
+    cwd: repositoryRoot,
+    input: JSON.stringify(document),
+    stdio: ["pipe", "inherit", "inherit"],
+  });
+  if (result.error || result.status !== 0) {
+    const message = "Could not record CLI settings. Check Python 3.9+, the local Docker socket and systemd unit.";
+    if (required) fail(message);
+    log(message);
+  }
 }
 
 function composeArguments(command, publicGateway = false) {
@@ -360,6 +509,129 @@ function buildBackend(environment, targetDirectory) {
   );
 }
 
+// Run the checker firewall in a private network namespace. Never grant
+// network administration to the host-side development process.
+function developmentDockerSocket(environment) {
+  const socket = environment.DOCKER_HOST || "unix:///var/run/docker.sock";
+  if (!/^unix:\/\/\/[^,\n]+$/.test(socket) || environment.DOCKER_CONTEXT) {
+    fail("Live development requires a local Docker Unix socket and no DOCKER_CONTEXT");
+  }
+  return socket.slice("unix://".length);
+}
+
+export function developmentDockerCommand(environment, binaryDirectory) {
+  const socket = developmentDockerSocket(environment);
+  const files = environment.RSCTF_STORAGE_ROOT;
+  const args = [
+    "run", "--rm", "--init", "--name", backendContainerName,
+    "--cap-add", "NET_ADMIN", "--security-opt", "no-new-privileges:true",
+    "--network", `${projectName}_default`,
+    "--network", environment.RSCTF_AD_VPN_SERVICES_NETWORK,
+    "--publish", `${environment.RSCTF_BIND}:8080`,
+    "--sysctl", "net.ipv4.ip_forward=1",
+    "--publish", `${environment.RSCTF_AD_VPN_SERVER_ENDPOINT}:${environment.RSCTF_AD_VPN_LISTEN_PORT}/udp`,
+    "--mount", `type=bind,src=${join(binaryDirectory, "rsctf")},dst=/opt/rsctf-debug/rsctf,readonly`,
+    "--mount", `type=bind,src=${socket},dst=/var/run/docker.sock`,
+    "--mount", `type=bind,src=${files},dst=${files}`,
+  ];
+  const env = {
+    ...environment,
+    RSCTF_BIND: "0.0.0.0:8080",
+    RSCTF_DATABASE_URL: "postgres://rsctf_dev:rsctf_dev@db:5432/rsctf_dev",
+    RSCTF_REDIS_URL: "redis://redis:6379",
+  };
+  if (Object.keys(devGitFiles).some(key => environment[key])) {
+    for (const [key, destination] of Object.entries(devGitFiles)) {
+      const source = environment[key];
+      if (!source || !isAbsolute(source) || /[,\r\n"]/.test(source) ||
+          !lstatSync(source, { throwIfNoEntry: false })?.isFile()) {
+        fail(`${key} must name an absolute regular file for development Git access`);
+      }
+      args.push("--mount", `type=bind,src=${source},dst=${destination},readonly`);
+      delete env[key];
+    }
+  }
+  if (environment.RSCTF_WORKER_LISTEN) {
+    const port = environment.RSCTF_WORKER_LISTEN.split(":")[1];
+    const pki = dirname(environment.RSCTF_WORKER_CA_CERT);
+    args.push("--publish", `${environment.RSCTF_WORKER_LISTEN}:${port}`,
+      "--mount", `type=bind,src=${pki},dst=${pki},readonly`);
+    env.RSCTF_WORKER_LISTEN = `0.0.0.0:${port}`;
+  }
+  // Docker reads values from the sanitized child environment, never argv.
+  for (const key of Object.keys(env)) {
+    if (key.startsWith("RSCTF_") || key === "RUST_LOG" || key === "RUST_BACKTRACE") {
+      args.push("--env", key);
+    }
+  }
+  // A private host umask can make the linked binary owner-only. The startup
+  // probe re-executes it as a checker UID, so install a container-local copy.
+  args.push("--entrypoint", "/bin/sh", runtimeImage, "-ec",
+    "install -m 0555 /opt/rsctf-debug/rsctf /usr/local/bin/rsctf && exec /usr/local/bin/rsctf");
+  return { args, env };
+}
+
+// A preview started with umask 0077 leaves owner-only ancestors above the
+// published checker revisions. The private state directory stays 0700 on
+// the host. Inside Docker only the files subtree is mounted. Traverse only
+// the fixed checkers/<game>/<slug>/revisions hierarchy, never its contents.
+export function prepareCheckerDirectories(directory) {
+  const parent = lstatSync(directory);
+  if (!parent.isDirectory() || (parent.mode & 0o077) !== 0) {
+    fail("Docker development needs a private .rsctf-dev directory (mode 0700)");
+  }
+  function visit(path, depth) {
+    const stat = lstatSync(path, { throwIfNoEntry: false });
+    if (!stat?.isDirectory()) return;
+    if ((stat.mode & 0o777) === 0o700) chmodSync(path, 0o711);
+    if (depth === 0) visit(join(path, "checkers"), 1);
+    else if (depth === 3) visit(join(path, "revisions"), 4);
+    else if (depth < 3) {
+      for (const entry of readdirSync(path, { withFileTypes: true })) {
+        if (entry.isDirectory() && (depth !== 1 || /^\d+$/.test(entry.name))) {
+          visit(join(path, entry.name), depth + 1);
+        }
+      }
+    }
+  }
+  visit(join(directory, "files"), 0);
+}
+
+function prepareDevelopmentDocker(environment) {
+  const python = process.env.RSCTF_DEV_CHECKER_PYTHON ?? "3.12";
+  if (python !== "3.12" && python !== "3.14") {
+    fail("RSCTF_DEV_CHECKER_PYTHON must be 3.12 or 3.14");
+  }
+  const base = python === "3.14"
+    ? ["--build-arg", "DEV_BASE=ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd"]
+    : [];
+  prepareCheckerDirectories(stateDirectory);
+  const network = environment.RSCTF_AD_VPN_SERVICES_NETWORK;
+  const inspected = spawnSync("docker", ["network", "inspect", network], { stdio: "ignore", env: environment });
+  if (inspected.status !== 0) {
+    runChecked("docker", ["network", "create", "--internal", "--subnet",
+      environment.RSCTF_AD_VPN_SERVICES_CIDR, network], { env: environment });
+  }
+  runChecked("docker", ["build", ...base, "--tag", runtimeImage, "--file",
+    "deploy/Dockerfile.development-runtime", "deploy"], { env: environment });
+}
+
+// docker run can exit before the daemon finishes --rm. Never delete a
+// container by name here: another development session may own it.
+export async function waitForBackendRemoval(environment, run = spawnSync, timeoutMs = 30_000) {
+  if (environment.RSCTF_CONTAINER_BACKEND !== "docker") return;
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const result = run("docker", [
+      "container", "ls", "--all", "--quiet", "--filter", `name=^/${backendContainerName}$`,
+    ], { env: environment, encoding: "utf8", timeout: 3_000 });
+    if (result.status !== 0 || result.error) fail("cannot check development container removal");
+    if (!result.stdout.trim()) return;
+    if (Date.now() >= deadline) fail(`timed out waiting for ${backendContainerName} to be removed`);
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 250));
+  }
+}
+
 function spawnBackend(environment, targetDirectory) {
   log("starting Rust backend (automatic bounded rebuild is enabled)");
   const executable = join(
@@ -370,15 +642,21 @@ function spawnBackend(environment, targetDirectory) {
   if (!existsSync(executable)) {
     fail(`bounded backend build did not produce ${executable}`);
   }
-  return spawn(executable, [], {
+  const docker = environment.RSCTF_CONTAINER_BACKEND === "docker"
+    ? developmentDockerCommand(environment, dirname(executable))
+    : undefined;
+  return spawn(docker ? "docker" : executable, docker?.args ?? [], {
     cwd: repositoryRoot,
-    env: environment,
+    env: docker?.env ?? environment,
     stdio: "inherit",
     detached: process.platform !== "win32",
   });
 }
 
 function spawnFrontend(environment, ports, frontendHost) {
+  const digest = (suffix) => createHash("sha256")
+    .update(readFileSync(join(repositoryRoot, "scripts", `bootstrap-worker.${suffix}`)))
+    .digest("hex");
   log("starting Vite frontend with hot module replacement");
   return spawn(
     "pnpm",
@@ -395,6 +673,13 @@ function spawnFrontend(environment, ports, frontendHost) {
       cwd: join(repositoryRoot, "web"),
       env: {
         ...sanitizedBaseEnvironment(environment),
+        ...(environment.RSCTF_WORKER_ALLOW_HTTP === "true" && {
+          VITE_DEV_WORKER_ORIGIN: environment.RSCTF_PUBLIC_URL,
+          VITE_DEV_WORKER_CIDRS: environment.RSCTF_WORKER_TRUSTED_CIDRS,
+          VITE_DEV_WORKER_ENDPOINT: environment.RSCTF_WORKER_PUBLIC_ENDPOINT,
+          VITE_DEV_WORKER_LINUX_SHA256: digest("sh"),
+          VITE_DEV_WORKER_WINDOWS_SHA256: digest("ps1"),
+        }),
         FORCE_COLOR: "1",
         VITE_BACKEND_URL: `http://127.0.0.1:${ports.backend}`,
         VITE_APP_GIT_NAME: "source-development",
@@ -462,6 +747,7 @@ function help() {
     `  --deps-only   Start only the isolated PostgreSQL and Redis containers\n`,
   );
   process.stdout.write(`  --status      Show development dependency status\n`);
+  process.stdout.write(`  --write-manifest  Record CLI settings without starting or stopping services\n`);
   process.stdout.write(
     `  --down        Stop development dependencies while preserving their volumes\n`,
   );
@@ -469,6 +755,9 @@ function help() {
     `  --token       Print the local first-admin bootstrap token\n`,
   );
   process.stdout.write(`  --help        Show this help\n`);
+  process.stdout.write(
+    `\nRSCTF_DEV_RUNTIME=preview (default) or docker (starts event scheduling, checkers and containers)\n`,
+  );
 }
 
 async function runDevelopment() {
@@ -487,6 +776,11 @@ async function runDevelopment() {
     return;
   }
 
+  if (option === "--write-manifest") {
+    const url = canonicalDevelopmentOrigin(process.env.RSCTF_DEV_PUBLIC_URL, ports.frontend);
+    recordDevelopment(ports, developmentFrontendHost(), url, developmentWorkers(process.env, url), false, true);
+    return;
+  }
   checkTool("docker", ["compose", "version"]);
   if (option === "--status") {
     runChecked("docker", composeArguments(["ps"], true), {
@@ -521,6 +815,7 @@ async function runDevelopment() {
     );
   }
 
+  if (process.env.RSCTF_DEV_RUNTIME === "docker") developmentDockerSocket(process.env);
   startDependencies(ports, frontendHost, publicUrl, publicGateway);
   if (option === "--deps-only") {
     log(`PostgreSQL: 127.0.0.1:${ports.postgres}`);
@@ -540,8 +835,16 @@ async function runDevelopment() {
   }
 
   const backendEnvironment = developmentBackendEnvironment({ ports, secrets });
+  log(backendEnvironment.RSCTF_ROLE === "all"
+    ? `Docker runtime: scheduled rounds and containers start automatically. Player WireGuard required on ${backendEnvironment.RSCTF_AD_VPN_SERVER_ENDPOINT}/udp`
+    : "Preview only: rounds and containers are disabled. Set RSCTF_DEV_RUNTIME=docker for live events.");
+  recordDevelopment(ports, frontendHost, publicUrl, backendEnvironment, publicGateway);
   const cargoTargetDirectory = sharedCargoTargetDirectory();
+  if (backendEnvironment.RSCTF_CONTAINER_BACKEND === "docker") {
+    prepareDevelopmentDocker(backendEnvironment);
+  }
   buildBackend(backendEnvironment, cargoTargetDirectory);
+  await waitForBackendRemoval(backendEnvironment);
   let backend = spawnBackend(backendEnvironment, cargoTargetDirectory);
   let frontend = spawnFrontend(backendEnvironment, ports, frontendHost);
   let shuttingDown = false;
@@ -563,7 +866,12 @@ async function runDevelopment() {
             return;
           }
           await stopChild(backend, "Rust backend");
-          backend = spawnBackend(backendEnvironment, cargoTargetDirectory);
+          try {
+            await waitForBackendRemoval(backendEnvironment);
+            if (!shuttingDown) backend = spawnBackend(backendEnvironment, cargoTargetDirectory);
+          } catch (error) {
+            log(`backend restart failed (${error?.message || error}); retry on the next Rust change`);
+          }
         }
       });
     }, 1_000);

@@ -187,6 +187,15 @@ To share a file’s change history after the competition, add `"shareAfterClose"
 
 To show where a patch changed a particular file, set `"shareLineRangesAfterClose": true` on its starter entry. **Changed lines** shows which lines were added, removed, or replaced. For example, **Added in revision · 5–6** identifies two new lines in the deployed version. The archive shows file status alone for binary files, permission-only edits, files over 16 KiB or 256 lines, and comparisons with more than 16 separate edits. This option applies to newly saved ZIP revisions.
 
+Before opening a hosted event, run `rsctf challenge patch-check PINNED_IMAGE`
+on the build host with the same Docker socket and limits as the patch worker.
+Use the full repository digest or local SHA-256 image ID. The command checks
+the local starter, builds a disposable image with a single file and removes
+its tag after import. It leaves team services untouched. If it reports
+`BuilderUnavailable`, check the Docker daemon's resource limits, AppArmor
+profile and support for nested user mappings. Test the service checker from
+the engine network separately during rehearsal.
+
 Run `rsctf challenge patch-preview current.zip candidate.zip` to review the
 files added, modified, or deleted in a candidate patch. Both ZIPs need a
 `Dockerfile` at the root. The command runs locally and prints JSON with the
@@ -223,9 +232,11 @@ after completion or failure; a container watchdog terminates an abandoned build,
 and the coordinator removes abandoned containers and unused attempt image tags.
 
 The Docker host must enforce memory, CPU and PID cgroups and support nested
-unprivileged user namespaces and rootless OverlayFS (Linux 5.11+ or a supporting
-Ubuntu kernel). OverlayFS shares unchanged image layers within the private tmpfs;
-RSCTF does not fall back to copying entire parent filesystems per layer.
+unprivileged user namespaces. The default OverlayFS snapshotter shares unchanged
+image layers within the private tmpfs. If a build cannot remove inherited files
+under rootless OverlayFS, set `"snapshotter":"native"` in `RSCTF_AD_PATCH_BUILD_LIMITS`
+on the build host. Rehearse the full recipe to confirm the private volume can
+hold the extra snapshot copies.
 The pinned builder image supplies its own narrow
 UID/GID mapping and mapping helpers. On AppArmor hosts, the installer loads
 `deploy/apparmor/rsctf-patch-builder` using AppArmor 4. It does not disable global

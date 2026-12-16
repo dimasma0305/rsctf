@@ -53,11 +53,15 @@ export function eventReadiness(
     }
   }
   const unreviewed = enabled.length - active.length
-  const failed = active.filter((challenge) =>
+  // Attachment challenges have no runtime image, even if their build history is empty.
+  const images = active.filter(
+    ({ type }) => type !== ChallengeType.StaticAttachment && type !== ChallengeType.DynamicAttachment
+  )
+  const failed = images.filter((challenge) =>
     ['Failed', 'MissingDockerfile'].includes(challenge.buildStatus ?? 'None')
   ).length
-  const building = active.filter((challenge) => ['Queued', 'Building'].includes(challenge.buildStatus ?? 'None')).length
-  const unknownBuilds = active.filter(
+  const building = images.filter((challenge) => ['Queued', 'Building'].includes(challenge.buildStatus ?? 'None')).length
+  const unknownBuilds = images.filter(
     (challenge) => !['Success', 'NotApplicable'].includes(challenge.buildStatus ?? 'None')
   ).length
 

@@ -5,6 +5,7 @@ import { Icon } from '@mdi/react'
 import { FC, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
+import { useUser } from '@Hooks/useUser'
 import { AdGuideModal } from '@Components/AdGuideModal'
 import { useAdToken } from '@Components/AdToolkitSections'
 import { ChallengePanel } from '@Components/ChallengePanel'
@@ -50,7 +51,7 @@ const Challenges: FC = () => {
     return { hasAdChallenges: a, hasKothChallenges: k, hasAdEngine: a || k }
   }, [teamInfo])
 
-  const { adState, error: adStateError, mutate: mutateAdState } = useAdState(numId, hasAdEngine && !archived)
+  const { adState, error: adStateError, isValidating, mutate: mutateAdState } = useAdState(numId, hasAdEngine && !archived)
   const patchChallenges = useMemo(() => {
     if (archived || adStateError || !teamInfo?.challenges) return []
     const hosted = new Set(
@@ -62,9 +63,12 @@ const Challenges: FC = () => {
       (list ?? []).filter((challenge) => challenge.type === ChallengeType.AttackDefense && hosted.has(challenge.id))
     )
   }, [archived, adState, adStateError, teamInfo])
+  const { user } = useUser()
+  // Keep unsent entries only in this participant's open challenge workspace.
+  const patchDrafts = useMemo(() => new Map<number, string>(), [numId, user?.userId, teamInfo?.rank?.id])
   const adStateOwner = useMemo(
-    () => ({ data: adState, error: adStateError, mutate: mutateAdState }),
-    [adState, adStateError, mutateAdState]
+    () => ({ data: adState, error: adStateError, mutate: mutateAdState, patchDrafts }),
+    [adState, adStateError, mutateAdState, patchDrafts]
   )
   const [adGuideOpened, adGuideHandlers] = useDisclosure(false)
   const [kothGuideOpened, kothGuideHandlers] = useDisclosure(false)
@@ -96,6 +100,8 @@ const Challenges: FC = () => {
             {!archived && hasAdEngine && (
               <CompetitionStatus
                 state={adState}
+                onRetry={adStateError ? () => void mutateAdState().catch(() => undefined) : undefined}
+                retrying={isValidating}
                 nowMs={serverNow.valueOf()}
                 hasAd={hasAdChallenges}
                 hasKoth={hasKothChallenges}

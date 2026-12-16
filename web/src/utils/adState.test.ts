@@ -8,6 +8,7 @@ test('A&D player countdown freezes at the operator pause instant', () => {
   const muchLater = Date.UTC(2026, 6, 25, 12, 10, 0)
 
   assert.equal(adRoundSecondsRemaining(end, muchLater, true, pausedAt), 40)
+  assert.equal(adRoundSecondsRemaining(end, muchLater, true, null), null)
   assert.equal(adRoundSecondsRemaining(end, muchLater, false, null), 0)
 })
 

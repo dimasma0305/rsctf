@@ -9,6 +9,7 @@ import { optimizeCssModules } from 'vite-plugin-optimize-css-modules'
 import Pages from 'vite-plugin-pages'
 import webfontDownload from 'vite-plugin-webfont-dl'
 import { fetchContributors } from './plugins/vite-fetch-contributors.ts'
+import { devHoneypots } from './plugins/vite-honeypots.mjs'
 import { i18nVirtualManifest } from './plugins/vite-i18n-virtual-manifest.ts'
 
 export default defineConfig(({ mode }) => {
@@ -83,6 +84,7 @@ export default defineConfig(({ mode }) => {
       rolldownOptions: { output },
     },
     plugins: [
+      devHoneypots(TARGET),
       react(),
       banner(BANNER),
       webfontDownload(

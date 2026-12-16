@@ -35,6 +35,16 @@ test('an unchanged game info form does not become dirty', () => {
   assert.equal('operationId' in current, false)
 })
 
+test('restoring blank event copy clears the draft while deleting saved text is an edit', () => {
+  for (const field of ['summary', 'content', 'writeupNote'] as const) {
+    const blank = { ...saved, [field]: '' }
+    const filled = { ...saved, [field]: 'Published text' }
+    assert.equal(gameInfoDraftChanged(blank, saved), false)
+    assert.equal(gameInfoDraftChanged(filled, saved), true)
+    assert.equal(gameInfoDraftChanged(blank, filled), true)
+  }
+})
+
 test('schedule and ordinary field edits make the form dirty', () => {
   const baseline = buildGameInfoUpdatePayload(saved, schedule, false)
   const rescheduled = buildGameInfoUpdatePayload(saved, { ...schedule, start: 1_500 }, false)

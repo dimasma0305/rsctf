@@ -118,6 +118,11 @@ fn managed_runner_is_offline_bounded_and_has_no_host_mounts_or_credentials() {
         .contains(&"apparmor=rsctf-patch-builder".into()));
     let script = include_str!("build.sh");
     assert!(!script.contains("--oci-worker-no-process-sandbox"));
+    assert!(script.contains("--oci-worker-snapshotter=\"$RSCTF_SNAPSHOTTER\""));
+    assert_eq!(limits::Limits::default().snapshotter.name(), "overlayfs");
+    let native: limits::Limits = serde_json::from_str(r#"{"snapshotter":"native"}"#).unwrap();
+    assert_eq!(native.snapshotter.name(), "native");
+    assert!(serde_json::from_str::<limits::Limits>(r#"{"snapshotter":"other"}"#).is_err());
     assert!(script.contains("--local dockerfile=/work/recipe"));
     assert!(script.contains("force-network-mode=none"));
 }
@@ -199,14 +204,76 @@ fn oci_repacking_keeps_explicit_parent_directories_for_unprivileged_clients() {
 }
 
 #[test]
+fn docker_schema_two_is_converted_only_after_binding_the_original_starter() {
+    use std::io::Write;
+    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    gzip.write_all(b"layer").unwrap();
+    let layer = gzip.finish().unwrap();
+    let config = serde_json::to_vec(&serde_json::json!({
+        "os":"linux", "architecture":"amd64", "config":{},
+        "rootfs":{"type":"layers","diff_ids":[archive::digest(b"layer")]}
+    }))
+    .unwrap();
+    let descriptor = |bytes: &[u8], media: &str| {
+        serde_json::json!({
+            "mediaType":media,"digest":archive::digest(bytes),"size":bytes.len()
+        })
+    };
+    let media = "application/vnd.docker.distribution.manifest.v2+json";
+    let manifest = serde_json::to_vec(&serde_json::json!({
+        "schemaVersion":2, "mediaType":media,
+        "config":descriptor(&config,"application/vnd.docker.container.image.v1+json"),
+        "layers":[descriptor(&layer,"application/vnd.docker.image.rootfs.diff.tar.gzip")]
+    }))
+    .unwrap();
+    let index = serde_json::to_vec(&serde_json::json!({
+        "schemaVersion":2,"manifests":[descriptor(&manifest,media)]
+    }))
+    .unwrap();
+    let mut tar = tar::Builder::new(Vec::new());
+    archive::append(&mut tar, "index.json", &index, 0o600).unwrap();
+    archive::append(
+        &mut tar,
+        "oci-layout",
+        br#"{"imageLayoutVersion":"1.0.0"}"#,
+        0o600,
+    )
+    .unwrap();
+    for bytes in [&manifest, &config, &layer] {
+        let name = format!("blobs/sha256/{}", &archive::digest(bytes)[7..]);
+        archive::append(&mut tar, &name, bytes, 0o600).unwrap();
+    }
+    let bytes = tar.into_inner().unwrap();
+    assert!(verify(bytes.clone()).is_err());
+    let original = archive::digest(&manifest);
+    let (normalized, converted) = base_layout(&bytes, &original).unwrap();
+    assert_ne!(converted, original);
+    assert_eq!(verify(normalized).unwrap().config, archive::digest(&config));
+    assert!(matches!(
+        base_layout(&bytes, &converted),
+        Err(Failure::Base)
+    ));
+    assert!(base_layout(&bytes, &archive::digest(&layer)).is_err());
+}
+
+#[test]
 fn approved_base_is_hash_bound_and_output_is_repacked_without_untrusted_tags() {
     let (saved, expected) = saved_image();
     let (oci, manifest) = base_layout(&saved, &expected).unwrap();
     let image = verify(oci.clone()).unwrap();
     assert_eq!(image.config, expected);
     assert_eq!(image.manifest, manifest);
+    assert!(base_layout(&oci, &manifest).is_ok());
+    assert!(base_layout(&oci, &expected).is_ok());
+    assert!(matches!(
+        base_layout(&oci, &format!("sha256:{}", "c".repeat(64))),
+        Err(Failure::Base)
+    ));
     let tagged = for_import(&image, "rsctf-patch/test:attempt").unwrap();
     assert!(String::from_utf8_lossy(&tagged).contains("rsctf-patch/test:attempt"));
+    let index = String::from_utf8_lossy(&tagged);
+    assert!(index.contains(r#""io.containerd.image.name":"docker.io/rsctf-patch/test:attempt""#));
+    assert!(index.contains(r#""org.opencontainers.image.ref.name":"attempt""#));
     let imported = verify(tagged).unwrap();
     assert_eq!(imported.manifest, image.manifest);
     assert_eq!(imported.config, image.config);
@@ -324,6 +391,7 @@ pub(crate) async fn exercise_queue(pool: &sqlx::PgPool, request_id: uuid::Uuid) 
     .await
     .unwrap();
     let candidate = || runner::Candidate {
+        local_id: image_id.clone(),
         image: verify(oci.clone()).unwrap(),
         daemon: "test-daemon".into(),
         base: base.clone(),
@@ -372,7 +440,7 @@ pub(crate) async fn exercise_queue(pool: &sqlx::PgPool, request_id: uuid::Uuid) 
     let input = queue::inputs(&mut next, &recovered).await.unwrap();
     assert_eq!(input.base.as_deref(), Some(base.as_str()));
     let mut wrong = candidate();
-    wrong.base = image_id;
+    wrong.base = image_id.clone();
     assert!(queue::publish(&mut next, &recovered, wrong).await.is_err());
     let mut wrong = candidate();
     wrong.base = base.replace("/starter@", "/other@");
@@ -396,6 +464,29 @@ pub(crate) async fn exercise_queue(pool: &sqlx::PgPool, request_id: uuid::Uuid) 
         FROM "AdPatchBuilds" b JOIN "AdPatchCandidates" c USING(service_id,revision) WHERE b.service_id=20"#)
         .fetch_one(pool).await.unwrap();
     assert_eq!(state, ("Ready".into(), "test-daemon".into(), 123));
+    for sql in [
+        r#"UPDATE "AdPatchCandidates" SET local_image_ref=manifest_digest WHERE service_id=20"#,
+        r#"UPDATE "AdPatchCandidates" SET local_image_ref=config_digest WHERE service_id=20"#,
+    ] {
+        assert_eq!(
+            sqlx::query(sql)
+                .execute(pool)
+                .await
+                .unwrap()
+                .rows_affected(),
+            1
+        );
+    }
+    let invalid =
+        sqlx::query(r#"UPDATE "AdPatchCandidates" SET local_image_ref=$1 WHERE service_id=20"#)
+            .bind(format!("sha256:{}", "7".repeat(64)))
+            .execute(pool)
+            .await
+            .unwrap_err();
+    assert_eq!(
+        invalid.as_database_error().unwrap().constraint(),
+        Some("ad_patch_local_identity")
+    );
     super::size_tests::database_image_limits(pool).await;
     let retained: bool = sqlx::query_scalar(
         r#"SELECT EXISTS(SELECT 1 FROM "AdProtectedLocalImages" WHERE image_id=$1)"#,

@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import { arenaLiveRoutes, arenaPollDelay, arenaReconnectDelay, mergeArenaRoster, parseArenaRetryAfter } from './ArenaLive'
+import { arenaLiveRoutes, arenaPollDelay, arenaRankingTeams, arenaReconnectDelay, mergeArenaRoster, parseArenaRetryAfter } from './ArenaLive'
+
+test('A&D rankings exclude teams present only on the globe or other boards', () => {
+  const roster = [{ name: 'ADMIN', adRanked: false }]
+  assert.deepEqual(arenaRankingTeams(roster, 'ad', false), [])
+  assert.deepEqual(arenaRankingTeams(roster, 'jeopardy', false), roster)
+  assert.deepEqual(arenaRankingTeams(roster, 'ad', true), roster)
+  roster.push({ name: 'Second', adRanked: true })
+  assert.deepEqual(arenaRankingTeams(roster, 'ad', false), [roster[1]])
+})
 
 test('arena routes use only registered lowercase contracts', () => {
   assert.deepEqual(arenaLiveRoutes(17), {

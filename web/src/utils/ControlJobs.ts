@@ -1,4 +1,5 @@
 import api, { type ControlJobModel } from '@Api'
+import { httpErrorStatus } from './HttpError'
 import { createUuid } from './Uuid'
 
 const TERMINAL = new Set(['Succeeded', 'Failed', 'Cancelled'])
@@ -7,6 +8,23 @@ const MAX_DELAY_MS = 15_000
 const MAX_WAIT_MS = 15 * 60_000
 
 export const createOperationId = (): string => createUuid()
+
+/** A failed lookup after an ambiguous POST must not replace the original error. */
+export const recoverAdServiceJob = async (
+  cause: unknown,
+  gameId: number,
+  serviceId: number,
+  operationId: string,
+  kind: 'AdActivate' | 'AdRollback' | 'AdReset',
+  signal: AbortSignal
+): Promise<ControlJobModel> => {
+  const status = httpErrorStatus(cause)
+  if (signal.aborted || (status !== null && status >= 400 && status < 500)) throw cause
+  const response = await api.game.gameAdResetJobByOperation(gameId, operationId, { signal }).catch(() => null)
+  const job = response?.data
+  if (job?.kind !== kind || job.gameId !== gameId || job.scopeKey !== `ad-service:${serviceId}`) throw cause
+  return job
+}
 
 export const startControlJob = async (
   operationId: string,

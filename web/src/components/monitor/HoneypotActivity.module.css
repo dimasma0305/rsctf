@@ -1,0 +1,60 @@
+.overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--mantine-spacing-sm);
+}
+
+.results {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.sources td {
+  overflow-wrap: anywhere;
+}
+
+.mobile {
+  display: none;
+}
+
+.numeric {
+  font-variant-numeric: tabular-nums;
+}
+
+.history {
+  overflow-wrap: anywhere;
+}
+
+.history summary {
+  cursor: pointer;
+  font-size: var(--mantine-font-size-sm);
+}
+
+@container (max-width: 47rem) {
+  .sources thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+
+  .sources,
+  .sources tbody {
+    display: block;
+  }
+
+  .sources tr {
+    display: grid;
+    gap: var(--mantine-spacing-xs);
+    padding-block: var(--mantine-spacing-sm);
+  }
+
+  .sources td {
+    padding: 0;
+  }
+
+  .mobile {
+    display: inline;
+  }
+}

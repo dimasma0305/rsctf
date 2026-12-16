@@ -7,6 +7,7 @@ import { useParams } from 'react-router'
 import { WithGameMonitor } from '@Components/WithGameMonitor'
 import { CheatInfo } from '@Components/monitor/CheatInfo'
 import { CheatSubmissionLog } from '@Components/monitor/CheatSubmissionLog'
+import { HoneypotActivity } from '@Components/monitor/HoneypotActivity'
 import { initialFilters, type IncidentTeam } from '@Components/monitor/reviewQueue'
 import { LoadingState } from '@Components/ui/LoadingState'
 import { STATUS_TONES, StatusAlert, type StatusTone } from '@Components/ui/StatusAlert'
@@ -50,7 +51,12 @@ const GameReview: FC<{ numId: number }> = ({ numId }) => {
   const { t, i18n } = useTranslation()
   const { user } = useUser()
   const isMobile = useIsMobile()
-  const [activeTab, handleTabChange] = useUrlTab('tab', ['analysis', 'submissions'], 'analysis')
+  const isAdmin = user?.role === Role.Admin
+  const [activeTab, handleTabChange] = useUrlTab(
+    'tab',
+    isAdmin ? ['analysis', 'submissions', 'honeypot'] : ['analysis', 'submissions'],
+    'analysis'
+  )
   const [rescanning, setRescanning] = useState(false)
   // Keep filters in this event's workspace. No search terms or participant identifiers go in the URL.
   const [globalSearch, setGlobalSearch] = useState('')
@@ -342,6 +348,11 @@ const GameReview: FC<{ numId: number }> = ({ numId }) => {
             >
               {t('game.cheat_analysis.incidents', 'Flag incidents')}
             </Tabs.Tab>
+            {isAdmin && (
+              <Tabs.Tab value="honeypot" leftSection={<Icon path={mdiShieldSearch} size={0.8} aria-hidden />}>
+                {t('game.cheat_analysis.honeypot.tab', 'Honeypot Activity')}
+              </Tabs.Tab>
+            )}
           </Tabs.List>
 
           <Tabs.Panel value="analysis" pt="sm">
@@ -372,6 +383,12 @@ const GameReview: FC<{ numId: number }> = ({ numId }) => {
               />
             )}
           </Tabs.Panel>
+
+          {isAdmin && (
+            <Tabs.Panel value="honeypot" pt="sm">
+              <HoneypotActivity />
+            </Tabs.Panel>
+          )}
 
           <Tabs.Panel value="submissions" pt="sm">
             <CheatSubmissionLog

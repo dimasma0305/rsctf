@@ -4,7 +4,7 @@ import { Icon } from '@mdi/react'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AccessibleModal } from '@Components/AccessibleModal'
-import type { UserInfoModel } from '@Api'
+import { Role, type UserInfoModel } from '@Api'
 
 type AccountAction = 'email' | 'reset' | 'delete'
 
@@ -24,6 +24,7 @@ export function UserActions(props: {
   const [action, setAction] = useState<AccountAction | null>(null)
   const [running, setRunning] = useState(false)
   const name = props.user.userName ?? ''
+  const selfServiceOnly = props.user.role === Role.Admin
   const actions = {
     email: {
       label: t('interface.users.password_link'),
@@ -45,7 +46,7 @@ export function UserActions(props: {
     if (!busy.current) setAction(null)
   }
   const confirm = async () => {
-    if (!action || busy.current || props.disabled) return
+    if (!action || busy.current || props.disabled || (action === 'reset' && selfServiceOnly)) return
     busy.current = true
     setRunning(true)
     try {
@@ -102,12 +103,18 @@ export function UserActions(props: {
             >
               {actions.email.label}
             </Menu.Item>
-            <Menu.Item
-              leftSection={<Icon path={mdiLockReset} size={0.85} aria-hidden="true" />}
-              onClick={() => setAction('reset')}
-            >
-              {actions.reset.label}
-            </Menu.Item>
+            {selfServiceOnly ? (
+              <Menu.Label>
+                <Text size="sm" c="dimmed">{t('interface.users.admin_password_help')}</Text>
+              </Menu.Label>
+            ) : (
+              <Menu.Item
+                leftSection={<Icon path={mdiLockReset} size={0.85} aria-hidden="true" />}
+                onClick={() => setAction('reset')}
+              >
+                {actions.reset.label}
+              </Menu.Item>
+            )}
             <Menu.Divider />
             <Menu.Item
               color="var(--app-danger-text)"

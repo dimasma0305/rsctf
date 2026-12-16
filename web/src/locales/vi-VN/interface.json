@@ -27,6 +27,7 @@
     "actions_for": "Thao tác cho {{name}}",
     "password_link": "Gửi liên kết thiết lập mật khẩu",
     "reset_password": "Đặt lại mật khẩu",
+    "admin_password_help": "Quản trị viên phải tự đổi mật khẩu trong phần bảo mật tài khoản hoặc dùng liên kết thiết lập được gửi qua email.",
     "delete": "Xóa người dùng",
     "email_confirm": "Gửi email thiết lập mật khẩu cho {{name}}?",
     "email_queued": "Email thiết lập mật khẩu cho {{email}} đã được xếp hàng"

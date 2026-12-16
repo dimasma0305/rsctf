@@ -486,7 +486,15 @@ impl ContainerManager for DockerContainerManager {
     }
 
     async fn create(&self, spec: ContainerSpec) -> AppResult<ContainerInfo> {
-        self.launch(spec).await
+        self.launch(spec, None).await
+    }
+
+    async fn create_with_ad_ip(
+        &self,
+        spec: ContainerSpec,
+        address: Option<std::net::Ipv4Addr>,
+    ) -> AppResult<ContainerInfo> {
+        self.launch(spec, address).await
     }
 
     async fn check_ad_runtime(&self, id: &str) -> AppResult<()> {

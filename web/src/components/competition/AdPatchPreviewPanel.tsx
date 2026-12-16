@@ -8,7 +8,7 @@ import { downloadBlob } from '@Utils/ApiHelper'
 import { assertJsonResponse } from '@Utils/ChallengePolling'
 import { type FlagVerdictKind } from '@Utils/FlagVerdict'
 import { httpErrorStatus } from '@Utils/ProfileRetry'
-import { showErrorMsg } from '@Utils/Shared'
+import { showErrorMsg, showSuccessMsg } from '@Utils/Shared'
 import { useChallengePolling } from '@Hooks/useChallengePolling'
 import api, { type AdPatchPreview } from '@Api'
 import panel from '@Styles/CompetitionPanel.module.css'
@@ -23,6 +23,7 @@ export interface PatchUnlockResult {
 }
 
 interface AdPatchPreviewPanelProps {
+  drafts?: Map<number, string>
   gameId: number
   challengeId: number
   serviceId: number
@@ -31,6 +32,7 @@ interface AdPatchPreviewPanelProps {
 }
 
 export function AdPatchPreviewPanel({
+  drafts,
   gameId,
   challengeId,
   serviceId,
@@ -55,8 +57,14 @@ export function AdPatchPreviewPanel({
   const [busy, setBusy] = useState(false)
   const [saving, setSaving] = useState(false)
   const [downloading, setDownloading] = useState(false)
-  const [flag, setFlag] = useState('')
+  const [flag, setFlag] = useState(() => drafts?.get(serviceId) ?? '')
+  const updateFlag = (value: string) => {
+    setFlag(value)
+    if (value) drafts?.set(serviceId, value)
+    else drafts?.delete(serviceId)
+  }
   const [unlocking, setUnlocking] = useState(false)
+  const [testing, setTesting] = useState(false)
   const flagInputRef = useRef<HTMLInputElement>(null)
   const uploadInputRef = useRef<HTMLButtonElement>(null)
   const uploadId = useId()
@@ -85,7 +93,7 @@ export function AdPatchPreviewPanel({
       if (!controller.signal.aborted) setUnlocking(false)
     }
     if (controller.signal.aborted) return
-    setFlag('')
+    updateFlag('')
     onUnlockResult?.({ kind: 'success', focusTarget: () => uploadInputRef.current })
     // The unlock response already committed the change. Refresh the rest of
     // the access record while the result is shown.
@@ -126,6 +134,37 @@ export function AdPatchPreviewPanel({
   )
   if (!data.zipPatchEnabled) return downloadStarter || null
   const policy = data.patchPolicy
+  const playtest = import.meta.env.DEV && data.devPlaytest === true
+  const runPlaytest = async () => {
+    if (!playtest || pending.current) return
+    const controller = new AbortController()
+    const { signal } = controller
+    pending.current = controller
+    setTesting(true)
+    try {
+      if (!data.patchUnlocked) {
+        await api.game.unlockDevPlaytest(gameId, challengeId, data.treeId, { signal })
+        if (signal.aborted) return
+        updateFlag('')
+        showSuccessMsg(t('game.ad.patch.dev_unlocked', 'Playtest unlocked. Admin action logged.'))
+        await mutate()
+      } else if (data.allowStarterDownload) {
+        const { makePlaytestZip } = await import('./AdPlaytestPatch')
+        const starter = await api.game.downloadAdPatchStarter(gameId, challengeId, { signal })
+        const candidate = await makePlaytestZip(starter.data, challengeId, policy?.editableDirectory)
+        if (signal.aborted) return
+        setReport(null)
+        setFile(candidate)
+        setBase('starter')
+        showSuccessMsg(t('game.ad.patch.dev_ready', 'Test ZIP ready. Compare files before saving.'))
+      }
+    } catch (cause) {
+      if (!signal.aborted) showErrorMsg(cause, t)
+    } finally {
+      pending.current = null
+      if (!signal.aborted) setTesting(false)
+    }
+  }
   const rules = policy && (
     <div className={panel.section}>
       <dl className={classes.ruleGrid}>
@@ -201,20 +240,28 @@ export function AdPatchPreviewPanel({
               challengeId={challengeId}
               maxLength={128}
               value={flag}
-              disabled={unlocking}
+              disabled={unlocking || testing}
               data-autofocus={(focusAfterUnlock === 'wrong' && !unlocking) || undefined}
-              onChange={(event) => setFlag(event.currentTarget.value)}
+              onChange={(event) => updateFlag(event.currentTarget.value)}
             />
             <Button
               type="submit"
               leftSection={<Icon path={mdiLockOutline} size={0.7} aria-hidden="true" />}
-              disabled={!flag.trim()}
+              disabled={!flag.trim() || testing}
               loading={unlocking}
             >
               {t('game.ad.patch.unlock', 'Unlock ZIP patching')}
             </Button>
           </Stack>
         </form>
+        {playtest && (
+          <Stack gap="xs" className={panel.section}>
+            <Text size="sm">{t('game.ad.patch.dev_notice', 'Dev admin only. Unlock ZIP patching for Playtest on this challenge. This action is logged and awards no points.')}</Text>
+            <Button variant="default" disabled={unlocking} loading={testing} onClick={() => void runPlaytest()}>
+              {t('game.ad.patch.dev_unlock', 'Unlock for Playtest')}
+            </Button>
+          </Stack>
+        )}
         {downloadStarter && <Group gap="xs">{downloadStarter}</Group>}
       </Stack>
     )
@@ -250,6 +297,11 @@ export function AdPatchPreviewPanel({
           </Input.Label>
           {downloadStarter}
         </div>
+        {playtest && data.allowStarterDownload && !file && (
+          <Button variant="default" loading={testing} onClick={() => void runPlaytest()}>
+            {t('game.ad.patch.dev_sample', 'Create test ZIP from starter')}
+          </Button>
+        )}
         <FileInput
           id={uploadId}
           ref={uploadInputRef}
@@ -266,7 +318,7 @@ export function AdPatchPreviewPanel({
           classNames={{ input: classes.upload, placeholder: classes.choose, description: panel.label }}
           valueComponent={() => <bdi>{file?.name}</bdi>}
           clearable
-          disabled={busy || saving}
+          disabled={busy || saving || testing}
           value={file}
           clearButtonProps={{
             className: classes.clear,

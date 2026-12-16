@@ -61,6 +61,21 @@ export const pollErrorRetryDelay = (
   return Math.max(backoff, retryAfter ?? 0)
 }
 
+// Use the existing completion timer. Sample just after rollover and allow a
+// short window for publication before returning to the normal cadence.
+export const roundAwareDelay = (
+  delay: number | null,
+  endsAt: number | null,
+  now: number,
+  random: () => number = Math.random
+) => {
+  if (delay === null || !endsAt || !Number.isFinite(endsAt)) return delay
+  const remaining = endsAt - now
+  if (remaining < -15_000 || remaining > delay) return delay
+  const spread = Math.round(750 * boundedRandom(random))
+  return Math.min(delay, remaining > 0 ? remaining + 400 + spread : 1500 + spread)
+}
+
 /** Explicit, bounded warmup/final-settlement policy for live engine boards. */
 export const eventScoreboardPollDelay = (
   lifecycle: ScoreboardPollLifecycle,

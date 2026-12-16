@@ -27,6 +27,7 @@
     "actions_for": "Actions pour {{name}}",
     "password_link": "Envoyer un lien de création du mot de passe",
     "reset_password": "Réinitialiser le mot de passe",
+    "admin_password_help": "Les administrateurs doivent modifier leur propre mot de passe dans les paramètres de sécurité du compte ou via le lien reçu par e-mail.",
     "delete": "Supprimer l’utilisateur",
     "email_confirm": "Envoyer un e-mail de création du mot de passe à {{name}} ?",
     "email_queued": "L’e-mail de création du mot de passe pour {{email}} a été mis en attente"

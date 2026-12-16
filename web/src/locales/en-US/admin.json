@@ -1,4 +1,31 @@
 {
+  "organizer": {
+    "schedule": "Event details and schedule",
+    "eventActions": "Event actions",
+    "settings": "Event settings",
+    "access": "Teams and participation",
+    "submissions": "Evidence for solved challenges",
+    "progress": "{{enabled}} of {{total}} enabled. Review each challenge before making it available to players.",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "test": "Try answer for {{title}}",
+    "edit": "Edit challenge {{title}}",
+    "manage": "Manage challenges",
+    "share": "Share the event",
+    "noTeams": "No accepted teams yet",
+    "operations": "Accepted teams appear here with their service status.",
+    "writeups": "Once you accept teams, you can review their writeups and track grading here.",
+    "reviewTeams": "Review teams",
+    "writeupSettings": "Writeup settings",
+    "eventPage": "Event page",
+    "description": "Description",
+    "scoringHelp": "How projected scores work",
+    "received": "Writeups received from {{submissions}} of {{total}} teams",
+    "savedChecks": "Configuration checks",
+    "issues": "Show only unresolved checks ({{total}})",
+    "manual": "Manual checks ({{done}}/{{total}})",
+    "scoring": "Hints and scoring"
+  },
   "ad": {
     "team_patching": {
       "choose_zip": "Choose a ZIP file…",
@@ -25,7 +52,6 @@
     "stop_test": "Stop test container",
     "terminal": "Open terminal",
     "more": "More actions",
-    "sections": "Challenge editor sections",
     "details": "Details",
     "runtime": "Container & resources",
     "checker": "Checker & access",
@@ -52,7 +78,7 @@
     "change_title": "Change the competition schedule?",
     "confirm": "Save schedule",
     "confirm_description": "Scoring will use the revised time window. Earlier practice submissions inside that window can count. Existing evidence and findings are retained; anti-cheat resumes and finalizes again at the new deadline. Missing telemetry from the closed period cannot be recovered.",
-    "end_description": "Extend even after the event ends to resume competition. You can also move a live deadline earlier if it stays in the future. Check the freeze time and writeup deadline below."
+    "end_description": "Extending an ended event resumes play. Check the scoreboard freeze and writeup deadline when changing the end time."
   },
   "readiness": {
     "title": "Readiness",
@@ -67,7 +93,7 @@
     "public": "Public event",
     "practice": "Practice mode",
     "competition": "Competition mode",
-    "snapshot_note": "This is a manual snapshot of saved settings and challenge metadata, not a launch guarantee. Refresh after making changes. Hidden events are valid for rehearsals.",
+    "snapshot_note": "Refresh after saving changes. You can rehearse with an unlisted event.",
     "schedule_label": "Schedule:",
     "runtime_reminder": "Configuration only. Work through “Still to verify” below before players arrive.",
     "verdict": {
@@ -282,6 +308,7 @@
     "enabled": "Enabled",
     "next_tick": "Next tick · {{time}}",
     "checker_error": "Checker error",
+    "checking": "Checking…",
     "scoring_help": "Timing and scoring behavior",
     "koth_cadence": "Tick {{tick}}s. Marker hills reset every {{cycle}} ticks; Leaderboard arenas recover when unhealthy, without scheduled cycle resets.",
     "team_search": "Team name",
@@ -325,8 +352,8 @@
     "repo_overview": "Repository overview for this page",
     "search_bindings": "Find a repository on this page",
     "binding_placeholder": "Repository, branch, event name or ID",
-    "search_issues": "Find an issue on this page",
-    "issue_placeholder": "Source, issue type, route or version",
+    "search_issues": "Find an issue",
+    "issue_placeholder": "Full ERR- reference or filter this page by source, type, route or version",
     "repositories": "Repositories",
     "active": "Active",
     "paused": "Paused",
@@ -845,8 +872,8 @@
           "placeholder": "Leave empty to disable"
         },
         "member_limit": {
-          "description": "0 means unlimited members of team",
-          "label": "Maximum Team Member"
+          "description": "Enter 0 for unlimited members",
+          "label": "Maximum team size"
         },
         "poster": "Poster",
         "practice_mode": {
@@ -877,7 +904,7 @@
           "label": "Summary"
         },
         "title": {
-          "description": "Excessive length may affect the display effect",
+          "description": "Use a short name players will recognize",
           "label": "Title"
         },
         "writeup_deadline": {
@@ -939,6 +966,8 @@
       },
       "review": {
         "edit_division": "Edit Team Division",
+        "result_count_one": "{{count}} matching team",
+        "result_count_other": "{{count}} matching teams",
         "empty": {
           "description": "On the way... Don't worry!",
           "title": "Ouch! No teams have joined this game yet"
@@ -1697,9 +1726,15 @@
         "title": "Round advanced",
         "message": "Round {{round}} started — {{flags}} flags planted."
       },
-      "ensure_queued": {
-        "title": "Container reconcile queued",
-        "message": "Missing A&D containers will spin up shortly."
+      "ensure": {
+        "completed": "Container check complete",
+        "launched_one": "{{count}} container launched.",
+        "launched_other": "{{count}} containers launched.",
+        "unchanged": "No new containers were launched.",
+        "failed": "Container launch failed",
+        "partial": "Some containers failed to start",
+        "detail": "{{launched}} launched, {{failures}} failed. Run image preflight to check each challenge before retrying.",
+        "open": "Open image preflight"
       },
       "restart_queued": {
         "title": "Reset queued",

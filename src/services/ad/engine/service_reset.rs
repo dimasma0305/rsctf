@@ -66,6 +66,7 @@ pub(crate) struct ServiceResetPreparation {
     /// Backend identity retained on the now-blank service row until the traffic
     /// capture owner acknowledges removal of the old filter.
     pub(crate) retired_container_id: Option<String>,
+    pub(crate) retired_host: String,
 }
 
 /// Fence the old endpoint before Docker work begins.
@@ -84,7 +85,9 @@ pub(crate) async fn prepare_service_reset(
     image_ref: &str,
     reason: &str,
 ) -> AppResult<ServiceResetPreparation> {
-    let mut control = super::koth_auth::acquire_game_lock(db, game_id).await?;
+    // Already admitted background jobs must serialize with sibling resets and
+    // checker writes. The fail-fast operator lock can reject a healthy job.
+    let mut control = super::koth_auth::acquire_engine_game_lock(db, game_id).await?;
     let tx = control.transaction_mut();
     if let Some(backend) = expected_backend_id {
         if !lock_reset_assignment(tx, game_id, service_id, backend, WriteIntent::Retain).await? {
@@ -94,7 +97,7 @@ pub(crate) async fn prepare_service_reset(
         }
     }
     #[allow(clippy::type_complexity)]
-    let current: Option<(Option<i32>, Option<String>, bool, Option<String>)> = sqlx::query_as(
+    let current: Option<(Option<i32>, Option<String>, bool, Option<String>, String)> = sqlx::query_as(
         r#"SELECT round.id,
                   CASE WHEN OCTET_LENGTH(flag.flag) = 38
                              AND flag.flag ~ '^flag[{][A-Za-z0-9_-]{32}[}]$'
@@ -104,7 +107,7 @@ pub(crate) async fn prepare_service_reset(
                          AND flag.flag ~ '^flag[{][A-Za-z0-9_-]{32}[}]$'),
                     FALSE
                   ) AS current_flag_invalid,
-                  service.container_id
+                  service.container_id, service.host
              FROM "AdTeamServices" service
              JOIN "Participations" participation
                ON participation.id = service.participation_id
@@ -164,7 +167,9 @@ pub(crate) async fn prepare_service_reset(
     .fetch_optional(&mut **tx)
     .await
     .map_err(|error| AppError::internal(error.to_string()))?;
-    let Some((round_id, current_flag, current_flag_invalid, retired_container_id)) = current else {
+    let Some((round_id, current_flag, current_flag_invalid, retired_container_id, retired_host)) =
+        current
+    else {
         return Err(AppError::conflict(
             "A&D service is no longer eligible for replacement",
         ));
@@ -183,6 +188,27 @@ pub(crate) async fn prepare_service_reset(
         return Err(AppError::conflict(
             "The current round flag is not prepared; retry after round recovery",
         ));
+    }
+
+    // Even with packet collection off, retiring a backend needs an acknowledged
+    // stop. Don't withdraw the address or charge downtime during owner recovery.
+    // The later stop fence is still authoritative if ownership changes mid-job.
+    if retired_container_id.is_some() {
+        let ready: bool = sqlx::query_scalar(
+            r#"SELECT EXISTS (
+                SELECT 1 FROM "TrafficCaptureOwnerState"
+                 WHERE id = 1 AND owner_id IS NOT NULL AND NOT draining
+                   AND lease_expires_at > clock_timestamp()
+            )"#,
+        )
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|error| AppError::internal(error.to_string()))?;
+        if !ready {
+            return Err(AppError::unavailable(
+                "Service replacement is temporarily unavailable. Your service was left unchanged. Retry shortly.",
+            ));
+        }
     }
 
     if let Some(round_id) = round_id {
@@ -233,6 +259,7 @@ pub(crate) async fn prepare_service_reset(
             "preparedImageRef": image_ref,
             "preparedRoundId": round_id,
             "retiredBackendId": retired_container_id,
+            "retiredHost": retired_host,
         }),
     )
     .await?;
@@ -244,6 +271,7 @@ pub(crate) async fn prepare_service_reset(
         prepared_round_id: round_id,
         current_flag,
         retired_container_id,
+        retired_host,
     })
 }
 
@@ -328,7 +356,7 @@ pub(crate) async fn publish_service_reset(
             "Container runtime returned an invalid A&D service endpoint",
         ));
     }
-    let mut control = super::koth_auth::acquire_game_lock(db, game_id).await?;
+    let mut control = super::koth_auth::acquire_engine_game_lock(db, game_id).await?;
     if !lock_reset_assignment(
         control.transaction_mut(),
         game_id,

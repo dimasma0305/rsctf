@@ -56,6 +56,223 @@ class Fixture:
         archive(destination)
 
 
+class ServiceManagement(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='rsctf-services-')
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.path = self.root / manage.services.MANIFEST
+        self.profile = dict(schemaVersion=1, name='preview', defaultService='site', services={
+            'site': dict(provider='systemd', unit='example@alpha.service', scope='user', restart=True),
+            'cache': dict(provider='compose', project='fixture', service='cache',
+                          dockerHost='unix:///run/user/123/docker.sock'),
+        })
+
+    def invoke(self, *args):
+        capture = io.StringIO()
+        with patch.object(manage, 'ROOT', self.root), patch.object(manage.sys, 'argv', ['rsctf', *args]), \
+                patch('sys.stdout', capture):
+            manage.main()
+        return capture.getvalue()
+
+    def test_discovery_prefers_explicit_file_and_never_falls_through_invalid_input(self):
+        m = manage.services
+        self.assertIsNone(m.discover(self.root, None))
+        m.record(self.root, self.profile)
+        self.assertEqual(m.discover(self.root, None).name, 'preview')
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        custom = self.root / 'other.json'
+        custom.write_text(json.dumps({**self.profile, 'name': 'other'}))
+        with patch.object(m.Systemd, 'status', return_value=(True, 'ok')), \
+                patch.object(m.Compose, 'status', return_value=(True, 'ok')), \
+                patch.object(manage, 'Installation', side_effect=AssertionError):
+            self.assertIn('other', self.invoke('--config', str(custom), 'status'))
+            self.assertIn('other', self.invoke('status', '--config', str(custom)))
+            self.assertIn('preview', self.invoke('doctor'))
+            custom.unlink()
+            with self.assertRaisesRegex(RuntimeError, 'manifest'):
+                self.invoke('--config', str(custom), 'status')
+            self.path.write_text('{"schemaVersion":1,"schemaVersion":2}')
+            with self.assertRaisesRegex(RuntimeError, 'Duplicate'):
+                self.invoke('status')
+
+    def test_manual_profile_is_preserved_and_symlinks_are_not_written(self):
+        m = manage.services
+        m.record(self.root, self.profile)
+        before = self.path.read_bytes()
+        m.record(self.root, m.guided('other', ['rsctf']))
+        self.assertEqual(self.path.read_bytes(), before)
+        self.path.unlink()
+        self.path.symlink_to(self.root / 'unrelated')
+        with self.assertRaisesRegex(RuntimeError, 'symlink'):
+            m.record(self.root, self.profile)
+        self.assertFalse((self.root / 'unrelated').exists())
+
+    def test_development_setup_cannot_shadow_legacy_guided_install(self):
+        Fixture(self.root)
+        manage.services.record(self.root, {**self.profile, 'generatedBy': 'development'})
+        self.assertFalse(self.path.exists())
+
+    def test_rejects_untrusted_fields_targets_and_arguments_before_dispatch(self):
+        m = manage.services
+        for data in [dict(schemaVersion=True), dict(schemaVersion=2), dict(password='sensitive'),
+                     dict(defaultService='missing'), dict(services={})]:
+            with self.assertRaises(RuntimeError):
+                m.Profile({**self.profile, **data})
+        for changes in [
+            dict(command='arbitrary'), dict(unit='--help'), dict(unit='bad;echo.service'),
+            dict(provider='shell'), dict(scope='invalid'), dict(restart='yes'),
+        ]:
+            with self.assertRaises(RuntimeError):
+                m.Profile({**self.profile, 'services': {'site': {**self.profile['services']['site'], **changes}}})
+        for changes in [dict(dockerHost='tcp://other:2375'), dict(dockerHost='unix:///tmp/../x'),
+                        dict(project='--bad'), dict(service='*')]:
+            with self.assertRaises(RuntimeError):
+                m.Compose({**self.profile['services']['cache'], **changes})
+        for port in [0, 65536, '80', True]:
+            with self.assertRaises(RuntimeError):
+                m.Health(dict(provider='health', host='127.0.0.1', port=port))
+
+    def test_systemd_scope_and_restart_guards(self):
+        m = manage.services
+        m.record(self.root, self.profile)
+        with patch.object(m, 'execute', return_value='') as execute:
+            self.invoke('restart')
+            self.assertEqual(execute.call_args.args[0],
+                             ['systemctl', '--user', '--no-ask-password', 'restart', 'example@alpha.service'])
+            self.profile['services']['site']['scope'] = 'system'
+            m.record(self.root, self.profile)
+            self.invoke('logs', 'site', '--tail', '5')
+            self.assertEqual(execute.call_args.args[0],
+                             ['journalctl', '--system', '--no-pager', '-o', 'cat', '-n', '5', '-u', 'example@alpha.service'])
+            execute.reset_mock()
+            with self.assertRaisesRegex(RuntimeError, 'disabled'):
+                self.invoke('restart', 'cache')
+            with self.assertRaisesRegex(RuntimeError, 'log tail'):
+                self.invoke('logs', '--tail', '9999')
+            (self.root / '.rsctf-update.json').write_text('{}')
+            with self.assertRaisesRegex(RuntimeError, 'pending update'):
+                self.invoke('restart')
+            execute.assert_not_called()
+
+    def test_compose_pins_socket_and_checks_all_replicas(self):
+        m = manage.services
+        with patch.dict(os.environ, DOCKER_CONTEXT='unrelated', DOCKER_HOST='unix:///wrong'):
+            service = m.Compose({**self.profile['services']['cache'], 'restart': True})
+        self.assertNotIn('DOCKER_CONTEXT', service.env)
+        self.assertEqual(service.env['DOCKER_HOST'], 'unix:///run/user/123/docker.sock')
+        ids = ['a' * 64, 'b' * 64]
+        with patch.object(m, 'execute', side_effect=['\n'.join(ids), 'running healthy\nrunning unhealthy\n',
+                                                    '\n'.join(ids), '']) as execute:
+            self.assertFalse(service.status()[0])
+            self.assertIn('label=com.docker.compose.service=cache', execute.call_args_list[0].args[0])
+            self.assertIn('label=com.docker.compose.project=fixture', execute.call_args_list[0].args[0])
+            self.assertIn('label=com.docker.compose.oneoff=False', execute.call_args_list[0].args[0])
+            service.restart()
+            self.assertEqual(execute.call_args.args[0], ['docker', 'restart', *ids])
+        with patch.object(m, 'execute', return_value=''):
+            with self.assertRaisesRegex(RuntimeError, 'No matching containers'):
+                service.restart()
+
+    def test_diagnostics_continue_after_failure_and_logs_do_not_print_secrets(self):
+        m = manage.services
+        m.record(self.root, self.profile)
+        with patch.object(m.Systemd, 'status', return_value=(False, 'inactive')), \
+                patch.object(m.Compose, 'status', side_effect=RuntimeError('Docker unavailable')), \
+                patch('sys.stdout', new_callable=io.StringIO) as stdout:
+            with self.assertRaisesRegex(RuntimeError, 'attention'):
+                m.load(self.path).run('doctor')
+            self.assertIn('systemctl --user status', stdout.getvalue())
+            self.assertIn('Docker unavailable', stdout.getvalue())
+        logs = ('ready\nSetup token: one\nAuthorization: Bearer two\nredis://user:three@db\n'
+                '-----BEGIN PRIVATE KEY-----\nfour\n-----END PRIVATE KEY-----\n\x1b[31mhealthy\x1b[0m')
+        with patch.object(m.Systemd, 'logs', return_value=logs):
+            result = self.invoke('logs')
+        self.assertNotRegex(result, 'one|two|three|four|\\x1b')
+        self.assertIn('healthy', result)
+        self.assertIn('ready', result)
+        with patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess([], 1, b'sensitive', b'sensitive')):
+            with self.assertRaises(RuntimeError) as failure:
+                self.invoke('logs')
+            self.assertNotIn('sensitive', str(failure.exception))
+
+    def test_health_checks_are_exact_and_listeners_are_passive(self):
+        m = manage.services
+        health = m.Health(dict(provider='health', host='127.0.0.1', port=12345))
+        with patch.object(m.http.client, 'HTTPConnection') as http:
+            response = http.return_value.getresponse.return_value
+            for status, body, expected in [(200, b'ok', True), (200, b'ok\n', False), (302, b'ok', False)]:
+                response.status = status
+                response.read.return_value = body
+                self.assertEqual(health.status()[0], expected)
+                http.return_value.request.assert_called_with('GET', '/healthz')
+        listener = m.Listener(dict(provider='listener', host='10.12.0.5', port=12121))
+        with patch.object(m, 'execute', return_value='LISTEN 0 1 10.12.0.5:12121 0.0.0.0:*') as execute:
+            self.assertTrue(listener.status()[0])
+            execute.return_value = 'LISTEN 0 1 10.12.0.5:12122 0.0.0.0:*'
+            self.assertFalse(listener.status()[0])
+
+    def test_service_profiles_cannot_select_a_release_maintenance_target(self):
+        m = manage.services
+        m.record(self.root, self.profile)
+        with patch.object(manage, 'Installation', side_effect=AssertionError), \
+                patch.object(manage, 'restore', side_effect=AssertionError):
+            for args in [('backup',), ('update',), ('backups', 'enable'), ('restore', 'a', '--to', 'b')]:
+                with self.assertRaisesRegex(RuntimeError, 'guided installation'):
+                    self.invoke(*args)
+            with self.assertRaisesRegex(RuntimeError, 'guided installation'):
+                self.invoke('--config', str(self.path), 'backup')
+
+    def test_legacy_discovery_uses_verified_installation_and_preserves_backup(self):
+        installation = Fixture(self.root)
+        installation.project = 'legacy'
+        installation.config = {'services': {'rsctf': {}, 'db': {}}}
+        installation.environment = {}
+        with patch.object(manage, 'Installation', return_value=installation), \
+                patch.object(manage.services.Compose, 'status', return_value=(True, 'ok')) as status, \
+                patch.object(manage, 'backup') as backup:
+            self.assertIn('guided', self.invoke('status'))
+            self.assertEqual(status.call_count, 2)
+            self.invoke('backup')
+            manage.services.record(self.root, manage.services.guided('legacy', ['rsctf']))
+            self.invoke('backup')
+            self.assertEqual(backup.call_count, 2)
+            manage.services.record(self.root, manage.services.guided('other', ['rsctf']))
+            with self.assertRaisesRegex(RuntimeError, 'disagree'):
+                self.invoke('backup')
+            self.assertEqual(backup.call_count, 2)
+
+    def test_guided_restart_requires_the_matching_validated_runtime(self):
+        installation = Fixture(self.root)
+        installation.project = 'fixture'
+        installation.environment = {}
+        manage.services.record(self.root, manage.services.guided('fixture', ['rsctf', 'db']))
+        with patch.object(manage, 'Installation', return_value=installation), \
+                patch.object(installation, 'runtime', side_effect=RuntimeError('image mismatch')), \
+                patch.object(manage.services.Compose, 'restart') as restart:
+            with self.assertRaisesRegex(RuntimeError, 'image mismatch'):
+                self.invoke('restart')
+            with self.assertRaisesRegex(RuntimeError, 'application service'):
+                self.invoke('restart', 'db')
+            restart.assert_not_called()
+
+    def test_guided_restart_and_doctor_check_the_configured_socket(self):
+        installation = Fixture(self.root)
+        installation.project = 'fixture'
+        installation.environment = {}
+        socket = 'unix:///run/user/456/compose.sock'
+        manage.services.record(self.root, manage.services.guided('fixture', ['rsctf'], socket))
+        with patch.object(manage, 'Installation', return_value=installation), \
+                patch.object(installation, 'runtime') as runtime, patch.object(manage, 'run') as host, \
+                patch.object(manage.services.Compose, 'status', return_value=(True, 'ok')), \
+                patch.object(manage.services.Compose, 'restart') as restart:
+            self.invoke('doctor')
+            self.assertEqual(host.call_args.kwargs['env']['DOCKER_HOST'], socket)
+            self.invoke('restart')
+            self.assertEqual(runtime.call_args.kwargs['docker_env']['DOCKER_HOST'], socket)
+            restart.assert_called_once()
+
+
 class Maintenance(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='rsctf-manage-test-')
@@ -205,6 +422,9 @@ class DockerRestore(unittest.TestCase):
                     manage.restore(saved, destination, 8081)
                 restored = manage.Installation(destination)
                 self.assertNotEqual(restored.project, original.project)
+                profile = manage.services.discover(destination, None)
+                self.assertEqual(profile.services['rsctf'].project, restored.project)
+                profile.run('status')
                 result = restored.read('exec', '-T', 'db', 'psql', '-U', 'rsctf', '-Atc', 'SELECT value FROM evidence')
                 self.assertEqual(result.strip(), 'survives restore')
                 result = restored.read('exec', '-T', 'rsctf', 'python3', '-c', "import os,json; p='/data/files/evidence.txt'; s=os.stat(p); print(json.dumps([open(p).read(),s.st_uid,s.st_gid,s.st_mode & 0o777]))")

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 
 use super::evidence::{
-    load_epoch_evidence, load_epoch_meta, load_latest_check_statuses, load_stable_services,
+    load_epoch_meta, load_latest_check_statuses, load_projected_evidence, load_stable_services,
     EvidenceAggregateRow, EvidenceRange,
 };
 use super::rollup::{load_rollup_snapshot, RecentTeamEpochRow, TeamRollupRow};
@@ -24,6 +24,8 @@ const TICK_SECONDS_DEFAULT: i64 = 60;
 struct AdScoreboardGameRow {
     epoch_ticks: i32,
     scoring_start_round: Option<i32>,
+    scoring_paused: bool,
+    scoring_paused_at: Option<DateTime<Utc>>,
     flag_lifetime_ticks: Option<i32>,
     tick_seconds: Option<i32>,
     freeze_time_utc: Option<DateTime<Utc>>,
@@ -273,6 +275,10 @@ pub struct AdScoreboard {
     pub latest_round: i32,
     #[serde(with = "crate::utils::datetime::millis_opt")]
     pub current_round_ends_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub scoring_paused: bool,
+    #[serde(default, with = "crate::utils::datetime::millis_opt")]
+    pub scoring_paused_at: Option<DateTime<Utc>>,
     pub tick_seconds: i64,
     pub is_frozen_view: bool,
     #[serde(with = "crate::utils::datetime::millis_opt")]
@@ -511,6 +517,8 @@ pub async fn build_ad_scoreboard(
     let game = sqlx::query_as::<_, AdScoreboardGameRow>(
         r#"SELECT ad_epoch_ticks AS epoch_ticks,
                   ad_scoring_start_round AS scoring_start_round,
+                  ad_scoring_paused AS scoring_paused,
+                  ad_scoring_paused_at AS scoring_paused_at,
                   ad_flag_lifetime_ticks AS flag_lifetime_ticks,
                   ad_tick_seconds AS tick_seconds,
                   freeze_time_utc, end_time_utc
@@ -627,7 +635,8 @@ pub async fn build_ad_scoreboard(
                 event_end_settlement,
             };
             let epoch_meta = load_epoch_meta(&mut transaction, game_id, range).await?;
-            let aggregate_rows = load_epoch_evidence(&mut transaction, game_id, range).await?;
+            let aggregate_rows =
+                load_projected_evidence(&mut transaction, game_id, range, &epoch_meta).await?;
             let latest_checks = load_latest_check_statuses(
                 &mut transaction,
                 game_id,
@@ -809,8 +818,9 @@ pub async fn build_ad_scoreboard(
                     .sum::<f64>()
                     / total_weight
             };
-            let epoch_weight =
-                meta.round_count.min(i64::from(epoch_ticks)) as f64 / f64::from(epoch_ticks);
+            // The first pending tick of a new epoch must carry no weight yet.
+            let epoch_weight = meta.projected_round_count().min(i64::from(epoch_ticks)) as f64
+                / f64::from(epoch_ticks);
             let finalized = meta.all_checks_complete
                 && meta.all_finalized
                 && (acceptance_closed
@@ -923,6 +933,8 @@ pub async fn build_ad_scoreboard(
     apply_field_best_normalization(&mut team_rows, &mut challenges);
     sort_and_rank_team_rows(&mut team_rows);
 
+    // Never expose live operator timing through a frozen or historical board.
+    let scoring_paused = game.scoring_paused && !is_frozen_view && !event_end_settlement;
     Ok(AdScoreboard {
         epoch_ticks,
         start_round: scoring_start_round,
@@ -936,6 +948,8 @@ pub async fn build_ad_scoreboard(
         current_round_ends_at: round_clock
             .as_ref()
             .map(|round| round.current_round_ends_at),
+        scoring_paused,
+        scoring_paused_at: game.scoring_paused_at.filter(|_| scoring_paused),
         tick_seconds: round_clock
             .as_ref()
             .map(|round| round.tick_seconds)

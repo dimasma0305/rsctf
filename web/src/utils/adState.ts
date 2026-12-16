@@ -5,6 +5,7 @@ export const adRoundSecondsRemaining = (
   scoringPausedAt?: number | string | null
 ): number | null => {
   if (roundEndsAt === null || roundEndsAt === undefined) return null
+  if (scoringPaused && scoringPausedAt == null) return null
   const endMs = new Date(roundEndsAt).getTime()
   const pausedMs =
     scoringPaused && scoringPausedAt !== null && scoringPausedAt !== undefined

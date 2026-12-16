@@ -18,9 +18,14 @@ automatically queued revisions, reconstructs policy-checked source, and publishe
 a verified candidate. Its [runner](../../../../src/services/ad/patches/builds/runner.rs)
 uses a bounded, offline rootless BuildKit container with no host mounts or credentials.
 The [starter resolver](../../../../src/services/ad/patches/builds/base.rs) checks local
-Docker identity and ownership. It exports by config ID and preserves the approved
-repository digest for publication. The [hosted ZIP regression](../../../../src/controllers/game/ad/player_native_patch_tests.rs)
+Docker identity and ownership. Export uses the daemon's immutable image ID.
+The verifier checks it against the original manifest or configuration digest
+before converting a Docker schema 2 starter to OCI. Run `rsctf challenge patch-check PINNED_IMAGE`
+on the build host to test verification, isolated compilation and import.
+The [hosted ZIP regression](../../../../src/controllers/game/ad/player_native_patch_tests.rs)
 exercises preview, save, native build, activation, the built-in checker and rollback.
+It delays capture stop submission during rollback, waits for the same job to
+queue with its pending stop request, then checks recovery after the owner returns.
 The [OCI verifier](../../../../src/services/ad/patches/builds/oci.rs) binds
 the approved base and rejects inconsistent OCI blobs, layer hashes and external descriptors.
 Its [private spools](../../../../src/services/ad/patches/builds/spool.rs) stream image
@@ -83,6 +88,12 @@ ZIP patch and starter download permissions. The [player source controller](../..
 enforces both permissions and includes the direct and SSH recovery download checks.
 The [patch unlock endpoint](../../../../src/controllers/game/ad/patch_preview/unlock.rs)
 checks a recent flag from that team service separately from attack scoring.
+The [development-only Playtest route](../../../../src/controllers/game/ad/patch_preview/playtest.rs)
+uses a [scoped admin grant and audit receipt](../../../../src/services/ad/patches/playtest.rs)
+for the Playtest captain on an explicitly configured development database.
+The [grant regression](../../../../src/controllers/game/ad/patch_preview/tests/playtest_grant.rs)
+covers scope, replay and a failed audit write. The [browser ZIP helper](../../../../web/src/components/competition/AdPlaytestPatch.ts)
+adds one non-executable text file to the permitted starter before normal preview.
 The [state query](../../../../src/controllers/game/ad/state_tail.rs) withholds the
 team flag until the ZIP unlock. The [worker eligibility view](../../../../src/migrations/m0386_ad_patch_unlocks.rs)
 applies the unlock to queued builds, registry staging, and activation.
@@ -145,7 +156,8 @@ The [flag verdict dialog](../../../../web/src/components/FlagVerdictOverlay.tsx)
 with the same motion and challenge-specific copy.
 The [player routes](../../../../src/controllers/game/ad/patch_preview.rs) handle the download
 and comparison against the starter. The [PostgreSQL test](../../../../src/controllers/game/ad/patch_preview/tests.rs)
-covers revocation during upload, division access, and preview/save edit-policy parity.
+covers concurrent starter requests, revocation during upload, division access, and preview/save edit-policy parity.
+The [export admission service](../../../../src/services/bulk_export.rs) bounds concurrent downloads and waiting starter requests.
 Preview returns `patchAllowed` from the same [policy check](../../../../src/services/ad/patches/edit_policy.rs)
 used by save, independent of the selected diff baseline; save rechecks the current policy.
 The optional YAML `preserveExecutablePermissions` rule projects starter file modes
@@ -153,4 +165,5 @@ into that same policy. The [mode regression](../../../../src/controllers/game/ad
 checks opt-in behavior, existing revisions, executable additions, and both preview baselines.
 The [revision tests](../../../../src/controllers/game/ad/patch_preview/tests/history.rs)
 also cover private comparison baselines and a teammate saving during an upload. The [browser test](../../../../web/e2e/ad-patch-starter.spec.mjs)
-exercises the organizer and player flows.
+exercises the organizer and player flows, including a second tab observing service
+replacements through the [challenge panel](../../../../web/src/components/AdChallengePanel.tsx).

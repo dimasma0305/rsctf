@@ -94,6 +94,17 @@ impl ContainerManager for HybridWorkerContainerManager {
         }
     }
 
+    async fn create_with_ad_ip(
+        &self,
+        spec: ContainerSpec,
+        address: Option<std::net::Ipv4Addr>,
+    ) -> AppResult<ContainerInfo> {
+        match create_target(&spec) {
+            CreateTarget::Local => self.local.create_with_ad_ip(spec, address).await,
+            CreateTarget::Worker => self.worker.create_with_ad_ip(spec, address).await,
+        }
+    }
+
     async fn check_ad_runtime(&self, id: &str) -> AppResult<()> {
         if Self::is_worker_id(id) {
             return self.worker.check_ad_runtime(id).await;

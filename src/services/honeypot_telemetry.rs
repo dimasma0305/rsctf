@@ -12,6 +12,9 @@ use uuid::Uuid;
 use crate::app_state::SharedState;
 use crate::models::internal::configs::AppConfig;
 
+pub(crate) mod activity;
+pub(crate) mod attribution;
+use attribution::Evidence;
 mod bounds;
 use bounds::*;
 
@@ -33,6 +36,8 @@ struct AdmissionShard(Mutex<HashMap<AdmissionKey, GateEntry>>);
 
 #[derive(Clone, Debug)]
 pub(crate) struct HoneypotAdmission {
+    evidence: Evidence,
+    ip_hint: Option<String>,
     source_hash: Vec<u8>,
     estimated_hits: i64,
     sampled_hits: i64,
@@ -40,6 +45,8 @@ pub(crate) struct HoneypotAdmission {
 
 #[derive(Debug)]
 struct HoneypotObservation {
+    evidence: Evidence,
+    ip_hint: Option<String>,
     user_id: Option<Uuid>,
     bait: String,
     source_hash: Vec<u8>,
@@ -118,12 +125,18 @@ impl HoneypotTelemetry {
         raw_ip: &str,
         bait: &str,
     ) -> Option<HoneypotAdmission> {
-        let source_hash = crate::services::anti_cheat::hash_ip_identity(config, raw_ip)?.exact;
+        let identity = crate::services::anti_cheat::hash_ip_identity(config, raw_ip)?;
         let epoch_seconds = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        self.admit_hashed_at(source_hash, bait, epoch_seconds, Instant::now())
+        let mut admission =
+            self.admit_hashed_at(identity.exact, bait, epoch_seconds, Instant::now())?;
+        admission.ip_hint = Some(crate::services::anti_cheat::redacted_identity_hint(
+            "Ip",
+            &identity.normalized,
+        ));
+        Some(admission)
     }
 
     fn admit_hashed_at(
@@ -188,6 +201,8 @@ impl HoneypotTelemetry {
                 .fetch_add(sampled_hits as u64, Ordering::Relaxed);
         }
         Some(HoneypotAdmission {
+            evidence: Evidence::protocol(),
+            ip_hint: None,
             source_hash,
             estimated_hits,
             sampled_hits,
@@ -233,6 +248,8 @@ impl HoneypotTelemetry {
         admission: HoneypotAdmission,
     ) -> bool {
         self.enqueue(HoneypotObservation {
+            evidence: admission.evidence,
+            ip_hint: admission.ip_hint,
             user_id,
             bait: cap_text(bait, MAX_BAIT_BYTES),
             source_hash: admission.source_hash,
@@ -245,6 +262,8 @@ impl HoneypotTelemetry {
 
     pub(crate) fn enqueue_tcp(&self, bait: &str, admission: HoneypotAdmission) -> bool {
         self.enqueue(HoneypotObservation {
+            evidence: admission.evidence,
+            ip_hint: admission.ip_hint,
             user_id: None,
             bait: cap_text(bait, MAX_BAIT_BYTES),
             source_hash: admission.source_hash,
@@ -279,6 +298,8 @@ impl HoneypotTelemetry {
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 struct AggregateKey {
+    evidence: Evidence,
+    user_id: Option<Uuid>,
     bucket_millis: i64,
     bait: String,
     source_hash: Vec<u8>,
@@ -287,7 +308,7 @@ struct AggregateKey {
 #[derive(Debug)]
 struct Aggregate {
     key: AggregateKey,
-    user_id: Option<Uuid>,
+    ip_hint: Option<String>,
     user_agent: Option<String>,
     first_seen: DateTime<Utc>,
     last_seen: DateTime<Utc>,
@@ -305,6 +326,8 @@ fn merge_observation(
         .div_euclid(BUCKET_MILLIS)
         * BUCKET_MILLIS;
     let key = AggregateKey {
+        evidence: observation.evidence,
+        user_id: observation.user_id,
         bucket_millis,
         bait: observation.bait,
         source_hash: observation.source_hash,
@@ -318,12 +341,6 @@ fn merge_observation(
                     aggregate.user_agent = observation.user_agent;
                 }
             }
-            if aggregate.user_id != observation.user_id {
-                // A shared source may represent multiple people. Once mixed,
-                // keep the global aggregate anonymous rather than attributing
-                // its combined count to whichever account happened to be last.
-                aggregate.user_id = None;
-            }
             aggregate.hit_count = aggregate
                 .hit_count
                 .saturating_add(observation.estimated_hits);
@@ -335,12 +352,8 @@ fn merge_observation(
             pending.insert(
                 key.clone(),
                 Aggregate {
-                    key: AggregateKey {
-                        bucket_millis,
-                        bait: key.bait.clone(),
-                        source_hash: key.source_hash.clone(),
-                    },
-                    user_id: observation.user_id,
+                    key,
+                    ip_hint: observation.ip_hint,
                     user_agent: observation.user_agent,
                     first_seen: observation.observed_at,
                     last_seen: observation.observed_at,
@@ -364,6 +377,9 @@ async fn persist_batch_with_budget(
     let mut bucket_starts = Vec::with_capacity(batch.len());
     let mut baits = Vec::with_capacity(batch.len());
     let mut source_hashes = Vec::with_capacity(batch.len());
+    let mut hints = Vec::with_capacity(batch.len());
+    let mut attributions = Vec::with_capacity(batch.len());
+    let mut owners = Vec::with_capacity(batch.len());
     let mut user_ids = Vec::with_capacity(batch.len());
     let mut user_agents = Vec::with_capacity(batch.len());
     let mut first_seen = Vec::with_capacity(batch.len());
@@ -378,7 +394,10 @@ async fn persist_batch_with_budget(
         );
         baits.push(aggregate.key.bait);
         source_hashes.push(aggregate.key.source_hash);
-        user_ids.push(aggregate.user_id);
+        hints.push(aggregate.ip_hint);
+        attributions.push(aggregate.key.evidence.kind);
+        owners.push(aggregate.key.evidence.session_owner);
+        user_ids.push(aggregate.key.user_id);
         user_agents.push(aggregate.user_agent);
         first_seen.push(aggregate.first_seen);
         last_seen.push(aggregate.last_seen);
@@ -397,22 +416,24 @@ async fn persist_batch_with_budget(
                SELECT * FROM UNNEST(
                    $1::TIMESTAMPTZ[], $2::TEXT[], $3::BYTEA[], $4::UUID[],
                    $5::TEXT[], $6::TIMESTAMPTZ[], $7::TIMESTAMPTZ[],
-                   $8::BIGINT[], $9::BIGINT[]
+                   $8::BIGINT[], $9::BIGINT[], $10::TEXT[], $11::TEXT[], $12::UUID[]
                ) AS value(
                    bucket_start_utc, bait, source_hash, user_id,
-                   user_agent, first_seen, last_seen, hit_count, sampled_count
+                   user_agent, first_seen, last_seen, hit_count, sampled_count,
+                   ip_hint, attribution, session_owner
                )
            )
            INSERT INTO "HoneypotHits" (
                game_id, participation_id, user_id, bait, remote_ip, user_agent,
                hit_at_utc, bucket_start_utc, source_hash, hit_count,
-               sampled_count, last_hit_at_utc
+               sampled_count, last_hit_at_utc, ip_hint, attribution, session_owner
            )
            SELECT NULL, NULL, user_id, bait, '', user_agent, first_seen,
                   bucket_start_utc, source_hash, hit_count,
-                  sampled_count, last_seen
+                  sampled_count, last_seen, ip_hint, attribution, session_owner
              FROM input
-           ON CONFLICT (bucket_start_utc, bait, source_hash)
+           ON CONFLICT (bucket_start_utc, bait, source_hash, attribution,
+               (COALESCE(user_id, session_owner, '00000000-0000-0000-0000-000000000000'::uuid)))
                WHERE bucket_start_utc IS NOT NULL AND source_hash IS NOT NULL
            DO UPDATE SET
                hit_count = "HoneypotHits".hit_count + EXCLUDED.hit_count,
@@ -422,12 +443,7 @@ async fn persist_batch_with_budget(
                    COALESCE("HoneypotHits".last_hit_at_utc, "HoneypotHits".hit_at_utc),
                    EXCLUDED.last_hit_at_utc
                ),
-               user_agent = COALESCE(EXCLUDED.user_agent, "HoneypotHits".user_agent),
-               user_id = CASE
-                   WHEN "HoneypotHits".user_id IS NOT DISTINCT FROM EXCLUDED.user_id
-                   THEN "HoneypotHits".user_id
-                   ELSE NULL
-               END"#,
+               user_agent = COALESCE(EXCLUDED.user_agent, "HoneypotHits".user_agent)"#,
     )
     .bind(bucket_starts)
     .bind(baits)
@@ -438,6 +454,9 @@ async fn persist_batch_with_budget(
     .bind(last_seen)
     .bind(hit_counts)
     .bind(sampled_counts)
+    .bind(hints)
+    .bind(attributions)
+    .bind(owners)
     .execute(&mut *transaction)
     .await?;
     let deleted = sqlx::query(
@@ -678,321 +697,4 @@ pub fn start_writer(
 }
 
 #[cfg(test)]
-mod tests {
-    use std::str::FromStr as _;
-
-    use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-
-    use super::*;
-
-    fn observation(at: DateTime<Utc>, hits: i64) -> HoneypotObservation {
-        HoneypotObservation {
-            user_id: None,
-            bait: "/.env".to_string(),
-            source_hash: vec![7; 32],
-            user_agent: Some("agent".to_string()),
-            observed_at: at,
-            estimated_hits: hits,
-            sampled_hits: hits.saturating_sub(1),
-        }
-    }
-
-    #[test]
-    fn admission_samples_excess_and_keeps_the_queue_bounded() {
-        let telemetry = HoneypotTelemetry::with_capacity(1);
-        let now = Instant::now();
-        let source = vec![3; 32];
-        let mut admitted = Vec::new();
-        for _ in 0..(SOURCE_BURST + SAMPLE_EVERY) {
-            if let Some(token) = telemetry.admit_hashed_at(source.clone(), "/.env", 100, now) {
-                admitted.push(token);
-            }
-        }
-        assert_eq!(admitted.len(), SOURCE_BURST as usize + 1);
-        assert_eq!(
-            admitted.last().unwrap().estimated_hits,
-            i64::from(SAMPLE_EVERY)
-        );
-        assert!(telemetry.enqueue_tcp("ssh:22", admitted.remove(0)));
-        assert!(!telemetry.enqueue_tcp("ssh:22", admitted.remove(0)));
-        let counters = telemetry.counters();
-        assert_eq!(counters.accepted, u64::from(SOURCE_BURST + 1));
-        assert_eq!(counters.sampled, u64::from(SAMPLE_EVERY));
-        assert_eq!(counters.queue_dropped, 1);
-        assert_eq!(telemetry.sender.max_capacity(), 1);
-    }
-
-    #[test]
-    fn discarded_hot_source_requests_do_not_spend_global_admission() {
-        let telemetry = HoneypotTelemetry::with_capacity(1);
-        let now = Instant::now();
-        for _ in 0..1_000 {
-            let _ = telemetry.admit_hashed_at(vec![1; 32], "/.env", 100, now);
-        }
-        assert!(telemetry
-            .admit_hashed_at(vec![2; 32], "/.env", 100, now)
-            .is_some());
-    }
-
-    #[test]
-    fn aggregation_coalesces_one_source_bait_and_minute() {
-        let mut pending = HashMap::new();
-        let first = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 1).unwrap();
-        merge_observation(&mut pending, observation(first, 1));
-        merge_observation(
-            &mut pending,
-            observation(first + chrono::Duration::seconds(30), 32),
-        );
-        assert_eq!(pending.len(), 1);
-        let aggregate = pending.values().next().unwrap();
-        assert_eq!(aggregate.hit_count, 33);
-        assert_eq!(aggregate.sampled_count, 31);
-        assert_eq!(aggregate.first_seen, first);
-        assert_eq!(aggregate.last_seen, first + chrono::Duration::seconds(30));
-    }
-
-    #[test]
-    fn aggregation_key_is_source_bait_bucket_not_actor() {
-        let mut pending = HashMap::new();
-        let first = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 1).unwrap();
-        merge_observation(&mut pending, observation(first, 1));
-        let mut authenticated = observation(first + chrono::Duration::seconds(1), 1);
-        authenticated.user_id = Some(Uuid::new_v4());
-        merge_observation(&mut pending, authenticated);
-
-        assert_eq!(pending.len(), 1);
-        let aggregate = pending.values().next().unwrap();
-        assert_eq!(aggregate.hit_count, 2);
-        assert_eq!(aggregate.user_id, None, "mixed sources stay anonymous");
-    }
-
-    #[test]
-    fn stored_fields_are_utf8_safe_and_strictly_capped() {
-        let value = "é".repeat(200);
-        let capped = cap_text(&value, 255);
-        assert!(capped.len() <= 255);
-        assert!(capped.is_char_boundary(capped.len()));
-        assert_eq!(cap_text("short", 10), "short");
-    }
-
-    #[test]
-    fn row_budget_trim_covers_a_maximum_aggregate_batch() {
-        assert!(
-            RETENTION_DELETE_BATCH
-                >= i64::try_from(MAX_AGGREGATES_PER_BATCH).expect("batch size fits i64")
-        );
-    }
-
-    #[tokio::test]
-    async fn failed_database_batch_is_dropped_with_an_explicit_hit_count() {
-        let pool = PgPoolOptions::new()
-            .connect_lazy("postgresql://unused:unused@127.0.0.1:9/unused")
-            .unwrap();
-        pool.close().await;
-        let mut pending = HashMap::new();
-        merge_observation(&mut pending, observation(Utc::now(), 32));
-        let counters = CounterSet::default();
-        flush_pending(&pool, &mut pending, &counters).await;
-        let counters = counters.snapshot();
-        assert_eq!(counters.database_failures, 1);
-        assert_eq!(counters.database_dropped_hits, 32);
-        assert!(pending.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
-    async fn postgres_batches_upsert_counts_and_expire_only_global_aggregates() {
-        let database_url = std::env::var("RSCTF_TEST_DATABASE_URL")
-            .expect("RSCTF_TEST_DATABASE_URL must point to disposable PostgreSQL");
-        let admin = PgPoolOptions::new()
-            .max_connections(1)
-            .connect(&database_url)
-            .await
-            .expect("connect test database");
-        let schema = format!("honeypot_aggregate_{}", Uuid::new_v4().simple());
-        sqlx::query(&format!(r#"CREATE SCHEMA "{schema}""#))
-            .execute(&admin)
-            .await
-            .expect("create test schema");
-        let options = PgConnectOptions::from_str(&database_url)
-            .expect("parse database URL")
-            .options([("search_path", schema.as_str())]);
-        let pool = PgPoolOptions::new()
-            .max_connections(2)
-            .connect_with(options)
-            .await
-            .expect("connect isolated pool");
-        sqlx::raw_sql(
-            r#"
-            CREATE TABLE "HoneypotHits" (
-                id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-                game_id INTEGER NULL,
-                participation_id INTEGER NULL,
-                user_id UUID NULL,
-                bait TEXT NOT NULL,
-                remote_ip TEXT NOT NULL DEFAULT '',
-                user_agent TEXT NULL,
-                hit_at_utc TIMESTAMPTZ NOT NULL,
-                bucket_start_utc TIMESTAMPTZ NULL,
-                source_hash BYTEA NULL,
-                hit_count BIGINT NOT NULL DEFAULT 1,
-                sampled_count BIGINT NOT NULL DEFAULT 0,
-                last_hit_at_utc TIMESTAMPTZ NULL
-            );
-            CREATE UNIQUE INDEX ux_honeypot_hits_aggregate_bucket
-                ON "HoneypotHits" (bucket_start_utc, bait, source_hash)
-                WHERE bucket_start_utc IS NOT NULL AND source_hash IS NOT NULL;
-            CREATE INDEX ix_honeypot_hits_global_retention
-                ON "HoneypotHits" ((COALESCE(bucket_start_utc, hit_at_utc)), id)
-                WHERE game_id IS NULL AND participation_id IS NULL;
-            "#,
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-        // Keep every observation in one aggregate minute regardless of when
-        // the test starts. A wall-clock value in the minute's final seconds
-        // otherwise makes the concurrent offsets spill into a second row.
-        let old = Utc::now() - chrono::Duration::days(RETENTION_AGE_DAYS + 1);
-        let bucket_millis = old.timestamp_millis().div_euclid(BUCKET_MILLIS) * BUCKET_MILLIS;
-        let at = Utc
-            .timestamp_millis_opt(bucket_millis + 5_000)
-            .single()
-            .expect("aggregate test bucket is a valid timestamp");
-        let mut pending = HashMap::new();
-        merge_observation(&mut pending, observation(at, 1));
-        merge_observation(
-            &mut pending,
-            observation(at + chrono::Duration::seconds(1), 32),
-        );
-        persist_batch(&pool, pending.into_values().collect())
-            .await
-            .unwrap();
-        let mut second = HashMap::new();
-        merge_observation(
-            &mut second,
-            observation(at + chrono::Duration::seconds(2), 1),
-        );
-        persist_batch(&pool, second.into_values().collect())
-            .await
-            .unwrap();
-        let mut replicas = Vec::new();
-        for offset in 0..8 {
-            let pool = pool.clone();
-            replicas.push(tokio::spawn(async move {
-                let mut batch = HashMap::new();
-                merge_observation(
-                    &mut batch,
-                    observation(at + chrono::Duration::seconds(3 + offset), 1),
-                );
-                persist_batch(&pool, batch.into_values().collect())
-                    .await
-                    .unwrap();
-            }));
-        }
-        for replica in replicas {
-            replica.await.unwrap();
-        }
-        let row: (i64, i64, i64) = sqlx::query_as(
-            r#"SELECT COUNT(*)::BIGINT, MAX(hit_count), MAX(sampled_count)
-                 FROM "HoneypotHits""#,
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(row, (1, 42, 31));
-
-        sqlx::query(
-            r#"INSERT INTO "HoneypotHits"
-                   (game_id, participation_id, bait, remote_ip, hit_at_utc)
-               VALUES (NULL, NULL, 'legacy-global', '', $1)"#,
-        )
-        .bind(at)
-        .execute(&pool)
-        .await
-        .unwrap();
-        sqlx::query(
-            r#"INSERT INTO "HoneypotHits"
-                   (game_id, participation_id, bait, remote_ip, hit_at_utc)
-               VALUES (1, 2, 'retained-event-evidence', '', $1)"#,
-        )
-        .bind(at)
-        .execute(&pool)
-        .await
-        .unwrap();
-        assert_eq!(enforce_age_retention(&pool).await.unwrap(), 2);
-        let remaining: Vec<(Option<i32>, String)> =
-            sqlx::query_as(r#"SELECT game_id, bait FROM "HoneypotHits" ORDER BY id"#)
-                .fetch_all(&pool)
-                .await
-                .unwrap();
-        assert_eq!(
-            remaining,
-            vec![(Some(1), "retained-event-evidence".to_string())]
-        );
-
-        sqlx::query(
-            r#"INSERT INTO "HoneypotHits"
-                   (game_id, participation_id, bait, remote_ip, hit_at_utc)
-               SELECT NULL, NULL, 'budget-' || value, '', clock_timestamp()
-                 FROM generate_series(1, 9) AS value"#,
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-        let (first_replica, second_replica) = tokio::join!(
-            enforce_row_budget_with(&pool, 5, 3),
-            enforce_row_budget_with(&pool, 5, 3),
-        );
-        let concurrently_deleted = first_replica.unwrap() + second_replica.unwrap();
-        assert!((3..=4).contains(&concurrently_deleted));
-        let _ = enforce_row_budget_with(&pool, 5, 3).await.unwrap();
-        let global_rows: i64 = sqlx::query_scalar(
-            r#"SELECT COUNT(*)::BIGINT FROM "HoneypotHits"
-                WHERE game_id IS NULL AND participation_id IS NULL"#,
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(global_rows, 5);
-
-        // Independent replica writers cannot each grow the table between
-        // periodic sweeps: insert and trim share one transaction-level lock.
-        let mut replica_writes = Vec::new();
-        for offset in 0..8_u8 {
-            let pool = pool.clone();
-            replica_writes.push(tokio::spawn(async move {
-                let mut item = observation(Utc::now(), 1);
-                item.bait = format!("replica-{offset}");
-                item.source_hash = vec![offset.saturating_add(20); 32];
-                let mut batch = HashMap::new();
-                merge_observation(&mut batch, item);
-                persist_batch_with_budget(
-                    &pool,
-                    batch.into_values().collect(),
-                    5,
-                    MAX_AGGREGATES_PER_BATCH as i64,
-                )
-                .await
-                .unwrap();
-            }));
-        }
-        for write in replica_writes {
-            write.await.unwrap();
-        }
-        let rows_after_replicas: i64 = sqlx::query_scalar(
-            r#"SELECT COUNT(*)::BIGINT FROM "HoneypotHits"
-                WHERE game_id IS NULL AND participation_id IS NULL"#,
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(rows_after_replicas, 5);
-
-        pool.close().await;
-        sqlx::query(&format!(r#"DROP SCHEMA "{schema}" CASCADE"#))
-            .execute(&admin)
-            .await
-            .unwrap();
-    }
-}
+mod tests;

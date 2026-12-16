@@ -23,6 +23,7 @@ enum ChallengeCommand {
     Check(CheckOptions),
     Matrix(PathBuf),
     PatchPreview(PathBuf, PathBuf),
+    PatchCheck(String),
     PatchContext(PathBuf, String),
     PatchPolicy(i32, String, Vec<String>),
     PatchJobSource(uuid::Uuid, uuid::Uuid),
@@ -33,12 +34,14 @@ fn usage() -> &'static str {
        rsctf challenge check [--github] [--deny-warnings] [REPOSITORY]\n\
        rsctf challenge matrix [REPOSITORY]\n\
        rsctf challenge patch-preview CURRENT.zip CANDIDATE.zip\n\
+       rsctf challenge patch-check PINNED_IMAGE\n\
        rsctf challenge patch-policy CHALLENGE EDITABLE_DIRECTORY [PROTECTED_FILE ...]\n\
        rsctf challenge patch-context REVISION.zip EXPECTED_TREE > context.tar\n\
      \n\
      Validates .gzevent and challenge.yaml files without importing or executing them.\n\
      matrix           Print a dynamic GitHub container-build matrix as JSON\n\
      patch-preview    Compare file contents and executable bits in two build ZIPs\n\
+     patch-check      Test a local starter and the isolated builder with a disposable COPY build\n\
      patch-context    Write a build context verified against a saved Git tree\n\
      --github         Emit GitHub Actions workflow annotations\n\
      --deny-warnings  Return failure when warnings are present\n\
@@ -101,6 +104,13 @@ where
     match arguments.next().as_deref() {
         Some("check") => parse_check_options(arguments),
         Some("matrix") => parse_matrix_options(arguments),
+        Some("patch-check") => match (arguments.next(), arguments.next()) {
+            (Some(flag), None) if flag == "--help" || flag == "-h" => Ok(ChallengeCommand::Help),
+            (Some(image), None) if !image.starts_with('-') => {
+                Ok(ChallengeCommand::PatchCheck(image))
+            }
+            _ => Err(format!("expected one pinned image\n\n{}", usage())),
+        },
         Some("patch-policy") => {
             let id = arguments
                 .next()
@@ -268,6 +278,16 @@ where
         }
         Ok(ChallengeCommand::Check(options)) => run_check(options),
         Ok(ChallengeCommand::Matrix(root)) => run_matrix(root),
+        Ok(ChallengeCommand::PatchCheck(image)) => patch_status(
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(anyhow::Error::from)
+                .and_then(|rt| rt.block_on(rsctf::services::ad::patches::check_builder(image)))
+                .map(|()| {
+                    println!("Starter verified. Isolated build and local image import passed.")
+                }),
+        ),
         Ok(ChallengeCommand::PatchPolicy(id, directory, protected)) => {
             patch_status(super::patch_preview::policy(id, directory, protected))
         }
@@ -303,6 +323,16 @@ mod tests {
 
     fn parse(arguments: &[&str]) -> Result<ChallengeCommand, String> {
         parse_command(arguments.iter().map(|argument| (*argument).to_string()))
+    }
+
+    #[test]
+    fn patch_check_requires_one_image() {
+        assert!(parse(&["patch-check"]).is_err());
+        assert!(parse(&["patch-check", "one", "two"]).is_err());
+        assert!(matches!(
+            parse(&["patch-check", "one"]),
+            Ok(ChallengeCommand::PatchCheck(_))
+        ));
     }
 
     #[test]

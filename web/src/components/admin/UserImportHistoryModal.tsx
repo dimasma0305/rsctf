@@ -33,6 +33,7 @@ import { SearchInput } from '@Components/ui/SearchInput'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { TableViewport } from '@Components/ui/TableViewport'
 import { isRetryableHttpError } from '@Utils/HttpError'
+import { createUuid } from '@Utils/Uuid'
 import { showErrorMsg } from '@Utils/Shared'
 import api, { AdminUserImportHistoryDetail, AdminUserImportHistoryRow, AdminUserImportHistorySummary } from '@Api'
 
@@ -160,7 +161,7 @@ export const UserImportHistoryModal: FC<UserImportHistoryModalProps> = ({ opened
   const sendPasswordLink = async (row: AdminUserImportHistoryRow) => {
     if (!detail || !row.userId) return
     const operationKey = `${detail.operationId}:${row.rowIndex}`
-    const operationId = passwordEmailOperations.current.get(operationKey) ?? crypto.randomUUID()
+    const operationId = passwordEmailOperations.current.get(operationKey) ?? createUuid()
     passwordEmailOperations.current.set(operationKey, operationId)
     setRowAction(row.rowIndex)
     try {

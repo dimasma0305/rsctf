@@ -17,6 +17,8 @@ use crate::services::container::{
 use crate::utils::enums::{ChallengeReviewStatus, ChallengeType, ParticipationStatus};
 use crate::utils::error::{AppError, AppResult};
 
+pub(super) mod recovery;
+
 const DEFAULT_PLAYER_COOLDOWN_SECONDS: i64 = 300;
 const INFRASTRUCTURE_RESET_FLOOR_SECONDS: i64 = 30;
 
@@ -33,6 +35,7 @@ struct ResetJobInput {
     prepared_round_id: Option<i32>,
     #[serde(default)]
     retired_backend_id: Option<String>,
+    retired_host: Option<String>,
     #[serde(default)]
     prepared_image_ref: Option<String>,
     #[serde(default)]
@@ -45,6 +48,16 @@ struct ResetJobInput {
     candidate_daemon_id: Option<String>,
     #[serde(default)]
     patch_runtime_generation: i64,
+}
+
+fn retained_address(host: &str, cidr: &str) -> AppResult<std::net::Ipv4Addr> {
+    let subnet = cidr
+        .parse::<ipnet::Ipv4Net>()
+        .map_err(|_| AppError::internal("Invalid A&D service network"))?;
+    host.parse::<std::net::Ipv4Addr>()
+        .ok()
+        .filter(|ip| subnet.contains(ip) && *ip != subnet.network() && *ip != subnet.broadcast())
+        .ok_or_else(|| AppError::conflict("Service address is outside the configured A&D network"))
 }
 
 fn backend_matches(actual: Option<&str>, expected: Option<&str>) -> bool {
@@ -337,6 +350,25 @@ pub async fn execute_job(
         .map(crate::services::worker::WorkerHandle::from_backend_id)
         .transpose()?
         .flatten();
+    // Validate before withdrawing the service. A reclaimed job reads the
+    // durable retirement receipt because the public endpoint is already blank.
+    let address = if (rollback || activation)
+        && worker_handle.is_none()
+        && st
+            .containers
+            .profile_backend_kind(spec.runtime_profile.as_deref())?
+            == crate::services::container::ContainerBackendKind::Docker
+    {
+        let host = if resuming {
+            input.retired_host.as_deref()
+        } else {
+            Some(service.host.as_str())
+        };
+        host.map(|host| retained_address(host, &crate::services::ad_vpn::services_cidr()))
+            .transpose()?
+    } else {
+        None
+    };
     // Live challenge settings and deployment limits can change between launches.
     // Check the replacement while the team's existing endpoint still serves.
     crate::services::container::validate_container_spec(&spec)?;
@@ -379,12 +411,44 @@ pub async fn execute_job(
             .await?,
         )
     };
+    if let (Some(ip), Some(receipt)) = (address, &prepared) {
+        if receipt.retired_host != ip.to_string() {
+            return Err(AppError::conflict(
+                "The service address changed during preparation",
+            ));
+        }
+    }
     if !replacement_checkpointed {
         crate::services::ad_vpn::ensure_hub_and_sync(&st.db).await?;
     }
     let prepared_round_id = prepared
         .as_ref()
         .map_or(input.prepared_round_id, |p| p.prepared_round_id);
+    let retired = match &prepared {
+        Some(p) => p.retired_container_id.as_deref(),
+        None if recovering_preparation => retained_backend,
+        None => None,
+    };
+    if let Some(id) = retired {
+        if recovering_preparation && prepared_round_id.is_some() {
+            let current = crate::services::ad_engine::ProvisionFlag::read(
+                st.pg(),
+                job.game_id,
+                part.id,
+                challenge.id,
+            )
+            .await?;
+            if current.round_id.is_none() {
+                current.reset_flag(prepared_round_id)?;
+            }
+        }
+        if let Some(generation) = crate::services::traffic::poll_capture_stop(st, id).await? {
+            recovery::defer(st.pg(), claimed, id, generation).await?;
+            distributed.release().await?;
+            return Ok(json!({ "reset": false, "waitingForCapture": true }));
+        }
+    }
+    // Read after acknowledgement so a slow capture stop cannot install a stale flag.
     let provision_flag = crate::services::ad_engine::ProvisionFlag::read(
         st.pg(),
         job.game_id,
@@ -392,10 +456,22 @@ pub async fn execute_job(
         challenge.id,
     )
     .await?;
+    let refreshed = match (retired, provision_flag.round_id) {
+        (Some(id), Some(round)) if prepared_round_id != Some(round) => {
+            recovery::can_refresh(st.pg(), service.id, id, round).await?
+        }
+        _ => false,
+    };
+    let prepared_round_id = if refreshed {
+        provision_flag.round_id
+    } else {
+        prepared_round_id
+    };
     let current_flag = provision_flag.reset_flag(prepared_round_id)?;
-    if prepared
-        .as_ref()
-        .is_some_and(|p| p.current_flag.as_deref() != current_flag)
+    if !refreshed
+        && prepared
+            .as_ref()
+            .is_some_and(|p| p.current_flag.as_deref() != current_flag)
     {
         return Err(AppError::conflict(
             "The A&D flag changed after reset preparation",
@@ -413,15 +489,9 @@ pub async fn execute_job(
             )?
         }
     };
-    let retired = match &prepared {
-        Some(p) => p.retired_container_id.as_deref(),
-        None if recovering_preparation => retained_backend,
-        None => None,
-    };
     spec.flag = Some(flag.clone());
     let worker_backend = retired.filter(|_| worker_handle.is_some());
     let (info, retained_backend) = if let Some((id, handle)) = retired.zip(worker_handle) {
-        crate::services::traffic::fence_container_capture_stop(st, id).await?;
         let candidate =
             crate::services::worker::WorkerContainerManager::new(st.worker_store.clone())
                 .revise_team_service(
@@ -450,11 +520,10 @@ pub async fn execute_job(
         (candidate, Some(id))
     } else {
         let retained_backend = if let Some(id) = retired {
-            super::service_lifecycle::destroy_team_backend_after_capture(
-                st,
-                part.id,
-                challenge.id,
+            crate::services::traffic::destroy_inactive_backend_with(
+                st.pg(),
                 id,
+                super::service_lifecycle::destroy_team_backend(st, part.id, challenge.id, id),
             )
             .await?;
             // Successful teardown clears the service's inactive database pointer.
@@ -462,7 +531,10 @@ pub async fn execute_job(
         } else {
             service.container_id.as_deref()
         };
-        (st.containers.create(spec).await?, retained_backend)
+        (
+            st.containers.create_with_ad_ip(spec, address).await?,
+            retained_backend,
+        )
     };
     let backend_id = info.id.clone();
     if let Err(error) = provision_flag
@@ -579,6 +651,20 @@ mod tests {
         assert!(backend_matches(None, Some("")));
         assert!(backend_matches(Some("old"), Some("old")));
         assert!(!backend_matches(Some("replacement"), Some("old")));
+    }
+
+    #[test]
+    fn retained_addresses_must_belong_to_the_configured_bridge() {
+        let subnet = "192.0.2.0/24";
+        for invalid in ["", "192.0.2.0", "192.0.2.255", "192.0.3.4", "localhost"] {
+            assert!(super::retained_address(invalid, subnet).is_err());
+        }
+        assert_eq!(
+            super::retained_address("192.0.2.3", subnet)
+                .unwrap()
+                .octets(),
+            [192, 0, 2, 3]
+        );
     }
 
     #[test]

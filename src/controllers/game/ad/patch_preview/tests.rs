@@ -13,6 +13,8 @@ mod activity;
 mod byoc_history;
 mod executable_permissions;
 mod history;
+#[cfg(debug_assertions)]
+mod playtest_grant;
 mod unlock;
 
 fn signed_in(req: &mut Request, user: &CurrentUser) {
@@ -55,7 +57,9 @@ async fn request(
         .uri(format!("/api/game/1/ad/challenges/{challenge}/{resource}"))
         .header(
             header::CONTENT_TYPE,
-            if resource == "patch-unlock" || resource.ends_with("/activate") {
+            if matches!(resource, "patch-unlock" | "dev-playtest-unlock")
+                || resource.ends_with("/activate")
+            {
                 "application/json"
             } else {
                 "application/zip"
@@ -140,6 +144,8 @@ async fn fixture() -> Fixture {
         crate::migrations::m0392_ad_patch_runtime_generations::LINEAGE_SQL,
         crate::migrations::m0392_ad_patch_runtime_generations::LINEAGE_SQL,
         crate::migrations::m0393_error_inbox::UP_SQL,
+        crate::migrations::m0396_patch_image_identity::UP_SQL,
+        crate::migrations::m0396_patch_image_identity::UP_SQL,
     ] {
         sqlx::raw_sql(migration).execute(&db.pool).await.unwrap();
     }
@@ -309,6 +315,24 @@ async fn player_download_preview_and_revocation_during_upload() {
     assert_eq!(
         download.headers()[header::CACHE_CONTROL],
         "private, no-store"
+    );
+    // Keep both response bodies alive. A third tab must wait briefly for
+    // capacity without reading the archive or holding a roster transaction.
+    let second = get(10, "patch-starter").await;
+    assert_eq!(second.status(), StatusCode::OK);
+    let mut third = Box::pin(get(10, "patch-starter"));
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(100), &mut third)
+            .await
+            .is_err(),
+        "the third starter download returned before a slot was released"
+    );
+    drop(second);
+    let resumed = third.await;
+    assert_eq!(resumed.status(), StatusCode::OK);
+    assert_eq!(
+        to_bytes(resumed.into_body(), 8192).await.unwrap().as_ref(),
+        source.as_slice()
     );
     assert_eq!(
         to_bytes(download.into_body(), 8192).await.unwrap().as_ref(),

@@ -214,6 +214,8 @@ fn five_hundred_team_ten_service_payload_stays_bounded() {
         current_epoch: 3,
         latest_round: 24,
         current_round_ends_at: None,
+        scoring_paused: false,
+        scoring_paused_at: None,
         tick_seconds: 60,
         is_frozen_view: false,
         freeze: None,
@@ -241,6 +243,41 @@ fn five_hundred_team_ten_service_payload_stays_bounded() {
         "500-team, {SERVICE_COUNT}-service board is {} bytes",
         bytes.len()
     );
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn board_pause_clock_is_public_only_while_live_and_unfrozen() {
+    let fixture = super::super::test_fixture::ad_scoring_fixture().await;
+    let now = Utc::now();
+    sqlx::query(
+        r#"UPDATE "Games" SET ad_scoring_paused = TRUE, ad_scoring_paused_at = $2,
+                 end_time_utc = $2 + interval '1 hour', freeze_time_utc = $2 + interval '1 minute'
+           WHERE id = $1"#,
+    )
+    .bind(fixture.game_id)
+    .bind(now)
+    .execute(&fixture.pool)
+    .await
+    .expect("pause the fixture event");
+
+    for (minutes, paused) in [(0, true), (2, false), (61, false)] {
+        let board = build_ad_scoreboard(
+            &fixture.pool,
+            fixture.game_id,
+            false,
+            now + chrono::Duration::minutes(minutes),
+        )
+        .await
+        .expect("read public standings");
+        let wire = serde_json::to_value(board).expect("serialize pause clock");
+        assert_eq!(wire["scoringPaused"], paused);
+        assert_eq!(
+            wire["scoringPausedAt"].as_i64(),
+            paused.then_some(now.timestamp_millis())
+        );
+    }
+    fixture.cleanup().await;
 }
 
 #[tokio::test]
@@ -343,6 +380,49 @@ async fn database_board_is_finite_bounded_and_serializable() {
         build_ad_scoreboard(&fixture.pool, fixture.game_id, false, Utc::now()).await,
         Err(AppError::NotFound(_))
     ));
+    fixture.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn pending_epoch_opener_advances_clock_without_moving_scores() {
+    let fixture = super::super::test_fixture::ad_scoring_fixture().await;
+    let now = Utc::now() - chrono::Duration::minutes(2);
+    let before = build_ad_scoreboard(&fixture.pool, fixture.game_id, false, now)
+        .await
+        .unwrap();
+    assert_eq!(before.latest_round, 8);
+    assert_eq!(before.teams.len(), 2);
+    sqlx::raw_sql(
+        r#"INSERT INTO "AdRounds" (id, game_id, number, start_time_utc, end_time_utc, finalized)
+           VALUES (900109, 900001, 9, now() - interval '3 minutes', now() - interval '1 minute', FALSE);
+           INSERT INTO "AdFlags"
+             (id, round_id, team_service_id, flag, planted_at, checker_qualified, service_weight)
+           SELECT 901090 + ordinal, 900109, 900040 + ordinal,
+                  'flag{' || LPAD((90 + ordinal)::text, 32, '0') || '}',
+                  now() - interval '3 minutes', ordinal = 1, 1.0
+             FROM generate_series(1, 2) AS ordinal;
+           INSERT INTO "AdCheckResults"
+             (id, round_id, team_service_id, status, checked_at, sla_credit, flag_verified)
+           VALUES (902091, 900109, 900041, 0, now() - interval '150 seconds', 1.0, TRUE),
+                  (902092, 900109, 900042, 3, now() - interval '3 minutes', NULL, FALSE)"#,
+    )
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+    let live = build_ad_scoreboard(&fixture.pool, fixture.game_id, false, now)
+        .await
+        .unwrap();
+    assert_eq!(live.latest_round, 9);
+    assert_eq!(live.current_epoch, 2);
+    assert_eq!(live.teams.len(), 2);
+    for (old, new) in before.teams.iter().zip(&live.teams) {
+        assert_eq!((old.team_id, old.rank), (new.team_id, new.rank));
+        close(new.sla_rate, 1.0);
+        close(new.services[0].sla_rate, 1.0);
+        close(old.projected_total, new.projected_total);
+        close(old.settled_total, new.settled_total);
+    }
     fixture.cleanup().await;
 }
 

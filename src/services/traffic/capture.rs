@@ -31,7 +31,9 @@ mod teardown;
 
 pub(crate) use retention::purge_expired_captures;
 pub use teardown::stop_container_capture;
-pub(crate) use teardown::{destroy_container_after_capture_fence, fence_container_capture_stop};
+pub(crate) use teardown::{
+    destroy_container_after_capture_fence, destroy_inactive_backend_with, poll_capture_stop,
+};
 
 use config::{
     capture_device, capture_enabled, capture_filename, capture_limits, join_capture_thread,
@@ -497,6 +499,21 @@ async fn acknowledge_owner(
 }
 
 async fn wait_for_request_result(pool: &PgPool, generation: Generation) -> AppResult<()> {
+    if poll_request_result(pool, generation).await? {
+        Ok(())
+    } else {
+        Err(request_timeout(generation))
+    }
+}
+
+fn request_timeout(generation: Generation) -> AppError {
+    AppError::unavailable(format!(
+        "timed out waiting for traffic capture reconcile generation {}",
+        generation.0
+    ))
+}
+
+async fn poll_request_result(pool: &PgPool, generation: Generation) -> AppResult<bool> {
     let started = tokio::time::Instant::now();
     loop {
         let result = sqlx::query_as::<_, (Option<bool>, Option<String>)>(
@@ -510,7 +527,7 @@ async fn wait_for_request_result(pool: &PgPool, generation: Generation) -> AppRe
         .map_err(|error| AppError::internal(error.to_string()))?
         .ok_or_else(|| AppError::internal("traffic capture reconcile request is missing"))?;
         match result {
-            (Some(true), _) => return Ok(()),
+            (Some(true), _) => return Ok(true),
             (Some(false), error) => {
                 return Err(AppError::unavailable(error.unwrap_or_else(|| {
                     "traffic capture reconciliation failed".to_string()
@@ -520,10 +537,7 @@ async fn wait_for_request_result(pool: &PgPool, generation: Generation) -> AppRe
         }
         let elapsed = started.elapsed();
         if elapsed >= APPLY_TIMEOUT {
-            return Err(AppError::unavailable(format!(
-                "timed out waiting for traffic capture reconcile generation {}",
-                generation.0
-            )));
+            return Ok(false);
         }
         tokio::time::sleep(APPLY_POLL_INTERVAL.min(APPLY_TIMEOUT.saturating_sub(elapsed))).await;
     }

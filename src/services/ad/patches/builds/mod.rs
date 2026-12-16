@@ -9,6 +9,7 @@ mod limits;
 mod oci;
 mod queue;
 mod runner;
+pub use runner::check_builder;
 #[cfg(test)]
 mod runtime_tests;
 #[cfg(test)]

@@ -6,6 +6,7 @@ async fn fixture() -> crate::utils::test_database::TestDatabase {
         r#"CREATE TABLE "Games" (id INTEGER PRIMARY KEY);
         CREATE TABLE "GameChallenges" (id INTEGER PRIMARY KEY);
         CREATE TABLE "Participations" (id INTEGER PRIMARY KEY);
+        CREATE TABLE "TrafficCaptureReconcileRequests" (generation BIGINT PRIMARY KEY, succeeded BOOLEAN);
         INSERT INTO "Games" VALUES (1), (2);"#,
     )
     .execute(&db.pool)
@@ -42,6 +43,248 @@ async fn queue(pool: &sqlx::PgPool, kind: ControlJobKind, game: i32) -> Uuid {
     .await
     .unwrap();
     id
+}
+
+async fn rollback(
+    pool: &sqlx::PgPool,
+    service: i32,
+    operation: Uuid,
+) -> AppResult<ControlJobModel> {
+    let input = serde_json::json!({
+        "serviceId": service, "participationId": 21, "playerPolicy": true,
+        "expectedBackendId": "original", "previousImageRef": "previous"
+    });
+    enqueue(
+        pool,
+        ControlJobKind::AdRollback,
+        &format!("ad-service:{service}"),
+        1,
+        None,
+        operation,
+        &fingerprint(&input)?,
+        input,
+    )
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn rollback_waits_for_team_capacity_and_replays_only_the_original_job() {
+    let db = fixture().await;
+    for service in [41, 42] {
+        rollback(&db.pool, service, Uuid::new_v4()).await.unwrap();
+    }
+    let first = claim_next(
+        &db.pool,
+        ControlJobKind::AdRollback,
+        Duration::from_secs(90),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let operation = Uuid::new_v4();
+    let pool = db.pool.clone();
+    let third = rollback(&pool, 43, operation);
+    tokio::pin!(third);
+    assert!(tokio::time::timeout(Duration::from_millis(200), &mut third)
+        .await
+        .is_err());
+    assert!(get_by_operation(&db.pool, operation)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(complete(
+        &db.pool,
+        first.model.id,
+        first.lease_token,
+        first.input_revision,
+        serde_json::json!({})
+    )
+    .await
+    .unwrap());
+    let admitted = third.await.unwrap();
+    assert_eq!(admitted.scope_key, "ad-service:43");
+    assert_eq!(admitted.operation_id, operation);
+    assert_eq!(
+        rollback(&db.pool, 43, operation).await.unwrap().id,
+        admitted.id
+    );
+    assert!(matches!(
+        rollback(&db.pool, 44, operation).await,
+        Err(AppError::Conflict(_))
+    ));
+    db.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn rollback_retains_backpressure_when_team_stays_full() {
+    let db = fixture().await;
+    for service in [41, 42] {
+        rollback(&db.pool, service, Uuid::new_v4()).await.unwrap();
+    }
+    let operation = Uuid::new_v4();
+    let result = tokio::time::timeout(Duration::from_secs(15), rollback(&db.pool, 43, operation))
+        .await
+        .expect("rollback admission must stop retrying");
+    assert!(matches!(
+        result,
+        Err(AppError::RetryableUnavailable { retry_after: 2, .. })
+    ));
+    assert!(get_by_operation(&db.pool, operation)
+        .await
+        .unwrap()
+        .is_none());
+    db.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn rollback_retries_short_admission_contention_across_services() {
+    let db = fixture().await;
+    let mut owner = db.pool.begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(ADMISSION_LOCK_KEY)
+        .execute(&mut *owner)
+        .await
+        .unwrap();
+    let release = async {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        owner.rollback().await.unwrap();
+    };
+    let (first, second, ()) = tokio::join!(
+        rollback(&db.pool, 41, Uuid::new_v4()),
+        rollback(&db.pool, 42, Uuid::new_v4()),
+        release
+    );
+    assert_ne!(first.unwrap().id, second.unwrap().id);
+    db.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn simultaneous_activations_wait_for_capacity_and_keep_the_selected_build() {
+    let db = fixture().await;
+    let activate = |service: i32, operation: Uuid, attempt: Uuid| {
+        let pool = db.pool.clone();
+        async move {
+            let input = serde_json::json!({
+                "serviceId": service, "participationId": 21, "playerPolicy": true,
+                "candidateRevision": 3, "candidateAttempt": attempt,
+            });
+            enqueue(
+                &pool,
+                ControlJobKind::AdActivate,
+                &format!("ad-service:{service}"),
+                1,
+                None,
+                operation,
+                &fingerprint(&input)?,
+                input,
+            )
+            .await
+        }
+    };
+    let mut owner = db.pool.begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(ADMISSION_LOCK_KEY)
+        .execute(&mut *owner)
+        .await
+        .unwrap();
+    let (one, two, ()) = tokio::join!(
+        activate(41, Uuid::new_v4(), Uuid::new_v4()),
+        activate(42, Uuid::new_v4(), Uuid::new_v4()),
+        async {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            owner.rollback().await.unwrap();
+        }
+    );
+    assert_ne!(one.unwrap().id, two.unwrap().id);
+    let first = claim_next(
+        &db.pool,
+        ControlJobKind::AdActivate,
+        Duration::from_secs(90),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let operation = Uuid::new_v4();
+    let attempt = Uuid::new_v4();
+    let third = activate(43, operation, attempt);
+    tokio::pin!(third);
+    assert!(tokio::time::timeout(Duration::from_millis(200), &mut third)
+        .await
+        .is_err());
+    assert!(get_by_operation(&db.pool, operation)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(complete(
+        &db.pool,
+        first.model.id,
+        first.lease_token,
+        first.input_revision,
+        serde_json::json!({})
+    )
+    .await
+    .unwrap());
+    let job = third.await.unwrap();
+    assert_eq!(job.scope_key, "ad-service:43");
+    assert_eq!(job.operation_id, operation);
+    assert_eq!(activate(43, operation, attempt).await.unwrap().id, job.id);
+    assert!(matches!(
+        activate(43, operation, Uuid::new_v4()).await,
+        Err(AppError::Conflict(_))
+    ));
+    db.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn duplicate_activation_waits_for_the_original_commit() {
+    let db = fixture().await;
+    // Hold the admission transaction past the ordinary busy retry window.
+    // The operation is not visible to a second connection until commit.
+    sqlx::raw_sql(
+        r#"CREATE FUNCTION slow_activation() RETURNS trigger LANGUAGE plpgsql AS $$
+           BEGIN
+             PERFORM pg_sleep(0.2);
+             RETURN NEW;
+           END $$;
+           CREATE TRIGGER slow_activation BEFORE INSERT ON "ControlPlaneJobOperations"
+             FOR EACH ROW EXECUTE FUNCTION slow_activation();"#,
+    )
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let operation = Uuid::new_v4();
+    let activate = |fingerprint| {
+        enqueue(
+            &db.pool,
+            ControlJobKind::AdActivate,
+            "ad-service:41",
+            1,
+            None,
+            operation,
+            fingerprint,
+            serde_json::json!({"serviceId":41,"participationId":21}),
+        )
+    };
+    let fingerprint = "a".repeat(64);
+    let (first, duplicate) = tokio::join!(activate(&fingerprint), activate(&fingerprint));
+    let first = first.unwrap();
+    assert_eq!(duplicate.unwrap().id, first.id);
+    assert_eq!(first.operation_id, operation);
+    assert!(matches!(
+        activate(&"b".repeat(64)).await,
+        Err(AppError::Conflict(_))
+    ));
+    let count: i64 = sqlx::query_scalar(r#"SELECT count(*) FROM "ControlPlaneJobs""#)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+    db.close().await;
 }
 
 #[tokio::test]

@@ -13,6 +13,7 @@ __pycache__/
 /scratch
 /visual-audit-output
 /.rsctf-dev
+/.rsctf/
 
 target/
 **/target/

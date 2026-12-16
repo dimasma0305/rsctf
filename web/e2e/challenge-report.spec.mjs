@@ -128,6 +128,11 @@ test('administrators see the player report, matching reference and challenge lin
   })
   await page.goto(server.origin + '/admin/errors')
   await expect(page.getByText('Game #901 · Challenge #9001', { exact: true })).toBeVisible()
+  const lookup = page.waitForRequest(request =>
+    new URL(request.url()).searchParams.get('reference') === id
+  )
+  await page.getByRole('searchbox', { name: 'Find an issue' }).fill(reference)
+  await lookup
   await page.getByRole('button', { name: 'View issue' }).click()
   const dialog = page.getByRole('dialog', { name: 'Player challenge report' })
   await expect(dialog.getByRole('link', { name: 'Open challenge #9001' })).toHaveAttribute('href', '/admin/games/901/challenges/9001')

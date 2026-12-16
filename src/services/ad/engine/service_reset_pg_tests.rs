@@ -6,6 +6,94 @@ use uuid::Uuid;
 
 #[tokio::test]
 #[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn interrupted_capture_parks_one_job_and_voids_only_its_undelivered_tick() {
+    use crate::services::ad::reset::recovery;
+    use crate::services::control_jobs::{self, ControlJobKind};
+    use std::time::Duration;
+
+    let fixture = ad_scoring_fixture().await;
+    let pool = &fixture.pool;
+    let job = Uuid::new_v4();
+    sqlx::raw_sql(
+        r#"
+        UPDATE "GameChallenges" SET ad_self_hosted=FALSE WHERE id=900031;
+        UPDATE "AdTeamServices" SET container_id='old',host='',port=0 WHERE id=900041;
+        DELETE FROM "AdFlagDeliveryResults" WHERE round_id=900108;
+        INSERT INTO "TrafficCaptureReconcileRequests" (generation,container_id,action,requested_at)
+        VALUES (11,'old','Stop',now());
+    "#,
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        r#"INSERT INTO "ControlPlaneJobs"
+        (id,kind,scope_key,game_id,challenge_id,operation_id,fingerprint,status,input)
+        VALUES ($1,'AdRollback','ad-service:900041',900001,900031,$1,'fixture',0,$2)"#,
+    )
+    .bind(job)
+    .bind(json!({"serviceId":900041,"participationId":900021,
+            "resetPrepared":true,"retiredBackendId":"old"}))
+    .execute(pool)
+    .await
+    .unwrap();
+    let claim =
+        || control_jobs::claim_next(pool, ControlJobKind::AdRollback, Duration::from_secs(60));
+    let claimed = claim().await.unwrap().unwrap();
+    fixture.seed_capture_owner(false, 60).await;
+    let mut connection = pool.acquire().await.unwrap();
+    recovery::void_interrupted_resets(&mut connection, 900001, 900108)
+        .await
+        .unwrap();
+    assert!(!recovery::can_refresh(pool, 900041, "old", 900108)
+        .await
+        .unwrap());
+    assert!(recovery::defer(pool, &claimed, "other", 11).await.is_err());
+    recovery::defer(pool, &claimed, "old", 11).await.unwrap();
+    assert!(!control_jobs::complete(
+        pool,
+        job,
+        claimed.lease_token,
+        claimed.input_revision,
+        json!({})
+    )
+    .await
+    .unwrap());
+    assert!(claim().await.unwrap().is_none());
+    assert!(control_jobs::request_cancellation(pool, job).await.is_err());
+    for round in [900107, 900108, 900108] {
+        recovery::void_interrupted_resets(&mut connection, 900001, round)
+            .await
+            .unwrap();
+    }
+    assert!(recovery::can_refresh(pool, 900041, "old", 900108)
+        .await
+        .unwrap());
+    assert!(!recovery::can_refresh(pool, 900041, "other", 900108)
+        .await
+        .unwrap());
+    assert!(!recovery::can_refresh(pool, 900041, "old", 900107)
+        .await
+        .unwrap());
+    let affected: Vec<i32> = sqlx::query_scalar(
+        r#"SELECT team_service_id FROM "AdFlagDeliveryResults" WHERE round_id=900108"#,
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(affected, [900041]);
+    sqlx::query(r#"UPDATE "TrafficCaptureReconcileRequests" SET applied_at=now(),succeeded=TRUE WHERE generation=11"#)
+        .execute(pool).await.unwrap();
+    let retry = claim().await.unwrap().unwrap();
+    assert_eq!(retry.model.id, job);
+    assert_ne!(retry.lease_token, claimed.lease_token);
+    assert!(recovery::defer(pool, &claimed, "old", 11).await.is_err());
+    drop(connection);
+    fixture.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
 async fn resetting_a_hosted_service_checkpoints_the_exact_retirement_atomically() {
     let fixture = ad_scoring_fixture().await;
     let pool = &fixture.pool;
@@ -15,7 +103,7 @@ async fn resetting_a_hosted_service_checkpoints_the_exact_retirement_atomically(
     sqlx::raw_sql(r#"
         UPDATE "Games" SET end_time_utc=now()+interval '1 hour' WHERE id=900001;
         UPDATE "GameChallenges" SET ad_self_hosted=FALSE WHERE id=900031;
-        UPDATE "AdTeamServices" SET container_id='running' WHERE id=900041;
+        UPDATE "AdTeamServices" SET container_id='running',host='10.13.40.22' WHERE id=900041;
         UPDATE "AdRounds" SET finalized=FALSE WHERE id=900108;
         UPDATE "AdCheckResults" SET sla_credit=NULL WHERE round_id=900108 AND team_service_id=900041;
     "#).execute(pool).await.unwrap();
@@ -51,13 +139,39 @@ async fn resetting_a_hosted_service_checkpoints_the_exact_retirement_atomically(
         .fetch_one(pool)
     };
     let original = read().await.unwrap();
+    // A missing, draining or expired owner cannot acknowledge the old backend.
+    for owner in [None, Some((true, 60)), Some((false, -1))] {
+        if let Some((draining, seconds)) = owner {
+            fixture.seed_capture_owner(draining, seconds).await;
+        }
+        assert!(matches!(
+            prepare("running", lease).await,
+            Err(crate::utils::error::AppError::ServiceUnavailable(message))
+                if message.contains("left unchanged")
+        ));
+        assert_eq!(read().await.unwrap(), original);
+    }
+    fixture.seed_capture_owner(false, 60).await;
     assert!(prepare("retired", lease).await.is_err());
     assert!(prepare("running", Uuid::new_v4()).await.is_err());
     assert_eq!(read().await.unwrap(), original);
 
-    let result = prepare("running", lease).await.unwrap();
+    // A sibling rollback can own the short game fence on either side of Docker work.
+    let sibling = super::super::koth_auth::acquire_engine_game_lock(&db, fixture.game_id)
+        .await
+        .unwrap();
+    let mut pending = Box::pin(prepare("running", lease));
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(50), &mut pending)
+            .await
+            .is_err(),
+        "replacement must wait for the sibling transaction"
+    );
+    sibling.release().await.unwrap();
+    let result = pending.await.unwrap();
     assert_eq!(result.prepared_round_id, Some(900108));
     assert_eq!(result.retired_container_id.as_deref(), Some("running"));
+    assert_eq!(result.retired_host, "10.13.40.22");
     assert_eq!(
         result.current_flag.as_deref(),
         Some("flag{00000000000000000000000000000081}")
@@ -69,7 +183,7 @@ async fn resetting_a_hosted_service_checkpoints_the_exact_retirement_atomically(
             0,
             "running".into(),
             false,
-            json!({"preparedImageRef":image,"preparedRoundId": 900108, "retiredBackendId": "running", "resetPrepared": true})
+            json!({"preparedImageRef":image,"preparedRoundId": 900108, "retiredBackendId": "running", "retiredHost": "10.13.40.22", "resetPrepared": true})
         )
     );
     let unaffected: i64 =
@@ -113,5 +227,31 @@ async fn resetting_a_hosted_service_checkpoints_the_exact_retirement_atomically(
             (Some("replacement".into()), Some("replacement".into()))
         );
     }
+    let sibling = super::super::koth_auth::acquire_engine_game_lock(&db, fixture.game_id)
+        .await
+        .unwrap();
+    let mut publication = Box::pin(super::publish_service_reset(
+        &db,
+        fixture.game_id,
+        900041,
+        &result.retired_host,
+        8080,
+        "replacement",
+        result.prepared_round_id,
+        true,
+        Some(&image),
+        false,
+        None,
+        None,
+        None,
+    ));
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(50), &mut publication)
+            .await
+            .is_err()
+    );
+    sibling.release().await.unwrap();
+    assert!(publication.await.unwrap());
+    assert_eq!(read().await.unwrap().0, original.0);
     fixture.cleanup().await;
 }

@@ -160,12 +160,7 @@ fn finish(mut out: tar::Builder<Spool>, budget: Budget) -> Result<Spool, Failure
 pub(super) fn base_layout(saved: Spool, expected: &str, budget: Budget) -> Result<Image, Failure> {
     let mut members = files(&saved, budget)?;
     if members.contains_key("index.json") {
-        let image = verify(saved, budget)?;
-        return if image.config == expected {
-            Ok(image)
-        } else {
-            Err(Failure::Base)
-        };
+        return verify_graph(saved, budget, Some(expected));
     }
     let manifest = json(&saved, member(&members, "manifest.json")?)?;
     let entries = manifest
@@ -257,6 +252,33 @@ fn blob(
 }
 
 pub(super) fn verify(input: Spool, budget: Budget) -> Result<Image, Failure> {
+    verify_graph(input, budget, None)
+}
+
+// Docker's containerd store can export a schema 2 manifest in an OCI layout.
+// Convert only approved starters. Builder output must already be OCI.
+fn normalize_starter(manifest: &mut serde_json::Value) -> Result<(), Failure> {
+    if manifest["config"]["mediaType"] != "application/vnd.docker.container.image.v1+json" {
+        return Err(Failure::Image);
+    }
+    manifest["mediaType"] = "application/vnd.oci.image.manifest.v1+json".into();
+    manifest["config"]["mediaType"] = "application/vnd.oci.image.config.v1+json".into();
+    for layer in manifest["layers"].as_array_mut().ok_or(Failure::Image)? {
+        layer["mediaType"] = match layer["mediaType"].as_str() {
+            Some("application/vnd.docker.image.rootfs.diff.tar.gzip") => {
+                "application/vnd.oci.image.layer.v1.tar+gzip"
+            }
+            Some("application/vnd.docker.image.rootfs.diff.tar") => {
+                "application/vnd.oci.image.layer.v1.tar"
+            }
+            _ => return Err(Failure::Image),
+        }
+        .into();
+    }
+    Ok(())
+}
+
+fn verify_graph(input: Spool, budget: Budget, starter: Option<&str>) -> Result<Image, Failure> {
     let files = files(&input, budget)?;
     if json(&input, member(&files, "oci-layout")?)?["imageLayoutVersion"] != "1.0.0" {
         return Err(Failure::Image);
@@ -270,7 +292,12 @@ pub(super) fn verify(input: Spool, budget: Budget) -> Result<Image, Failure> {
         .filter(|v| v.len() == 1)
         .ok_or(Failure::Image)?;
     let (manifest_part, id) = blob(&input, &files, &descriptors[0])?;
-    let manifest = json(&input, manifest_part)?;
+    let mut manifest = json(&input, manifest_part)?;
+    let convert = starter.is_some()
+        && manifest["mediaType"] == "application/vnd.docker.distribution.manifest.v2+json";
+    if convert {
+        normalize_starter(&mut manifest)?;
+    }
     if manifest["schemaVersion"] != 2
         || manifest["mediaType"] != "application/vnd.oci.image.manifest.v1+json"
         || manifest["config"]["mediaType"] != "application/vnd.oci.image.config.v1+json"
@@ -278,6 +305,10 @@ pub(super) fn verify(input: Spool, budget: Budget) -> Result<Image, Failure> {
         return Err(Failure::Image);
     }
     let (config_part, config_id) = blob(&input, &files, &manifest["config"])?;
+    // Pin to the original bytes, before any change of media types.
+    if starter.is_some_and(|expected| expected != id && expected != config_id) {
+        return Err(Failure::Base);
+    }
     let config = json(&input, config_part)?;
     let runtime = config
         .get("config")
@@ -332,10 +363,30 @@ pub(super) fn verify(input: Spool, budget: Budget) -> Result<Image, Failure> {
         }
     }
     let mut out = create(&input, budget)?;
+    let (id, manifest_len) = if convert {
+        let bytes = serde_json::to_vec(&manifest).map_err(|_| Failure::Image)?;
+        let digest = digest(&bytes);
+        document(
+            &mut out,
+            &format!("blobs/sha256/{}", &digest[7..]),
+            &manifest,
+            budget,
+        )?;
+        (digest, bytes.len() as u64)
+    } else {
+        copy(
+            &mut out,
+            &format!("blobs/sha256/{}", &id[7..]),
+            &input,
+            manifest_part,
+            budget,
+        )?;
+        (id, manifest_part.len)
+    };
     document(
         &mut out,
         "index.json",
-        &serde_json::json!({"schemaVersion":2,"manifests":[descriptor(&id,manifest_part.len,"application/vnd.oci.image.manifest.v1+json")]}),
+        &serde_json::json!({"schemaVersion":2,"manifests":[descriptor(&id,manifest_len,"application/vnd.oci.image.manifest.v1+json")]}),
         budget,
     )?;
     document(
@@ -344,10 +395,7 @@ pub(super) fn verify(input: Spool, budget: Budget) -> Result<Image, Failure> {
         &serde_json::json!({"imageLayoutVersion":"1.0.0"}),
         budget,
     )?;
-    let mut names = BTreeSet::from([
-        format!("blobs/sha256/{}", &id[7..]),
-        format!("blobs/sha256/{}", &config_id[7..]),
-    ]);
+    let mut names = BTreeSet::from([format!("blobs/sha256/{}", &config_id[7..])]);
     let mut paths = Vec::new();
     for layer in layers {
         let id = layer["digest"].as_str().ok_or(Failure::Image)?;
@@ -389,8 +437,13 @@ pub(super) fn for_import(image: &Image, tag: &str, budget: Budget) -> Result<Spo
         if name == "index.json" || name == "manifest.json" {
             let mut value = json(&image.archive, part)?;
             if name == "index.json" {
-                value["manifests"][0]["annotations"] =
-                    serde_json::json!({"org.opencontainers.image.ref.name":tag});
+                // containerd uses the fully qualified name, while an OCI
+                // ref.name carries just the tag within the repository.
+                let (_, version) = tag.rsplit_once(':').ok_or(Failure::Image)?;
+                value["manifests"][0]["annotations"] = serde_json::json!({
+                    "io.containerd.image.name": format!("docker.io/{tag}"),
+                    "org.opencontainers.image.ref.name": version,
+                });
             } else {
                 value[0]["RepoTags"] = serde_json::json!([tag]);
             }

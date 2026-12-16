@@ -53,7 +53,10 @@ export function prepareGameInfoSave(
 }
 
 export function gameInfoDraftChanged(current: CompatibleGameInfoModel, saved: CompatibleGameInfoModel): boolean {
-  return JSON.stringify(current) !== JSON.stringify(saved)
+  // The editor displays absent optional text as empty. Keep the original wire payload intact.
+  const comparable = ({ summary, content, writeupNote, ...rest }: CompatibleGameInfoModel) =>
+    JSON.stringify({ ...rest, summary: summary ?? '', content: content ?? '', writeupNote: writeupNote ?? '' })
+  return comparable(current) !== comparable(saved)
 }
 
 /** Confirmation is presentation only; the server owns schedule authorization. */

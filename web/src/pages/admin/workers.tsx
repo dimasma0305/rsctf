@@ -50,12 +50,7 @@ import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { TableViewport } from '@Components/ui/TableViewport'
 import { requireApiCollection } from '@Utils/ApiCollection'
 import { showErrorMsg } from '@Utils/Shared'
-import {
-  workerInstallCommand,
-  workerUninstallCommand,
-  workerWindowsInstallCommand,
-  workerWindowsUninstallCommand,
-} from '@Utils/WorkerInstall'
+import { workerInstallCommands } from '@Utils/WorkerInstall'
 import { CompletionPollSWRConfig, useCompletionPolling } from '@Hooks/useCompletionPolling'
 import api, { ContentType } from '@Api'
 import classes from '@Styles/AdminWorkers.module.css'
@@ -126,15 +121,19 @@ const Workers: FC = () => {
     successDelay: () => 10_000,
   })
 
-  const installCommands = useMemo<WorkerInstallCommands>(() => {
+  const installCommands = useMemo<WorkerInstallCommands | null>(() => {
     const origin = window.location.origin
-
-    return {
-      linux: workerInstallCommand(origin),
-      windows: workerWindowsInstallCommand(origin),
-      linuxUninstall: workerUninstallCommand(origin),
-      windowsUninstall: workerWindowsUninstallCommand(origin),
-    }
+    return workerInstallCommands(
+      origin,
+      import.meta.env.DEV
+        ? {
+            origin: import.meta.env.VITE_DEV_WORKER_ORIGIN,
+            trustedCidrs: import.meta.env.VITE_DEV_WORKER_CIDRS,
+            linuxDigest: import.meta.env.VITE_DEV_WORKER_LINUX_SHA256,
+            windowsDigest: import.meta.env.VITE_DEV_WORKER_WINDOWS_SHA256,
+          }
+        : undefined
+    )
   }, [])
 
   const summary = useMemo(() => {
@@ -179,7 +178,7 @@ const Workers: FC = () => {
   }
 
   const createWorker = async () => {
-    if (!name.trim()) return
+    if (!installCommands || busy || !name.trim()) return
     setBusy(true)
     try {
       const response = await api.request<CreatedWorker>({
@@ -201,6 +200,7 @@ const Workers: FC = () => {
   }
 
   const issueToken = async (worker: Worker) => {
+    if (!installCommands || busy) return
     setBusy(true)
     try {
       const response = await api.request<Enrollment>({
@@ -373,6 +373,7 @@ const Workers: FC = () => {
         <Menu.Dropdown>
           <Menu.Label>{worker.name}</Menu.Label>
           <Menu.Item
+            disabled={!installCommands || busy}
             leftSection={<Icon path={mdiKeyChange} size={0.75} aria-hidden="true" />}
             onClick={() => void issueToken(worker)}
           >
@@ -411,18 +412,37 @@ const Workers: FC = () => {
           >
             {t('common.button.refresh', 'Refresh')}
           </Button>
-          <Button
-            color={ACTION_COLORS.positive}
-            miw="9rem"
-            leftSection={<Icon path={mdiPlus} size={0.8} aria-hidden="true" />}
-            onClick={() => setCreateOpened(true)}
-          >
-            {t('admin.workers.add', 'Add worker')}
-          </Button>
+          {installCommands && (
+            <Button
+              color={ACTION_COLORS.positive}
+              miw="9rem"
+              leftSection={<Icon path={mdiPlus} size={0.8} aria-hidden="true" />}
+              onClick={() => setCreateOpened(true)}
+            >
+              {t('admin.workers.add', 'Add worker')}
+            </Button>
+          )}
         </>
       }
     >
       <Stack gap="lg">
+        {import.meta.env.DEV && installCommands && window.location.origin === import.meta.env.VITE_DEV_WORKER_ORIGIN && (
+          <StatusAlert tone="info">
+            {t(
+              'admin.workers.private_network_required',
+              'Use a trusted private network for HTTP enrollment. The worker must reach {{origin}} and {{endpoint}}.',
+              { origin: window.location.origin, endpoint: import.meta.env.VITE_DEV_WORKER_ENDPOINT }
+            )}
+          </StatusAlert>
+        )}
+        {!installCommands && (
+          <StatusAlert tone="info">
+            {t(
+              'admin.workers.https_required',
+              'Open this page over HTTPS to enroll workers or view install and uninstall commands.'
+            )}
+          </StatusAlert>
+        )}
         {workerQuery.error ? (
           <StatusAlert tone="warning">
             {t(
@@ -534,22 +554,11 @@ const Workers: FC = () => {
               }
               description={
                 workers.length === 0
-                  ? t(
-                      'admin.workers.empty.description',
-                      'Add a worker to generate a one-time enrollment token and secure install instructions.'
-                    )
+                  ? undefined
                   : t('admin.workers.empty.filtered_description', 'Try another name, platform, or status.')
               }
               action={
-                workers.length === 0 ? (
-                  <Button
-                    color={ACTION_COLORS.positive}
-                    leftSection={<Icon path={mdiPlus} size={0.8} />}
-                    onClick={() => setCreateOpened(true)}
-                  >
-                    {t('admin.workers.add', 'Add worker')}
-                  </Button>
-                ) : (
+                workers.length > 0 && (
                   <Button variant="default" onClick={clearFilters}>
                     {t('admin.workers.filter.clear', 'Clear filters')}
                   </Button>
@@ -668,7 +677,7 @@ const Workers: FC = () => {
                           <Button
                             variant="default"
                             leftSection={<Icon path={mdiKeyChange} size={0.75} />}
-                            disabled={busy}
+                            disabled={busy || !installCommands}
                             onClick={() => void issueToken(worker)}
                           >
                             {t('admin.workers.token.short', 'New token')}

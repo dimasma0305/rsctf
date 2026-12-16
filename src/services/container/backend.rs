@@ -190,6 +190,21 @@ pub trait ContainerManager: Send + Sync {
 
     async fn create(&self, spec: ContainerSpec) -> AppResult<ContainerInfo>;
 
+    /// Only the hosted service replacement path supplies an address. Never
+    /// silently substitute a dynamic endpoint on an unsupported runtime.
+    async fn create_with_ad_ip(
+        &self,
+        spec: ContainerSpec,
+        address: Option<std::net::Ipv4Addr>,
+    ) -> AppResult<ContainerInfo> {
+        if address.is_some() {
+            return Err(AppError::conflict(
+                "Runtime cannot retain the service address",
+            ));
+        }
+        self.create(spec).await
+    }
+
     async fn check_ad_approved_image(&self, reference: &str) -> AppResult<()> {
         super::stateless::inspect_approved(reference).await
     }

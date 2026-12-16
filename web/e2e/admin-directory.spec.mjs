@@ -10,6 +10,88 @@ const axePath = createRequire(import.meta.url).resolve('axe-core/axe.min.js')
 test.beforeAll(async () => { server = await serveAccountBuild(repositoryRoot + '/web/build') })
 test.afterAll(async () => { await server?.close() })
 
+test('Private HTTP development offers verified enrollment on its configured origin', async ({ page, request }) => {
+  const origin = process.env.RSCTF_DEV_WORKER_TEST_ORIGIN
+  test.skip(!origin, 'requires a running Private HTTP development server')
+  const { createHash } = await import('node:crypto')
+  const token = 'fixture-only-enrollment'
+  await page.route('**/api/**', async route => {
+    const { pathname } = new URL(route.request().url())
+    const method = route.request().method()
+    if (pathname === '/api/admin/workers') {
+      return route.fulfill({ json: method === 'GET' ? [] : {
+        worker: { id: uid },
+        enrollment: { workerId: uid, token, expiresAt: Date.now() + 60000 },
+      } })
+    }
+    const result = fixture(pathname, method)
+    return route.fulfill({ status: result.status ?? 200, json: result.body ?? {} })
+  })
+  await page.goto(origin + '/admin/workers')
+  await expect(page.getByText(/Use a trusted private network for HTTP enrollment/)).toBeVisible()
+  await page.getByRole('button', { name: 'Add worker' }).click()
+  await page.getByLabel('Worker name').fill('fixture')
+  await page.getByRole('button', { name: 'Create worker' }).click()
+  const dialog = page.getByRole('dialog').filter({ hasText: token })
+  await expect(dialog).toBeVisible()
+  for (const [platform, suffix, flag] of [['Linux', '', '--allow-http-from'], ['Windows', '.ps1', '-AllowHttpFrom']]) {
+    await dialog.getByRole('tab', { name: new RegExp(platform) }).click()
+    const command = dialog.getByRole('tabpanel')
+    const script = await request.get(origin + '/install/worker' + suffix)
+    expect(script.ok()).toBe(true)
+    await expect(command).toContainText(createHash('sha256').update(await script.body()).digest('hex'))
+    await expect(command).toContainText(flag)
+    await expect(command).not.toContainText(token)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+})
+
+test('remote HTTP keeps worker inventory usable without offering enrollment commands', async ({ page }) => {
+  const origin = 'http://ctf.test'
+  const reports = []
+  await page.route(origin + '/**', async route => {
+    const { pathname, search } = new URL(route.request().url())
+    if (pathname === '/api/errors/report') reports.push(pathname)
+    if (pathname === '/api/admin/workers' && route.request().method() === 'GET') {
+      return route.fulfill({ json: [{
+        id: uid, name: 'Event worker', administrativeState: 'Disabled', online: false,
+        capacity: { slots: 2, cpuMillis: 2000, memoryBytes: 2147483648 },
+      }] })
+    }
+    if (pathname.startsWith('/api/')) {
+      const result = fixture(pathname, route.request().method())
+      return route.fulfill({ status: result.status ?? 200, json: result.body ?? {} })
+    }
+    return route.fulfill({ response: await route.fetch({ url: server.origin + pathname + search }) })
+  })
+  await page.goto(origin + '/admin/workers')
+  const inventory = page.getByRole('region', { name: 'Worker inventory' })
+  await expect(inventory.getByText('Event worker', { exact: true }).filter({ visible: true })).toBeVisible()
+  await expect(page.getByText(/Open this page over HTTPS/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Add worker' })).toHaveCount(0)
+  await expect(page.getByText('Show verified uninstall commands')).toHaveCount(0)
+  const search = inventory.getByRole('searchbox')
+  await search.fill('absent')
+  await expect(inventory.getByText('No workers match these filters')).toBeVisible()
+  await search.press('Escape')
+  await expect(search).toHaveValue('')
+  const actions = inventory.getByRole('button', { name: 'Actions for Event worker' })
+  if (page.viewportSize().width >= 992) {
+    await actions.focus()
+    await actions.press('Enter')
+    await expect(page.getByRole('menuitem', { name: 'Issue new enrollment token' })).toBeDisabled()
+    await page.keyboard.press('Escape')
+  } else {
+    await expect(inventory.getByRole('button', { name: 'New token' })).toBeDisabled()
+  }
+  await page.addScriptTag({ path: axePath })
+  const violations = await page.evaluate(async () =>
+    (await window.axe.run('main', { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa'] })).violations.map(v => v.id))
+  expect(violations).toEqual([])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect(reports).toEqual([])
+})
+
 test('the games directory replaces its loader without showing an empty panel underneath', async ({ page }) => {
   let release
   const pending = new Promise(resolve => { release = resolve })

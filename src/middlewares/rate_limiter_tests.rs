@@ -205,6 +205,25 @@ fn ad_submit_default_allows_four_max_batches_per_participation() {
 }
 
 #[test]
+fn patch_metadata_reads_are_bounded_independently_of_zip_work() {
+    let key = format!("patch-metadata-{}", uuid::Uuid::new_v4());
+    let metadata = Policy::AdPatchMetadata;
+    assert_ne!(redis_key(metadata, &key), redis_key(Policy::Query, &key));
+    assert_eq!(check_weighted(Policy::Query, key.clone(), 30), Ok(()));
+    for _ in 0..6 {
+        assert_eq!(check_weighted(metadata, key.clone(), 3), Ok(()));
+    }
+    assert!(check(metadata, key.clone()).is_err());
+    assert!(check(Policy::Query, key.clone()).is_err());
+    for policy in [metadata, Policy::Query] {
+        shard_for(policy, &key)
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .remove(&(policy, key.clone()));
+    }
+}
+
+#[test]
 fn query_work_budget_caps_one_partition_under_concurrency() {
     assert!(matches!(
         Policy::Query.kind(),

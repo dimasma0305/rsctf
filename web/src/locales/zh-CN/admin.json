@@ -1,4 +1,7 @@
 {
+  "ad_console": {
+    "checking": "检测中…"
+  },
   "tooltip": {
     "ad_ops": {
       "enable_challenge": "重新启用此题目的计分与 Flag 轮换",
@@ -1188,9 +1191,15 @@
         "title": "回合已推进",
         "message": "第 {{round}} 回合开始，已投放 {{flags}} 个 Flag。"
       },
-      "ensure_queued": {
-        "title": "容器同步已排队",
-        "message": "缺失的 A&D 容器将很快启动。"
+      "ensure": {
+        "completed": "容器检查完成",
+        "launched_one": "已启动 {{count}} 个容器。",
+        "launched_other": "已启动 {{count}} 个容器。",
+        "unchanged": "没有启动新容器。",
+        "failed": "容器启动失败",
+        "partial": "部分容器启动失败",
+        "detail": "已启动 {{launched}} 个，失败 {{failures}} 个。请在重试前运行镜像预检，查看各题目的结果。",
+        "open": "打开镜像预检"
       },
       "restart_queued": {
         "title": "重置已排队",

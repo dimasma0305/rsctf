@@ -155,12 +155,23 @@ async fn async_main() -> anyhow::Result<()> {
 
     let worker_store =
         rsctf::services::worker_store::WorkerStore::new(db.get_postgres_connection_pool().clone());
-    let worker_issuer = if capabilities.network {
+    let dev_workers = startup_policy::development_workers(
+        role,
+        std::env::var("RSCTF_WORKER_ALLOW_HTTP").ok().as_deref(),
+        std::env::var("RSCTF_WORKER_TRUSTED_CIDRS").ok().as_deref(),
+        config.public_url.as_deref(),
+        std::env::var("RSCTF_WORKER_PUBLIC_ENDPOINT")
+            .ok()
+            .as_deref(),
+        std::env::var("RSCTF_WORKER_LISTEN").ok().as_deref(),
+    )?;
+    let worker_enabled = capabilities.network || dev_workers;
+    let worker_issuer = if worker_enabled {
         rsctf::services::worker_pki::WorkerIssuer::from_env()?
     } else {
         None
     };
-    let worker_plane = if capabilities.network {
+    let worker_plane = if worker_enabled {
         rsctf::services::worker::bind_from_env(worker_store.clone(), worker_issuer.clone()).await?
     } else {
         None
@@ -369,7 +380,8 @@ async fn async_main() -> anyhow::Result<()> {
     } else {
         EventBus::local()
     };
-    if capabilities.network && worker_plane.is_some() != worker_issuer.is_some() {
+    if worker_plane.is_some() != worker_issuer.is_some() || (dev_workers && worker_plane.is_none())
+    {
         return Err(anyhow::anyhow!(
             "the trusted worker listener and enrollment issuer must be configured together"
         ));

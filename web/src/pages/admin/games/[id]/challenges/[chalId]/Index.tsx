@@ -34,11 +34,12 @@ import {
 } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
-import { FC, useEffect, useRef, useState } from 'react'
+import { FC, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { HintList } from '@Components/HintList'
 import { InstanceEntry } from '@Components/InstanceEntry'
+import { RequestError } from '@Components/RequestError'
 import { AdminTeamPatching } from '@Components/admin/AdminTeamPatching'
 import { ChallengePreviewModal } from '@Components/admin/ChallengePreviewModal'
 import { CompetitionMaintenancePanel } from '@Components/admin/CompetitionMaintenancePanel'
@@ -145,7 +146,8 @@ const GameChallengeEdit: FC = () => {
 
   const { game } = useAdminGame(numId)
   const { started: eventSecurityFrozen } = useGameStatus(game)
-  const { challenge, mutate } = useEditChallenge(numId, numCId)
+  const { challenge, mutate, error: challengeError } = useEditChallenge(numId, numCId)
+  const { hash } = useLocation()
   const { challenges, mutate: mutateChals } = useEditChallenges(numId)
 
   const [challengeInfo, setChallengeInfo] = useState<ChallengeUpdateModel>({ ...challenge })
@@ -173,6 +175,18 @@ const GameChallengeEdit: FC = () => {
   const invalidRate = !isAdEngine && enteredRate === null
   const isJeopardyContainer = type === ChallengeType.StaticContainer || type === ChallengeType.DynamicContainer
   const isContainerType = isAdEngine || isJeopardyContainer
+  // The permission shell and the challenge data can finish in either order.
+  const ready = challenge?.id === numCId && type === challenge.type
+  const focusSection = useCallback(
+    (editor: HTMLDivElement | null) => {
+      if (!editor || !ready || !/^#(challenge-(details|scoring|runtime|checker|build-log)|team-patching)$/.test(hash))
+        return
+      const target = editor.querySelector<HTMLElement>(hash)
+      target?.focus({ preventScroll: true })
+      target?.scrollIntoView({ block: 'start' })
+    },
+    [hash, ready]
+  )
   const isKoth = type === ChallengeType.KingOfTheHill
   const adScoringStarted = type === ChallengeType.AttackDefense && game?.adScoringStartRound != null
   const { data: maintenance } = useCompetitionMaintenance(
@@ -705,16 +719,30 @@ const GameChallengeEdit: FC = () => {
       networkMode: isAdEngine ? NetworkMode.Open : (challengeInfo.networkMode as NetworkMode),
     })
 
+  if (challengeError && !challenge) {
+    return (
+      <WithChallengeEdit backUrl={`/admin/games/${id}/challenges`}>
+        <RequestError name={t('admin.navigation.challenge_settings')} onRetry={() => mutate()} />
+      </WithChallengeEdit>
+    )
+  }
+
   return (
     <WithChallengeEdit
+      eventTitle={game?.title}
       isLoading={!challenge}
       contentPos="space-between"
       backUrl={`/admin/games/${id}/challenges`}
       head={
         <>
-          <Title order={2} size="h3" className={misc.wordBreakAll}>
-            {challengeInfo?.title}
-          </Title>
+          <Group gap="xs" miw={0}>
+            <Title order={2} size="h3" className={misc.wordBreakAll}>
+              {challengeInfo?.title}
+            </Title>
+            <Badge tt="none" variant="light" color={challenge?.isEnabled ? 'teal' : 'gray'}>
+              {t(challenge?.isEnabled ? 'admin.organizer.enabled' : 'admin.organizer.disabled')}
+            </Badge>
+          </Group>
           <Group wrap="wrap" justify="right" w={{ base: '100%', lg: 'auto' }}>
             <Menu position="bottom-end">
               <Menu.Target>
@@ -792,37 +820,7 @@ const GameChallengeEdit: FC = () => {
         </>
       }
     >
-      <Stack className={editorStyles.formContent} pb={dirty ? 100 : 0}>
-        <Group
-          component="nav"
-          aria-label={t('admin.challenge_editor.sections', 'Challenge editor sections')}
-          gap="xs"
-          style={{ scrollMarginTop: '6rem' }}
-        >
-          <Button component="a" href="#challenge-details" variant="default" size="xs">
-            {t('admin.challenge_editor.details', 'Details')}
-          </Button>
-          {isContainerType && (
-            <Button component="a" href="#challenge-runtime" variant="default" size="xs">
-              {t('admin.challenge_editor.runtime', 'Container & resources')}
-            </Button>
-          )}
-          {isAdEngine && (
-            <Button component="a" href="#team-patching" variant="default" size="xs">
-              {t('admin.ad.team_patching.title', 'Team patching')}
-            </Button>
-          )}
-          {isAdEngine && (
-            <Button component="a" href="#challenge-checker" variant="default" size="xs">
-              {t('admin.challenge_editor.checker', 'Checker & access')}
-            </Button>
-          )}
-          {isBuildable && challenge?.buildStatus && challenge.buildStatus !== 'None' && (
-            <Button component="a" href="#challenge-build-log" variant="default" size="xs">
-              {t('admin.content.audit.build_log')}
-            </Button>
-          )}
-        </Group>
+      <Stack ref={focusSection} className={editorStyles.formContent} pb={dirty ? 100 : 0}>
         <Text size="sm" c={dirty ? undefined : 'dimmed'} role="status">
           {dirty
             ? t('admin.challenge_editor.unsaved', 'Unsaved changes. Save before building or applying live updates.')
@@ -846,238 +844,243 @@ const GameChallengeEdit: FC = () => {
             onFlagChange={(adSshRequiresFlag) => setChallengeInfo({ ...challengeInfo, adSshRequiresFlag })}
           />
         )}
-        <Title order={3} id="challenge-details" tabIndex={-1} style={{ scrollMarginTop: '6rem' }}>
-          {t('admin.challenge_editor.details', 'Details')}
-        </Title>
-        <Grid columns={3}>
-          <Grid.Col span={{ base: 3, md: 1 }}>
-            <TextInput
-              label={t('admin.content.games.challenges.title')}
-              disabled={disabled}
-              value={challengeInfo.title ?? ''}
-              required
-              onChange={(e) => setChallengeInfo({ ...challengeInfo, title: e.target.value })}
-            />
-          </Grid.Col>
-          <Grid.Col span={{ base: 3, md: 1 }}>
-            <Select
-              label={
-                <Group gap="sm" wrap="nowrap">
-                  <Text size="sm">{t('admin.content.games.challenges.type.label')}</Text>
-                  <Text size="xs" c="dimmed">
-                    {t('admin.content.games.challenges.type.description')}
-                  </Text>
-                </Group>
-              }
-              placeholder="Type"
-              value={type}
-              disabled={disabled}
-              readOnly
-              renderOption={ChallengeTypeItem}
-              data={Object.entries(ChallengeType).map((type) => {
-                const data = challengeTypeLabelMap.get(type[1])
-                return { value: type[1], label: data?.name, ...data } as ComboboxItem
-              })}
-            />
-          </Grid.Col>
-          <Grid.Col span={{ base: 3, md: 1 }}>
-            <Select
-              required
-              label={t('admin.content.games.challenges.category')}
-              placeholder="Category"
-              value={category}
-              disabled={disabled}
-              onChange={(e) => {
-                setCategory(e)
-                setChallengeInfo({ ...challengeInfo, category: e as ChallengeCategory })
-              }}
-              renderOption={ChallengeCategoryItem}
-              data={ChallengeCategoryList.map((category) => {
-                const data = challengeCategoryLabelMap.get(category)
-                return { value: category, label: data?.name, ...data } as ComboboxItem
-              })}
-            />
-          </Grid.Col>
-          <Grid.Col span={{ base: 3, md: 2 }}>
-            <Textarea
-              w="100%"
-              label={
-                <Group gap="sm">
-                  <Text size="sm">{t('admin.content.games.challenges.description')}</Text>
-                  <Text size="xs" c="dimmed">
-                    {t('admin.content.markdown_support')}
-                  </Text>
-                </Group>
-              }
-              value={challengeInfo?.content ?? ''}
-              autosize
-              disabled={disabled}
-              minRows={5}
-              maxRows={5}
-              onChange={(e) => setChallengeInfo({ ...challengeInfo, content: e.target.value })}
-            />
-          </Grid.Col>
-          <Grid.Col span={{ base: 3, md: 1 }}>
-            <Stack gap="0.425625rem">
-              {!isAdEngine && (
-                <NumberInput
-                  label={t('admin.content.games.challenges.submission_limit.label')}
-                  description={t('admin.content.games.challenges.submission_limit.description')}
-                  placeholder={t('admin.content.games.challenges.submission_limit.placeholder')}
-                  min={0}
-                  max={10000}
-                  disabled={disabled}
-                  stepHoldDelay={500}
-                  stepHoldInterval={(t) => Math.max(1000 / t ** 2, 25)}
-                  value={challengeInfo?.submissionLimit || undefined}
-                  onChange={(e) => {
-                    const number = getInputNumber(e)
-                    if (isNaN(number)) return
-                    setChallengeInfo({ ...challengeInfo, submissionLimit: number })
-                  }}
-                />
-              )}
-              <DateTimePicker
-                label={t('admin.content.games.challenges.deadline.label')}
-                placeholder={t('admin.content.games.challenges.deadline.placeholder')}
-                size="sm"
-                value={deadline?.toDate() ?? null}
-                valueFormat="L LT"
-                disabled={disabled || scoringStarted}
-                description={
-                  scoringStarted
-                    ? t('admin.challenge_editor.scoring_locked', 'Scoring rules stay locked after scoring starts.')
-                    : undefined
-                }
-                clearable
-                onChange={(e) => {
-                  setDeadline(e ? dayjs(e) : null)
-                }}
+        <Paper withBorder p="md" radius="lg" className={editorStyles.editorPanel}>
+          <Title order={3} mb="md" id="challenge-details" tabIndex={-1} style={{ scrollMarginTop: '6rem' }}>
+            {t('admin.challenge_editor.details', 'Details')}
+          </Title>
+          <Grid columns={3}>
+            <Grid.Col span={{ base: 3, md: 1 }}>
+              <TextInput
+                label={t('admin.content.games.challenges.title')}
+                disabled={disabled}
+                value={challengeInfo.title ?? ''}
+                required
+                onChange={(e) => setChallengeInfo({ ...challengeInfo, title: e.target.value })}
               />
-            </Stack>
-          </Grid.Col>
-          {/* Hints column stretches to fill the row when the score /
-              difficulty / ScoreFunc columns are hidden (A&D mode), so
-              the grid doesn't leave two empty 1/3-width slots staring
-              at the user. */}
-          <Grid.Col span={{ base: 3, md: isAdEngine ? 3 : 1 }}>
-            <Stack gap="sm">
-              <HintList
+            </Grid.Col>
+            <Grid.Col span={{ base: 3, md: 1 }}>
+              <Select
                 label={
-                  <Group gap="sm">
-                    <Text size="sm">{t('admin.content.games.challenges.hints')}</Text>
+                  <Group gap="sm" wrap="nowrap">
+                    <Text size="sm">{t('admin.content.games.challenges.type.label')}</Text>
                     <Text size="xs" c="dimmed">
-                      {t('admin.content.markdown_inline_support')}
+                      {t('admin.content.games.challenges.type.description')}
                     </Text>
                   </Group>
                 }
-                hints={challengeInfo?.hints ?? []}
-                disabled={disabled || releasingHint || unreleasingHint}
-                description={t(
-                  'admin.content.games.challenges.hints_release_description',
-                  'Release hints in order, or return the latest released hint to draft.'
-                )}
-                height={240}
-                releasedHintCount={challenge?.releasedHintCount ?? 0}
-                releaseDisabled={dirty}
-                releasingHint={releasingHint}
-                unreleasingHint={unreleasingHint}
-                onReleaseHint={onReleaseHint}
-                onUnreleaseHint={onUnreleaseHint}
-                onChangeHint={(hints) => setChallengeInfo({ ...challengeInfo, hints })}
+                placeholder="Type"
+                value={type}
+                disabled={disabled}
+                readOnly
+                renderOption={ChallengeTypeItem}
+                data={Object.entries(ChallengeType).map((type) => {
+                  const data = challengeTypeLabelMap.get(type[1])
+                  return { value: type[1], label: data?.name, ...data } as ComboboxItem
+                })}
               />
-            </Stack>
-          </Grid.Col>
-          {!isAdEngine && (
-            <>
-              <Grid.Col span={{ base: 3, md: 1 }}>
-                <Stack h="100%">
-                  <SimpleGrid cols={{ base: 1, xs: 2 }}>
-                    <NumberInput
-                      label={t('admin.content.games.challenges.score')}
-                      min={0}
-                      required
-                      disabled={disabled}
-                      stepHoldDelay={500}
-                      stepHoldInterval={(t) => Math.max(1000 / t ** 2, 25)}
-                      value={challengeInfo?.originalScore ?? 500}
-                      onChange={(e) => {
-                        const number = getInputNumber(e)
-                        if (isNaN(number)) return
-                        setChallengeInfo({ ...challengeInfo, originalScore: number })
-                      }}
-                    />
-                    <NumberInput
-                      label={t('admin.content.games.challenges.difficulty')}
-                      decimalScale={2}
-                      fixedDecimalScale
-                      step={0.2}
-                      min={0.1}
-                      required
-                      disabled={disabled}
-                      value={challengeInfo?.difficulty ?? 100}
-                      stepHoldDelay={500}
-                      stepHoldInterval={(t) => Math.max(1000 / t ** 2, 25)}
-                      onChange={(e) => {
-                        const number = getInputNumber(e, true)
-                        if (isNaN(number)) return
-                        setChallengeInfo({ ...challengeInfo, difficulty: number })
-                      }}
-                    />
-                  </SimpleGrid>
-                  <Select
-                    label={t('admin.content.games.challenges.score_curve.label')}
-                    description={t('admin.content.games.challenges.score_curve.description')}
+            </Grid.Col>
+            <Grid.Col span={{ base: 3, md: 1 }}>
+              <Select
+                required
+                label={t('admin.content.games.challenges.category')}
+                placeholder="Category"
+                value={category}
+                disabled={disabled}
+                onChange={(e) => {
+                  setCategory(e)
+                  setChallengeInfo({ ...challengeInfo, category: e as ChallengeCategory })
+                }}
+                renderOption={ChallengeCategoryItem}
+                data={ChallengeCategoryList.map((category) => {
+                  const data = challengeCategoryLabelMap.get(category)
+                  return { value: category, label: data?.name, ...data } as ComboboxItem
+                })}
+              />
+            </Grid.Col>
+            <Grid.Col span={{ base: 3, md: 2 }}>
+              <Textarea
+                w="100%"
+                label={
+                  <Group gap="sm">
+                    <Text size="sm">{t('admin.content.games.challenges.description')}</Text>
+                    <Text size="xs" c="dimmed">
+                      {t('admin.content.markdown_support')}
+                    </Text>
+                  </Group>
+                }
+                value={challengeInfo?.content ?? ''}
+                autosize
+                disabled={disabled}
+                minRows={5}
+                maxRows={5}
+                onChange={(e) => setChallengeInfo({ ...challengeInfo, content: e.target.value })}
+              />
+            </Grid.Col>
+            <Grid.Col span={{ base: 3, md: 1 }}>
+              <Stack gap="0.425625rem">
+                {!isAdEngine && (
+                  <NumberInput
+                    label={t('admin.content.games.challenges.submission_limit.label')}
+                    description={t('admin.content.games.challenges.submission_limit.description')}
+                    placeholder={t('admin.content.games.challenges.submission_limit.placeholder')}
+                    min={0}
+                    max={10000}
                     disabled={disabled}
-                    allowDeselect={false}
-                    value={challengeInfo?.scoreCurve ?? ScoreCurve.Standard}
-                    data={[
-                      { value: ScoreCurve.Standard, label: t('admin.content.games.challenges.score_curve.standard') },
-                      { value: ScoreCurve.Linear, label: t('admin.content.games.challenges.score_curve.linear') },
-                      {
-                        value: ScoreCurve.Logarithmic,
-                        label: t('admin.content.games.challenges.score_curve.logarithmic'),
-                      },
-                    ]}
-                    onChange={(e) =>
-                      setChallengeInfo({ ...challengeInfo, scoreCurve: (e as ScoreCurve) ?? ScoreCurve.Standard })
-                    }
+                    stepHoldDelay={500}
+                    stepHoldInterval={(t) => Math.max(1000 / t ** 2, 25)}
+                    value={challengeInfo?.submissionLimit || undefined}
+                    onChange={(e) => {
+                      const number = getInputNumber(e)
+                      if (isNaN(number)) return
+                      setChallengeInfo({ ...challengeInfo, submissionLimit: number })
+                    }}
                   />
-                  <PercentageField
-                    label={t('admin.content.games.challenges.min_score_radio.label')}
-                    value={rateInput}
-                    savedValue={savedRate}
-                    defaultValue={DEFAULT_JEOPARDY_MIN_SCORE_RATE * 100}
-                    onChange={setRateInput}
-                    disabled={disabled}
-                    errorMessage={t('admin.content.games.challenges.min_score_radio.invalid')}
-                    result={t('admin.content.games.challenges.min_score_radio.description', {
-                      min_score: Math.floor((minRate / 100) * (challengeInfo?.originalScore ?? 500)),
-                    })}
-                  />
-                  <Switch
-                    disabled={disabled}
-                    checked={!challengeInfo?.disableBloodBonus}
-                    label={SwitchLabel(
-                      t('admin.content.games.challenges.blood_bonus.label'),
-                      t('admin.content.games.challenges.blood_bonus.description')
-                    )}
-                    onChange={(e) => setChallengeInfo({ ...challengeInfo, disableBloodBonus: !e.target.checked })}
-                  />
-                </Stack>
-              </Grid.Col>
-              <Grid.Col span={{ base: 3, md: 1 }}>
-                <ScoreFunc
-                  currentAcceptCount={currentAcceptCount}
-                  originalScore={challengeInfo.originalScore ?? 500}
-                  minScoreRate={minRate / 100}
-                  difficulty={challengeInfo.difficulty ?? 30}
-                  curve={challengeInfo?.scoreCurve ?? ScoreCurve.Standard}
+                )}
+                <DateTimePicker
+                  label={t('admin.content.games.challenges.deadline.label')}
+                  placeholder={t('admin.content.games.challenges.deadline.placeholder')}
+                  size="sm"
+                  value={deadline?.toDate() ?? null}
+                  valueFormat="L LT"
+                  disabled={disabled || scoringStarted}
+                  description={
+                    scoringStarted
+                      ? t('admin.challenge_editor.scoring_locked', 'Scoring rules stay locked after scoring starts.')
+                      : undefined
+                  }
+                  clearable
+                  onChange={(e) => {
+                    setDeadline(e ? dayjs(e) : null)
+                  }}
                 />
-              </Grid.Col>
-            </>
-          )}
-        </Grid>
+              </Stack>
+            </Grid.Col>
+          </Grid>
+        </Paper>
+        <Paper withBorder p="md" radius="lg" className={editorStyles.editorPanel}>
+          <Title order={3} mb="md" id="challenge-scoring" tabIndex={-1} style={{ scrollMarginTop: '6rem' }}>
+            {t(isAdEngine ? 'admin.content.games.challenges.hints' : 'admin.organizer.scoring')}
+          </Title>
+          <Grid columns={3}>
+            <Grid.Col span={{ base: 3, md: isAdEngine ? 3 : 1 }}>
+              <Stack gap="sm">
+                <HintList
+                  label={
+                    <Group gap="sm">
+                      <Text size="sm">{t('admin.content.games.challenges.hints')}</Text>
+                      <Text size="xs" c="dimmed">
+                        {t('admin.content.markdown_inline_support')}
+                      </Text>
+                    </Group>
+                  }
+                  hints={challengeInfo?.hints ?? []}
+                  disabled={disabled || releasingHint || unreleasingHint}
+                  description={t(
+                    'admin.content.games.challenges.hints_release_description',
+                    'Release hints in order, or return the latest released hint to draft.'
+                  )}
+                  height={240}
+                  releasedHintCount={challenge?.releasedHintCount ?? 0}
+                  releaseDisabled={dirty}
+                  releasingHint={releasingHint}
+                  unreleasingHint={unreleasingHint}
+                  onReleaseHint={onReleaseHint}
+                  onUnreleaseHint={onUnreleaseHint}
+                  onChangeHint={(hints) => setChallengeInfo({ ...challengeInfo, hints })}
+                />
+              </Stack>
+            </Grid.Col>
+            {!isAdEngine && (
+              <>
+                <Grid.Col span={{ base: 3, md: 1 }}>
+                  <Stack h="100%">
+                    <SimpleGrid cols={{ base: 1, xs: 2 }}>
+                      <NumberInput
+                        label={t('admin.content.games.challenges.score')}
+                        min={0}
+                        required
+                        disabled={disabled}
+                        stepHoldDelay={500}
+                        stepHoldInterval={(t) => Math.max(1000 / t ** 2, 25)}
+                        value={challengeInfo?.originalScore ?? 500}
+                        onChange={(e) => {
+                          const number = getInputNumber(e)
+                          if (isNaN(number)) return
+                          setChallengeInfo({ ...challengeInfo, originalScore: number })
+                        }}
+                      />
+                      <NumberInput
+                        label={t('admin.content.games.challenges.difficulty')}
+                        decimalScale={2}
+                        fixedDecimalScale
+                        step={0.2}
+                        min={0.1}
+                        required
+                        disabled={disabled}
+                        value={challengeInfo?.difficulty ?? 100}
+                        stepHoldDelay={500}
+                        stepHoldInterval={(t) => Math.max(1000 / t ** 2, 25)}
+                        onChange={(e) => {
+                          const number = getInputNumber(e, true)
+                          if (isNaN(number)) return
+                          setChallengeInfo({ ...challengeInfo, difficulty: number })
+                        }}
+                      />
+                    </SimpleGrid>
+                    <Select
+                      label={t('admin.content.games.challenges.score_curve.label')}
+                      description={t('admin.content.games.challenges.score_curve.description')}
+                      disabled={disabled}
+                      allowDeselect={false}
+                      value={challengeInfo?.scoreCurve ?? ScoreCurve.Standard}
+                      data={[
+                        { value: ScoreCurve.Standard, label: t('admin.content.games.challenges.score_curve.standard') },
+                        { value: ScoreCurve.Linear, label: t('admin.content.games.challenges.score_curve.linear') },
+                        {
+                          value: ScoreCurve.Logarithmic,
+                          label: t('admin.content.games.challenges.score_curve.logarithmic'),
+                        },
+                      ]}
+                      onChange={(e) =>
+                        setChallengeInfo({ ...challengeInfo, scoreCurve: (e as ScoreCurve) ?? ScoreCurve.Standard })
+                      }
+                    />
+                    <PercentageField
+                      label={t('admin.content.games.challenges.min_score_radio.label')}
+                      value={rateInput}
+                      savedValue={savedRate}
+                      defaultValue={DEFAULT_JEOPARDY_MIN_SCORE_RATE * 100}
+                      onChange={setRateInput}
+                      disabled={disabled}
+                      errorMessage={t('admin.content.games.challenges.min_score_radio.invalid')}
+                      result={t('admin.content.games.challenges.min_score_radio.description', {
+                        min_score: Math.floor((minRate / 100) * (challengeInfo?.originalScore ?? 500)),
+                      })}
+                    />
+                    <Switch
+                      disabled={disabled}
+                      checked={!challengeInfo?.disableBloodBonus}
+                      label={SwitchLabel(
+                        t('admin.content.games.challenges.blood_bonus.label'),
+                        t('admin.content.games.challenges.blood_bonus.description')
+                      )}
+                      onChange={(e) => setChallengeInfo({ ...challengeInfo, disableBloodBonus: !e.target.checked })}
+                    />
+                  </Stack>
+                </Grid.Col>
+                <Grid.Col span={{ base: 3, md: 1 }}>
+                  <ScoreFunc
+                    currentAcceptCount={currentAcceptCount}
+                    originalScore={challengeInfo.originalScore ?? 500}
+                    minScoreRate={minRate / 100}
+                    difficulty={challengeInfo.difficulty ?? 30}
+                    curve={challengeInfo?.scoreCurve ?? ScoreCurve.Standard}
+                  />
+                </Grid.Col>
+              </>
+            )}
+          </Grid>
+        </Paper>
         {type === ChallengeType.DynamicAttachment && (
           <TextInput
             label={t('admin.content.games.challenges.attachment_name.label')}
@@ -1235,7 +1238,9 @@ const GameChallengeEdit: FC = () => {
                     value={challengeInfo.runtimeProfile ?? null}
                     disabled={disabled}
                     locked={workloadEditorEnabled || !!challengeInfo.adSelfHosted || operationalLocked}
-                    replacementAllowed={!invalidRate && (!!challenge?.isEnabled || !!challenge?.runtimeTransitionPending)}
+                    replacementAllowed={
+                      !invalidRate && (!!challenge?.isEnabled || !!challenge?.runtimeTransitionPending)
+                    }
                     pending={!!challenge?.runtimeTransitionPending}
                     onChange={(runtimeProfile) => setChallengeInfo((current) => ({ ...current, runtimeProfile }))}
                     onReplace={() =>

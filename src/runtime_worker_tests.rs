@@ -49,6 +49,7 @@ async fn registered_owners_consume_recover_and_stop_claiming_on_shutdown() {
         CREATE TABLE "Games" (id integer PRIMARY KEY);
         CREATE TABLE "GameChallenges" (id integer PRIMARY KEY, game_id integer, deletion_pending boolean, build_status smallint);
         CREATE TABLE "Participations" (id integer PRIMARY KEY);
+        CREATE TABLE "TrafficCaptureReconcileRequests" (generation BIGINT PRIMARY KEY, succeeded BOOLEAN);
         INSERT INTO "Games" VALUES (1);
     "#).execute(&db.pool).await.unwrap();
     sqlx::raw_sql(crate::migrations::CONTROL_JOBS_SQL)

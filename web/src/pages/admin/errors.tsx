@@ -242,13 +242,15 @@ export default function Errors() {
   const [status, setStatus] = useState<IssueStatus | undefined>()
   const [before, setBefore] = useState<{ before: number; beforeId: string } | undefined>()
   const [selected, setSelected] = useState<ErrorIssue>()
+  const term = search.trim().toLowerCase()
+  const reference = /^(?:err-\s*)?([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/.exec(term)?.[1]
+  const cursor = reference ? undefined : before
   const { data, error, isLoading, isValidating, mutate } = useSWR(
-    ['admin-error-inbox', status, before],
-    () => api.errorInbox.list(status, before),
+    ['admin-error-inbox', status, cursor, reference],
+    () => api.errorInbox.list(status, cursor, reference),
     { revalidateOnFocus: false, keepPreviousData: false }
   )
-  const term = search.trim().toLowerCase()
-  const issues = (data ?? []).filter((issue) =>
+  const issues = reference ? (data ?? []) : (data ?? []).filter((issue) =>
     [issueTitle(issue), issue.source, issue.code, issue.route, issue.location, issue.firstRelease, issue.lastRelease]
       .some((field) => field.toLowerCase().includes(term))
   )
@@ -269,7 +271,10 @@ export default function Errors() {
           label={t('admin.operations.search_issues')}
           placeholder={t('admin.operations.issue_placeholder')}
           value={search}
-          onChange={setSearch}
+          onChange={(value) => {
+            setSearch(value)
+            if (value.trim().toLowerCase().startsWith('err-')) setBefore(undefined)
+          }}
           shown={issues.length}
           total={data?.length}
         >

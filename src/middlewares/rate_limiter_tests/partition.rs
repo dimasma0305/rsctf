@@ -4,6 +4,80 @@ use axum::extract::ConnectInfo;
 
 use super::*;
 
+#[tokio::test]
+async fn six_challenge_tabs_share_one_bounded_read_window_and_leave_actions_available() {
+    use axum::{routing::any, Router};
+    use tower::ServiceExt;
+
+    let session = session_partition_key(&claims(&uuid::Uuid::new_v4().to_string()));
+    let player = session.clone();
+    let mut app = Router::new();
+    for path in [
+        "/api/game/{id}/details/participant",
+        "/api/Game/{id}/Ad/State",
+        "/api/game/{id}/challenges/{challengeId}/solvers/page",
+        "/api/game/{id}",
+        "/api/game/{id}/challenges/{challengeId}/solvers",
+        "/api/game/{id}/ad/challenges/{challengeId}/patch-starter",
+    ] {
+        let key = player.clone();
+        app = app.route(
+            path,
+            any(move |request: Request| async move {
+                crate::middlewares::rate_limiter::partition::session_window_key(&request, key)
+            }),
+        );
+    }
+    let read_key = |method: &'static str, uri: String| {
+        let app = app.clone();
+        async move {
+            let request = Request::builder()
+                .method(method)
+                .uri(uri)
+                .body(axum::body::Body::empty())
+                .unwrap();
+            let response = app.oneshot(request).await.unwrap();
+            let body = axum::body::to_bytes(response.into_body(), 128)
+                .await
+                .unwrap();
+            String::from_utf8(body.to_vec()).unwrap()
+        }
+    };
+    let window = read_key("GET", "/api/Game/1/Ad/State".into()).await;
+    assert_ne!(window, session);
+    for tab in 0..6 {
+        for path in [
+            format!("/api/game/{tab}/details/participant"),
+            format!("/api/game/1/challenges/{tab}/solvers/page?skip={tab}"),
+        ] {
+            assert_eq!(read_key("GET", path).await, window);
+        }
+        // Two opening reads, six state/participant pairs and two solver polls.
+        assert_eq!(check_weighted(Policy::Global, window.clone(), 16), Ok(()));
+    }
+    let (limit, _) = Policy::Global.fixed_window();
+    assert_eq!(
+        check_weighted(Policy::Global, window.clone(), limit - 96),
+        Ok(())
+    );
+    assert!(check(Policy::Global, window.clone()).is_err());
+    for (method, path) in [
+        ("POST", "/api/game/1"),
+        ("DELETE", "/api/game/2"),
+        ("GET", "/api/game/1/challenges/1/solvers"),
+        ("GET", "/api/game/1/ad/challenges/2/patch-starter"),
+    ] {
+        assert_eq!(read_key(method, path.into()).await, session);
+    }
+    assert_eq!(check(Policy::Global, session.clone()), Ok(()));
+    for key in [session, window] {
+        shard_for(Policy::Global, &key)
+            .lock()
+            .unwrap()
+            .remove(&(Policy::Global, key));
+    }
+}
+
 #[test]
 fn authenticated_partitions_do_not_share_a_nat_bucket() {
     let mut first = Request::builder()

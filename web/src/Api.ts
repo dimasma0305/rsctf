@@ -13,6 +13,7 @@
 import type { ControlJobModel } from './contracts/BackendContract';
 import { installErrorTelemetry, parseReportReceipt } from './utils/ErrorTelemetry';
 import { parseIssues, parseDetail, type IssueStatus } from './utils/ErrorInbox';
+import { parseHoneypotActivity, parseHoneypotHistory } from './utils/HoneypotActivity';
 export type { ControlJobModel, ControlJobStatus } from './contracts/BackendContract';
 
 export enum CaptchaProvider {
@@ -2876,6 +2877,10 @@ export interface AdScoreboardModel {
   latestRound: number;
   /** Unix milliseconds. */
   currentRoundEndsAt: number | null;
+  /** Absent on boards served by older servers. */
+  scoringPaused?: boolean;
+  /** Unix milliseconds at which the operator stopped the round clock. */
+  scoringPausedAt?: number | null;
   tickSeconds: number;
   isFrozenView: boolean;
   /** Unix milliseconds. */
@@ -3136,6 +3141,8 @@ export interface AdTeamRowModel {
 
 /** A&D admin — GET /api/edit/games/{id}/ad/State response. */
 export interface AdGameStateModel {
+  startRound?: number | null;
+  practiceMode?: boolean;
   currentRound?: number | null;
   /** @format uint64 */
   roundStartedAt?: number | null;
@@ -3173,6 +3180,8 @@ export interface AdLiveCellModel {
 
 /** Small live projection layered over the separately loaded A&D grid. */
 export interface AdLiveStateModel {
+  startRound?: number | null;
+  practiceMode?: boolean;
   currentRound?: number | null;
   /** @format uint64 */
   roundStartedAt?: number | null;
@@ -4606,6 +4615,7 @@ export interface AdPatchAccess extends AdPatchStarter {
 
 export interface PlayerAdPatchAccess extends AdPatchAccess {
   patchUnlocked: boolean;
+  devPlaytest?: boolean;
   starterDownloadAfterUnlock?: boolean;
   patchPolicy?: { editableDirectory: string; protectedFiles: string[]; preserveExecutablePermissions?: boolean } | null;
   maxZipBytes?: number;
@@ -5506,7 +5516,7 @@ export class Api<
       parseReportReceipt((await this.request<unknown>({
         path: `/api/errors/challenge/${gameId}/${challengeId}`, method:'POST', type:ContentType.Json, body,
       })).data),
-    list: async (status?: IssueStatus, cursor?: {before:number;beforeId:string}) => parseIssues((await this.request<unknown>({path:'/api/admin/errors',method:'GET',query:{status,...cursor}})).data),
+    list: async (status?: IssueStatus, cursor?: {before:number;beforeId:string}, reference?: string) => parseIssues((await this.request<unknown>({path:'/api/admin/errors',method:'GET',query:{status,...cursor,reference}})).data),
     detail: async (id: string) => parseDetail((await this.request<unknown>({path:`/api/admin/errors/${encodeURIComponent(id)}`,method:'GET'})).data),
     update: (id: string, status: IssueStatus) => this.request<void>({path:`/api/admin/errors/${encodeURIComponent(id)}`,method:'PATCH',type:ContentType.Json,body:{status}}),
     feedback: (body: {reference:string;trying:string;expected:string;contact:boolean}) => this.request<void>({path:'/api/errors/feedback',method:'POST',type:ContentType.Json,body}),
@@ -5809,6 +5819,14 @@ export class Api<
       }),
   };
   admin = {
+    honeypotActivity: async (offset = 0) =>
+      parseHoneypotActivity((await this.request<unknown>({
+        path: '/api/admin/honeypot-activity', method: 'GET', query: { offset }, format: 'json',
+      })).data),
+    honeypotHistory: async (source: string, offset: number) =>
+      parseHoneypotHistory((await this.request<unknown>({
+        path: '/api/admin/honeypot-activity', method: 'GET', query: { source, offset }, format: 'json',
+      })).data),
     adminGetDockerBridgeReadiness: (params: RequestParams = {}) =>
       this.request<DockerBridgeReadinessModel, RequestResponse>({
         path: `/api/admin/runtime/docker-bridge`, method: "GET", format: "json", ...params,
@@ -11982,6 +12000,12 @@ export class Api<
         method: "POST", type: ContentType.Json, body: { flag }, ...params,
       }),
 
+    unlockDevPlaytest: (id: number, challenge: number, treeId: string, params: RequestParams = {}) =>
+      this.request<void, RequestResponse>({
+        path: `/api/game/${id}/ad/challenges/${challenge}/dev-playtest-unlock`,
+        method: "POST", type: ContentType.Json, body: { treeId }, ...params,
+      }),
+
     getAdPatchActivity: (id: number, challenge: number, params: RequestParams = {}) =>
       this.request<{ round: number; deployments: number }[] | null, RequestResponse>({
         path: `/api/game/${id}/ad/challenges/${challenge}/patch-activity`, method: "GET", format: "json", ...params,
@@ -13437,6 +13461,15 @@ export const fetcher = async (
   if (typeof args === "string") {
     if (isConditionalScoreboardPath(args)) {
       return conditionalScoreboards.read(args);
+    }
+    const adState = /^\/api\/Game\/(\d+)\/Ad\/State$/.exec(args);
+    if (adState) {
+      // A stalled or empty read must complete as a failure so polling can recover.
+      const { data } = await api.game.gameAdState(Number(adState[1]), { timeout: 15_000 });
+      if (!Number.isInteger(data?.currentRound) || !Array.isArray(data?.services)) {
+        throw new Error("Invalid round status response");
+      }
+      return data;
     }
     const response = await api.request({ path: args });
     return response.data;

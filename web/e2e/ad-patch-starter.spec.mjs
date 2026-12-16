@@ -83,6 +83,210 @@ test('closed hosted challenge shows paged file statuses on a narrow screen', asy
   })).violations.map(issue => issue.id))).toEqual([])
 })
 
+test('hosted service waits for a complete address before offering player controls', async ({ page }, info) => {
+  const game = createCompetitionFixture()
+  game.challenges[0].type = 'AttackDefense'
+  Object.assign(game.responses['/api/game/901/challenges/9001'], { type: 'AttackDefense', adSelfHosted: false })
+  const service = { adTeamServiceId: 91, challengeId: 9001, selfHosted: false, deliveryState: 'Managed',
+    zipPatchEnabled: true, canReset: true, previousImageAvailable: true, containerIp: '2001:db8::7', containerPort: 0 }
+  await page.route('**/*', async route => {
+    const req = route.request()
+    const url = new URL(req.url())
+    if (url.origin !== server.origin) return route.abort()
+    const path = url.pathname.toLowerCase()
+    if (!path.startsWith('/api/') && !path.startsWith('/hub')) return route.continue()
+    if (path === '/api/game/901/ad/state') return route.fulfill({ json: {
+      flagsReady: true, currentRound: 1, services: [service],
+    } })
+    const result = game.fixture(url.pathname + url.search, req.method())
+    return route.fulfill({ status: result.status ?? 200, json: result.body ?? null })
+  })
+  await page.goto(server.origin + '/games/901/challenges#9001')
+  await page.addScriptTag({ path: resolve(repositoryRoot, 'web/node_modules/axe-core/axe.min.js') })
+  const audit = async (locator, name) => {
+    await locator.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: info.outputPath(name + '.png') })
+    expect(await locator.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    expect(await locator.evaluate(async el => (await window.axe.run(el, {
+      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] },
+    })).violations.map(v => v.id))).toEqual([])
+  }
+  const waiting = page.getByRole('status').filter({ hasText: 'Waiting for your team' })
+  const copy = page.getByRole('button', { name: 'Copy IP:port' })
+  const reset = page.getByRole('button', { name: 'Reset', exact: true })
+  await expect(waiting).toContainText('IP and port')
+  await expect(copy).toHaveCount(0)
+  await expect(reset).toHaveCount(0)
+  await expect(page.getByText(/Restore previous image|Unlock ZIP patching|SSH edit history/i)).toHaveCount(0)
+  await audit(waiting, 'service-waiting')
+
+  // Let the open player panel pick up the new address on its normal refresh.
+  service.containerPort = 8080
+  await expect(copy).toHaveText('[2001:db8::7]:8080', { timeout: 25000 })
+  await expect(waiting).toHaveCount(0)
+  await expect(reset).toBeEnabled()
+  await audit(page.getByRole('group', { name: 'IP and port' }), 'service-ready')
+  await page.evaluate(() => { navigator.clipboard.writeText = async text => { window.copied = text } })
+  await copy.press('Enter')
+  expect(await page.evaluate(() => window.copied)).toBe('[2001:db8::7]:8080')
+})
+
+test('deployment preserves a 503 when no job exists and recovers a lost receipt', async ({ page }) => {
+  const game = createCompetitionFixture()
+  game.challenges[0].type = 'AttackDefense'
+  Object.assign(game.responses['/api/game/901/challenges/9001'], { type: 'AttackDefense', adSelfHosted: false })
+  const root = '/api/game/901/ad/challenges/9001'
+  const attempts = []
+  let deployed = false
+  await page.route('**/*', async route => {
+    const req = route.request()
+    const url = new URL(req.url())
+    if (url.origin !== server.origin) return route.abort()
+    const path = url.pathname.toLowerCase()
+    if (!path.startsWith('/api/') && !path.startsWith('/hub')) return route.continue()
+    if (path === '/api/game/901/ad/state') return route.fulfill({ json: {
+      flagsReady: true, currentRound: 1, services: [{ adTeamServiceId: 91, challengeId: 9001,
+        canReset: true, zipPatchEnabled: true, deliveryState: 'Managed', containerIp: '10.13.40.8', containerPort: 8080 }],
+    } })
+    if (path === root + '/patch-preview') return route.fulfill({ json: {
+      treeId: 'a'.repeat(64), archiveBytes: 512, zipPatchEnabled: true, patchUnlocked: true, allowStarterDownload: true,
+    } })
+    if (path === root + '/patch-activity') return route.fulfill({ json: [] })
+    if (path === root + '/patch-revisions') return route.fulfill({ json: [
+      { revision: 1, commitId: '1'.repeat(64), treeId: 'b'.repeat(64), createdAt: 1700000000000 },
+    ] })
+    if (path === root + '/patch-revisions/1/changes') return route.fulfill({ json: [{ path: 'note.txt', kind: 'Added' }] })
+    if (path === root + '/patch-revisions/1/build') return route.fulfill({ json: {
+      available: true, status: 'Ready', staged: true, attempt: 'a'.repeat(32), active: deployed, canActivate: !deployed,
+    } })
+    if (path === root + '/patch-revisions/1/activate') {
+      attempts.push(req.headers()['idempotency-key'])
+      return route.fulfill({ status: 503, json: { title: 'Deployment temporarily unavailable' } })
+    }
+    if (path.startsWith('/api/game/901/ad/resetjobs/operations/')) {
+      expect(path.split('/').at(-1)).toBe(attempts.at(-1))
+      if (attempts.length === 1) return route.fulfill({ status: 404, json: { title: 'Reset job not found' } })
+      deployed = true
+      return route.fulfill({ json: { gameId: 901, scopeKey: 'ad-service:91', kind: 'AdActivate', status: 'Succeeded' } })
+    }
+    const result = game.fixture(url.pathname + url.search, req.method())
+    return route.fulfill({ status: result.status ?? 200, json: result.body ?? null })
+  })
+  await page.goto(server.origin + '/games/901/challenges#9001')
+  await page.getByText('Team revision history', { exact: true }).click()
+  await page.getByRole('button', { name: 'Changes in revision 1' }).click()
+  const deploy = page.getByRole('button', { name: 'Deploy revision 1' })
+  await deploy.press('Enter')
+  await expect(page.getByText(/Deployment temporarily unavailable/)).toBeVisible()
+  await expect(page.getByText(/Reset job not found/)).toHaveCount(0)
+  await expect(deploy).toBeEnabled()
+  await deploy.press('Enter')
+  await expect(page.getByText('Your service is running this image.')).toBeVisible()
+  expect(attempts).toHaveLength(2)
+  expect(new Set(attempts).size).toBe(2)
+})
+
+test('open revision follows rollback and starter reset without reopening history', async ({ page }, info) => {
+  const game = createCompetitionFixture()
+  game.challenges[0].type = 'AttackDefense'
+  Object.assign(game.responses['/api/game/901/challenges/9001'], { type: 'AttackDefense', adSelfHosted: false })
+  const root = '/api/game/901/ad/challenges/9001'
+  let active = 2
+  let lastResetAt = null
+  const reads = []
+  const observer = await page.context().newPage()
+  const observed = []
+  const refreshFailures = []
+  await page.context().route('**/*', async route => {
+    const req = route.request()
+    const url = new URL(req.url())
+    if (url.origin !== server.origin) return route.abort()
+    const path = url.pathname.toLowerCase()
+    if (!path.startsWith('/api/') && !path.startsWith('/hub')) return route.continue()
+    if (path === '/api/game/901/ad/state' && req.frame().page() === observer && refreshFailures.length) {
+      return route.fulfill({ status: refreshFailures.shift(), headers: { 'Retry-After': '2' }, json: {} })
+    }
+    if (path === '/api/game/901/ad/state') return route.fulfill({ json: {
+      flagsReady: true, currentRound: 1, services: [{ adTeamServiceId: 91, challengeId: 9001,
+        lastResetAt, canReset: true, previousImageAvailable: true, zipPatchEnabled: true,
+        deliveryState: 'Managed', containerIp: '10.13.40.8', containerPort: 8080 }],
+    } })
+    if (path === root + '/patch-preview') return route.fulfill({ json: {
+      treeId: 'a'.repeat(64), archiveBytes: 512, zipPatchEnabled: true, patchUnlocked: true, allowStarterDownload: true,
+    } })
+    if (path === root + '/patch-activity') return route.fulfill({ json: [] })
+    if (path === root + '/patch-revisions') return route.fulfill({ json: [2, 1].map(revision => ({
+      revision, commitId: String(revision).repeat(64), treeId: 'b'.repeat(64), createdAt: 1700000000000,
+    })) })
+    if (path === root + '/patch-revisions/2/changes') return route.fulfill({ json: [{ path: 'note.txt', kind: 'Added' }] })
+    if (path === root + '/patch-revisions/2/build') {
+      const history = req.frame().page() === observer ? observed : reads
+      history.push(active)
+      return route.fulfill({ json: { available: true, status: 'Ready', staged: true, active: active === 2, canActivate: false } })
+    }
+    for (const action of ['rollback', 'reset']) {
+      if (path === '/api/game/901/ad/services/91/' + action && req.method() === 'POST')
+        return route.fulfill({ status: 202, json: { id: action, status: 'Queued' } })
+      if (path === '/api/game/901/ad/resetjobs/' + action) {
+        active = action === 'reset' ? 0 : 3 - active
+        lastResetAt = Date.now()
+        return route.fulfill({ json: { id: action, status: 'Succeeded', result: { reset: true } } })
+      }
+    }
+    const result = game.fixture(url.pathname + url.search, req.method())
+    return route.fulfill({ status: result.status ?? 200, json: result.body ?? null })
+  })
+  await page.goto(server.origin + '/games/901/challenges#9001')
+  await page.getByText('Team revision history', { exact: true }).click()
+  const changes = page.getByRole('button', { name: 'Changes in revision 2' })
+  await changes.click()
+  const running = page.getByText('Your service is running this image.')
+  const ready = page.getByText(/^Image verified and ready to deploy\./)
+  await expect(running).toBeVisible()
+  await observer.goto(server.origin + '/games/901/challenges#9001')
+  await observer.getByText('Team revision history', { exact: true }).click()
+  const otherChanges = observer.getByRole('button', { name: 'Changes in revision 2' })
+  await otherChanges.click()
+  await expect(observer.getByText('Your service is running this image.')).toBeVisible()
+  const upload = observer.locator('[data-ad-patch-preview] input[type=file]')
+  await upload.setInputFiles({ name: 'pending.zip', mimeType: 'application/zip', buffer: Buffer.from('draft') })
+  const draft = observer.getByText('pending.zip', { exact: true })
+  await expect(draft).toBeVisible()
+  refreshFailures.push(429, 503)
+  const retry = observer.getByRole('button', { name: 'Retry A&D state' })
+  await expect(retry).toBeVisible({ timeout: 20000 })
+  await expect(draft).toBeHidden()
+  await expect(observer.getByRole('button', { name: 'Restore previous image' })).toBeDisabled()
+  await expect(draft).toBeVisible({ timeout: 15000 })
+  await expect(otherChanges).toHaveAttribute('aria-expanded', 'true')
+  // Keep the pointer off the notification stack during the keyboard sequence.
+  await page.mouse.move(1, 1)
+  for (const [name, expected] of [['Restore previous image', ready], ['Restore previous image', running], ['Reset', ready]]) {
+    await page.getByRole('button', { name, exact: true }).press('Enter')
+    await expect(expected).toBeVisible()
+    await expect(changes).toHaveAttribute('aria-expanded', 'true')
+    await expect(observer.getByText(expected === running
+      ? 'Your service is running this image.'
+      : /^Image verified and ready to deploy\./)).toBeVisible({ timeout: 25000 })
+    await expect(otherChanges).toHaveAttribute('aria-expanded', 'true')
+  }
+  expect(reads).toEqual([2, 1, 2, 0])
+  expect(observed).toEqual(reads)
+  refreshFailures.push(403)
+  await expect(observer.getByText(/Your A&D access was revoked/)).toBeVisible({ timeout: 20000 })
+  await expect(draft).toHaveCount(0)
+  await expect(upload).toHaveCount(0)
+  await observer.close()
+  await expect(page.getByText(/^(Rollback|Reset) finished$/)).toHaveCount(0, { timeout: 15000 })
+  await ready.scrollIntoViewIfNeeded()
+  expect(await ready.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await page.screenshot({ path: info.outputPath('restored.png') })
+  await page.addScriptTag({ path: resolve(repositoryRoot, 'web/node_modules/axe-core/axe.min.js') })
+  expect(await ready.evaluate(async el => (await window.axe.run(el, {
+    runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] },
+  })).violations.map(v => v.id))).toEqual([])
+})
+
 test('team resets its hosted service and sees the completed result without crypto.randomUUID', async ({ page }) => {
   const game = createCompetitionFixture()
   game.challenges[0].type = 'AttackDefense'
@@ -537,9 +741,10 @@ for (const outcome of ['ready', 'failed']) test(`player opens a hosted challenge
       return route.fulfill({ contentType: 'application/zip', body: candidate })
     }
     if (path === '/api/game/901/ad/state') return route.fulfill({ json: {
-      currentRound: 1, epochTicks: 12, flagsReady: true, flagDeliveryFailures: 0, scoringPaused: false,
+      currentRound: 1, startRound: null, epochTicks: 12, flagsReady: true, flagDeliveryFailures: 0, scoringPaused: false,
       services: [
-        { adTeamServiceId: 91, challengeId: 9001, deliveryState: 'Managed', canReset: false, snapshotAvailable: false, zipPatchEnabled: true },
+        { adTeamServiceId: 91, challengeId: 9001, deliveryState: 'Managed', canReset: false, snapshotAvailable: false,
+          containerIp: '10.13.40.8', containerPort: 8080, zipPatchEnabled: true },
         { adTeamServiceId: 93, challengeId: game.challenges[1].id, selfHosted: true, deliveryState: 'ByocHealthy' },
         { adTeamServiceId: 92, challengeId: 98765, challengeTitle: 'Hidden service', deliveryState: 'Managed' },
       ],
@@ -563,6 +768,17 @@ for (const outcome of ['ready', 'failed']) test(`player opens a hosted challenge
   await expect(page.getByText('SSH is disabled for this challenge. Use ZIP patches to edit your service.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Copy ssh command' })).toHaveCount(0)
   await expect(panel.getByRole('button', { name: 'Download starter ZIP' })).toHaveCount(0)
+  // Exercise history within this workspace. Reloading below starts a new draft lifetime.
+  const flagInput = panel.getByRole('textbox', { name: 'Flag', exact: true })
+  await expect(page.getByRole('heading', { name: /A&D Warmup/ })).toBeVisible()
+  await flagInput.fill('unsent draft')
+  await page.goBack()
+  await expect(page).toHaveURL(/\/challenges$/)
+  await expect(panel).toHaveCount(0)
+  await page.goForward()
+  await expect(page).toHaveURL(/#9001-/)
+  await expect(page.getByRole('heading', { name: /A&D Warmup/ })).toBeVisible()
+  await expect(flagInput).toHaveValue('unsent draft')
   legacyDownload = true
   await page.reload()
   await expect(panel.getByRole('button', { name: 'Download starter ZIP' })).toBeVisible()
@@ -576,7 +792,7 @@ for (const outcome of ['ready', 'failed']) test(`player opens a hosted challenge
   expect(await panel.evaluate(async el => (await window.axe.run(el, {
     runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] },
   })).violations.map(issue => issue.id))).toEqual([])
-  const flagInput = panel.getByRole('textbox', { name: 'Flag', exact: true })
+  await expect(flagInput).toHaveValue('')
   await expect(flagInput).toHaveAttribute('type', 'text')
   await expect(flagInput).toHaveAttribute('placeholder', /flag/i)
   await expect(panel.getByRole('button', { name: 'Unlock ZIP patching' })).toBeDisabled()

@@ -4,9 +4,10 @@ import { mdiConsole, mdiDownload, mdiRefresh, mdiRestart, mdiServerNetwork } fro
 import { Icon } from '@mdi/react'
 import { FC, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import useSWR, { type KeyedMutator } from 'swr'
+import useSWR, { type KeyedMutator, useSWRConfig } from 'swr'
 import { SnapshotDownloadButton } from '@Components/SnapshotDownloadButton'
 import { VpnAvailability } from '@Components/VpnAvailability'
+import { invalidateServiceBuilds } from '@Components/competition/AdPatchBuildAction'
 import { AdPatchPreviewPanel, type PatchUnlockResult } from '@Components/competition/AdPatchPreviewPanel'
 import { ByocSourceHistory } from '@Components/competition/ByocSourceHistory'
 import { CompetitionPanelHeader } from '@Components/competition/CompetitionPanelHeader'
@@ -15,8 +16,8 @@ import { FlagDeliveryNotice } from '@Components/competition/FlagDeliveryNotice'
 import { LoadingState } from '@Components/ui/LoadingState'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { downloadBlob } from '@Utils/ApiHelper'
-import { assertJsonResponse } from '@Utils/ChallengePolling'
-import { createOperationId, waitForControlJob } from '@Utils/ControlJobs'
+import { assertJsonResponse, isChallengePollRetryable } from '@Utils/ChallengePolling'
+import { createOperationId, recoverAdServiceJob, waitForControlJob } from '@Utils/ControlJobs'
 import { httpErrorStatus } from '@Utils/ProfileRetry'
 import { showErrorMsg } from '@Utils/Shared'
 import { useChallengePolling } from '@Hooks/useChallengePolling'
@@ -50,6 +51,7 @@ interface AdChallengePanelProps {
 }
 
 export interface AdStateOwner {
+  patchDrafts?: Map<number, string>
   data?: AdStateModel
   error?: unknown
   mutate: KeyedMutator<AdStateModel>
@@ -61,14 +63,21 @@ interface ByocEnrollmentProps {
   state: 'byoc-absent' | 'byoc-connecting' | 'byoc-healthy' | 'byoc-stale'
 }
 
+const serviceAddress = (service?: AdTeamServiceStateModel) => {
+  const host = typeof service?.containerIp === 'string' ? service.containerIp.trim() : ''
+  const port = service?.containerPort
+  if (!host || /\s/.test(host) || !port || !Number.isInteger(port) || port < 1 || port > 65535) return undefined
+  return `${host.includes(':') && !host.startsWith('[') ? `[${host}]` : host}:${port}`
+}
+
 export const adServicePresentationState = (
   service: AdTeamServiceStateModel | undefined,
   selfHosted: boolean
 ): 'managed-absent' | 'managed' | ByocEnrollmentProps['state'] => {
   const isSelfHosted = selfHosted || service?.selfHosted === true
   if (!service) return isSelfHosted ? 'byoc-absent' : 'managed-absent'
-  if (!isSelfHosted) return 'managed'
-  const endpointPublished = Boolean(service.containerIp && service.containerPort && service.containerPort > 0)
+  const endpointPublished = Boolean(serviceAddress(service))
+  if (!isSelfHosted) return endpointPublished ? 'managed' : 'managed-absent'
   // Scoring can create the team-service row before the first agent connects.
   const awaitingCheck = endpointPublished ? 'byoc-connecting' : 'byoc-absent'
   switch (service.deliveryState) {
@@ -197,6 +206,7 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
   focusAfterPatchUnlock,
 }) => {
   const { t } = useTranslation()
+  const { mutate } = useSWRConfig()
   const stateRequest = useCallback(
     async (signal: AbortSignal) => {
       const response = await api.game.gameAdState(gameId, { signal })
@@ -210,9 +220,10 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
     refreshInterval: snapshotOnly ? 0 : 10_000,
     request: stateRequest,
   })
-  const adState = stateOwner?.data ?? polledState.data
   const stateError = stateOwner?.error ?? polledState.error
+  const adState = stateError && !isChallengePollRetryable(stateError) ? undefined : stateOwner?.data ?? polledState.data
   const mutateState = stateOwner?.mutate ?? polledState.mutate
+  const service: AdTeamServiceStateModel | undefined = adState?.services.find((s) => s.challengeId === challengeId)
   const sshRequest = useCallback(
     async (signal: AbortSignal) => {
       const response = await api.game.adGameGetSshKey(gameId, { signal })
@@ -222,7 +233,7 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
   )
   const { data: sshKey } = useChallengePolling<AdSshKeyInfoModel>({
     key: gameId > 0 ? `/api/Game/${gameId}/Ad/Ssh/Key` : null,
-    active: active && !snapshotOnly,
+    active: active && !snapshotOnly && !selfHosted && !!service && !service.selfHosted && !service.zipPatchEnabled,
     refreshInterval: 0,
     request: sshRequest,
   })
@@ -231,7 +242,22 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
   const resetAbortRef = useRef<AbortController | null>(null)
   useEffect(() => () => resetAbortRef.current?.abort(), [])
 
-  const service: AdTeamServiceStateModel | undefined = adState?.services.find((s) => s.challengeId === challengeId)
+  // The shared service poll sees replacements made in another tab or by a
+  // teammate. Ready builds stop polling, so refresh them on that transition
+  // and when the cooldown expires. Local resets already refresh on completion.
+  const serviceId = service?.adTeamServiceId
+  const replacedAt = service?.lastResetAt ?? null
+  const canReset = service?.canReset === true
+  const previousService = useRef<{ id: number; replacedAt: number | null; canReset: boolean } | null>(null)
+  useEffect(() => {
+    const previous = previousService.current
+    previousService.current = serviceId == null ? null : { id: serviceId, replacedAt, canReset }
+    if (serviceId == null || previous?.id !== serviceId || resetting) return
+    if (previous.replacedAt !== replacedAt || (!previous.canReset && canReset)) {
+      void invalidateServiceBuilds(mutate, gameId, challengeId, serviceId).catch(() => {})
+    }
+  }, [serviceId, replacedAt, canReset, resetting, mutate, gameId, challengeId])
+
   // One bounded read of the shared board (deduped with the scoreboard page) so the
   // panel can show this service's current field-best scoring multiplier.
   const { data: adScoreboard } = useSWR<AdScoreboardModel>(
@@ -362,12 +388,14 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
             })
           ).data
         } catch (error) {
-          if (controller.signal.aborted) throw error
-          // A 4xx response to a rollback is authoritative (e.g. another reset is active).
-          const status = httpErrorStatus(error)
-          if (target === 'previous' && status && status >= 400 && status < 500) throw error
-          job = (await api.game.gameAdResetJobByOperation(gameId, operationId, { signal: controller.signal })).data
-          if (target === 'previous' && job.kind !== 'AdRollback') throw error
+          job = await recoverAdServiceJob(
+            error,
+            gameId,
+            service.adTeamServiceId,
+            operationId,
+            target === 'previous' ? 'AdRollback' : 'AdReset',
+            controller.signal
+          )
         }
         const completed = await waitForControlJob(
           job,
@@ -389,7 +417,7 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
                 )
               : t('game.notification.ad.reset_finished.message', 'Your service has been rebuilt.'),
         })
-        await mutateState()
+        await Promise.all([mutateState(), invalidateServiceBuilds(mutate, gameId, challengeId, service.adTeamServiceId)])
       } catch (e) {
         if (!(e instanceof DOMException && e.name === 'AbortError')) showErrorMsg(e, t)
       }
@@ -417,22 +445,36 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
     return <LoadingState />
   }
 
-  if (!service) {
-    const missingService = isSelfHosted ? (
-      <ByocEnrollment gameId={gameId} challengeId={challengeId} state="byoc-absent" />
+  // Scoring can create a managed row before the team has an address to connect to.
+  const address = serviceAddress(service)
+  if (!isSelfHosted && !address) {
+    const unavailable = service?.lastCheckStatus === 'Offline' ? (
+      <StatusAlert tone="warning" title={t('game.content.ad.no_service.offline', 'Your service is offline')}>
+        {t(
+          'game.content.ad.no_service.report',
+          'The last check failed and no address is available. Select “Report challenge” to notify the organizers.'
+        )}
+      </StatusAlert>
     ) : (
-      <StatusAlert tone="warning" title={t('game.content.ad.no_service.title', 'No service for your team yet')}>
+      <StatusAlert tone="info" title={t('game.content.ad.no_service.title', 'Waiting for your team’s service')}>
         {t(
           'game.content.ad.no_service.description',
-          'If you expected a container here, it hasn\'t been provisioned yet. Ask the operator to run "Ensure containers" from the A&D Ops console.'
+          'Your IP and port will appear here automatically. If they’re still missing after a few minutes, select “Report challenge”.'
         )}
       </StatusAlert>
     )
-    if (!stateFailure) return missingService
+    return (
+      <Stack gap="xs">
+        {stateFailure ?? unavailable}
+        {snapshotDownload}
+      </Stack>
+    )
+  }
+  if (!service) {
     return (
       <Stack gap="xs">
         {stateFailure}
-        {missingService}
+        <ByocEnrollment gameId={gameId} challengeId={challengeId} state="byoc-absent" />
       </Stack>
     )
   }
@@ -467,7 +509,7 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
                   size="xs"
                   variant="default"
                   loading={resetting === 'previous'}
-                  disabled={!service.canReset || resetting !== null}
+                  disabled={Boolean(stateFailure) || !service.canReset || resetting !== null}
                   onClick={() => void onReset('previous')}
                 >
                   {t('game.button.ad.rollback_previous', 'Restore previous image')}
@@ -489,7 +531,7 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
                   aria-label={t('game.button.ad.reset', 'Reset')}
                   leftSection={<Icon path={mdiRestart} size={0.75} aria-hidden="true" />}
                   loading={resetting === 'starter'}
-                  disabled={!service.canReset || resetting !== null}
+                  disabled={Boolean(stateFailure) || !service.canReset || resetting !== null}
                   onClick={() => void onReset('starter')}
                 >
                   {!service.canReset && service.resetCooldownSecondsRemaining
@@ -508,11 +550,10 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
             state={adServicePresentationState(service, true) as ByocEnrollmentProps['state']}
           />
         )}
-        {service.containerIp && (
+        {address && (
           <CompetitionValue
-            label={t('game.content.ad.target', 'Target')}
-            value={`${service.containerIp}:${service.containerPort ?? ''}`}
-            displayValue={service.containerPort ? `${service.containerIp}:${service.containerPort}` : service.containerIp}
+            label={t('game.content.ad.service_address', 'IP and port')}
+            value={address}
             copyLabel={t('game.tooltip.copy.ip_port', 'Copy IP:port')}
           />
         )}
@@ -557,13 +598,15 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
         )}
       </section>
 
-      {active && !isSelfHosted && !stateFailure && (
-        <>
+      {/* Keep a selected ZIP and expanded history mounted during transient refresh failures. */}
+      {active && !isSelfHosted && (
+        <div className={panel.patchTools} hidden={Boolean(stateFailure)}>
           <AdPatchPreviewPanel
             key={`${gameId}:${service.adTeamServiceId}`}
             gameId={gameId}
             challengeId={challengeId}
             serviceId={service.adTeamServiceId}
+            drafts={stateOwner?.patchDrafts}
             onUnlockResult={onPatchUnlockResult}
             focusAfterUnlock={focusAfterPatchUnlock}
           />
@@ -571,7 +614,7 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
           <div className={panel.row}>
             <ByocSourceHistory hostedSsh gameId={gameId} challengeId={challengeId} />
           </div>
-        </>
+        </div>
       )}
       {snapshotDownload}
     </div>

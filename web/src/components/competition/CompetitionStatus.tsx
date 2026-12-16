@@ -2,6 +2,7 @@ import { Button, Group } from '@mantine/core'
 import { mdiCrown, mdiSwordCross } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { useTranslation } from 'react-i18next'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { adRoundSecondsRemaining } from '@Utils/adState'
 import { epochProgress } from '@Utils/epochProgress'
 import type { AdStateModel } from '@Api'
@@ -10,8 +11,19 @@ import noticeClasses from './CompetitionNotice.module.css'
 import classes from './CompetitionStatus.module.css'
 import { FlagDeliveryNotice } from './FlagDeliveryNotice'
 
+export function AdScoringLabel({ state, error }: { state?: AdStateModel; error?: unknown }) {
+  const { t } = useTranslation()
+  if (error) return t('game.arena.round_unavailable', 'Round status unavailable')
+  if (!state) return t('game.arena.round_loading', 'Loading round status')
+  if (state.scoringPaused) return t('game.content.ad.scoring_paused', 'Scoring paused')
+  if (state.startRound == null) return t('game.content.scoreboard.ad.epoch.awaiting_roster', 'Warmup')
+  return t('common.workspace.live_scoring', 'Live scoring')
+}
+
 interface CompetitionStatusProps {
   state?: AdStateModel
+  onRetry?: () => void
+  retrying?: boolean
   nowMs: number
   hasAd: boolean
   hasKoth: boolean
@@ -22,6 +34,8 @@ interface CompetitionStatusProps {
 // Presentation only: the route remains the sole owner of the existing state read.
 export const CompetitionStatus = ({
   state,
+  onRetry,
+  retrying,
   nowMs,
   hasAd,
   hasKoth,
@@ -44,13 +58,13 @@ export const CompetitionStatus = ({
           },
         ]
       : []),
-    ...(state?.currentRound === 0
+    ...(state && (state.currentRound === 0 || (hasAd && state.startRound == null))
       ? [
           {
             title: t('game.content.ad.warmup_pill', 'Warmup — scoring not yet active'),
             description: t(
               'game.arena.warmup_help',
-              'The first scoring round has not started. Use the toolkit to prepare your connection and wait for the organizer to start the event.'
+              'Services can run during warmup. Points count only after official scoring starts.'
             ),
           },
         ]
@@ -155,39 +169,55 @@ export const CompetitionStatus = ({
           )}
         </Group>
       </div>
-      <details className={`${noticeClasses.notice} ${classes.messages}`} data-round-messages>
-        <summary data-round-notices-toggle>
-          <span className={classes.noticeSummary} role="status" aria-live="polite" aria-atomic="true">
-            {noticeSummary}
-          </span>
-          <span className={noticeClasses.hint}>
-            {t('game.arena.notice_details', 'Details')}
-            {noticeCount > 1 ? ` (${noticeCount})` : ''}
-          </span>
-        </summary>
-        <div
-          className={classes.noticeContent}
-          role="region"
-          aria-label={t('game.arena.round_notices', { count: noticeCount, defaultValue: 'Round notices: {{count}}' })}
-          tabIndex={0}
+      {onRetry && (
+        <StatusAlert
+          tone={state ? 'warning' : 'error'}
+          action={
+            <Button size="xs" variant="default" loading={retrying} onClick={onRetry}>
+              {t('common.button.retry', 'Retry')}
+            </Button>
+          }
         >
-          {noticeCount === 0 && (
-            <p>
-              {state
-                ? t('game.arena.round_notices_none', 'No round notices')
-                : t('game.arena.round_loading', 'Loading round status')}
-            </p>
-          )}
-          {messages.map(({ title, description }) => (
-            <CompetitionNotice key={title} title={title}>
-              <p>{description}</p>
-            </CompetitionNotice>
-          ))}
-          {hasAd && state && (
-            <FlagDeliveryNotice count={state.flagDeliveryFailures} round={state.currentRound} onToolkit={onAdToolkit} />
-          )}
-        </div>
-      </details>
+          {state
+            ? t('game.arena.round_stale', 'Round status could not be refreshed. Showing the last update.')
+            : t('game.arena.round_unavailable', 'Round status unavailable')}
+        </StatusAlert>
+      )}
+      {(!onRetry || state) && (
+        <details className={`${noticeClasses.notice} ${classes.messages}`} data-round-messages>
+          <summary data-round-notices-toggle>
+            <span className={classes.noticeSummary} role="status" aria-live="polite" aria-atomic="true">
+              {noticeSummary}
+            </span>
+            <span className={noticeClasses.hint}>
+              {t('game.arena.notice_details', 'Details')}
+              {noticeCount > 1 ? ` (${noticeCount})` : ''}
+            </span>
+          </summary>
+          <div
+            className={classes.noticeContent}
+            role="region"
+            aria-label={t('game.arena.round_notices', { count: noticeCount, defaultValue: 'Round notices: {{count}}' })}
+            tabIndex={0}
+          >
+            {noticeCount === 0 && (
+              <p>
+                {state
+                  ? t('game.arena.round_notices_none', 'No round notices')
+                  : t('game.arena.round_loading', 'Loading round status')}
+              </p>
+            )}
+            {messages.map(({ title, description }) => (
+              <CompetitionNotice key={title} title={title}>
+                <p>{description}</p>
+              </CompetitionNotice>
+            ))}
+            {hasAd && state && (
+              <FlagDeliveryNotice count={state.flagDeliveryFailures} round={state.currentRound} onToolkit={onAdToolkit} />
+            )}
+          </div>
+        </details>
+      )}
     </section>
   )
 }

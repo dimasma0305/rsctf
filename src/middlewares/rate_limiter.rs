@@ -865,10 +865,11 @@ pub async fn global_middleware(
             .insert(crate::middlewares::privilege_authentication::VerifiedSessionClaims(claims));
         req.extensions_mut()
             .insert(VerifiedSessionPartitionKey(key.clone()));
+        let window = partition::session_window_key(&req, key);
         // Reject an overactive account before recording it in the larger
         // shared-source backstop. This bounds backstop memory by traffic that
         // already passed its per-account quota.
-        if let Err(retry_after) = check_authenticated_async(key, ip).await {
+        if let Err(retry_after) = check_authenticated_async(window, ip).await {
             return too_many_requests(retry_after);
         }
     } else {

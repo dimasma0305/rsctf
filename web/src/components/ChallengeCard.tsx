@@ -6,6 +6,8 @@ import { FC, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { DisclosureNeededBadge } from '@Components/DisclosureNeededBadge'
+import { AdScoringLabel } from '@Components/competition/CompetitionStatus'
+import type { AdStateOwner } from '@Components/AdChallengePanel'
 import { useLanguage } from '@Utils/I18n'
 import { useServerNow } from '@Utils/ServerClock'
 import { BloodsTypes, PartialIconProps, useChallengeCategoryLabelMap } from '@Utils/Shared'
@@ -14,6 +16,7 @@ import { ChallengeInfo, ChallengeType, SubmissionType } from '@Api'
 import classes from '@Styles/ChallengeCard.module.css'
 
 interface ChallengeCardProps {
+  adStateOwner?: AdStateOwner
   challenge: ChallengeInfo
   solved?: boolean
   selected?: boolean
@@ -29,6 +32,7 @@ interface ChallengeCardProps {
 
 const ChallengeCardContent: FC<ChallengeCardProps & { deadlinePassed: boolean }> = ({
   challenge,
+  adStateOwner,
   solved,
   selected,
   href,
@@ -105,7 +109,11 @@ const ChallengeCardContent: FC<ChallengeCardProps & { deadlinePassed: boolean }>
       )}
       {liveScoring ? (
         <div className={classes.liveScore}>
-          <Text fw={600}>{t('common.workspace.live_scoring', 'Live scoring')}</Text>
+          <Text fw={600}>
+            {isAd && adStateOwner
+              ? <AdScoringLabel state={adStateOwner.data} error={adStateOwner.error} />
+              : t('common.workspace.live_scoring', 'Live scoring')}
+          </Text>
           <Text size="xs" c="dimmed">
             {isKoth
               ? t('common.workspace.shared_hill', 'One hill for all teams')

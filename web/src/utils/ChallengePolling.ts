@@ -131,17 +131,22 @@ export const isChallengePollRetryable = (error: unknown) => {
   return status === null || status === 408 || status === 425 || status === 429 || status >= 500
 }
 
-/** A bounded retry delay. Permanent failures and excessive Retry-After values stop. */
+/** Only explicitly polled resources may opt into slow recovery after the fast budget. */
 export const challengePollRetryDelay = (
   error: unknown,
   retryCount: number,
   random: () => number = Math.random,
-  now: number = Date.now()
+  now: number = Date.now(),
+  slowRecoveryMs?: number
 ): number | null => {
-  if (retryCount >= MAX_CHALLENGE_POLL_RETRIES || !isChallengePollRetryable(error)) return null
+  if (!isChallengePollRetryable(error)) return null
 
   const retryAfter = retryAfterMilliseconds(error, now)
   if (retryAfter !== null && retryAfter > MAX_CHALLENGE_RETRY_AFTER_MS) return null
+  if (retryCount >= MAX_CHALLENGE_POLL_RETRIES) {
+    if (!slowRecoveryMs) return null
+    return Math.max(slowRecoveryMs, retryAfter ?? 0) + Math.round(random() * 5_000)
+  }
   const jitter = 0.8 + Math.min(1, Math.max(0, random())) * 0.4
   const backoff = Math.min(MAX_CHALLENGE_BACKOFF_MS, Math.round(1_000 * 2 ** retryCount * jitter))
   return Math.max(backoff, retryAfter ?? 0)

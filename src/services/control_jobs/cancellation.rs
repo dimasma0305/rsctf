@@ -25,6 +25,7 @@ pub async fn request(pool: &PgPool, id: Uuid) -> AppResult<ControlJobModel> {
                   finished_at_utc = CASE WHEN status = 0 THEN clock_timestamp() ELSE finished_at_utc END,
                   updated_at_utc = clock_timestamp()
             WHERE id = $1
+              AND NOT (kind IN ('AdReset','AdRollback','AdActivate') AND input @> '{{"resetPrepared":true}}')
               AND (status = 0 OR (status = 1 AND kind IN ({CANCELLABLE_RUNNING_KINDS})))
         RETURNING id"#
     );

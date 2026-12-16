@@ -15,10 +15,18 @@ export interface AdminTabProps extends React.PropsWithChildren {
   head?: React.ReactNode
   isLoading?: boolean
   headProps?: GroupProps
+  eventTitle?: string
   headerActions?: React.ReactNode
 }
 
-export const WithAdminTab: FC<AdminTabProps> = ({ head, headProps, headerActions, isLoading, children }) => {
+export const WithAdminTab: FC<AdminTabProps> = ({
+  head,
+  headProps,
+  headerActions,
+  eventTitle,
+  isLoading,
+  children,
+}) => {
   const navigate = useNavigate()
   const location = useLocation()
   const { t } = useTranslation()
@@ -45,7 +53,14 @@ export const WithAdminTab: FC<AdminTabProps> = ({ head, headProps, headerActions
   return (
     <Stack gap="lg" pos="relative" className={classes.page} data-admin-workspace>
       <PageHeader
-        eyebrow={context && t('common.workspace.event_id', 'Event #{{id}}', { id: context.id })}
+        eyebrow={
+          context && (
+            <>
+              {t('common.workspace.event_id', 'Event #{{id}}', { id: context.id })}
+              {eventTitle && <span className={classes.eventTitle}> · {eventTitle}</span>}
+            </>
+          )
+        }
         title={
           <span className={classes.heading}>
             {icon && <Icon path={icon} size={1.1} aria-hidden="true" />}

@@ -20,6 +20,7 @@ interface ChallengePollingOptions<T> {
   /** Share this owner across related detail/solver reads to retain one timer. */
   recoveryOwner?: ChallengeRecoveryOwner
   recoveryKey?: string
+  slowRecoveryMs?: number
 }
 
 /**
@@ -35,6 +36,7 @@ export const useChallengePolling = <T>({
   revalidateOnReconnect = true,
   recoveryOwner: sharedRecoveryOwner,
   recoveryKey,
+  slowRecoveryMs,
 }: ChallengePollingOptions<T>) => {
   const requestOwner = useMemo(createChallengePollOwner, [])
   const localRecoveryOwner = useMemo(createChallengeRecoveryOwner, [])
@@ -74,6 +76,8 @@ export const useChallengePolling = <T>({
   // terminal failures; only closing/reopening or changing keys clears them.
   const liveKey = active && key ? key : null
   return useSWR<T>(liveKey, fetcher, {
+    // A newly opened panel owns its reads. Only coalesce concurrent requests.
+    dedupingInterval: 0,
     // An error owns the sole recovery timer below. Suppressing the ordinary
     // cadence meanwhile is what makes Retry-After a real lower bound.
     refreshInterval: (data) => {
@@ -95,28 +99,29 @@ export const useChallengePolling = <T>({
     onError: (error) => {
       if (!activeRef.current || isAbortError(error)) return
       failureCount.current += 1
-      if (!isChallengePollRetryable(error) || failureCount.current >= MAX_CHALLENGE_POLL_RETRIES) {
+      if (!isChallengePollRetryable(error) || (!slowRecoveryMs && failureCount.current >= MAX_CHALLENGE_POLL_RETRIES)) {
         recoveryOwner.cancel(ownedRecoveryKey)
         setPausedKey(key)
       }
     },
     onErrorRetry: (error, _swrKey, config, revalidate, options) => {
-      if (!activeRef.current || pausedKey === key || failureCount.current >= MAX_CHALLENGE_POLL_RETRIES) return
-      const delay = challengePollRetryDelay(error, options.retryCount)
+      if (!activeRef.current || pausedKey === key) return
+      const delay = challengePollRetryDelay(error, failureCount.current, Math.random, Date.now(), slowRecoveryMs)
       if (delay === null) {
         recoveryOwner.cancel(ownedRecoveryKey)
         setPausedKey(key)
         return
       }
-      recoveryOwner.schedule(ownedRecoveryKey, delay, () => {
-        if (
-          activeRef.current &&
-          (config.refreshWhenHidden || config.isVisible()) &&
-          (config.refreshWhenOffline || config.isOnline())
-        ) {
+      const retry = () => {
+        if (!activeRef.current) return
+        if ((config.refreshWhenHidden || config.isVisible()) && (config.refreshWhenOffline || config.isOnline())) {
           void revalidate(options)
+        } else if (slowRecoveryMs) {
+          // No request while hidden/offline. Keep the same cancellable timer.
+          recoveryOwner.schedule(ownedRecoveryKey, slowRecoveryMs, retry)
         }
-      })
+      }
+      recoveryOwner.schedule(ownedRecoveryKey, delay, retry)
     },
   })
 }

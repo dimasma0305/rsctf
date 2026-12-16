@@ -15,6 +15,12 @@
   align-self: flex-start;
 }
 
+.eventTitle {
+  color: var(--app-text-secondary);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
 .heading {
   display: flex;
   align-items: center;

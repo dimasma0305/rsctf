@@ -1,5 +1,42 @@
 use super::*;
 
+#[test]
+fn development_workers_require_opt_in_and_trusted_endpoints() -> anyhow::Result<()> {
+    use startup_policy::development_workers;
+    let dev = RuntimeRole::Development;
+    let cidrs = Some("100.72.0.0/16,192.168.2.0/24");
+    let origin = Some("http://192.168.2.42:8181");
+    let bound = Some("192.168.2.42:12345");
+    let enabled = Some("true");
+    assert!(development_workers(
+        dev, enabled, cidrs, origin, bound, bound
+    )?);
+    assert!(!development_workers(
+        dev, None, cidrs, origin, bound, bound
+    )?);
+    assert!(!development_workers(
+        RuntimeRole::Web,
+        enabled,
+        cidrs,
+        origin,
+        bound,
+        bound
+    )?);
+    for bad in [None, Some("0.0.0.0:12345"), Some("192.168.2.42:0")] {
+        assert!(development_workers(dev, enabled, cidrs, origin, bound, bad).is_err());
+    }
+    for bad in [
+        "",
+        "0.0.0.0/0",
+        "192.168.2.0/15",
+        "10.1.0.0/16",
+        "192.168.2.0/24,8.0.0.0/8",
+    ] {
+        assert!(development_workers(dev, enabled, Some(bad), origin, bound, bound).is_err());
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn drain_deadline_joins_completed_tasks_once_and_cancels_remaining_work() {
     let completed = tokio::spawn(async {});

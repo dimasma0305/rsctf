@@ -1,3 +1,6 @@
+import { jsonSha256 } from './Sha256'
+import { createUuid } from './Uuid'
+
 export interface AdminImportOperation {
   operationId: string
   requestSignature: string
@@ -16,11 +19,7 @@ const MAX_BYTES = 512
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const DIGEST = /^[0-9a-f]{64}$/
 
-export const adminImportRequestSignature = async (request: unknown): Promise<string> => {
-  const bytes = new TextEncoder().encode(JSON.stringify(request))
-  const digest = await crypto.subtle.digest('SHA-256', bytes)
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
-}
+export const adminImportRequestSignature = jsonSha256
 
 export const readAdminImportOperation = (
   storage: StorageLike,
@@ -63,7 +62,7 @@ export const retainAdminImportOperation = (
   storage: StorageLike,
   requestSignature: string,
   current: AdminImportOperation | null,
-  createId: () => string = () => crypto.randomUUID(),
+  createId: () => string = createUuid,
   now: number = Date.now()
 ): AdminImportOperation => {
   if (!DIGEST.test(requestSignature)) throw new Error('Invalid import request signature')

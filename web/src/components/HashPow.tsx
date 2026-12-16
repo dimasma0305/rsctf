@@ -3,7 +3,6 @@ import { forwardRef, useState, useEffect, useImperativeHandle, useRef } from 're
 import { useTranslation } from 'react-i18next'
 import { CaptchaInstance } from '@Components/Captcha'
 import { PowWorker } from '@Components/icon/PowWorker'
-import workerScript from '@Utils/PowWorker'
 import { showErrorMsg } from '@Utils/Shared'
 import api, { HashPowChallenge } from '@Api'
 import classes from '@Styles/HashPow.module.css'
@@ -43,7 +42,7 @@ export const usePowChallenge = () => {
       setError(true)
       return
     }
-    const worker = new Worker(workerScript)
+    const worker = new Worker(new URL('../utils/PowWorker.ts', import.meta.url), { type: 'module' })
     workerRef.current = worker
     setPending(true)
     worker.onmessage = (event: MessageEvent<PowResult>) => {

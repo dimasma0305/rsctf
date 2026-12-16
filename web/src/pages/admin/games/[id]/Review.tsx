@@ -6,24 +6,19 @@ import {
   Box,
   Button,
   Center,
-  Grid,
   Group,
-  Input,
   ScrollArea,
   Select,
   Stack,
   Text,
-  useMantineTheme,
+  VisuallyHidden,
 } from '@mantine/core'
 import { useDebouncedValue, useInputState } from '@mantine/hooks'
 import { showNotification } from '@mantine/notifications'
 import {
-  mdiAccountOutline,
-  mdiBadgeAccountHorizontalOutline,
   mdiCheck,
   mdiClose,
   mdiEmailOutline,
-  mdiIdentifier,
   mdiPencil,
   mdiPhoneOutline,
   mdiStar,
@@ -57,80 +52,69 @@ interface MemberItemProps {
   user: ParticipationReviewMemberModel
 }
 
-const iconProps = {
-  size: 0.9,
-  color: 'gray',
-  'aria-hidden': true,
-} as const
-
 const MemberItem: FC<MemberItemProps> = ({ user }) => {
-  const theme = useMantineTheme()
   const { t } = useTranslation()
   const displayName = user.userName || t('admin.placeholder.empty')
 
   return (
-    <Group wrap="nowrap" gap="xl" justify="space-between" className={reviewClasses.memberRow}>
-      <Group wrap="nowrap" className={reviewClasses.memberDetails}>
-        <Avatar alt={t('account.content.avatar_alt', '{{user}} avatar', { user: displayName })} src={user.avatar}>
-          {displayName.slice(0, 1)}
-        </Avatar>
-        <Grid className={reviewClasses.root}>
-          <Grid.Col span={{ base: 12, xs: 6, md: 3 }} className={reviewClasses.col}>
-            <Icon path={mdiIdentifier} {...iconProps} />
-            <Text fw="bold" lineClamp={1} title={displayName}>
-              {displayName}
+    <Box className={reviewClasses.memberRow}>
+      <Avatar alt={t('account.content.avatar_alt', '{{user}} avatar', { user: displayName })} src={user.avatar}>
+        {displayName.slice(0, 1)}
+      </Avatar>
+      <Stack gap={4} miw={0}>
+        <Group gap="xs">
+          <Text size="sm" fw={600} className={reviewClasses.memberValue}>
+            {displayName}
+          </Text>
+          {user.realName && (
+            <Text size="sm" c="dimmed" className={reviewClasses.memberValue}>
+              <VisuallyHidden>{t('account.label.real_name')} </VisuallyHidden>
+              {user.realName}
             </Text>
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, xs: 6, md: 3 }} className={reviewClasses.col}>
-            <Icon path={mdiBadgeAccountHorizontalOutline} {...iconProps} />
-            <Input
-              aria-label={t('account.label.student_number', 'Student number')}
-              variant="unstyled"
-              value={user.stdNumber || t('admin.placeholder.empty')}
-              readOnly
-              classNames={{ input: reviewClasses.input }}
-            />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, xs: 6 }} className={reviewClasses.col}>
-            <Icon path={mdiEmailOutline} {...iconProps} />
-            <Text className={reviewClasses.memberValue} title={user.email ?? undefined}>
-              {user.email || t('admin.placeholder.empty')}
-            </Text>
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, xs: 6 }} className={reviewClasses.col}>
-            <Icon path={mdiAccountOutline} {...iconProps} />
-            <Input
-              aria-label={t('account.label.real_name', 'Real name')}
-              variant="unstyled"
-              value={user.realName || t('admin.placeholder.empty')}
-              readOnly
-              classNames={{ input: reviewClasses.input }}
-            />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, xs: 6 }} className={reviewClasses.col}>
-            <Icon path={mdiPhoneOutline} {...iconProps} />
-            <Text className={reviewClasses.memberValue} title={user.phone ?? undefined}>
-              {user.phone || t('admin.placeholder.empty')}
-            </Text>
-          </Grid.Col>
-        </Grid>
-      </Group>
-      <Group wrap="nowrap" justify="right" className={reviewClasses.memberStatus}>
+          )}
+        </Group>
+        {(user.email || user.phone || user.stdNumber) && (
+          <Group gap="md" style={{ rowGap: 4 }}>
+            {[
+              { label: t('account.label.email'), value: user.email, icon: mdiEmailOutline },
+              { label: t('account.label.phone'), value: user.phone, icon: mdiPhoneOutline },
+              { label: t('account.label.student_id'), value: user.stdNumber },
+            ].map(({ label, value, icon }) =>
+              value ? (
+                <Text key={label} size="sm" className={reviewClasses.contact}>
+                  {icon ? (
+                    <>
+                      <Icon path={icon} size={0.75} aria-hidden />
+                      <VisuallyHidden>{label} </VisuallyHidden>
+                    </>
+                  ) : (
+                    <Text span size="sm" c="dimmed">
+                      {label}
+                    </Text>
+                  )}
+                  <span className={reviewClasses.memberValue}>{value}</span>
+                </Text>
+              ) : null
+            )}
+          </Group>
+        )}
+      </Stack>
+      <Group gap="sm" className={reviewClasses.memberStatus}>
         {user.isCaptain && (
           <Group gap={4} wrap="nowrap">
-            <Icon path={mdiStar} color={theme.colors.yellow[4]} size={0.9} aria-hidden />
-            <Text size="sm" fw={500} c="yellow">
+            <Icon path={mdiStar} color="var(--app-warning-text)" size={0.8} aria-hidden />
+            <Text size="sm" fw={500}>
               {t('team.content.role.captain')}
             </Text>
           </Group>
         )}
-        <Text size="sm" fw="bold" c={user.isRegistered ? 'teal' : 'orange'}>
+        <Text size="sm" fw="bold" c={user.isRegistered ? 'var(--app-positive-text)' : 'var(--app-warning-text)'}>
           {user.isRegistered
             ? t('admin.content.games.review.participation.joined')
             : t('admin.content.games.review.participation.not_joined')}
         </Text>
       </Group>
-    </Group>
+    </Box>
   )
 }
 
@@ -161,7 +145,7 @@ const ParticipationItem: FC<ParticipationItemProps> = (props) => {
       <Box className={reviewClasses.participationHeader}>
         <Accordion.Control className={reviewClasses.participationControl}>
           <Group justify="space-between" wrap="nowrap" className={reviewClasses.participationRow}>
-            <Group wrap="nowrap" miw={0}>
+            <Group wrap="nowrap" miw={0} maw="100%">
               <Avatar
                 alt={t('account.content.avatar_alt', '{{user}} avatar', { user: participation.teamName })}
                 src={participation.teamAvatar}
@@ -178,7 +162,7 @@ const ParticipationItem: FC<ParticipationItemProps> = (props) => {
               </Box>
             </Group>
             <Group wrap="nowrap" justify="space-between" className={reviewClasses.participationMeta}>
-              <Box w="10em" maw="100%">
+              <Box maw="100%">
                 {hasDivisions && participation.status !== ParticipationStatus.Rejected && (
                   <Text fz="sm" fw="bold" truncate>
                     {divisionName ?? t('admin.content.games.review.participation.no_division')}
@@ -212,6 +196,8 @@ const ParticipationItem: FC<ParticipationItemProps> = (props) => {
             </ActionIcon>
           )}
           <ParticipationStatusControl
+            mx={0}
+            miw={0}
             disabled={disabled}
             participation={participation}
             setParticipation={setParticipation}
@@ -243,7 +229,7 @@ const ParticipationItem: FC<ParticipationItemProps> = (props) => {
             </Text>
           )}
           {!detailError && detail && detail.members.length > 0 && (
-            <Stack>
+            <Stack gap={0}>
               {detail.members.map((member) => (
                 <MemberItem key={member.userId} user={member} />
               ))}
@@ -413,7 +399,7 @@ const GameTeamReview: FC = () => {
     >
       {participationPage && (
         <Text size="sm" c="dimmed" role="status" aria-live="polite" className={reviewClasses.resultStatus}>
-          {t('admin.content.games.review.result_count', '{{count}} matching teams', { count: totalCount })}
+          {t('admin.content.games.review.result_count', { count: totalCount })}
         </Text>
       )}
       <ScrollArea

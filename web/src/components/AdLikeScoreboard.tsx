@@ -24,6 +24,7 @@ import { CSSProperties, FC, ReactNode, useEffect, useMemo, useState } from 'reac
 import { useTranslation } from 'react-i18next'
 import { ScrollingText } from '@Components/ScrollingText'
 import { SearchInput } from '@Components/ui/SearchInput'
+import { adRoundSecondsRemaining } from '@Utils/adState'
 import { useServerNow } from '@Utils/ServerClock'
 import { useChallengeCategoryLabelMap } from '@Utils/Shared'
 import { ChallengeCategory } from '@Api'
@@ -198,6 +199,8 @@ interface AdLikeToolbarProps {
   currentRound: number
   /** Unix milliseconds for the current tick deadline. */
   roundEndsAt?: number | string | null
+  scoringPaused?: boolean
+  scoringPausedAt?: number | null
   /** Tick length in seconds (for the countdown tooltip). */
   tickSeconds?: number
   /** Frozen view — show "frozen" instead of a live countdown. */
@@ -208,43 +211,64 @@ interface AdLikeToolbarProps {
  * Current round number + a live "next tick in M:SS" countdown to <c>endsAt</c>.
  * Shared by the A&D and KotH boards. Re-renders once a second while live.
  */
-const TickIndicator: FC<{
-  round: number
-  endsAt?: number | string | null
-  tickSeconds?: number
-  frozen?: boolean
-}> = ({ round, endsAt, tickSeconds, frozen }) => {
+type TickIndicatorProps = Pick<
+  AdLikeToolbarProps,
+  'currentRound' | 'roundEndsAt' | 'scoringPaused' | 'scoringPausedAt' | 'tickSeconds' | 'frozen'
+>
+
+const TickIndicator: FC<TickIndicatorProps> = ({
+  currentRound: round,
+  roundEndsAt,
+  scoringPaused = false,
+  scoringPausedAt,
+  tickSeconds,
+  frozen,
+}) => {
   const { t } = useTranslation()
   const { colorScheme } = useMantineColorScheme()
   const now = useServerNow()
 
-  const deadlineMs = endsAt ? new Date(endsAt).getTime() : 0
-  const remaining = Number.isFinite(deadlineMs) ? Math.max(0, Math.ceil((deadlineMs - now.valueOf()) / 1000)) : 0
-  const mmss = `${Math.floor(remaining / 60)}:${(remaining % 60).toString().padStart(2, '0')}`
-  const accessibleStatus = frozen
-    ? t('game.content.scoreboard.ad.round_frozen_status', {
-        defaultValue: 'Round {{round}}, scoreboard frozen',
-        round,
-      })
-    : endsAt
-      ? t('game.content.scoreboard.ad.round_status', {
-          defaultValue: 'Round {{round}}, next tick in {{time}}',
-          round,
-          time: mmss,
-        })
-      : t('game.content.scoreboard.ad.round_label', { round, defaultValue: 'Round {{round}}' })
+  const remaining = adRoundSecondsRemaining(roundEndsAt, now.valueOf(), scoringPaused, scoringPausedAt)
+  const mmss = remaining == null ? null : `${Math.floor(remaining / 60)}:${(remaining % 60).toString().padStart(2, '0')}`
+  const roundLabel = t('game.content.scoreboard.ad.round_label', { round, defaultValue: 'Round {{round}}' })
+  let status = ''
+  if (scoringPaused) {
+    const paused = t('game.content.ad.scoring_paused', 'Scoring paused')
+    status = remaining ? `${paused} · ${mmss}` : paused
+  } else if (remaining === 0) {
+    status = t('game.arena.awaiting_round_update', 'Awaiting round update')
+  }
+  let accessibleStatus = roundLabel
+  if (frozen) {
+    accessibleStatus = t('game.content.scoreboard.ad.round_frozen_status', {
+      defaultValue: 'Round {{round}}, scoreboard frozen',
+      round,
+    })
+  } else if (status) {
+    accessibleStatus = `${roundLabel}, ${status}`
+  } else if (mmss) {
+    accessibleStatus = t('game.content.scoreboard.ad.round_status', {
+      defaultValue: 'Round {{round}}, next tick in {{time}}',
+      round,
+      time: mmss,
+    })
+  }
 
   return (
     <Stack gap={0} align="flex-end" role="timer" aria-label={accessibleStatus}>
       <Text size="xs" fw={600} className={classes.text}>
-        {t('game.content.scoreboard.ad.round_label', { round, defaultValue: 'Round {{round}}' })}
+        {roundLabel}
       </Text>
       {frozen ? (
         <Text size="xs" c="dimmed">
           {t('game.content.scoreboard.ad.frozen_short', 'frozen')}
         </Text>
+      ) : status ? (
+        <Text size="xs" c="dimmed" ta="end">
+          {status}
+        </Text>
       ) : (
-        endsAt && (
+        remaining !== null && (
           <Tooltip
             withinPortal
             label={t('game.content.scoreboard.ad.next_tick_tip', {
@@ -259,9 +283,7 @@ const TickIndicator: FC<{
                 c={remaining <= 5 ? `orange.${colorScheme === 'dark' ? 4 : 9}` : 'dimmed'}
                 className={misc.ffmono}
               >
-                {remaining > 0
-                  ? t('game.content.scoreboard.ad.next_tick', { time: mmss, defaultValue: 'next tick {{time}}' })
-                  : t('game.content.scoreboard.ad.next_tick_now', 'next tick…')}
+                {t('game.content.scoreboard.ad.next_tick', { time: mmss, defaultValue: 'next tick {{time}}' })}
               </Text>
             </Group>
           </Tooltip>
@@ -281,10 +303,7 @@ export const AdLikeToolbar: FC<AdLikeToolbarProps> = ({
   onFindMyTeam,
   keyword,
   onKeywordChange,
-  currentRound,
-  roundEndsAt,
-  tickSeconds,
-  frozen,
+  ...clock
 }) => {
   const { t } = useTranslation()
 
@@ -317,7 +336,7 @@ export const AdLikeToolbar: FC<AdLikeToolbarProps> = ({
       )}
       <Grid.Col span={{ base: 12, xs: 6, md: 3 }}>
         <Group justify="flex-end" gap="xs" h="100%">
-          <TickIndicator round={currentRound} endsAt={roundEndsAt} tickSeconds={tickSeconds} frozen={frozen} />
+          <TickIndicator {...clock} />
         </Group>
       </Grid.Col>
       <Grid.Col span={{ base: 12, xs: 6, md: 3 }}>

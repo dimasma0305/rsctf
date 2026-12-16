@@ -10,10 +10,20 @@ import {
   MAX_SCOREBOARD_SETTLEMENT_POLLS,
   MAX_SCOREBOARD_WARMUP_POLLS,
   eventScoreboardPollDelay,
+  roundAwareDelay,
   pollErrorIsTransient,
   pollErrorRetryDelay,
   useCompletionPolling,
 } from './useCompletionPolling'
+
+test('live scoreboard follows the deadline without a second polling loop or perpetual fast retries', () => {
+  assert.equal(roundAwareDelay(10_000, 30_000, 1000), 10_000)
+  assert.equal(roundAwareDelay(10_000, 30_000, 29_000, () => 0), 1400)
+  assert.equal(roundAwareDelay(10_000, 30_000, 31_000, () => 1), 2250)
+  assert.equal(roundAwareDelay(10_000, 30_000, 46_000), 10_000)
+  assert.equal(roundAwareDelay(null, 30_000, 30_000), null)
+  assert.equal(roundAwareDelay(10_000, null, 30_000), 10_000)
+})
 
 test('poll retry policy stops permanent responses and honors bounded Retry-After', () => {
   for (const status of [400, 401, 403, 404, 409, 422]) {
