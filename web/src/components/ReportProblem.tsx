@@ -1,6 +1,5 @@
 import { Button, Checkbox, Group, Stack, Text, Textarea } from '@mantine/core'
-import { mdiAlertCircleOutline } from '@mdi/js'
-import { Icon } from '@mdi/react'
+import { useChallengeWorkspace, type ReportDraft } from '@Components/competition/ChallengeWorkspace'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AccessibleModal } from '@Components/AccessibleModal'
@@ -15,7 +14,7 @@ import api from '@Api'
 type ReportTarget =
   | { reference: string; challenge?: never; onEdit?: (editing: boolean) => void }
   | {
-      challenge: { gameId: number; challengeId: number; title: string; onOpenChange: (opened: boolean) => void }
+      challenge: { gameId: number; challengeId: number; title: string; onClose: () => void }
       reference?: never
       onEdit?: never
     }
@@ -26,18 +25,18 @@ export function ReportProblem({ reference, challenge, onEdit }: ReportTarget) {
     ? t('challenge.report.title', 'Report challenge')
     : t('common.error_report.details', 'Add more details')
   const sent = t('common.error_report.sent', 'Details added. Thank you.')
-  const operation = useRef<string | undefined>(undefined)
+  const reports = useChallengeWorkspace()?.reports
+  const key = challenge && `${challenge.gameId}:${challenge.challengeId}`
+  const [draft, setDraft] = useState<ReportDraft>(() =>
+    (key && reports?.get(key)) || { trying: '', expected: '', contact: false })
+  const { trying, expected, contact } = draft
   const [receipt, setReceipt] = useState('')
-  const [opened, setOpened] = useState(false)
-  const onOpenChange = challenge?.onOpenChange ?? onEdit
+  const [opened, setOpened] = useState(!!challenge)
   useEffect(() => {
-    if (!opened || !onOpenChange) return
-    onOpenChange(true)
-    return () => onOpenChange(false)
-  }, [opened, onOpenChange])
-  const [trying, setTrying] = useState('')
-  const [expected, setExpected] = useState('')
-  const [contact, setContact] = useState(false)
+    if (!opened || !onEdit) return
+    onEdit(true)
+    return () => onEdit(false)
+  }, [opened, onEdit])
   const [pending, setPending] = useState(false)
   const [message, setMessage] = useState('')
   const confirmation = useRef<HTMLParagraphElement>(null)
@@ -46,8 +45,13 @@ export function ReportProblem({ reference, challenge, onEdit }: ReportTarget) {
   }, [receipt])
   if (!challenge && !validErrorReference(reference)) return null
   const close = () => setOpened(false)
-  const edit = () => {
-    operation.current = undefined
+  const edit = (change: Partial<ReportDraft>) => {
+    const next = { ...draft, operation: undefined, ...change }
+    if (key && reports) {
+      if (next.trying || next.expected || next.contact) reports.set(key, next)
+      else reports.delete(key)
+    }
+    setDraft(next)
     setMessage('')
   }
   const submit = async () => {
@@ -61,20 +65,19 @@ export function ReportProblem({ reference, challenge, onEdit }: ReportTarget) {
         contact: contact && hasAuthSession(),
       }
       if (challenge) {
-        operation.current ??= createUuid()
+        const operation = draft.operation ?? createUuid()
+        edit({ operation })
         const id = await api.errorInbox.reportChallenge(challenge.gameId, challenge.challengeId, {
           ...details,
-          operationId: operation.current,
+          operationId: operation,
         })
         setReceipt(id)
-        operation.current = undefined
+        if (key && reports?.get(key)?.operation === operation) reports.delete(key)
       } else {
         await api.errorInbox.feedback({ ...details, reference: reference.slice(4) })
         setReceipt(reference)
       }
-      setContact(false)
-      setTrying('')
-      setExpected('')
+      setDraft({ trying: '', expected: '', contact: false })
     } catch {
       setMessage(
         challenge
@@ -87,13 +90,11 @@ export function ReportProblem({ reference, challenge, onEdit }: ReportTarget) {
   }
   return (
     <>
-      <Button
+      {!challenge && <Button
         variant="subtle"
         aria-haspopup="dialog"
         aria-expanded={opened}
         data-feedback-open={opened || undefined}
-        size={challenge ? 'xs' : undefined}
-        leftSection={challenge && <Icon path={mdiAlertCircleOutline} size={0.75} aria-hidden="true" />}
         onClick={() => {
           setMessage('')
           setReceipt('')
@@ -101,13 +102,16 @@ export function ReportProblem({ reference, challenge, onEdit }: ReportTarget) {
         }}
       >
         {title}
-      </Button>
-      {!opened && (message || receipt) && (
+      </Button>}
+      {!challenge && !opened && (message || receipt) && (
         <Text size="sm" role="status" style={{ overflowWrap: 'anywhere' }}>
-          {message || (challenge ? receipt : sent)}
+          {message || sent}
         </Text>
       )}
-      <AccessibleModal opened={opened} onClose={close} title={title} zIndex="var(--app-z-feedback)">
+      {/* Keep the parent inert until this dialog finishes closing. After rotation
+          its Escape listener may run after the report's listener. */}
+      <AccessibleModal opened={opened} onClose={close} onExitTransitionEnd={challenge?.onClose}
+        returnFocus={!challenge} title={title} zIndex="var(--app-z-feedback)">
         <Stack gap="xs">
           {challenge ? (
             <Text size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}>
@@ -142,10 +146,7 @@ export function ReportProblem({ reference, challenge, onEdit }: ReportTarget) {
                     : t('common.error_report.trying', 'What were you trying to do?')
                 }
                 value={trying}
-                onChange={(e) => {
-                  edit()
-                  setTrying(e.currentTarget.value)
-                }}
+                onChange={(e) => edit({ trying: e.currentTarget.value })}
                 maxLength={500}
                 required
                 autosize
@@ -156,10 +157,7 @@ export function ReportProblem({ reference, challenge, onEdit }: ReportTarget) {
                 disabled={pending}
                 label={t('challenge.report.expected', 'What did you expect?')}
                 value={expected}
-                onChange={(e) => {
-                  edit()
-                  setExpected(e.currentTarget.value)
-                }}
+                onChange={(e) => edit({ expected: e.currentTarget.value })}
                 maxLength={500}
                 autosize
                 minRows={2}
@@ -177,10 +175,7 @@ export function ReportProblem({ reference, challenge, onEdit }: ReportTarget) {
                       )
                     : undefined
                 }
-                onChange={(e) => {
-                  edit()
-                  setContact(e.currentTarget.checked)
-                }}
+                onChange={(e) => edit({ contact: e.currentTarget.checked })}
               />
               {message && <StatusAlert tone="error">{message}</StatusAlert>}
             </>

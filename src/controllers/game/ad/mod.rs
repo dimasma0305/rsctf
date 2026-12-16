@@ -63,7 +63,7 @@ fn common_router() -> Router<SharedState> {
         )
         .route(
             "/api/game/{id}/ad/challenges/{challengeId}/patch-activity",
-            limited(Policy::Query, get(patch_preview::activity::list)),
+            limited(Policy::AdPatchActivity, get(patch_preview::activity::list)),
         )
         .route(
             "/api/game/{id}/ad/challenges/{challengeId}/patch-activity/{publication}/source.zip",
@@ -95,7 +95,7 @@ fn common_router() -> Router<SharedState> {
         )
         .route(
             "/api/game/{id}/ad/challenges/{challengeId}/patch-revisions/{revision}/changes",
-            limited(Policy::Query, get(patch_preview::revisions::changes)),
+            limited(Policy::AdRevisionChanges, get(patch_preview::revisions::changes)),
         )
         .route(
             "/api/game/{id}/ad/challenges/{challengeId}/patch-revisions/{revision}/ssh-comparison",

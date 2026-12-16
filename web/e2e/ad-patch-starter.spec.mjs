@@ -328,7 +328,11 @@ test('rapid revision switches cancel obsolete reads and reserve reload for termi
   Object.assign(game.responses['/api/game/901/challenges/9001'], { type: 'AttackDefense', adSelfHosted: false })
   const root = '/api/game/901/ad/challenges/9001'
   const reads = []
-  const statuses = [429, 200, 503, 403, 200, 429, 200]
+  const statuses = [429, 200, 503, 403, 200, 429, 200, 429, 429, 429, 429, 200]
+  const downloads = []
+  page.on('request', req => {
+    if (req.url().includes('/source.zip')) downloads.push(req.url())
+  })
   await page.clock.install()
   await page.route('**/*', async route => {
     const req = route.request()
@@ -392,6 +396,28 @@ test('rapid revision switches cancel obsolete reads and reserve reload for termi
   expect(reads[6].at - reads[5].at).toBeGreaterThanOrEqual(1900)
   await expect(page.getByText('note-3.txt')).toHaveCount(0)
   await expect(reload).toHaveCount(0)
+  // Keep the final selection alive past the fast retry budget. Even a late
+  // result must not move a download button under the next revision selector.
+  await choose(3)
+  await expect(retrying).toBeVisible()
+  const lastSelector = page.getByRole('button', { name: 'Changes in revision 1' })
+  const offset = () => lastSelector.evaluate(el => el.offsetTop)
+  const before = await offset()
+  for (const expected of [9, 10, 11]) {
+    await page.clock.fastForward(6000)
+    await expect.poll(() => reads.length).toBe(expected)
+    await expect(retrying).toBeVisible()
+    await expect(reload).toHaveCount(0)
+  }
+  await page.clock.fastForward(21000)
+  await expect(page.getByText('note-3.txt')).toBeVisible()
+  const download = page.getByRole('button', { name: 'Download revision 3 ZIP' })
+  await expect(download).toBeVisible()
+  expect(await offset()).toBe(before)
+  expect(await download.evaluate(el => el.getBoundingClientRect().top))
+    .toBeGreaterThan(await lastSelector.evaluate(el => el.getBoundingClientRect().bottom))
+  expect(downloads).toHaveLength(0)
+  await expect(page.getByText('Failed to download')).toHaveCount(0)
 })
 
 test('open revision follows rollback and starter reset without reopening history', async ({ page }, info) => {
@@ -757,6 +783,8 @@ test('ZIP activity recovers after three 503s without a manual reload or duplicat
   await feed.getByRole('button', { name: 'Refresh activity' }).click()
   const retry = feed.getByRole('button', { name: 'Reload patch activity' })
   await expect(retry).toBeEnabled()
+  await expect(panel.getByRole('button', { name: 'Browse team ZIPs' })).toBeVisible()
+  await expect(feed.getByText('No deployments from other teams are visible yet.')).toHaveCount(0)
   for (const expected of [3, 4]) {
     await page.clock.fastForward(6000)
     await expect.poll(() => reads).toBe(expected)
@@ -776,6 +804,35 @@ test('ZIP activity recovers after three 503s without a manual reload or duplicat
   await Promise.all([nextClock(), page.clock.fastForward(15_000)])
   await expect(feed.getByRole('cell')).toHaveText(['Finches', '1', '2'])
   expect(reads).toBe(6)
+})
+
+test('failed ZIP activity keeps directory access and keyboard focus through retries', async ({ page }) => {
+  let reads = 0
+  const { panel } = await openActivityFixture(page, ({ route, url }) => {
+    if (!url.searchParams.has('zipOnly') && [2, 3].includes(++reads))
+      return route.fulfill({ status: 503, headers: { 'Retry-After': '60' }, json: {} })
+    return route.fulfill({ json: { challenge: 'Field Notes', delayTicks: 10, next: null, items: [] } })
+  })
+  const summary = panel.locator('summary').filter({ hasText: 'Patch activity across teams' })
+  await summary.press('Enter')
+  await panel.getByRole('button', { name: 'Refresh activity' }).press('Enter')
+  const retry = panel.getByRole('button', { name: 'Reload patch activity' })
+  await expect(retry).toBeVisible()
+  await expect(summary).toBeFocused()
+  const browse = panel.getByRole('button', { name: 'Browse team ZIPs' })
+  await browse.click()
+  const search = page.getByRole('searchbox', { name: 'Search by team or tick' })
+  await expect(search).toBeFocused()
+  await search.press('Escape')
+  await expect(browse).toBeFocused()
+  await retry.press('Enter')
+  await expect.poll(() => reads).toBe(3)
+  await expect(retry).toBeEnabled()
+  await expect(summary).toBeFocused()
+  await retry.press('Enter')
+  await expect(retry).toHaveCount(0)
+  await expect(summary).toBeFocused()
+  await expect(panel.getByText('No deployments from other teams are visible yet.')).toBeVisible()
 })
 
 test('named ZIP deployment counts show the delay, team, challenge, tick and next page', async ({ page }) => {

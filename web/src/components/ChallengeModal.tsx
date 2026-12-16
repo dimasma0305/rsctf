@@ -240,7 +240,9 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
   const patchSequence = useRef(0)
   const patchVerdict = patchResult?.challengeId === challenge?.id && modalProps.opened ? patchResult : null
   const flagVerdict = patchVerdict ?? submissionVerdict
-  const [reportOpen, setReportOpen] = useState(false)
+  const [reportFor, setReportFor] = useState<number>()
+  const reportButton = useRef<HTMLButtonElement>(null)
+  const reportOpen = reportFor !== undefined && reportFor === challenge?.id && !!modalProps.opened
   const [historyOpen, setHistoryOpen] = useState(false)
   const childDialogOpen = !!flagVerdict || reportOpen || historyOpen
   const [focusAfterVerdict, setFocusAfterVerdict] = useState<FlagVerdictKind | PatchUnlockResult | null>(null)
@@ -503,10 +505,11 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
 
           {gameId && challenge.id && !testInstance && !readOnlyArchive && modalProps.opened && (
             <Group p={isAd ? 0 : 'xs'} justify="flex-end">
-              <ReportProblem
-                key={`${gameId}:${challenge.id}`}
-                challenge={{ gameId, challengeId: challenge.id, title: challenge.title ?? '', onOpenChange: setReportOpen }}
-              />
+              <Button ref={reportButton} variant="subtle" size="xs" aria-haspopup="dialog" aria-expanded={reportOpen}
+                leftSection={<Icon path={mdiAlertCircleOutline} size={0.75} aria-hidden />}
+                onClick={() => setReportFor(challenge.id)}>
+                {t('challenge.report.title', 'Report challenge')}
+              </Button>
             </Group>
           )}
           {solvers && solvers.length > 0 && (
@@ -1152,6 +1155,16 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
   return (
     <>
       <SourceHistoryOpenContext.Provider value={setHistoryOpen}>{presentation}</SourceHistoryOpenContext.Provider>
+      {/* The drawer, inline panel and phone dialog can replace each other during rotation. */}
+      {reportOpen && gameId && challenge?.id && !testInstance && !readOnlyArchive && (
+        <ReportProblem
+          key={`${gameId}:${challenge.id}`}
+          challenge={{ gameId, challengeId: challenge.id, title: challenge.title ?? '', onClose: () => {
+            setReportFor(undefined)
+            requestAnimationFrame(() => reportButton.current?.focus({ preventScroll: true }))
+          } }}
+        />
+      )}
       <FlagVerdictDialog
         key={challenge?.id}
         verdict={modalProps.opened ? (flagVerdict ?? null) : null}

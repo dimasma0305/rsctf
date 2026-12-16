@@ -100,8 +100,12 @@ coordinates the challenge, team and file lists.
 
 [ErrorTelemetry](../../../../web/src/utils/ErrorTelemetry.ts) owns sanitized
 browser capture and ephemeral sessions. [ReportProblem](../../../../web/src/components/ReportProblem.tsx)
-owns automatic-report feedback and the standalone **Report challenge** form
-in [ChallengeModal](../../../../web/src/components/ChallengeModal.tsx). The [admin inbox](../../../../web/src/pages/admin/errors.tsx)
+owns automatic-report feedback and the standalone **Report challenge** form.
+[ChallengeModal](../../../../web/src/components/ChallengeModal.tsx) keeps the dialog
+mounted across layout changes. [ChallengeWorkspace](../../../../web/src/components/competition/ChallengeWorkspace.tsx)
+retains unsent reports per challenge within the viewer's event.
+[Report browser checks](../../../../web/e2e/challenge-report.spec.mjs) cover rotation, reopening and retry.
+The [admin inbox](../../../../web/src/pages/admin/errors.tsx)
 uses typed, validated API responses. See the [operator guide](../../../../docs/deploy/error-inbox.md).
 
 Admin Users and Teams share [directory search and paging](../../../../web/src/hooks/useAdminDirectory.ts)

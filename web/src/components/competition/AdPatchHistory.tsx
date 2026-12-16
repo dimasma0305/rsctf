@@ -1,5 +1,5 @@
 import { Button, Group, Stack, Text } from '@mantine/core'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { downloadBlob } from '@Utils/ApiHelper'
 import { assertJsonResponse, challengePollRetryDelay, createChallengePollOwner } from '@Utils/ChallengePolling'
@@ -30,6 +30,8 @@ export function AdPatchHistory({
   const { t } = useTranslation()
   const [before, setBefore] = useState<number>()
   const [selected, setSelected] = useState<number>()
+  const detailId = useId()
+  const selectedButton = useRef<HTMLButtonElement>(null)
   const retryAfter = useRef(0)
   const pending = useRef<AbortController | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
@@ -45,6 +47,7 @@ export function AdPatchHistory({
     request,
   })
   const head = data?.[0]
+  const current = data?.find(row => row.revision === selected)
   const outdated = !!report && (head?.revision ?? 0) > report.baseRevision
   const changed =
     report &&
@@ -128,12 +131,16 @@ export function AdPatchHistory({
           }}
         >
           <summary>{t('game.ad.patch.history', 'Team revision history')}</summary>
-          {data.map((r) => (
-            <Stack key={r.revision} gap={2}>
-              <Group gap="xs">
+          {/* Keep all selectors above the async result so a late download or
+              build action cannot displace the next revision during a click. */}
+          <Stack gap={2} mah="min(36vh, 20rem)" style={{ overflowY: 'auto' }}>
+            {data.map((r) => (
+              <Group key={r.revision} gap="xs" style={{ flexShrink: 0 }}>
                 <Button
                   size="xs"
-                  variant="subtle"
+                  ref={selected === r.revision ? selectedButton : undefined}
+                  variant={selected === r.revision ? 'default' : 'subtle'}
+                  aria-controls={selected === r.revision ? detailId : undefined}
                   aria-expanded={selected === r.revision}
                   onClick={() => setSelected(selected === r.revision ? undefined : r.revision)}
                 >
@@ -144,21 +151,26 @@ export function AdPatchHistory({
                   <time dateTime={new Date(r.createdAt).toISOString()}>{new Date(r.createdAt).toLocaleString()}</time>
                 </Text>
               </Group>
-              {selected === r.revision && (
-                <RevisionChanges
-                  key={r.commitId}
-                  retryAfter={retryAfter}
-                  compareSsh={compareSsh}
-                  gameId={gameId}
-                  challengeId={challengeId}
-                  serviceId={serviceId}
-                  revision={r.revision}
-                  commitId={r.commitId}
-                  showBuild={savedRevision?.commitId !== r.commitId}
-                />
-              )}
+            ))}
+          </Stack>
+          {current && (
+            <Stack gap="xs" id={detailId} key={current.commitId}>
+              <Text size="sm" fw={600}>
+                {t('game.ad.patch.revision_changes', 'Changes in revision {{number}}', { number: current.revision })}
+              </Text>
+              <RevisionChanges
+                retryAfter={retryAfter}
+                compareSsh={compareSsh}
+                gameId={gameId}
+                challengeId={challengeId}
+                serviceId={serviceId}
+                revision={current.revision}
+                commitId={current.commitId}
+                showBuild={savedRevision?.commitId !== current.commitId}
+                focusSelection={() => selectedButton.current?.focus({ preventScroll: true })}
+              />
             </Stack>
-          ))}
+          )}
           <Group gap="xs">
             {before && (
               <Button size="xs" variant="subtle" onClick={() => setBefore(undefined)}>
@@ -200,13 +212,16 @@ function useRevisionChanges(gameId: number, challengeId: number, revision: numbe
         if (!signal.aborted) setResult(assertJsonResponse(response))
       } catch (cause) {
         if (signal.aborted) return
-        const delay = challengePollRetryDelay(cause, retries)
+        // A throttled, still-open row can outlive the fast retry budget.
+        // Keep one cancellable timer and respect longer Retry-After values.
+        const limited = httpErrorStatus(cause) === 429
+        const delay = challengePollRetryDelay(cause, retries, Math.random, Date.now(), limited ? 15_000 : undefined)
         if (delay === null) {
           setResult('failed')
           return
         }
         retries += 1
-        if (httpErrorStatus(cause) === 429) retryAfter.current = Date.now() + delay
+        if (limited) retryAfter.current = Date.now() + delay
         setResult('retrying')
         owner.schedule(delay, read)
       } finally {
@@ -216,13 +231,14 @@ function useRevisionChanges(gameId: number, challengeId: number, revision: numbe
     // Skip intermediate rows during a quick keyboard or pointer sequence.
     const remaining = retryAfter.current - Date.now()
     setResult(remaining > 0 ? 'retrying' : 'loading')
-    owner.schedule(Math.max(remaining, attempt ? 0 : 200), read)
+    owner.schedule(Math.max(remaining, attempt ? 0 : 450), read)
     return owner.cancel
   }, [gameId, challengeId, revision, retryAfter, attempt])
   return { result, reload: () => setAttempt((value) => value + 1) }
 }
 
 function RevisionChanges({
+  focusSelection,
   retryAfter,
   compareSsh,
   gameId,
@@ -236,13 +252,14 @@ function RevisionChanges({
   commitId: string
   showBuild: boolean
   retryAfter: React.RefObject<number>
+  focusSelection: () => void
 }) {
   const { t } = useTranslation()
   const [downloading, setDownloading] = useState(false)
   const { result, reload } = useRevisionChanges(gameId, challengeId, revision, retryAfter)
   if (result === 'failed')
     return (
-      <Button size="xs" variant="subtle" onClick={reload}>
+      <Button size="xs" variant="subtle" onClick={() => { focusSelection(); reload() }}>
         {t('game.ad.patch.changes_retry', 'Reload file changes')}
       </Button>
     )

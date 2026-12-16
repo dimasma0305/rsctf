@@ -94,14 +94,18 @@ function ActivityPage({ gameId, challengeId, serviceId, currentRound, cursor, se
   const tableName = t('game.ad.patch.activity_table', 'Successful ZIP deployments')
   return (
     <div className={classes.panel}>
-      {named && !error && (
+      {named && (
         <ZipDirectory {...{ gameId, challengeId, serviceId }} challenge={named.challenge} />
       )}
       <details open={open} onToggle={event => setOpen(event.currentTarget.open)}>
         <summary ref={summary} className={classes.heading}>
           <Icon path={mdiChartTimelineVariant} size={0.85} aria-hidden />
           <Text component="span" size="sm" fw={600}>{t('game.ad.patch.activity', 'Patch activity across teams')}</Text>
-          {data && (
+          {error && !open ? (
+            <Text component="span" className={classes.delay} size="xs" role="alert">
+              {t('game.ad.patch.activity_failed', 'Could not load patch activity.')}
+            </Text>
+          ) : data && (
             <span className={classes.delay}>
               <Icon path={mdiClockOutline} size={0.65} aria-hidden />
               {t('game.ad.patch.team_delay', '{{ticks}}-tick delay', { ticks: named?.delayTicks ?? 1 })}
@@ -112,14 +116,17 @@ function ActivityPage({ gameId, challengeId, serviceId, currentRound, cursor, se
         <Stack gap="xs" p="xs">
           {error ? (
             <StatusAlert tone="error" action={
-              <Button size="xs" variant="default" loading={isValidating} onClick={() => void mutate()}>
+              <Button size="xs" variant="default" loading={isValidating} onClick={() => {
+                summary.current?.focus({ preventScroll: true })
+                void mutate()
+              }}>
                 {t('game.ad.patch.activity_retry', 'Reload patch activity')}
               </Button>
             }>
               {t('game.ad.patch.activity_failed', 'Could not load patch activity.')}
             </StatusAlert>
           ) : !data && <LoadingState variant="inline" />}
-          {data && (
+          {data && (!error || !!rows?.length) && (
             <>
               <Group justify="space-between" wrap="nowrap" gap="xs">
                 <div className={classes.context}>
@@ -132,7 +139,11 @@ function ActivityPage({ gameId, challengeId, serviceId, currentRound, cursor, se
                 </div>
                 {!error && (
                   <ActionIcon variant="default" size="lg" loading={isValidating} aria-label={refresh}
-                    title={refresh} onClick={() => void mutate()}>
+                    title={refresh} onClick={() => {
+                      if (isValidating) return
+                      summary.current?.focus({ preventScroll: true })
+                      void mutate()
+                    }}>
                     <Icon path={mdiRefresh} size={0.8} aria-hidden />
                   </ActionIcon>
                 )}
@@ -186,14 +197,14 @@ function ActivityPage({ gameId, challengeId, serviceId, currentRound, cursor, se
                   {t('game.ad.patch.team_latest', 'Latest activity')}
                 </Button>
               )}
-              {named?.next && (
+              {named?.next && !error && (
                 <Button size="xs" variant="default" ml="auto" disabled={isValidating} onClick={() => setCursor(named.next ?? undefined)}>
                   {t('game.ad.patch.team_more', 'Next page')}
                 </Button>
               )}
             </Group>
           )}
-          {data && (
+          {data && !error && (
             <Group gap="xs" align="flex-start" wrap="nowrap" c="dimmed">
               <Icon path={mdiLockOutline} size={0.7} aria-hidden />
               <Text size="xs" flex={1}>
@@ -260,6 +271,7 @@ function ZipPage({ gameId, challengeId, serviceId, search, clear, pages, setPage
   const { data, isValidating, error, mutate } = useChallengePolling({
     key: `/api/game/${gameId}/ad/challenges/${challengeId}/patch-activity/zips/${serviceId}/${cursor?.afterTick ?? 0}/${cursor?.afterTeam ?? 0}?q=${encodeURIComponent(search)}`,
     active: true, request, refreshInterval: 0, revalidateOnFocus: false, revalidateOnReconnect: false,
+    slowRecoveryMs: 60_000,
   })
   const named = data && !Array.isArray(data) ? data : null
   const rows = named?.items.filter(row => row.zips?.length) ?? []
@@ -272,15 +284,13 @@ function ZipPage({ gameId, challengeId, serviceId, search, clear, pages, setPage
         <Text size="xs" c="dimmed" role="status">
           {named && !error && t('game.ad.patch.zip_count', 'Page {{page}} · {{total}} ZIPs on this page', { page: pages.length + 1, total: count })}
         </Text>
-        <ActionIcon variant="default" size="lg" aria-label={refresh} title={refresh} loading={isValidating}
-          onClick={() => void mutate()}>
+        <ActionIcon variant="default" size="lg" aria-label={refresh} title={refresh}
+          aria-disabled={isValidating} aria-busy={isValidating} onClick={() => { if (!isValidating) void mutate() }}>
           <Icon path={mdiRefresh} size={0.8} aria-hidden />
         </ActionIcon>
       </Group>
       {error || data === null || Array.isArray(data) ? (
-        <StatusAlert tone="error" action={<Button size="xs" variant="default" loading={isValidating} onClick={() => void mutate()}>
-          {t('game.ad.patch.activity_retry', 'Reload patch activity')}
-        </Button>}>{t('game.ad.patch.activity_failed', 'Could not load patch activity.')}</StatusAlert>
+        <StatusAlert tone="error">{t('game.ad.patch.activity_failed', 'Could not load patch activity.')}</StatusAlert>
       ) : !data ? <LoadingState variant="inline" /> : rows.length ? (
         <Stack gap="xs" className={classes.files} role="region" tabIndex={0}
           aria-label={t('game.ad.patch.activity_table', 'Successful ZIP deployments')}>

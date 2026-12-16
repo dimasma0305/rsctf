@@ -96,6 +96,9 @@ pub enum Policy {
     /// ZIP comparisons have their own per-player budget. Append policies here
     /// to preserve the Redis IDs of existing buckets.
     AdPatchComparison,
+    /// Keep history navigation and tick-driven activity independent of ZIP transfers.
+    AdRevisionChanges,
+    AdPatchActivity,
 }
 
 /// The shape of a policy: either a sliding window (log of hit instants) or a
@@ -243,7 +246,10 @@ impl Policy {
                 capacity: 6.0,
                 refill_per_sec: 1.0 / 10.0,
             },
-            Policy::Query | Policy::AdPatchComparison => Kind::Bucket {
+            Policy::Query
+            | Policy::AdPatchComparison
+            | Policy::AdRevisionChanges
+            | Policy::AdPatchActivity => Kind::Bucket {
                 capacity: 30.0,
                 refill_per_sec: 1.0 / 10.0,
             },

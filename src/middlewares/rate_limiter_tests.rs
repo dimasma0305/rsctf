@@ -238,7 +238,25 @@ fn patch_comparisons_do_not_compete_with_downloads_and_history() {
         assert_eq!(check_weighted(preview, key.clone(), 6), Ok(()));
     }
     assert!(matches!(check(preview, key.clone()), Err(1..=10)));
-    for policy in [preview, Policy::AdPatchMetadata, Policy::Query] {
+    // A busy comparison or download must not starve revision or activity reads.
+    for policy in [Policy::AdRevisionChanges, Policy::AdPatchActivity] {
+        for other in [preview, Policy::AdPatchMetadata, Policy::Query] {
+            assert_ne!(redis_key(policy, &key), redis_key(other, &key));
+        }
+        assert_eq!(check_weighted(policy, key.clone(), 30), Ok(()));
+        assert!(matches!(check(policy, key.clone()), Err(1..=10)));
+    }
+    assert_ne!(
+        redis_key(Policy::AdRevisionChanges, &key),
+        redis_key(Policy::AdPatchActivity, &key)
+    );
+    for policy in [
+        preview,
+        Policy::AdPatchMetadata,
+        Policy::Query,
+        Policy::AdRevisionChanges,
+        Policy::AdPatchActivity,
+    ] {
         shard_for(policy, &key)
             .lock()
             .unwrap_or_else(|error| error.into_inner())
