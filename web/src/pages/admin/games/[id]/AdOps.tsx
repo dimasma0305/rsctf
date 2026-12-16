@@ -58,6 +58,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { AccessibleModal } from '@Components/AccessibleModal'
 import { SnapshotDownloadButton } from '@Components/SnapshotDownloadButton'
 import { CompetitionMaintenancePanel } from '@Components/admin/CompetitionMaintenancePanel'
+import { AdResetHistory } from '@Components/admin/AdResetHistory'
 import { ContainerExecModal } from '@Components/admin/ContainerExecModal'
 import { EventTeamsEmpty } from '@Components/admin/EventTeamsEmpty'
 import { KothOpsPanel } from '@Components/admin/KothOpsPanel'
@@ -67,8 +68,9 @@ import { LoadingState } from '@Components/ui/LoadingState'
 import { SearchInput } from '@Components/ui/SearchInput'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { filterAdOpsTeams, type AdOpsHealthFilter } from '@Utils/AdOpsPresentation'
-import { controlJobResultCount, createOperationId, waitForControlJob } from '@Utils/ControlJobs'
-import { httpErrorStatus } from '@Utils/HttpError'
+import { serviceAddress } from '@Utils/AdServiceAddress'
+import { controlJobResultCount, createOperationId, startControlJob, waitForControlJob } from '@Utils/ControlJobs'
+import { httpErrorStatus, isRetryableHttpError } from '@Utils/HttpError'
 import { RetryableOperationKey } from '@Utils/RetryableOperationKey'
 import { useServerNow } from '@Utils/ServerClock'
 import { showErrorMsg } from '@Utils/Shared'
@@ -105,6 +107,8 @@ import misc from '@Styles/Misc.module.css'
 // source of truth for how a service's health reads across the whole console.
 const statusMeta = (s?: string | null): { color: string; icon: string; label: string } => {
   switch (s) {
+    case 'AdminReset':
+      return { color: 'blue', icon: mdiRestart, label: 'SLA exempt' }
     case 'Checking':
       return { color: 'blue', icon: mdiClockOutline, label: 'Checking' }
     case 'Ok':
@@ -1129,26 +1133,17 @@ const AdOps: FC = () => {
         setResettingServices((current) => new Set(current).add(cell.adTeamServiceId))
         const request = (async () => {
           try {
-            let job
-            try {
-              job = (
-                await api.edit.editAdForceRestart(numId, cell.adTeamServiceId, operationId, {
-                  signal: controller.signal,
-                })
-              ).data
-            } catch (error) {
-              if (controller.signal.aborted) throw error
-              job = (await api.eventSecurity.getControlJobByOperation(operationId, { signal: controller.signal })).data
-            }
+            const job = await startControlJob(
+              operationId,
+              () => api.edit.editAdForceRestart(numId, cell.adTeamServiceId, operationId, { signal: controller.signal }),
+              controller.signal
+            )
             await waitForControlJob(job, controller.signal)
             showNotification({
               color: 'teal',
               icon: <Icon path={mdiRestart} size={1} />,
-              title: t('admin.notification.ad_ops.restart_queued.title', 'Reset queued'),
-              message: t(
-                'admin.notification.ad_ops.restart_queued.message',
-                'Container will be recreated from the base image in seconds.'
-              ),
+              title: t('admin.reset_jobs.complete'),
+              message: t('admin.reset_jobs.receipt', { id: job.id.slice(0, 8) }),
             })
             await mutate()
           } catch (e) {
@@ -1240,7 +1235,11 @@ const AdOps: FC = () => {
 
   // A transient fetch error must not masquerade as "no challenges". Only the
   // selected engine is mounted, so an inactive engine cannot fail this view.
-  if (engineError || (fetchAd && !state && error) || (fetchKoth && !koth && kothError)) {
+  const viewError = showKoth ? kothError : error
+  if (
+    (engineError && (!engineMetadata || !isRetryableHttpError(engineError))) ||
+    (viewError && (!(showKoth ? koth : state) || !isRetryableHttpError(viewError)))
+  ) {
     return (
       <WithGameEditTab>
         <Center className={ops.empty} role="alert" data-ad-error>
@@ -1328,11 +1327,12 @@ const AdOps: FC = () => {
             : t('admin.content.ad_ops.live', 'Live')
   // Aggregate every (team × challenge) cell into a fleet-wide health summary.
   const checkingLabel = t('admin.ad_console.checking', 'Checking…')
-  const counts = { Ok: 0, Mumble: 0, Offline: 0, InternalError: 0, Checking: 0, unchecked: 0 }
+  const adminResetLabel = t('admin.reset_jobs.exempt', 'SLA exempt')
+  const counts = { Ok: 0, Mumble: 0, Offline: 0, InternalError: 0, Checking: 0, AdminReset: 0, unchecked: 0 }
   adState.teams.forEach((r) =>
     r.services.forEach((c) => {
       const k = c.lastCheckStatus
-      if (k === 'Ok' || k === 'Mumble' || k === 'Offline' || k === 'InternalError' || k === 'Checking') counts[k]++
+      if (k === 'Ok' || k === 'Mumble' || k === 'Offline' || k === 'InternalError' || k === 'Checking' || k === 'AdminReset') counts[k]++
       else counts.unchecked++
     })
   )
@@ -1433,7 +1433,7 @@ const AdOps: FC = () => {
               : t('admin.ad_console.warmup_checks', 'No points count yet. Check the service roster and checker readiness.')}
           </StatusAlert>
         )}
-        {(showKoth ? kothError : error) && (
+        {(engineError || viewError) && (
           <StatusAlert tone="warning" title={t('admin.ad_console.stale')}>
             {t('admin.ad_console.stale_hint')}
           </StatusAlert>
@@ -1469,6 +1469,9 @@ const AdOps: FC = () => {
                 </Text>
                 <Group gap="xs" wrap="wrap">
                   <HealthChip icon={mdiCheckCircle} color="teal" count={headerCounts.Ok} label="Ok" />
+                  {!showKoth && counts.AdminReset > 0 && (
+                    <HealthChip icon={mdiRestart} color="blue" count={counts.AdminReset} label={adminResetLabel} />
+                  )}
                   {!showKoth && counts.Checking > 0 && (
                     <HealthChip icon={mdiClockOutline} color="blue" count={counts.Checking} label={checkingLabel} />
                   )}
@@ -1502,6 +1505,7 @@ const AdOps: FC = () => {
               >
                 {t('admin.button.ad_ops.refresh', 'Refresh')}
               </Button>
+              {!showKoth && state && <AdResetHistory gameId={numId} pending={resettingServices.size} />}
               <Button
                 leftSection={<Icon path={mdiPlayCircle} size={0.9} />}
                 variant="default"
@@ -1619,6 +1623,7 @@ const AdOps: FC = () => {
                   data={[
                     { value: '', label: t('admin.ad_console.any_status') },
                     { value: 'attention', label: t('admin.ad_console.attention') },
+                    { value: 'AdminReset', label: adminResetLabel },
                     { value: 'Checking', label: checkingLabel },
                     { value: 'Ok', label: 'Ok' },
                     { value: 'Mumble', label: 'Mumble' },
@@ -1740,8 +1745,10 @@ const AdOps: FC = () => {
                       </Table.Td>
                       {visibleChallenges.map((c) => {
                         const cell = row.services.find((s) => s.challengeId === c.challengeId)
+                        const address = serviceAddress(cell)
                         const sm = statusMeta(cell?.lastCheckStatus)
                         const checking = cell?.lastCheckStatus === 'Checking'
+                        const exempt = cell?.lastCheckStatus === 'AdminReset'
                         return (
                           <Table.Td key={c.challengeId} data-ad-cell={cell?.adTeamServiceId}>
                             {cell ? (
@@ -1759,7 +1766,7 @@ const AdOps: FC = () => {
                                         className={tableClasses.statusControl}
                                         aria-label={checking ? checkingLabel : t('admin.tooltip.ad_ops.override_status', {
                                           defaultValue: 'Override SLA verdict. Current status: {{status}}',
-                                          status: cell.lastCheckStatus ?? '—',
+                                          status: exempt ? adminResetLabel : (cell.lastCheckStatus ?? '—'),
                                         })}
                                       >
                                         <Badge
@@ -1769,7 +1776,7 @@ const AdOps: FC = () => {
                                           variant={cell.lastCheckStatus ? 'light' : 'outline'}
                                           leftSection={<Icon path={sm.icon} size={0.55} />}
                                         >
-                                          {checking ? checkingLabel : cell.lastCheckStatus === 'InternalError'
+                                          {checking ? checkingLabel : exempt ? adminResetLabel : cell.lastCheckStatus === 'InternalError'
                                             ? t('admin.ad_console.checker_error')
                                             : (cell.lastCheckStatus ??
                                               t('admin.content.ad_ops.health_unchecked', 'Unchecked'))}
@@ -1892,8 +1899,8 @@ const AdOps: FC = () => {
                                     serviceId={cell.adTeamServiceId}
                                   />
                                 )}
-                                {cell.containerIp && (
-                                  <CopyButton value={`${cell.containerIp}:${cell.containerPort ?? ''}`}>
+                                {address && (
+                                  <CopyButton value={address}>
                                     {({ copied, copy }) => (
                                       <Tooltip
                                         label={
@@ -1908,7 +1915,7 @@ const AdOps: FC = () => {
                                           className={tableClasses.copyControl}
                                         >
                                           <Text className={misc.ffmono} size="xs">
-                                            {cell.containerIp}:{cell.containerPort}
+                                            {address}
                                           </Text>
                                         </UnstyledButton>
                                       </Tooltip>

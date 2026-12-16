@@ -1,14 +1,16 @@
 import { Button, Group, Text } from '@mantine/core'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useSWR, { type ScopedMutator } from 'swr'
 import { ReportProblem } from '@Components/ReportProblem'
 import { assertJsonResponse, createChallengePollOwner } from '@Utils/ChallengePolling'
 import { createOperationId, recoverAdServiceJob, waitForControlJob } from '@Utils/ControlJobs'
 import { showErrorMsg } from '@Utils/Shared'
+import { validDelay } from '@Utils/PatchActivity'
 import { swrRequestPath } from '@Utils/ViewerIdentity'
 import { CompletionPollSWRConfig, useCompletionPolling } from '@Hooks/useCompletionPolling'
 import api from '@Api'
+import { CooldownDescription } from './ServiceCooldown'
 
 const revisionRoot = (gameId: number, challengeId: number) =>
   `/api/game/${gameId}/ad/challenges/${challengeId}/patch-revisions/`
@@ -37,6 +39,7 @@ export function AdPatchBuildAction({
   commitId: string
 }) {
   const { t } = useTranslation()
+  const cooldownId = useContext(CooldownDescription)
   const pending = useRef<AbortController | null>(null)
   const reader = useMemo(createChallengePollOwner, [])
   const [sending, setSending] = useState(false)
@@ -104,8 +107,9 @@ export function AdPatchBuildAction({
       if (!controller.signal.aborted) setSending(false)
     }
   }
+  const delay = data?.publishAfterTicks
   const activate = async () => {
-    if (!data?.canActivate || !data.attempt || pending.current) return
+    if (cooldownId || !data?.canActivate || !data.attempt || pending.current) return
     const controller = new AbortController()
     const { signal } = controller
     const operation = createOperationId()
@@ -115,7 +119,8 @@ export function AdPatchBuildAction({
       let job
       try {
         job = (
-          await api.game.activateAdPatch(gameId, challengeId, revision, serviceId, data.attempt, operation, { signal })
+          await api.game.activateAdPatch(gameId, challengeId, revision, serviceId, data.attempt, operation,
+            { signal })
         ).data
       } catch (error) {
         job = await recoverAdServiceJob(error, gameId, serviceId, operation, 'AdActivate', signal)
@@ -156,6 +161,12 @@ export function AdPatchBuildAction({
         )}
       </Text>
     )
+  const deployable = data.canActivate && !cooldownId
+  const staged = cooldownId
+    ? t('game.ad.patch.cooldown_build', 'Image verified. Wait for the service cooldown to end before deploying.')
+    : !deployable
+      ? t('game.ad.patch.deploy_unavailable', 'Image verified. Deployment is unavailable. Reload the build status to check again.')
+      : t('game.ad.patch.staged', 'Image verified and ready to deploy. Your service is still running its current version.')
   const message = {
     Queued: t('game.ad.patch.queued', 'Build queued'),
     Building:
@@ -167,10 +178,7 @@ export function AdPatchBuildAction({
     Ready: data.active
       ? t('game.ad.patch.active', 'Your service is running this image.')
       : data.staged
-        ? t(
-            'game.ad.patch.staged',
-            'Image verified and ready to deploy. Your service is still running its current version.'
-          )
+        ? staged
         : t('game.ad.patch.ready', 'Candidate ready. Your service is still running its current version.'),
     Failed: t('game.ad.patch.failed', 'Build failed. Your service keeps running.'),
     Replaced: t('game.ad.patch.replaced', 'Another revision is the current candidate.'),
@@ -259,13 +267,18 @@ export function AdPatchBuildAction({
           {data.attempt && <ReportProblem reference={`ERR-${data.attempt}`} />}
         </>
       )}
-      {data.status === 'Ready' && !data.active && !data.canActivate && (
+      {data.status === 'Ready' && !data.active && !data.canActivate && !cooldownId && (
         <Button size="xs" variant="subtle" loading={isValidating} onClick={() => void mutate().catch(() => {})}>
           {t('game.ad.patch.reload_build', 'Reload build status')}
         </Button>
       )}
-      {data.canActivate && (
-        <Button size="xs" loading={activating} onClick={() => void activate()}>
+      {data.canActivate && validDelay(delay) && (
+        <Text size="xs" c="dimmed" w="100%">
+          {t('game.ad.patch.automatic_zip', 'Event rule — this ZIP is automatically shared after {{ticks}} completed ticks when deployment succeeds.', { ticks: delay })}
+        </Text>
+      )}
+      {(data.canActivate || (cooldownId && data.status === 'Ready' && data.staged && !data.active)) && (
+        <Button size="xs" disabled={!deployable} aria-describedby={cooldownId} loading={activating} onClick={() => void activate()}>
           {t('game.ad.patch.activate', 'Deploy revision {{number}}', { number: revision })}
         </Button>
       )}

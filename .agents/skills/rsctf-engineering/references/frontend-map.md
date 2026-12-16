@@ -13,6 +13,12 @@ entry points share [WsrxManager.tsx](../../../../web/src/components/WsrxManager.
 `adVpnEnabled` from client config. [Event readiness](../../../../web/src/utils/EventReadiness.ts)
 combines it with organizer-only challenge runtime diagnostics.
 
+[ChallengeWorkspace](../../../../web/src/components/competition/ChallengeWorkspace.tsx)
+keeps the player's search and team ZIP previews in memory while navigating
+within an event. Unlock input stays on the Challenges page.
+[ServiceCooldown](../../../../web/src/components/competition/ServiceCooldown.tsx)
+provides the timer shared by reset, restore and revision deployment controls.
+
 The A&D Toolkit's example request/response live in
 [AdSubmissionExamples.ts](../../../../web/src/utils/AdSubmissionExamples.ts), with
 shared JSON checked against the Rust flag grammar. Event SSH guidance uses
@@ -125,6 +131,12 @@ canonical links, Back navigation and private-page noindex in Chromium.
 The app-wide `useFavicon` hook in [useConfig.ts](../../../../web/src/hooks/useConfig.ts)
 follows the saved platform logo. [branding-favicon.mjs](../../../../tests/visual/branding-favicon.mjs)
 checks upload, replacement, reset, unsaved previews and reloads through the settings UI.
+
+For a stale A&D Ops grid, check the metadata, grid and live reads in
+[useGame.ts](../../../../web/src/hooks/useGame.ts). [AdOps.tsx](../../../../web/src/pages/admin/games/%5Bid%5D/AdOps.tsx)
+keeps the filtered snapshot visible during transient failures and hides it on
+access denial. [event-workspace.spec.mjs](../../../../web/e2e/event-workspace.spec.mjs)
+covers address publication, interrupted refresh and recovery.
 
 Live round layout stability is owned by
 [CompetitionStatus.tsx](../../../../web/src/components/competition/CompetitionStatus.tsx)

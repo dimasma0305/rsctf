@@ -86,8 +86,9 @@ For a stuck job, follow enqueue → durable row/operation ID → eligible role �
 claim/expiry → execution → receipt. Search callers as well as the loop. Cancellation
 of an HTTP request does not prove external Docker/Git/checker work stopped.
 Control execution uses [supervised lanes](../../../../src/services/control_jobs/supervisor.rs).
-[Deployment and rollback admission](../../../../src/services/control_jobs/admission.rs) retries brief
-lock contention and team capacity delays with the original operation and image.
+[Reset, deployment and rollback admission](../../../../src/services/control_jobs/admission.rs)
+retries brief lock contention and team capacity delays with the original operation
+ID and service target. Event and global capacity limits still reject immediately.
 [PostgreSQL tests](../../../../src/services/control_jobs/supervisor_pg_tests.rs)
 cover simultaneous requests, replay and sustained overload.
 The [runtime tests](../../../../src/runtime_worker_tests.rs) exercise registered
@@ -108,8 +109,9 @@ end-to-end evidence tracked in TODO.md.
 | Shared worker framing/enrollment/workload protocol | [lib/worker-protocol/src/](../../../../lib/worker-protocol/src/), [lib/worker-protocol/README.md](../../../../lib/worker-protocol/README.md) |
 | Participant BYOC agent and transport | [agents/byoc-agent/src/](../../../../agents/byoc-agent/src/), [src/services/byoc_tunnel/](../../../../src/services/byoc_tunnel/), [src/controllers/game/ad/byoc/](../../../../src/controllers/game/ad/byoc/) |
 | Private BYOC source history | [Agent sampler](../../../../agents/byoc-agent/src/source.rs), [tunnel collector](../../../../src/services/byoc_tunnel/source.rs), [history response](../../../../src/services/byoc_tunnel/source/history.rs), [team and admin viewer](../../../../web/src/components/competition/ByocSourceHistory.tsx) |
+| Organizer reset SLA exemption | [Pending check retirement](../../../../src/services/ad/engine/service_reset.rs), [SLA denominator and recovery](../../../../src/services/ad/scoring/evidence.rs), [ranked regression](../../../../src/services/ad/scoring/evidence_cutoff_tests.rs) |
 | Hosted A&D service reset, previous-image rollback and recovery | [Player actions](../../../../src/controllers/game/ad/scoreboard.rs), [eligible previous image](../../../../src/migrations/m0374_ad_previous_image_rollback.rs), [Reset job](../../../../src/services/ad/reset.rs), [endpoint retirement and scoring transaction](../../../../src/services/ad/engine/service_reset.rs), [automatic repair and round flag](../../../../src/services/ad/engine/provision_flag.rs), [PostgreSQL recovery test](../../../../src/services/ad/engine/service_reset_pg_tests.rs) |
-| IP retention during hosted Docker patch activation and rollback | [Retired address checkpoint](../../../../src/services/ad/engine/service_reset.rs), [Docker address request and verification](../../../../src/services/container/docker/launch.rs), [reverse-order replacement and retry test](../../../../src/services/container/profiles/real_tests.rs) |
+| IP retention during hosted Docker resets, patch activation and rollback | [Address selection](../../../../src/services/ad/reset.rs), [retired address checkpoint](../../../../src/services/ad/engine/service_reset.rs), [Docker address request and verification](../../../../src/services/container/docker/launch.rs), [reset recovery test](../../../../src/services/ad/reset_runtime_tests.rs), [reverse-order replacement and retry test](../../../../src/services/container/profiles/real_tests.rs) |
 | Stateless hosted A&D | [Image and mount checks](../../../../src/services/container/stateless.rs), [two-team repair and cutover](../../../../src/services/ad/stateless_tests.rs) |
 | Kubernetes A&D replacement, image identity on retry, and existing Pod storage | [Pod inspection](../../../../src/services/k8s.rs), [image and storage regressions](../../../../src/services/k8s/retry_tests.rs), [live PVC fixture](../../../../scripts/test-kubernetes-koth-callback.sh) |
 | Hosted starter and Kubernetes replacement | [Registration](../../../../src/controllers/edit/ad/patch_starter.rs), [Pod inspection](../../../../src/services/k8s/storage.rs), [player lifecycle](../../../../src/controllers/game/ad/player_kubernetes_tests.rs), [cutover inventory](../../../../docs/deploy/operations.md#stateless-hosted-ad-cutover) |

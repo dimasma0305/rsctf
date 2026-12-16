@@ -1,13 +1,24 @@
 //! Manager-visible recovery reads for durable control-plane operations.
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use uuid::Uuid;
 
 use super::{manager_or_admin, CurrentUser, SharedState};
-use crate::services::control_jobs::ControlJobModel;
+use crate::services::control_jobs::{reset_history, ControlJobModel};
 use crate::utils::error::{AppError, AppResult};
-use crate::utils::shared::RequestResponse;
+use crate::utils::shared::{PageParams, RequestResponse};
+
+pub(crate) async fn ad_reset_history(
+    State(st): State<SharedState>,
+    user: CurrentUser,
+    Path(game_id): Path<i32>,
+    Query(page): Query<PageParams>,
+) -> AppResult<RequestResponse<reset_history::ResetPage>> {
+    manager_or_admin(&st, &user, game_id).await?;
+    let jobs = reset_history::list(st.pg(), reset_history::GameId(game_id), page).await?;
+    Ok(RequestResponse::ok(jobs))
+}
 
 pub(crate) const OPERATION_ID_HEADER: &str = "idempotency-key";
 

@@ -181,9 +181,21 @@ RSCTF shares the starter across teams and stores each additional file's
 contents once per team service, even when the file is renamed. Each service
 can keep up to 4096 revisions and 512 MiB of source blobs and manifests.
 
-To share deployment counts, enable **Share patch activity** in the A&D game settings before the event starts. The default is off. For each hosted ZIP challenge, players can see how many deployments took effect in a round once another round finishes. Pausing the scheduler also pauses publication.
+Before kickoff, go to **Event settings → A&D → ZIP patch activity → Edit visibility**. This setting applies only to hosted A&D challenges with ZIP patching.
 
-To share a file’s change history after the competition, add `"shareAfterClose": true` to its entry in the organizer’s `.rsctf-ssh.json` before kickoff. With **Share patch activity** enabled, accepted teams in the same division can open the archived challenge to see the deploying team, revision number, and which marked starter paths were modified or deleted. Each comparison uses the original starter. The archive opens after the game ends, all rounds are final, and practice mode is off. File contents, team-added filenames, SSH observations and BYOC reports stay private.
+- **Private** keeps each team's deployments visible only to that team.
+- **Totals only** shows anonymous counts after one additional tick finishes.
+- **By team** shows counts with team names. **Delay in completed ticks** defaults to 10 and accepts values from 1 to 10,000. With the default delay, a deployment in tick 10 appears after tick 20 finishes. Pauses, unfinished ticks and gaps in the schedule do not advance the delay.
+
+Registering a hosted ZIP starter before kickoff selects **By team** with a 10-tick delay unless you already saved a choice. Choose **Save visibility** to change it before kickoff.
+
+During an active event with sharing off, an administrator can choose **Enable team counts** and confirm. Only new deployments count. The delay is 10 completed ticks. This one-time action locks visibility for the event and leaves the post-event file archive off.
+
+Players who unlock ZIP patching see the challenge, team name, deployment tick and number of successful ZIP deployments for other accepted teams in their division. Saved drafts, builds, failed deployments, resets and rollbacks do not count.
+
+With **By team** and starter downloads enabled, successful ZIP deployments are shared automatically after the configured delay. Players use **Deploy revision** without a permission checkbox. The same division rules apply to downloads. The panel shows up to 20 shared copies per team and tick, newest first. Downloads close at the end of the event. Existing deployment history is not backfilled.
+
+To share a file’s change history after the competition, add `"shareAfterClose": true` to its entry in the organizer’s `.rsctf-ssh.json` before kickoff. With **Totals only** or **By team** selected, accepted teams in the same division can open the archived challenge to see the deploying team, revision number, and which marked starter paths were modified or deleted. Each comparison uses the original starter. The archive opens after the game ends, all rounds are final, and practice mode is off. File contents, team-added filenames, SSH observations and BYOC reports stay private.
 
 To show where a patch changed a particular file, set `"shareLineRangesAfterClose": true` on its starter entry. **Changed lines** shows which lines were added, removed, or replaced. For example, **Added in revision · 5–6** identifies two new lines in the deployed version. The archive shows file status alone for binary files, permission-only edits, files over 16 KiB or 256 lines, and comparisons with more than 16 separate edits. This option applies to newly saved ZIP revisions.
 
@@ -356,6 +368,18 @@ transaction. If that worker stops, its successor can publish the same container
 with its files intact. A round change during launch makes RSCTF
 discard the stale replacement. Existing services begin recording history at
 their next publication. Keep portable digests available in your own registry.
+
+If an organizer resets a service while its check is pending, A&D Ops shows
+**SLA exempt**. That check counts neither for nor against the team. The next
+check uses the last completed verdict to calculate recovery credit. A reset
+leaves completed checks intact. Player resets still count as downtime when
+they interrupt a check.
+
+Open **A&D Ops → Reset jobs** to check a reset before trying again.
+Queued and running requests appear first. Search the current page by team,
+challenge or job ID. Use **Older** for earlier requests. Each completed job
+shows its outcome and finish time. A successful reset confirms the replacement
+finished. Check **Team status** on the next scoring round to verify service health.
 
 Hosted A&D ZIP-patch services are **stateless**. Keep mutable state in
 bounded memory or recreate it during startup. Check every base image as

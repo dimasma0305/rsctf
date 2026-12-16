@@ -350,10 +350,10 @@ pub async fn execute_job(
         .map(crate::services::worker::WorkerHandle::from_backend_id)
         .transpose()?
         .flatten();
-    // Validate before withdrawing the service. A reclaimed job reads the
-    // durable retirement receipt because the public endpoint is already blank.
-    let address = if (rollback || activation)
-        && worker_handle.is_none()
+    // Concurrent resets can free several addresses before Docker allocates
+    // any replacement. Pin each service to its own address before retirement.
+    // After retirement only the durable job receipt still has that address.
+    let address = if worker_handle.is_none()
         && st
             .containers
             .profile_backend_kind(spec.runtime_profile.as_deref())?
@@ -364,7 +364,9 @@ pub async fn execute_job(
         } else {
             Some(service.host.as_str())
         };
-        host.map(|host| retained_address(host, &crate::services::ad_vpn::services_cidr()))
+        // A reset can also provision a service with no prior endpoint.
+        host.filter(|host| !host.is_empty() || rollback || activation)
+            .map(|host| retained_address(host, &crate::services::ad_vpn::services_cidr()))
             .transpose()?
     } else {
         None

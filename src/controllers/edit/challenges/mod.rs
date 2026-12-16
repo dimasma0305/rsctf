@@ -918,6 +918,19 @@ pub async fn update_challenge(
         }
     }
 
+    if image_changed && updated.build_status == ChallengeBuildStatus::Queued {
+        // The definition writer invalidates the old build. Pair the queued
+        // status with durable work so the editor never waits on an empty queue.
+        crate::controllers::edit::enqueue_challenge_build_job(
+            &st,
+            &updated,
+            "AutoRetry",
+            1,
+            uuid::Uuid::new_v4(),
+        )
+        .await?;
+    }
+
     let flags = if updated.challenge_type == ChallengeType::DynamicContainer {
         Vec::new()
     } else {

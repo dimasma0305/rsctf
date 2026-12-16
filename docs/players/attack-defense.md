@@ -331,6 +331,25 @@ when available and recovery guidance if it fails. Saving and building leave
 your running service unchanged. Choose **Deploy revision** when the verified
 image is ready and you want to run it.
 
+When the organizer enables sharing, open **Patch activity across teams** under
+the challenge’s ZIP controls. You may see anonymous totals or the other teams
+in your division, grouped by deployment tick. The panel shows the delay.
+With the default ten-tick delay for team names, a deployment from tick 10
+appears after tick 20 finishes. Only successful ZIP deployments count.
+
+With **By team** and starter downloads enabled, successful deployments share
+the saved ZIP automatically after the organizer's delay, normally 10 completed
+ticks. Use **Deploy revision** normally. There is no team permission checkbox.
+
+Choose **Browse team ZIPs** to search this challenge's shared files by team
+name or exact tick number. Use **Next page** for older matches. Choose
+**Download ZIP** next to the team and tick you want. Review
+downloaded files before running them. Downloads close when the event ends.
+
+The latest page updates as ticks advance. After a temporary service error,
+the panel retries automatically. Choose **Reload patch activity** to retry
+immediately or **Next page** to see older entries.
+
 Keep a backup and a repeatable patch script outside the running container.
 Hosted A&D ZIP-patch services are stateless. Deployment, reset, rollback and
 automatic repair replace the running service. Files written inside it are

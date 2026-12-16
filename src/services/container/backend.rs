@@ -37,6 +37,9 @@ pub struct ContainerStatus {
     pub id: String,
     pub status: String,
     pub memory_bytes: Option<u64>,
+    pub memory_limit_bytes: Option<u64>,
+    pub net_rx_bytes: Option<u64>,
+    pub net_tx_bytes: Option<u64>,
     pub cpu_usage: Option<f64>,
 }
 

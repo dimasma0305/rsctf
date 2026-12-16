@@ -19,8 +19,7 @@ const privateCache = { provider: () => new Map() }
 // only the topmost layer should own Escape and keyboard focus.
 export const SourceHistoryOpenContext = createContext<((open: boolean) => void) | null>(null)
 
-export function ByocSourceHistory(props: Props) {
-  const { t } = useTranslation()
+export function useChallengeChildDialog() {
   const [opened, setOpened] = useState(false)
   const notifyParent = useContext(SourceHistoryOpenContext)
   useLayoutEffect(() => {
@@ -35,6 +34,12 @@ export function ByocSourceHistory(props: Props) {
     setOpened(false)
     window.requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }))
   }
+  return { opened, trigger, close, open: () => setOpened(true) }
+}
+
+export function ByocSourceHistory(props: Props) {
+  const { t } = useTranslation()
+  const { opened, trigger, close, open } = useChallengeChildDialog()
   const title = props.hostedSsh
     ? t('game.ad.ssh.history', 'SSH edit history')
     : t('game.byoc.source.history', 'Source history')
@@ -46,7 +51,7 @@ export function ByocSourceHistory(props: Props) {
         variant="subtle"
         leftSection={<Icon path={mdiHistory} size={0.75} aria-hidden="true" />}
         aria-haspopup="dialog"
-        onClick={() => setOpened(true)}
+        onClick={open}
       >
         {title}
       </Button>

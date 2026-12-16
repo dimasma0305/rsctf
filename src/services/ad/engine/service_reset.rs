@@ -72,8 +72,8 @@ pub(crate) struct ServiceResetPreparation {
 /// Fence the old endpoint before Docker work begins.
 ///
 /// Checker persistence and this mutation share the per-game control lock. If a
-/// real verdict committed first it remains evidence; otherwise reset downtime is
-/// an explicit zero-credit Offline sample, never a carry-forward InternalError.
+/// real verdict committed first it remains evidence. Only a leased operator
+/// reset can void a pending check. Player replacements still count as Offline.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn prepare_service_reset(
     db: &DatabaseConnection,
@@ -212,9 +212,19 @@ pub(crate) async fn prepare_service_reset(
     }
 
     if let Some(round_id) = round_id {
+        // Stored status 4 is an admin interruption, never a checker verdict.
+        // Non-null credit closes the check. Epoch scoring omits this sample.
         sqlx::query(
             r#"UPDATE "AdCheckResults"
-                  SET status = $3,
+                  SET status = CASE WHEN EXISTS (
+                        SELECT 1 FROM "ControlPlaneJobs" job
+                         WHERE job.id = $6 AND job.game_id = $5
+                           AND job.kind = 'AdReset' AND job.status = 1
+                           AND job.lease_token = $7
+                           AND job.scope_key = 'ad-service:' || $2::integer::text
+                           AND job.input @> jsonb_build_object(
+                               'playerPolicy', FALSE, 'serviceId', $2::integer)
+                      ) THEN 4::smallint ELSE $3 END,
                       message = $4,
                       checked_at = LEAST(
                         clock_timestamp(),
@@ -231,6 +241,8 @@ pub(crate) async fn prepare_service_reset(
         .bind(AdCheckStatus::Offline as i16)
         .bind(reason)
         .bind(game_id)
+        .bind(job_id)
+        .bind(lease_token)
         .execute(&mut **tx)
         .await
         .map_err(|error| AppError::internal(error.to_string()))?;

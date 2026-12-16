@@ -18,8 +18,12 @@ async fn covered_routes_keep_anonymous_and_wrong_event_managers_out() {
     let db = crate::utils::test_database::TestDatabase::new("contract_auth").await;
     sqlx::raw_sql(
         r#"CREATE TABLE "Games" (id INTEGER PRIMARY KEY);
-        CREATE TABLE "GameChallenges" (id INTEGER PRIMARY KEY);
-        CREATE TABLE "Participations" (id INTEGER PRIMARY KEY);
+        CREATE TABLE "GameChallenges" (id INTEGER PRIMARY KEY, game_id INT, title TEXT);
+        CREATE TABLE "Participations" (id INTEGER PRIMARY KEY, game_id INT, team_id INT);
+        CREATE TABLE "Teams" (id INTEGER PRIMARY KEY, name TEXT);
+        INSERT INTO "Teams" VALUES (3, 'QA');
+        INSERT INTO "Participations" VALUES (4,1,3);
+        INSERT INTO "GameChallenges" VALUES (5,1,'Notes');
         CREATE TABLE "GameManagers" (id SERIAL PRIMARY KEY, game_id INTEGER, user_id UUID);
         INSERT INTO "Games" VALUES (1), (2);"#,
     )
@@ -56,6 +60,18 @@ async fn covered_routes_keep_anonymous_and_wrong_event_managers_out() {
     .await
     .unwrap();
     let manager = Uuid::new_v4();
+    sqlx::raw_sql(
+        r#"INSERT INTO "ControlPlaneJobs"
+           (id, kind, scope_key, game_id, challenge_id, operation_id, fingerprint,
+            input, status, created_at_utc, finished_at_utc, error)
+           SELECT gen_random_uuid(), 'AdReset', 'ad-service:' || n, g, 5, gen_random_uuid(),
+                  repeat('b',64), '{"participationId":4,"private":"hidden"}', s,
+                  now() - n * interval '1 second', CASE WHEN s >= 2 THEN now() END, 'internal'
+           FROM (VALUES (1,1,2),(2,1,1),(3,2,3)) AS sample(n,g,s)"#,
+    )
+    .execute(&db.pool)
+    .await
+    .unwrap();
     let outsider = Uuid::new_v4();
     sqlx::query(r#"INSERT INTO "GameManagers" (game_id, user_id) VALUES (1, $1), (2, $2)"#)
         .bind(manager)
@@ -74,6 +90,7 @@ async fn covered_routes_keep_anonymous_and_wrong_event_managers_out() {
     );
     let router = crate::controllers::edit::router().with_state(state);
     for (method, uri) in [
+        (Method::GET, "/api/edit/games/1/ad/ResetJobs".into()),
         (Method::GET, format!("/api/edit/jobs/{id}")),
         (Method::GET, format!("/api/edit/jobs/operations/{id}")),
         (Method::POST, format!("/api/edit/jobs/{id}")),
@@ -104,6 +121,33 @@ async fn covered_routes_keep_anonymous_and_wrong_event_managers_out() {
         }
     }
     for (user, role) in [(manager, Role::User), (Uuid::new_v4(), Role::Admin)] {
+        for (skip, status) in [(0, "Running"), (1, "Succeeded")] {
+            let mut request = Request::builder()
+                .uri(format!(
+                    "/api/edit/games/1/ad/ResetJobs?skip={skip}&count=1"
+                ))
+                .body(Body::empty())
+                .unwrap();
+            request.extensions_mut().insert(CurrentUser {
+                id: user,
+                role,
+                name: "fixture".into(),
+                security_stamp: "fixture".into(),
+            });
+            let response = router.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let data = to_bytes(response.into_body(), 16_384).await.unwrap();
+            let page: serde_json::Value = serde_json::from_slice(&data).unwrap();
+            assert_eq!(page["hasMore"], skip == 0);
+            assert_eq!(page["jobs"].as_array().unwrap().len(), 1);
+            let job = &page["jobs"][0];
+            assert_eq!(job["status"], status);
+            assert_eq!(job["team"], "QA");
+            assert_eq!(job["challenge"], "Notes");
+            assert!(job["createdAtUtc"].is_i64());
+            assert_eq!(job["finishedAtUtc"].is_null(), skip == 0);
+            assert_eq!(job.as_object().unwrap().len(), 6);
+        }
         let mut request = Request::builder()
             .uri(format!("/api/edit/jobs/{id}"))
             .body(Body::empty())

@@ -39,7 +39,7 @@ pub async fn enqueue(
     };
     if matches!(
         kind,
-        ControlJobKind::AdActivate | ControlJobKind::AdRollback
+        ControlJobKind::AdActivate | ControlJobKind::AdRollback | ControlJobKind::AdReset
     ) {
         // Brief lock contention and full team slots are transient. Keep hard
         // event/global limits, conflicting requests and other failures immediate.

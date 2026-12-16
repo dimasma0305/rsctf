@@ -50,6 +50,9 @@ async fn instance_projection_resolves_every_ownership_shape() {
         );
         CREATE TABLE "GameChallenges" (
           id INTEGER PRIMARY KEY,
+          game_id INTEGER NOT NULL DEFAULT 1,
+          "Type" SMALLINT NOT NULL DEFAULT 0,
+          ad_self_hosted BOOLEAN NOT NULL DEFAULT FALSE,
           title TEXT NOT NULL,
           category SMALLINT NOT NULL,
           shared_container_id UUID,
@@ -57,7 +60,8 @@ async fn instance_projection_resolves_every_ownership_shape() {
         );
         CREATE TABLE "Participations" (
           id INTEGER PRIMARY KEY,
-          team_id INTEGER NOT NULL
+          team_id INTEGER NOT NULL,
+          game_id INTEGER NOT NULL DEFAULT 1
         );
         CREATE TABLE "Teams" (
           id INTEGER PRIMARY KEY,
@@ -66,8 +70,11 @@ async fn instance_projection_resolves_every_ownership_shape() {
         );
         CREATE TABLE "AdTeamServices" (
           id INTEGER PRIMARY KEY,
+          game_id INTEGER NOT NULL DEFAULT 1,
           participation_id INTEGER NOT NULL,
           challenge_id INTEGER NOT NULL,
+          host TEXT NOT NULL,
+          port INTEGER NOT NULL,
           container_id TEXT
         );
         CREATE TABLE "ExerciseInstances" (
@@ -90,7 +97,7 @@ async fn instance_projection_resolves_every_ownership_shape() {
         INSERT INTO "Teams" VALUES
             (7, 'red', 'red-avatar'),
             (8, 'late-page-team', NULL);
-        INSERT INTO "Participations" VALUES (11, 7), (12, 8);
+        INSERT INTO "Participations" (id, team_id) VALUES (11, 7), (12, 8);
         INSERT INTO "GameChallenges"
             (id, title, category, shared_container_id, test_container_id)
         VALUES
@@ -281,10 +288,106 @@ async fn instance_projection_resolves_every_ownership_shape() {
     assert_eq!(challenge_options[0].id, Some(40));
     assert_eq!(challenge_options[0].total, 1);
 
+    check_hosted_inventory(&pool).await;
     pool.close().await;
     sqlx::query(&format!(r#"DROP SCHEMA "{schema}" CASCADE"#))
         .execute(&admin)
         .await
         .expect("drop isolated schema");
     admin.close().await;
+}
+
+async fn check_hosted_inventory(pool: &sqlx::PgPool) {
+    sqlx::raw_sql(
+        r#"
+        INSERT INTO "Teams" (id, name)
+        SELECT n, 'QA ' || n FROM generate_series(101,112) n;
+        INSERT INTO "Participations" (id, team_id)
+        SELECT n, n FROM generate_series(101,112) n;
+        INSERT INTO "GameChallenges" (id, title, category, "Type", ad_self_hosted)
+        VALUES (51, 'Notes', 3, 4, false), (52, 'Vault', 3, 4, false),
+               (53, 'Committee', 3, 4, false), (54, 'External', 3, 4, true);
+        INSERT INTO "AdTeamServices" (id, participation_id, challenge_id, host, port, container_id)
+        SELECT n, 101 + (n-1)/3, 51 + (n-1)%3, '10.1.0.' || n, 8080, 'hosted-' || n
+          FROM generate_series(1,36) n;
+        INSERT INTO "AdTeamServices" VALUES
+          (37, 1, 11, 51, '', 0, 'retired'),
+          (38, 1, 11, 52, '10.1.0.38', 8080, NULL),
+          (39, 1, 11, 54, '10.1.0.39', 8080, 'byoc'),
+          (40, 2, 11, 53, '10.1.0.40', 8080, 'wrong-game');
+        -- An inspector coexists with its service. A mirrored runtime appears once.
+        UPDATE "Containers" SET ad_team_service_id = 1 WHERE container_id = 'runtime-5';
+        INSERT INTO "Containers" (id,image,container_id,started_at,expect_stop_at,is_proxy,ip,port)
+        VALUES ('00000000-0000-0000-0000-000000000007','mirror','hosted-2',
+                now(),now(),FALSE,'10.1.0.2',8080);
+        "#,
+    )
+    .execute(pool)
+    .await
+    .expect("seed hosted services");
+    let total = sqlx::query_scalar::<_, i64>(INSTANCE_COUNT_SQL.as_str())
+        .bind(None::<i32>)
+        .bind(None::<i32>)
+        .fetch_one(pool)
+        .await
+        .expect("count both inventory sources");
+    assert_eq!(total, 42);
+    let mut service_ids = Vec::new();
+    for offset in [0_i64, 25] {
+        let page = sqlx::query_as::<_, ContainerInstanceRow>(INSTANCE_PAGE_SQL.as_str())
+            .bind(None::<i32>)
+            .bind(None::<i32>)
+            .bind(25_i64)
+            .bind(offset)
+            .fetch_all(pool)
+            .await
+            .expect("read mixed page");
+        service_ids.extend(page.iter().filter_map(|row| row.ad_service_id));
+    }
+    assert_eq!(service_ids, (1..=36).collect::<Vec<_>>());
+    let row = sqlx::query_as::<_, ContainerInstanceRow>(INSTANCE_PAGE_SQL.as_str())
+        .bind(112_i32)
+        .bind(53_i32)
+        .bind(25_i64)
+        .bind(0_i64)
+        .fetch_one(pool)
+        .await
+        .expect("filter hosted team and challenge");
+    let model = project_instance(row).expect("decode hosted instance");
+    let wire = serde_json::to_value(model).expect("serialize hosted instance");
+    assert_eq!(wire["adGameId"], 1);
+    assert_eq!(wire["adServiceId"], 36);
+    assert_eq!(wire["team"]["name"], "QA 112");
+    assert_eq!(wire["challenge"]["title"], "Committee");
+    assert_eq!(wire["containerId"], "hosted-36");
+    assert_eq!(wire["ip"], "10.1.0.36");
+    assert_eq!(wire["port"], 8080);
+    assert_eq!(wire["isProxy"], false);
+    for field in ["containerGuid", "startedAt", "expectStopAt"] {
+        assert!(wire.get(field).is_none());
+    }
+    for (query, term, expected) in [
+        (INSTANCE_TEAM_FILTER_OPTIONS_SQL.as_str(), "QA 112", 112),
+        (INSTANCE_CHALLENGE_FILTER_OPTIONS_SQL.as_str(), "Vault", 52),
+    ] {
+        let option = sqlx::query_as::<_, ContainerInstanceFilterOptionRow>(query)
+            .bind(term)
+            .bind(30_i64)
+            .fetch_one(pool)
+            .await
+            .expect("discover hosted filter option");
+        assert_eq!((option.total, option.id), (1, Some(expected)));
+    }
+
+    sqlx::query(r#"DELETE FROM "Containers""#)
+        .execute(pool)
+        .await
+        .expect("remove generic fixtures");
+    let ad_only = sqlx::query_scalar::<_, i64>(INSTANCE_COUNT_SQL.as_str())
+        .bind(None::<i32>)
+        .bind(None::<i32>)
+        .fetch_one(pool)
+        .await
+        .expect("count A&D services without generic rows");
+    assert_eq!(ad_only, 36);
 }

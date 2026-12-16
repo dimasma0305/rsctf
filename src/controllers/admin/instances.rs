@@ -40,13 +40,25 @@ pub struct ContainerInstanceModel {
     pub challenge: Option<ChallengeModel>,
     pub owner_kind: ContainerOwnerKind,
     pub owner_name: Option<String>,
-    pub image: String,
-    pub container_guid: Uuid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub container_guid: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ad_game_id: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ad_service_id: Option<i32>,
     pub container_id: String,
-    #[serde(with = "crate::utils::datetime::millis")]
-    pub started_at: DateTime<Utc>,
-    #[serde(with = "crate::utils::datetime::millis")]
-    pub expect_stop_at: DateTime<Utc>,
+    #[serde(
+        with = "crate::utils::datetime::millis_opt",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub started_at: Option<DateTime<Utc>>,
+    #[serde(
+        with = "crate::utils::datetime::millis_opt",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub expect_stop_at: Option<DateTime<Utc>>,
     pub ip: String,
     pub port: i32,
     pub is_proxy: bool,
@@ -163,11 +175,11 @@ fn available_runtime_sample(
         memory_used_bytes: status
             .memory_bytes
             .and_then(|value| i64::try_from(value).ok()),
-        // ContainerStatus intentionally exposes neither the configured memory
-        // ceiling nor network counters. Keep those metrics explicitly absent.
-        memory_limit_bytes: None,
-        net_rx_bytes: None,
-        net_tx_bytes: None,
+        memory_limit_bytes: status
+            .memory_limit_bytes
+            .and_then(|v| i64::try_from(v).ok()),
+        net_rx_bytes: status.net_rx_bytes.and_then(|v| i64::try_from(v).ok()),
+        net_tx_bytes: status.net_tx_bytes.and_then(|v| i64::try_from(v).ok()),
         sampled_at,
     }
 }
@@ -223,14 +235,13 @@ async fn sample_runtime_batch(
     manager: &Arc<dyn ContainerManager>,
     cache: &RuntimeSampleCache,
     slots: &Semaphore,
-    instances: &[(Uuid, String)],
-) -> HashMap<Uuid, ContainerRuntimeStatsModel> {
-    stream::iter(instances.iter().cloned())
-        .map(|(guid, runtime_id)| async move {
-            let sample = sample_runtime(manager, cache, slots, &runtime_id).await;
-            (guid, sample)
-        })
-        .buffer_unordered(INSTANCE_RUNTIME_CONCURRENCY)
+    runtime_ids: &[String],
+) -> Vec<ContainerRuntimeStatsModel> {
+    // Preserve page order even when samples complete out of order. A&D
+    // services have a runtime ID but no generic container UUID.
+    stream::iter(runtime_ids.iter().cloned())
+        .map(|id| async move { sample_runtime(manager, cache, slots, &id).await })
+        .buffered(INSTANCE_RUNTIME_CONCURRENCY)
         .collect()
         .await
 }
@@ -304,11 +315,13 @@ struct ContainerInstanceRow {
     challenge_category: Option<i16>,
     owner_kind: String,
     owner_name: Option<String>,
-    image: String,
-    container_guid: Uuid,
+    image: Option<String>,
+    container_guid: Option<Uuid>,
+    ad_game_id: Option<i32>,
+    ad_service_id: Option<i32>,
     container_id: String,
-    started_at: DateTime<Utc>,
-    expect_stop_at: DateTime<Utc>,
+    started_at: Option<DateTime<Utc>>,
+    expect_stop_at: Option<DateTime<Utc>>,
     ip: String,
     port: i32,
     is_proxy: bool,
@@ -323,109 +336,8 @@ struct ContainerInstanceFilterOptionRow {
     total: i64,
 }
 
-const INSTANCE_PROJECTION_SQL: &str = r#"
-    SELECT COALESCE(game_team.id, service_team.id) AS team_id,
-           COALESCE(game_team.name, service_team.name) AS team_name,
-           COALESCE(game_team.avatar_hash, service_team.avatar_hash) AS team_avatar_hash,
-           COALESCE(
-               game_challenge.id,
-               service_challenge.id,
-               shared_challenge.id,
-               test_challenge.id,
-               exercise_challenge.id
-           ) AS challenge_id,
-           COALESCE(
-               game_challenge.title,
-               service_challenge.title,
-               shared_challenge.title,
-               test_challenge.title,
-               exercise_challenge.title
-           ) AS challenge_title,
-           COALESCE(
-               game_challenge.category,
-               service_challenge.category,
-               shared_challenge.category,
-               test_challenge.category,
-               exercise_challenge.category
-           ) AS challenge_category,
-           CASE
-               WHEN game_team.id IS NOT NULL OR service_team.id IS NOT NULL THEN 'Team'
-               WHEN shared_challenge.id IS NOT NULL THEN 'Shared'
-               WHEN test_challenge.id IS NOT NULL THEN 'AdminTest'
-               WHEN exercise_instance.id IS NOT NULL THEN 'Exercise'
-               ELSE 'Unassigned'
-           END AS owner_kind,
-           CASE
-               WHEN exercise_instance.id IS NOT NULL
-               THEN COALESCE(exercise_user.user_name, NULLIF(exercise_user.real_name, ''))
-               ELSE NULL
-           END AS owner_name,
-           container.image,
-           container.id AS container_guid,
-           container.container_id,
-           container.started_at,
-           container.expect_stop_at,
-           COALESCE(container.public_ip, container.ip) AS ip,
-           COALESCE(container.public_port, container.port) AS port,
-           container.is_proxy
-      FROM "Containers" container
- LEFT JOIN "GameInstances" game_instance
-        ON game_instance.id = container.game_instance_id
- LEFT JOIN "GameChallenges" game_challenge
-        ON game_challenge.id = game_instance.challenge_id
- LEFT JOIN "Participations" game_participation
-        ON game_participation.id = game_instance.participation_id
- LEFT JOIN "Teams" game_team
-        ON game_team.id = game_participation.team_id
- LEFT JOIN LATERAL (
-               SELECT service.id,
-                      service.participation_id,
-                      service.challenge_id
-                 FROM "AdTeamServices" service
-                WHERE service.id = container.ad_team_service_id
-                   OR (
-                       container.ad_team_service_id IS NULL
-                       AND service.container_id = container.container_id
-                   )
-                ORDER BY (service.id = container.ad_team_service_id) DESC, service.id
-                LIMIT 1
-           ) service ON TRUE
- LEFT JOIN "GameChallenges" service_challenge
-        ON service_challenge.id = service.challenge_id
- LEFT JOIN "Participations" service_participation
-        ON service_participation.id = service.participation_id
- LEFT JOIN "Teams" service_team
-        ON service_team.id = service_participation.team_id
- LEFT JOIN LATERAL (
-               SELECT challenge.id, challenge.title, challenge.category
-                 FROM "GameChallenges" challenge
-                WHERE challenge.shared_container_id = container.id
-                ORDER BY challenge.id
-                LIMIT 1
-           ) shared_challenge ON TRUE
- LEFT JOIN LATERAL (
-               SELECT challenge.id, challenge.title, challenge.category
-                 FROM "GameChallenges" challenge
-                WHERE challenge.test_container_id = container.id
-                ORDER BY challenge.id
-                LIMIT 1
-           ) test_challenge ON TRUE
- LEFT JOIN LATERAL (
-               SELECT instance.id, instance.exercise_id, instance.user_id
-                 FROM "ExerciseInstances" instance
-                WHERE instance.id = container.exercise_instance_id
-                   OR (
-                       container.exercise_instance_id IS NULL
-                       AND instance.container_id = container.id
-                   )
-                ORDER BY (instance.id = container.exercise_instance_id) DESC, instance.id
-                LIMIT 1
-           ) exercise_instance ON TRUE
- LEFT JOIN "ExerciseChallenges" exercise_challenge
-        ON exercise_challenge.id = exercise_instance.exercise_id
- LEFT JOIN "AspNetUsers" exercise_user
-        ON exercise_user.id = exercise_instance.user_id
-"#;
+const INSTANCE_PROJECTION_SQL: &str =
+    include_str!("../../services/container/instance_inventory.sql");
 
 static INSTANCE_COUNT_SQL: LazyLock<String> = LazyLock::new(|| {
     format!(
@@ -447,7 +359,7 @@ static INSTANCE_PAGE_SQL: LazyLock<String> = LazyLock::new(|| {
           FROM projected
          WHERE ($1::INTEGER IS NULL OR projected.team_id = $1)
            AND ($2::INTEGER IS NULL OR projected.challenge_id = $2)
-         ORDER BY projected.started_at, projected.container_guid
+         ORDER BY projected.started_at, projected.container_guid, projected.ad_service_id
          LIMIT $3 OFFSET $4
         "#
     )
@@ -572,6 +484,8 @@ fn project_instance(row: ContainerInstanceRow) -> AppResult<ContainerInstanceMod
         owner_name: row.owner_name,
         image: row.image,
         container_guid: row.container_guid,
+        ad_game_id: row.ad_game_id,
+        ad_service_id: row.ad_service_id,
         container_id: row.container_id,
         started_at: row.started_at,
         expect_stop_at: row.expect_stop_at,
@@ -618,18 +532,12 @@ pub async fn instances(
 ) -> AppResult<ArrayResponse<ContainerInstanceModel>> {
     let count = instance_page_count(&q);
     let skip = i64::try_from(q.skip).unwrap_or(i64::MAX);
-    let total = if q.team_id.is_none() && q.challenge_id.is_none() {
-        sqlx::query_scalar::<_, i64>(r#"SELECT COUNT(*) FROM "Containers""#)
-            .fetch_one(st.pg())
-            .await
-    } else {
-        sqlx::query_scalar::<_, i64>(INSTANCE_COUNT_SQL.as_str())
-            .bind(q.team_id)
-            .bind(q.challenge_id)
-            .fetch_one(st.pg())
-            .await
-    }
-    .map_err(|error| AppError::internal(error.to_string()))?;
+    let total = sqlx::query_scalar::<_, i64>(INSTANCE_COUNT_SQL.as_str())
+        .bind(q.team_id)
+        .bind(q.challenge_id)
+        .fetch_one(st.pg())
+        .await
+        .map_err(|error| AppError::internal(error.to_string()))?;
     let rows = sqlx::query_as::<_, ContainerInstanceRow>(INSTANCE_PAGE_SQL.as_str())
         .bind(q.team_id)
         .bind(q.challenge_id)
@@ -646,17 +554,17 @@ pub async fn instances(
     if q.include_runtime_stats && !data.is_empty() {
         let identities = data
             .iter()
-            .map(|instance| (instance.container_guid, instance.container_id.clone()))
+            .map(|instance| instance.container_id.clone())
             .collect::<Vec<_>>();
-        let mut samples = sample_runtime_batch(
+        let samples = sample_runtime_batch(
             &st.containers,
             &INSTANCE_RUNTIME_CACHE,
             &INSTANCE_RUNTIME_SLOTS,
             &identities,
         )
         .await;
-        for instance in &mut data {
-            instance.runtime_stats = samples.remove(&instance.container_guid);
+        for (instance, sample) in data.iter_mut().zip(samples) {
+            instance.runtime_stats = Some(sample);
         }
     }
 
@@ -723,9 +631,8 @@ pub struct ContainerStatsModel {
 /// Mirrors RSCTF `AdminController.GetInstanceStats`: look up the container row by
 /// its database GUID, then sample the live runtime via `st.containers.query`,
 /// which reads the Docker stats API and returns a `ContainerStatus` carrying
-/// CPU (as a fraction of one core) and memory (bytes); it does not expose
-/// a memory limit or per-interface network counters, so those DTO fields stay `0`
-/// (matching the "stats the backend can provide" contract). `cpu_usage` is scaled
+/// CPU, memory, and network counters when supported by the runtime.
+/// This legacy endpoint defaults unavailable fields to zero. `cpu_usage` is scaled
 /// ×100 to the `cpuPercent` (0–100 × cores) the client renders.
 ///
 /// When the runtime can't provide a sample — no Docker backend configured, the
@@ -759,11 +666,9 @@ pub async fn instance_stats(
     Ok(RequestResponse::ok(ContainerStatsModel {
         cpu_percent: sample.cpu_percent.unwrap_or(0.0),
         memory_used_bytes: sample.memory_used_bytes.unwrap_or(0),
-        // The coarse ContainerStatus sample carries no memory limit or network
-        // counters; leave them zero until the backend surfaces them.
-        memory_limit_bytes: 0,
-        net_rx_bytes: 0,
-        net_tx_bytes: 0,
+        memory_limit_bytes: sample.memory_limit_bytes.unwrap_or(0),
+        net_rx_bytes: sample.net_rx_bytes.unwrap_or(0),
+        net_tx_bytes: sample.net_tx_bytes.unwrap_or(0),
         sampled_at: sample.sampled_at,
     }))
 }
@@ -825,6 +730,9 @@ mod tests {
                 id: id.to_owned(),
                 status: "running".to_owned(),
                 memory_bytes: Some(1_024),
+                memory_limit_bytes: Some(2_048),
+                net_rx_bytes: Some(12),
+                net_tx_bytes: Some(0),
                 cpu_usage: Some(0.5),
             })
         }
@@ -893,7 +801,7 @@ mod tests {
         let cache = RuntimeSampleCache::new(StdDuration::from_secs(60), 128);
         let slots = Semaphore::new(4);
         let instances = (1_u128..=100)
-            .map(|value| (Uuid::from_u128(value), format!("runtime-{value}")))
+            .map(|value| format!("runtime-{value}"))
             .collect::<Vec<_>>();
 
         let samples = sample_runtime_batch(&manager, &cache, &slots, &instances).await;
@@ -901,11 +809,12 @@ mod tests {
         assert_eq!(samples.len(), 100);
         assert_eq!(tracked.calls.load(Ordering::SeqCst), 100);
         assert!(tracked.max_in_flight.load(Ordering::SeqCst) <= 4);
-        assert!(samples.values().all(|sample| {
+        assert!(samples.iter().all(|sample| {
             sample.availability == ContainerRuntimeAvailability::Available
                 && sample.cpu_percent == Some(50.0)
-                && sample.memory_limit_bytes.is_none()
-                && sample.net_rx_bytes.is_none()
+                && sample.memory_limit_bytes == Some(2_048)
+                && sample.net_rx_bytes == Some(12)
+                && sample.net_tx_bytes == Some(0)
         }));
     }
 
@@ -915,9 +824,7 @@ mod tests {
         let manager: Arc<dyn ContainerManager> = tracked.clone();
         let cache = RuntimeSampleCache::new(StdDuration::from_secs(60), 128);
         let slots = Semaphore::new(4);
-        let instances = (1_u128..=100)
-            .map(|value| (Uuid::from_u128(value), "missing-runtime".to_owned()))
-            .collect::<Vec<_>>();
+        let instances = vec!["missing-runtime".to_owned(); 100];
 
         let first = sample_runtime_batch(&manager, &cache, &slots, &instances).await;
         let second = sample_runtime_batch(&manager, &cache, &slots, &instances).await;
@@ -925,7 +832,7 @@ mod tests {
         assert_eq!(first.len(), 100);
         assert_eq!(second.len(), 100);
         assert_eq!(tracked.calls.load(Ordering::SeqCst), 1);
-        assert!(first.values().chain(second.values()).all(|sample| {
+        assert!(first.iter().chain(second.iter()).all(|sample| {
             sample.availability == ContainerRuntimeAvailability::Unavailable
                 && sample.cpu_percent.is_none()
                 && sample.memory_used_bytes.is_none()

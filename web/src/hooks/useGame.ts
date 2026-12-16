@@ -3,6 +3,7 @@ import { TFunction } from 'i18next'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import useSWR, { type Middleware, type SWRConfiguration, unstable_serialize } from 'swr'
 import { GameStatus } from '@Components/GameCard'
+import { serviceAddress } from '@Utils/AdServiceAddress'
 import { isRetryableHttpError } from '@Utils/HttpError'
 import { getServerNowMilliseconds, useServerNow } from '@Utils/ServerClock'
 import { useViewerIdentity, viewerScopedKey } from '@Utils/ViewerIdentity'
@@ -11,6 +12,7 @@ import {
   eventScoreboardPollDelay,
   roundAwareDelay,
   jitterPollingDelay,
+  pollErrorRetryDelay,
   useCompletionPolling,
 } from '@Hooks/useCompletionPolling'
 import { OnceSWRConfig } from '@Hooks/useConfig'
@@ -542,6 +544,9 @@ export const useGameTeamInfo = (numId: number, shouldPoll: boolean = true) => {
     mutate: mutateBootstrap,
   } = api.game.useGameChallengesWithTeamInfo(numId, {
     ...OnceSWRConfig,
+    // A quick round trip through Scoreboard remounts this owner. Coalesce
+    // concurrent reads but always refresh the participant on a new mount.
+    dedupingInterval: 0,
     shouldRetryOnError: false,
   })
 
@@ -593,7 +598,7 @@ export const useAdState = (numId: number, doFetch: boolean = true) => {
     error,
     isValidating,
     mutate,
-  } = api.game.useGameAdState(numId, CompletionPollSWRConfig, enabled)
+  } = api.game.useGameAdState(numId, { ...CompletionPollSWRConfig, dedupingInterval: 0 }, enabled)
   useCompletionPolling({
     key: enabled ? `/api/Game/${numId}/Ad/State` : '',
     phase: status,
@@ -895,7 +900,6 @@ export const useAdTokenHint = (numId: number, doFetch: boolean = true) => {
 export const ADMIN_OPERATOR_POLL_MS = 5_000
 export const ADMIN_OPERATOR_GRID_POLL_MS = 30_000
 export const ADMIN_OPERATOR_METADATA_POLL_MS = 60_000
-export const ADMIN_OPERATOR_RETRY_LIMIT = 4
 
 export type AdminOperatorView = 'ad' | 'koth'
 
@@ -927,8 +931,15 @@ const operatorReadConfig = (refreshInterval: number): SWRConfiguration => ({
   revalidateOnFocus: true,
   revalidateOnReconnect: true,
   shouldRetryOnError: isRetryableHttpError,
-  errorRetryCount: ADMIN_OPERATOR_RETRY_LIMIT,
-  errorRetryInterval: ADMIN_OPERATOR_POLL_MS,
+  // SWR suspends interval reads while an error is cached. Recover a brief
+  // outage promptly, respecting Retry-After and the shared retry budget.
+  onErrorRetry: (error, _key, config, revalidate, options) => {
+    const delay = pollErrorRetryDelay(error, options.retryCount)
+    if (delay === null) return
+    setTimeout(() => {
+      if (config.isVisible() && config.isOnline()) void revalidate(options)
+    }, delay)
+  },
 })
 
 /** One cheap authorized read decides which engine endpoint may be mounted. */
@@ -973,11 +984,32 @@ export const mergeAdminAdState = (
   }
 }
 
+// Live identifies services but only State supplies their endpoints and action
+// targets. Coalesce all missing addresses into one read per fresh live sample.
+// A permanently unprovisioned service must not keep the large grid on fast polling.
+const GRID_CATCH_UP_LIMIT = 3
+
+const gridAddressIndex = (grid: AdGameStateModel) => {
+  const enabled = new Set(grid.challenges.filter((c) => c.isEnabled).map((c) => c.challengeId))
+  const known = new Set<number>()
+  const pending = new Set<number>()
+  for (const team of grid.teams) {
+    for (const cell of team.services) {
+      known.add(cell.adTeamServiceId)
+      if (!cell.selfHosted && enabled.has(cell.challengeId) && !serviceAddress(cell)) {
+        pending.add(cell.adTeamServiceId)
+      }
+    }
+  }
+  return { known, pending }
+}
+
 /** Refresh grid structure slowly while keeping verdict deltas on the live cadence. */
 export const useAdminAdState = (numId: number, enabled: boolean, polling: boolean) => {
   const {
     data: grid,
     error: gridError,
+    isValidating: readingGrid,
     mutate: mutateGrid,
   } = api.edit.useEditAdState(
     numId,
@@ -994,9 +1026,39 @@ export const useAdminAdState = (numId: number, enabled: boolean, polling: boolea
   )
   useRevalidateWhenPollingStops(enabled && polling, mutateGrid)
   useRevalidateWhenPollingStops(enabled && polling, mutateLive)
+  const addresses = useMemo(() => (grid ? gridAddressIndex(grid) : null), [grid])
+  const catchUp = useRef<{ game: number; sample: number; gap: string; attempts: number } | null>(null)
+  useEffect(() => {
+    if (!enabled || !polling || !addresses || !live) {
+      catchUp.current = null
+      return
+    }
+    const previous = catchUp.current
+    if (previous?.game === numId && previous.sample === live.serverTime) return
+    // A first healthy verdict after a slow launch warrants another read even
+    // when the placeholder already exhausted its initial catch-up attempts.
+    let missing = addresses.pending.size
+    let healthy = 0
+    for (const cell of live.services) {
+      if (!addresses.known.has(cell.adTeamServiceId)) missing++
+      else if (addresses.pending.has(cell.adTeamServiceId) && cell.lastCheckStatus === 'Ok') healthy++
+    }
+    const gap = `${missing}:${healthy}`
+    const attempts = previous?.game === numId && previous.gap === gap ? previous.attempts : 0
+    const next = { game: numId, sample: live.serverTime, gap, attempts }
+    catchUp.current = next
+    // The initial pair and a concurrent grid read already fetch the snapshot.
+    if (previous?.game !== numId || !missing || attempts >= GRID_CATCH_UP_LIMIT) return
+    if (readingGrid || gridError || liveError) return
+    if (document.visibilityState === 'hidden' || !navigator.onLine) return
+    next.attempts++
+    void mutateGrid()
+  }, [enabled, polling, numId, addresses, live, readingGrid, gridError, liveError, mutateGrid])
   const adminAdState = useMemo(() => mergeAdminAdState(grid, live), [grid, live])
   const mutate = async () => Promise.all([mutateGrid(), mutateLive()])
-  return { adminAdState, error: gridError ?? liveError, mutate }
+  // A retryable failure on one endpoint must not mask lost access on the other.
+  const error = liveError && !isRetryableHttpError(liveError) ? liveError : gridError ?? liveError
+  return { adminAdState, error, mutate }
 }
 
 /** One KotH hill in the operator console — the shared container + its current king + verdict. */

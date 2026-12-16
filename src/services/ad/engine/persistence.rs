@@ -614,6 +614,7 @@ async fn record_check_results_transaction(
                  FROM "AdCheckResults" result
                 WHERE result.team_service_id = service.sid
                   AND result.round_id < $1
+                  AND result.status <> 4
                 ORDER BY result.round_id DESC
                 LIMIT 1
              ) previous ON TRUE"#,

@@ -579,12 +579,25 @@ impl ContainerManager for DockerContainerManager {
             .id
             .as_deref()
             .ok_or_else(|| AppError::internal("inspected container has no backend identity"))?;
-        let (memory_bytes, cpu_usage) = self.sample_stats(canonical_id).await;
+        let sample = self.sample_stats(canonical_id).await;
+        let network = sample.as_ref().and_then(docker::stats::network_bytes);
+        let cpu_usage = match sample.as_ref() {
+            Some(stats) => docker::stats::cpu_usage(canonical_id, stats, &info).await,
+            None => None,
+        };
 
         Ok(ContainerStatus {
             id: id.to_string(),
             status: status.to_string(),
-            memory_bytes,
+            memory_bytes: sample.and_then(|stats| stats.memory_stats.usage),
+            // An unlimited container can report the host's total RAM in stats.
+            memory_limit_bytes: info
+                .host_config
+                .and_then(|config| config.memory)
+                .filter(|limit| *limit > 0)
+                .and_then(|limit| u64::try_from(limit).ok()),
+            net_rx_bytes: network.map(|(rx, _)| rx),
+            net_tx_bytes: network.map(|(_, tx)| tx),
             cpu_usage,
         })
     }

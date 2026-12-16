@@ -2,7 +2,7 @@ import { Button, Group, Stack, Text, Tooltip } from '@mantine/core'
 import { showNotification } from '@mantine/notifications'
 import { mdiConsole, mdiDownload, mdiRefresh, mdiRestart, mdiServerNetwork } from '@mdi/js'
 import { Icon } from '@mdi/react'
-import { FC, useCallback, useEffect, useRef, useState } from 'react'
+import { FC, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useSWR, { type KeyedMutator, useSWRConfig } from 'swr'
 import { SnapshotDownloadButton } from '@Components/SnapshotDownloadButton'
@@ -13,8 +13,10 @@ import { ByocSourceHistory } from '@Components/competition/ByocSourceHistory'
 import { CompetitionPanelHeader } from '@Components/competition/CompetitionPanelHeader'
 import { CompetitionValue } from '@Components/competition/CompetitionValue'
 import { FlagDeliveryNotice } from '@Components/competition/FlagDeliveryNotice'
+import { CooldownDescription, ServiceCooldown } from '@Components/competition/ServiceCooldown'
 import { LoadingState } from '@Components/ui/LoadingState'
 import { StatusAlert } from '@Components/ui/StatusAlert'
+import { serviceAddress } from '@Utils/AdServiceAddress'
 import { downloadBlob } from '@Utils/ApiHelper'
 import { assertJsonResponse, isChallengePollRetryable } from '@Utils/ChallengePolling'
 import { createOperationId, recoverAdServiceJob, waitForControlJob } from '@Utils/ControlJobs'
@@ -61,13 +63,6 @@ interface ByocEnrollmentProps {
   gameId: number
   challengeId: number
   state: 'byoc-absent' | 'byoc-connecting' | 'byoc-healthy' | 'byoc-stale'
-}
-
-const serviceAddress = (service?: AdTeamServiceStateModel) => {
-  const host = typeof service?.containerIp === 'string' ? service.containerIp.trim() : ''
-  const port = service?.containerPort
-  if (!host || /\s/.test(host) || !port || !Number.isInteger(port) || port < 1 || port > 65535) return undefined
-  return `${host.includes(':') && !host.startsWith('[') ? `[${host}]` : host}:${port}`
 }
 
 export const adServicePresentationState = (
@@ -247,16 +242,19 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
   // and when the cooldown expires. Local resets already refresh on completion.
   const serviceId = service?.adTeamServiceId
   const replacedAt = service?.lastResetAt ?? null
-  const canReset = service?.canReset === true
-  const previousService = useRef<{ id: number; replacedAt: number | null; canReset: boolean } | null>(null)
+  const cooling = !selfHosted && !service?.selfHosted && (service?.resetCooldownSecondsRemaining ?? 0) > 0
+  const timerId = useId()
+  const cooldownId = cooling ? timerId : undefined
+  const canReset = service?.canReset === true && !cooling
+  const previousService = useRef<{ id: number; replacedAt: number | null; canReset: boolean; cooling: boolean } | null>(null)
   useEffect(() => {
     const previous = previousService.current
-    previousService.current = serviceId == null ? null : { id: serviceId, replacedAt, canReset }
+    previousService.current = serviceId == null ? null : { id: serviceId, replacedAt, canReset, cooling }
     if (serviceId == null || previous?.id !== serviceId || resetting) return
-    if (previous.replacedAt !== replacedAt || (!previous.canReset && canReset)) {
+    if (previous.replacedAt !== replacedAt || (!previous.canReset && canReset) || (previous.cooling && !cooling)) {
       void invalidateServiceBuilds(mutate, gameId, challengeId, serviceId).catch(() => {})
     }
-  }, [serviceId, replacedAt, canReset, resetting, mutate, gameId, challengeId])
+  }, [serviceId, replacedAt, canReset, cooling, resetting, mutate, gameId, challengeId])
 
   // One bounded read of the shared board (deduped with the scoreboard page) so the
   // panel can show this service's current field-best scoring multiplier.
@@ -273,10 +271,34 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
     : null
   // Wait for the first complete endpoint. A replacement can temporarily
   // withdraw it without changing the service that owns the selected ZIP.
-  const [openedPatchKey, setOpenedPatchKey] = useState<string | null>(null)
+  const [lastEndpoint, setLastEndpoint] = useState<{ key: string; address: string } | null>(null)
   useEffect(() => {
-    if (address || !patchKey) setOpenedPatchKey(patchKey)
+    if (!patchKey) setLastEndpoint(null)
+    else if (address) setLastEndpoint({ key: patchKey, address })
+    else {
+      const timeout = window.setTimeout(() => setLastEndpoint(null), 60_000)
+      return () => window.clearTimeout(timeout)
+    }
   }, [address, patchKey])
+  const previousAddress = lastEndpoint?.key === patchKey ? lastEndpoint.address : undefined
+
+  // ZIP-only services cannot create SSH reports. Preserve access to real
+  // historical reports after an organizer changes the editing mode.
+  const sshHistory = useCallback(async (signal: AbortSignal) => {
+    const history = assertJsonResponse(await api.game.sshSourceHistory(gameId, challengeId, undefined, { signal }))
+    const events = history?.events ?? []
+    return {
+      exists: events.length > 0,
+      comparable: events.some(event => event.status === 'observed' && (event.trackedFiles ?? 0) > 0),
+    }
+  }, [gameId, challengeId])
+  const { data: reports } = useChallengePolling({
+    key: `/api/game/${gameId}/ad/challenges/${challengeId}/ssh-source:availability:${serviceId}`,
+    active: !!patchKey && !!service?.zipPatchEnabled && !!(address || previousAddress) && !stateError,
+    refreshInterval: 0,
+    revalidateOnFocus: false,
+    request: sshHistory,
+  })
 
   // The team's post-game service backup (the defended container, as a loadable
   // Docker image). Stays available after the game ends so players can keep it.
@@ -455,20 +477,25 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
     return <LoadingState />
   }
 
-  const patchTools = service && patchKey && (address || patchKey === openedPatchKey) ? (
+  const patchTools = service && patchKey && (address || previousAddress) ? (
     <div key={patchKey} className={panel.patchTools} hidden={!address || Boolean(stateFailure)}>
-      <AdPatchPreviewPanel
-        gameId={gameId}
-        challengeId={challengeId}
-        serviceId={service.adTeamServiceId}
-        drafts={stateOwner?.patchDrafts}
-        onUnlockResult={onPatchUnlockResult}
-        focusAfterUnlock={focusAfterPatchUnlock}
-      />
-      {/* History can still contain recoverable edits after a switch to ZIP mode. */}
-      <div className={panel.row}>
-        <ByocSourceHistory hostedSsh gameId={gameId} challengeId={challengeId} />
-      </div>
+      <CooldownDescription.Provider value={cooldownId}>
+        <AdPatchPreviewPanel
+          currentRound={adState.currentRound}
+          gameId={gameId}
+          challengeId={challengeId}
+          serviceId={service.adTeamServiceId}
+          drafts={stateOwner?.patchDrafts}
+          compareSsh={reports?.comparable === true}
+          onUnlockResult={onPatchUnlockResult}
+          focusAfterUnlock={focusAfterPatchUnlock}
+        />
+      </CooldownDescription.Provider>
+      {(!service.zipPatchEnabled || reports?.exists) && (
+        <div className={panel.row}>
+          <ByocSourceHistory hostedSsh gameId={gameId} challengeId={challengeId} />
+        </div>
+      )}
     </div>
   ) : null
 
@@ -479,6 +506,12 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
           'game.content.ad.no_service.report',
           'The last check failed and no address is available. Select “Report challenge” to notify the organizers.'
         )}
+      </StatusAlert>
+    ) : previousAddress ? (
+      <StatusAlert tone="info" role="status" title={t('game.content.ad.no_service.updating', 'Updating your service')}>
+        {t('game.content.ad.no_service.previous', 'Last known address: {{address}}. Wait for the live address before reconnecting.', {
+          address: previousAddress,
+        })}
       </StatusAlert>
     ) : (
       <StatusAlert tone="info" title={t('game.content.ad.no_service.title', 'Waiting for your team’s service')}>
@@ -535,7 +568,8 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
                   size="xs"
                   variant="default"
                   loading={resetting === 'previous'}
-                  disabled={Boolean(stateFailure) || !service.canReset || resetting !== null}
+                  aria-describedby={cooldownId}
+                  disabled={Boolean(stateFailure) || !canReset || resetting !== null}
                   onClick={() => void onReset('previous')}
                 >
                   {t('game.button.ad.rollback_previous', 'Restore previous image')}
@@ -543,13 +577,9 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
               )}
               <Tooltip
                 label={
-                  !service.canReset && service.resetCooldownSecondsRemaining
-                    ? t('game.tooltip.ad.reset_cooldown', {
-                        seconds: service.resetCooldownSecondsRemaining,
-                        defaultValue: 'On cooldown — {{seconds}}s remaining',
-                      })
-                    : t('game.tooltip.ad.reset', 'Rebuild this container to baseline (you lose SLA during the rebuild)')
+                  t('game.tooltip.ad.reset', 'Rebuild this container to baseline (you lose SLA during the rebuild)')
                 }
+                disabled={cooling}
               >
                 <Button
                   size="xs"
@@ -557,17 +587,19 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
                   aria-label={t('game.button.ad.reset', 'Reset')}
                   leftSection={<Icon path={mdiRestart} size={0.75} aria-hidden="true" />}
                   loading={resetting === 'starter'}
-                  disabled={Boolean(stateFailure) || !service.canReset || resetting !== null}
+                  aria-describedby={cooldownId}
+                  disabled={Boolean(stateFailure) || !canReset || resetting !== null}
                   onClick={() => void onReset('starter')}
                 >
-                  {!service.canReset && service.resetCooldownSecondsRemaining
-                    ? `${service.resetCooldownSecondsRemaining}s`
-                    : t('game.button.ad.reset', 'Reset')}
+                  {t('game.button.ad.reset', 'Reset')}
                 </Button>
               </Tooltip>
             </div>
           )}
         </CompetitionPanelHeader>
+        {cooldownId && (
+          <ServiceCooldown id={cooldownId} resetAt={replacedAt} remaining={service.resetCooldownSecondsRemaining ?? 0} />
+        )}
 
         {isSelfHosted && (
           <ByocEnrollment

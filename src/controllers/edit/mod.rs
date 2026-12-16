@@ -884,6 +884,10 @@ pub fn router() -> Router<SharedState> {
         .route("/api/edit/games/{id}/ad/State", get(ad_state))
         .route("/api/edit/games/{id}/ad/Live", get(ad_live_state))
         .route(
+            "/api/edit/games/{id}/ad/ResetJobs",
+            get(control_jobs::ad_reset_history),
+        )
+        .route(
             "/api/edit/games/{id}/ad/EnsureContainers",
             limited(Policy::Concurrency, post(ad_ensure_containers)),
         )

@@ -1,12 +1,12 @@
 import {
   ActionIcon,
+  Anchor,
   Badge,
-  Box,
   Button,
   Code,
   ComboboxItem,
+  CopyButton,
   Group,
-  Input,
   Paper,
   Progress,
   ScrollArea,
@@ -19,13 +19,15 @@ import {
   Tooltip,
   useMantineTheme,
 } from '@mantine/core'
-import { useClipboard, useDebouncedValue } from '@mantine/hooks'
+import { useDebouncedValue } from '@mantine/hooks'
 import { showNotification } from '@mantine/notifications'
 import {
   mdiAccountGroupOutline,
+  mdiArrowRight,
   mdiCheck,
   mdiChevronTripleRight,
   mdiConsole,
+  mdiContentCopy,
   mdiPackageVariantClosedRemove,
   mdiPuzzleOutline,
 } from '@mdi/js'
@@ -33,6 +35,7 @@ import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
 import { FC, useEffect, useMemo, useReducer, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { ActionIconWithConfirm } from '@Components/ActionIconWithConfirm'
 import { AdminPage } from '@Components/admin/AdminPage'
 import { ResultPagination } from '@Components/ui/ResultPagination'
@@ -54,7 +57,6 @@ import { tableScrollProps } from '@Components/ui/TableViewport'
 import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import api, {
   ChallengeCategory,
-  ContainerInstanceModel,
   ContainerInstanceFilterKind,
   ContainerInstanceFilterOptionModel,
   ContainerRuntimeAvailability,
@@ -113,11 +115,36 @@ const UnavailableStatsValue: FC<{ label: string }> = ({ label }) => (
   </Text>
 )
 
-const UnavailableStatsCell: FC<{ label: string }> = ({ label }) => (
-  <Table.Td>
-    <UnavailableStatsValue label={label} />
-  </Table.Td>
-)
+const InstanceCopy = ({ label, value, display = value }: { label: string; value: string; display?: string }) => {
+  const { t } = useTranslation()
+  const action = t('common.button.copy')
+  return (
+    <CopyButton value={value}>
+      {({ copied, copy }) => (
+        <Tooltip
+          label={display === value ? action : value}
+          events={{ hover: true, focus: true, touch: false }}
+          multiline
+          maw="min(24rem, 85vw)"
+          className={classes.copyHint}
+          withArrow
+        >
+          <Button
+            variant="subtle"
+            size="xs"
+            color={copied ? ACTION_COLORS.positive : ACTION_COLORS.neutral}
+            className={classes.copy}
+            aria-label={`${action} · ${label} · ${display}`}
+            onClick={copy}
+            rightSection={<Icon path={copied ? mdiCheck : mdiContentCopy} size={0.65} aria-hidden="true" />}
+          >
+            {display}
+          </Button>
+        </Tooltip>
+      )}
+    </CopyButton>
+  )
+}
 
 const InstanceStatsCells: FC<{ stats?: ContainerRuntimeStatsModel; live: boolean }> = ({ stats, live }) => {
   const { t } = useTranslation()
@@ -128,9 +155,11 @@ const InstanceStatsCells: FC<{ stats?: ContainerRuntimeStatsModel; live: boolean
   if (!live || !stats || stats.availability === ContainerRuntimeAvailability.Unavailable) {
     return (
       <>
-        <UnavailableStatsCell label={unavailableLabel} />
-        <UnavailableStatsCell label={unavailableLabel} />
-        <UnavailableStatsCell label={unavailableLabel} />
+        {['cpu', 'memory', 'network'].map((metric) => (
+          <Table.Td key={metric} data-label={t(`admin.label.instances.${metric}`)}>
+            <UnavailableStatsValue label={unavailableLabel} />
+          </Table.Td>
+        ))}
       </>
     )
   }
@@ -146,7 +175,7 @@ const InstanceStatsCells: FC<{ stats?: ContainerRuntimeStatsModel; live: boolean
 
   return (
     <>
-      <Table.Td>
+      <Table.Td data-label={t('admin.label.instances.cpu')}>
         {cpu === null ? (
           <UnavailableStatsValue label={unavailableLabel} />
         ) : (
@@ -154,11 +183,11 @@ const InstanceStatsCells: FC<{ stats?: ContainerRuntimeStatsModel; live: boolean
             <Text size="xs" ff="monospace">
               {cpu.toFixed(1)}%
             </Text>
-            <Progress value={Math.min(100, cpu)} color={barColor(cpu)} size="xs" />
+            <Progress aria-hidden="true" value={Math.min(100, cpu)} color={barColor(cpu)} size="xs" />
           </Stack>
         )}
       </Table.Td>
-      <Table.Td>
+      <Table.Td data-label={t('admin.label.instances.memory')}>
         {memoryUsed === null ? (
           <UnavailableStatsValue label={unavailableLabel} />
         ) : (
@@ -172,12 +201,12 @@ const InstanceStatsCells: FC<{ stats?: ContainerRuntimeStatsModel; live: boolean
                 {t('admin.label.instances.limit_unavailable', 'Limit unavailable')}
               </Text>
             ) : (
-              <Progress value={memPct} color={barColor(memPct)} size="xs" />
+              <Progress aria-hidden="true" value={memPct} color={barColor(memPct)} size="xs" />
             )}
           </Stack>
         )}
       </Table.Td>
-      <Table.Td>
+      <Table.Td data-label={t('admin.label.instances.network')}>
         {rx === null || tx === null ? (
           <UnavailableStatsValue label={unavailableLabel} />
         ) : (
@@ -200,7 +229,11 @@ const Instances: FC = () => {
   const [liveStats, setLiveStats] = useState(true)
   const pollingConfig = useAdminInstancePollingConfig(liveStats)
   const instanceQuery = useMemo(() => adminInstancePageQuery(view, liveStats), [liveStats, view])
-  const { data: instances, mutate } = api.admin.useAdminInstancesPage(instanceQuery, pollingConfig)
+  const { data: page, mutate, error } = api.admin.useAdminInstancesPage(instanceQuery, pollingConfig)
+  // Switching metrics changes the request key. Only reuse the current inventory
+  // until it resolves. A page or filter change creates a different view.
+  const [toggleSnapshot, setToggleSnapshot] = useState<{ view: typeof view; page: typeof page }>()
+  const instances = page ?? (!error && toggleSnapshot?.view === view ? toggleSnapshot.page : undefined)
 
   const [teamSearch, setTeamSearch] = useState('')
   const [challengeSearch, setChallengeSearch] = useState('')
@@ -234,7 +267,8 @@ const Instances: FC = () => {
   } = api.admin.useAdminInstanceFilterOptions(challengeOptionQuery, ADMIN_INSTANCE_FILTER_OPTIONS_CONFIG)
 
   const [disabled, setDisabled] = useState(false)
-  const clipBoard = useClipboard()
+  const gameId = instances?.data[0]?.adGameId
+  const sharedOps = gameId != null && instances?.data.every((row) => row.adGameId === gameId)
   const challengeCategoryLabelMap = useChallengeCategoryLabelMap()
 
   const { t } = useTranslation()
@@ -281,40 +315,35 @@ const Instances: FC = () => {
     }
   }
 
-  const copyContainerUrl = (instance: ContainerInstanceModel) => () => {
-    if (!hasContainerProxy(instance)) return
-
-    clipBoard.copy(getProxyUrl(instance.containerGuid))
-    showNotification({
-      color: 'teal',
-      title: t('admin.notification.instances.url_copied.title'),
-      message: t('admin.notification.instances.url_copied.message'),
-      icon: <Icon path={mdiCheck} size={1} />,
-    })
-  }
-
-  const copyEntry = (ip?: string | null, port?: number | null) => () => {
-    clipBoard.copy(`${ip ?? ''}:${port ?? ''}`)
-    showNotification({
-      color: 'teal',
-      message: t('admin.notification.instances.entry_copied'),
-      icon: <Icon path={mdiCheck} size={1} />,
-    })
-  }
-
   return (
     <AdminPage
       isLoading={!instances}
       headerActions={
-        <Switch
-          label={t('admin.label.instances.live_stats')}
-          checked={liveStats}
-          onChange={(e) => setLiveStats(e.currentTarget.checked)}
-        />
+        <>
+          {sharedOps && (
+            <Button
+              component={Link}
+              to={`/admin/games/${gameId}/adops`}
+              variant="default"
+              size="xs"
+              rightSection={<Icon path={mdiArrowRight} size={0.75} aria-hidden="true" />}
+            >
+              {t('admin.tab.games.ad_ops')}
+            </Button>
+          )}
+          <Switch
+            label={t('admin.label.instances.live_stats')}
+            checked={liveStats}
+            onChange={(e) => {
+              setToggleSnapshot({ view, page: instances })
+              setLiveStats(e.currentTarget.checked)
+            }}
+          />
+        </>
       }
       head={
         <>
-          <Group w="100%" gap="sm" align="flex-end">
+          <Group className={classes.filters} gap="sm" align="flex-end">
             <Text id="admin-instance-filter-help" className="app-sr-only">
               {t(
                 'admin.content.instances.filter_help',
@@ -404,14 +433,18 @@ const Instances: FC = () => {
             </Button>
           </Group>
 
-          <Group justify="space-between" gap="sm" w="100%" className={classes.results}>
+          <Group gap="md" className={classes.results}>
             <Text size="sm" aria-live="polite">
-              <Trans
-                i18nKey={isFiltered ? 'admin.content.instances.filtered_stats' : 'admin.content.instances.stats'}
-                values={{ count: total }}
-              >
-                _<Code>_</Code>_
-              </Trans>
+              {instances ? (
+                <Trans
+                  i18nKey={isFiltered ? 'admin.content.instances.filtered_stats' : 'admin.content.instances.stats'}
+                  values={{ count: total }}
+                >
+                  _<Code>_</Code>_
+                </Trans>
+              ) : (
+                t('common.content.loading', 'Loading…')
+              )}
             </Text>
             {totalPages > 1 && (
               <ResultPagination
@@ -435,7 +468,7 @@ const Instances: FC = () => {
             'aria-label': t('admin.content.instances.scroll_label', 'Scrollable active challenge instances'),
           }}
         >
-          <Table className={tableClasses.table}>
+          <Table className={tableClasses.table} horizontalSpacing="md" verticalSpacing="sm">
             <Table.Caption className="app-sr-only">
               {t('admin.content.instances.table_caption', 'Active challenge instances')}
             </Table.Caption>
@@ -443,19 +476,22 @@ const Instances: FC = () => {
               <Table.Tr>
                 <Table.Th scope="col">{t('common.label.team')}</Table.Th>
                 <Table.Th scope="col">{t('common.label.challenge')}</Table.Th>
-                <Table.Th scope="col">{t('admin.label.instances.life_cycle')}</Table.Th>
+                <Table.Th scope="col">{t('admin.label.instances.entry')}</Table.Th>
+                {!sharedOps && <Table.Th scope="col">{t('admin.label.instances.life_cycle')}</Table.Th>}
                 <Table.Th scope="col">{t('admin.label.instances.cpu')}</Table.Th>
                 <Table.Th scope="col">{t('admin.label.instances.memory')}</Table.Th>
                 <Table.Th scope="col">{t('admin.label.instances.network')}</Table.Th>
                 <Table.Th scope="col">{t('admin.label.instances.container_id')}</Table.Th>
-                <Table.Th scope="col">{t('admin.label.instances.entry')}</Table.Th>
-                <Table.Th scope="col">
-                  <span className="app-sr-only">{t('common.label.action', 'Actions')}</span>
-                </Table.Th>
+                {!sharedOps && (
+                  <Table.Th scope="col">
+                    <span className="app-sr-only">{t('common.label.action', 'Actions')}</span>
+                  </Table.Th>
+                )}
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
               {(instances?.data ?? []).map((inst) => {
+                const isAd = inst.adServiceId != null
                 const color = challengeCategoryLabelMap.get(inst.challenge?.category ?? ChallengeCategory.Misc)!.color
                 const ownerLabel = containerOwnerLabel(inst, {
                   shared: t('admin.label.instances.owner.shared', 'Shared (all teams)'),
@@ -463,133 +499,101 @@ const Instances: FC = () => {
                   exercise: t('admin.label.instances.owner.exercise', 'Exercise'),
                   unassigned: t('admin.label.instances.owner.unassigned', 'Unassigned'),
                 })
+                const id = isAd ? inst.containerId : inst.containerGuid
+                const entry = inst.ip && inst.port ? `${inst.ip}:${inst.port}` : null
                 return (
-                  <Table.Tr key={inst.containerGuid}>
-                    <Table.Td>
-                      <Box w="100%" h="100%">
-                        <Input
-                          variant="unstyled"
-                          value={ownerLabel}
-                          aria-label={t('common.label.team')}
-                          readOnly
-                          classNames={classes}
-                        />
-                      </Box>
-                    </Table.Td>
-                    <Table.Td>
-                      <Box w="100%" h="100%">
-                        <Input
-                          variant="unstyled"
-                          value={inst.challenge?.title ?? t('admin.label.instances.challenge_unassigned', 'Unassigned')}
-                          aria-label={t('common.label.challenge')}
-                          readOnly
-                          classNames={classes}
-                        />
-                      </Box>
-                    </Table.Td>
-                    <Table.Td>
-                      <Group wrap="nowrap" gap="xs">
-                        <Badge size="xs" color={color} variant="dot">
-                          {dayjs(inst.startedAt).locale(locale).format('SL HH:mm')}
-                        </Badge>
-                        <Icon path={mdiChevronTripleRight} size={1} />
-                        <Badge size="xs" color={color} variant="dot">
-                          {dayjs(inst.expectStopAt).locale(locale).format('SL HH:mm')}
-                        </Badge>
-                      </Group>
-                    </Table.Td>
-                    <InstanceStatsCells stats={inst.runtimeStats} live={liveStats} />
-                    <Table.Td>
-                      <Text size="sm" ff="monospace" lineClamp={1}>
-                        {hasContainerProxy(inst) ? (
-                          <Tooltip
-                            label={t('admin.label.instances.copy_proxy_url', 'Copy proxy URL')}
-                            withArrow
-                            position="left"
-                          >
-                            <Text
-                              size="sm"
-                              ff="monospace"
-                              bg="transparent"
-                              fz="sm"
-                              role="button"
-                              tabIndex={0}
-                              aria-label={t('admin.notification.instances.url_copied.title')}
-                              className={tableClasses.clickable}
-                              onClick={copyContainerUrl(inst)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' || e.key === ' ') {
-                                  e.preventDefault()
-                                  copyContainerUrl(inst)()
-                                }
-                              }}
-                            >
-                              {inst.containerGuid}
-                            </Text>
-                          </Tooltip>
-                        ) : (
-                          <Text size="sm" ff="monospace" bg="transparent" fz="sm">
-                            {inst.containerGuid}
-                          </Text>
-                        )}
+                  <Table.Tr key={isAd ? `ad-${inst.adServiceId}` : inst.containerGuid}>
+                    <Table.Td className={classes.identity}>
+                      <Text size="sm" fw={600}>
+                        {ownerLabel}
                       </Text>
                     </Table.Td>
-                    <Table.Td>
-                      <Tooltip label={t('common.button.copy')} withArrow position="left">
-                        <Text
-                          size="sm"
-                          c="dimmed"
-                          ff="monospace"
-                          bg="transparent"
-                          fz="sm"
-                          role="button"
-                          tabIndex={0}
-                          aria-label={t('admin.notification.instances.entry_copied')}
-                          className={tableClasses.clickable}
-                          onClick={copyEntry(inst.ip, inst.port)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault()
-                              copyEntry(inst.ip, inst.port)()
-                            }
-                          }}
-                        >
-                          {`${inst.ip}:`}
-                          <Text span fw="bold">
-                            {inst.port}
-                          </Text>
+                    <Table.Td className={classes.identity}>
+                      <Group gap="xs">
+                        <Text size="sm">
+                          {inst.challenge?.title ?? t('admin.label.instances.challenge_unassigned', 'Unassigned')}
                         </Text>
-                      </Tooltip>
-                    </Table.Td>
-                    <Table.Td align="right">
-                      <Group wrap="nowrap" gap="xs" justify="right">
-                        <Tooltip label={t('admin.button.exec.open')} withArrow position="left">
-                          <ActionIcon
-                            color={ACTION_COLORS.neutral}
-                            disabled={!inst.containerGuid}
-                            aria-label={t('admin.button.exec.open')}
-                            onClick={() =>
-                              inst.containerGuid &&
-                              setExecTarget({
-                                guid: inst.containerGuid,
-                                title: `${ownerLabel} - ${inst.challenge?.title ?? ''}`,
-                              })
-                            }
-                          >
-                            <Icon path={mdiConsole} size={1} />
-                          </ActionIcon>
-                        </Tooltip>
-                        <ActionIconWithConfirm
-                          iconPath={mdiPackageVariantClosedRemove}
-                          color={ACTION_COLORS.destructive}
-                          message={t('admin.content.instances.destroy', {
-                            name: inst.containerGuid?.slice(0, 8),
-                          })}
-                          disabled={disabled}
-                          onClick={() => onDelete(inst.containerGuid)}
-                        />
+                        {sharedOps && (
+                          <Badge size="xs" variant="light">
+                            {t('challenge.badge.ad', 'A&D')}
+                          </Badge>
+                        )}
                       </Group>
                     </Table.Td>
+                    <Table.Td data-label={t('admin.label.instances.entry')}>
+                      {entry ? <InstanceCopy value={entry} label={t('admin.label.instances.entry')} /> : '—'}
+                    </Table.Td>
+                    {!sharedOps && (
+                      <Table.Td data-label={t('admin.label.instances.life_cycle')}>
+                        {isAd ? (
+                          <Badge variant="light">{t('challenge.badge.ad', 'A&D')}</Badge>
+                        ) : (
+                          <Group wrap="nowrap" gap="xs">
+                            <Badge size="xs" color={color} variant="dot">
+                              {dayjs(inst.startedAt).locale(locale).format('SL HH:mm')}
+                            </Badge>
+                            <Icon path={mdiChevronTripleRight} size={1} />
+                            <Badge size="xs" color={color} variant="dot">
+                              {dayjs(inst.expectStopAt).locale(locale).format('SL HH:mm')}
+                            </Badge>
+                          </Group>
+                        )}
+                      </Table.Td>
+                    )}
+                    <InstanceStatsCells stats={inst.runtimeStats} live={liveStats} />
+                    <Table.Td data-label={t('admin.label.instances.container_id')}>
+                      {id && (
+                        <InstanceCopy
+                          label={t('admin.label.instances.container_id')}
+                          value={id}
+                          display={id.length > 12 ? `${id.slice(0, 12)}…` : id}
+                        />
+                      )}
+                      {hasContainerProxy(inst) && (
+                        <InstanceCopy
+                          label={t('admin.label.instances.copy_proxy_url')}
+                          display={t('admin.label.instances.copy_proxy_url')}
+                          value={getProxyUrl(inst.containerGuid)}
+                        />
+                      )}
+                    </Table.Td>
+                    {!sharedOps && (
+                      <Table.Td align="right">
+                        {isAd ? (
+                          <Anchor component={Link} to={`/admin/games/${inst.adGameId}/adops`} size="sm">
+                            {t('admin.tab.games.ad_ops')}
+                          </Anchor>
+                        ) : (
+                          <Group wrap="nowrap" gap="xs" justify="right">
+                            <Tooltip label={t('admin.button.exec.open')} withArrow position="left">
+                              <ActionIcon
+                                color={ACTION_COLORS.neutral}
+                                disabled={!inst.containerGuid}
+                                aria-label={t('admin.button.exec.open')}
+                                onClick={() =>
+                                  inst.containerGuid &&
+                                  setExecTarget({
+                                    guid: inst.containerGuid,
+                                    title: `${ownerLabel} - ${inst.challenge?.title ?? ''}`,
+                                  })
+                                }
+                              >
+                                <Icon path={mdiConsole} size={1} />
+                              </ActionIcon>
+                            </Tooltip>
+                            <ActionIconWithConfirm
+                              iconPath={mdiPackageVariantClosedRemove}
+                              color={ACTION_COLORS.destructive}
+                              message={t('admin.content.instances.destroy', {
+                                name: inst.containerGuid?.slice(0, 8),
+                              })}
+                              disabled={disabled}
+                              onClick={() => onDelete(inst.containerGuid)}
+                            />
+                          </Group>
+                        )}
+                      </Table.Td>
+                    )}
                   </Table.Tr>
                 )
               })}
@@ -607,9 +611,6 @@ const Instances: FC = () => {
             </Table.Tbody>
           </Table>
         </ScrollArea>
-        <Text size="xs" c="dimmed">
-          {t('admin.content.instances.note')}
-        </Text>
       </Paper>
       <ContainerExecModal
         containerGuid={execTarget?.guid ?? null}

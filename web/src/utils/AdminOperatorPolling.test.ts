@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { act, createElement, type FC, useState } from 'react'
 import type { BareFetcher, SWRConfiguration } from 'swr'
-import type { AdEngineMetadataModel, AdGameStateModel } from '../Api'
+import type { AdEngineMetadataModel, AdGameStateModel, AdLiveCellModel } from '../Api'
 import {
   ADMIN_OPERATOR_GRID_POLL_MS,
   ADMIN_OPERATOR_POLL_MS,
@@ -19,6 +19,7 @@ const START = 1_800_000_000_000
 const END = START + 60_000
 
 const adGrid: AdGameStateModel = {
+  controlRevision: 1,
   currentRound: 7,
   roundStartedAt: START,
   roundEndsAt: START + ADMIN_OPERATOR_POLL_MS,
@@ -56,6 +57,7 @@ const runPollingScenario = async (
   metadata: AdEngineMetadataModel,
   verify: (controls: {
     counts: Counts
+    source: { grid: AdGameStateModel; services: AdLiveCellModel[] }
     tick: (milliseconds: number) => Promise<void>
     setView: (view: 'ad' | 'koth') => Promise<void>
     setNow: (now: number) => Promise<void>
@@ -73,6 +75,7 @@ const runPollingScenario = async (
     get: () => (hidden ? 'hidden' : 'visible'),
   })
   const counts: Counts = { engines: 0, grid: 0, live: 0, koth: 0 }
+  const source = { grid: adGrid, services: [] as AdLiveCellModel[] }
   const fetcher: BareFetcher<unknown> = async (request) => {
     switch (request) {
       case '/api/edit/games/41/ad/Engines':
@@ -80,10 +83,10 @@ const runPollingScenario = async (
         return metadata
       case '/api/edit/games/41/ad/State':
         counts.grid += 1
-        return adGrid
+        return source.grid
       case '/api/edit/games/41/ad/Live':
         counts.live += 1
-        return { ...adGrid, serverTime: START, services: [] }
+        return { ...adGrid, serverTime: START + counts.live * ADMIN_OPERATOR_POLL_MS, services: source.services }
       case '/api/edit/games/41/ad/koth/state':
         counts.koth += 1
         return kothState
@@ -129,6 +132,7 @@ const runPollingScenario = async (
     })
     await verify({
       counts,
+      source,
       tick: async (milliseconds) => {
         let remaining = milliseconds
         while (remaining > 0) {
@@ -225,6 +229,46 @@ test('A&D refreshes mutable grid structure slowly while live verdicts remain fiv
         stopped,
         'ended events retain their final snapshots without more polling'
       )
+    }
+  )
+})
+
+test('Ops coalesces new services, bounds missing-address reads and ignores disabled and BYOC cells', async (context) => {
+  await runPollingScenario(
+    context,
+    { hasAttackDefense: true, hasKoth: false, start: START, end: END, serverTime: START },
+    async ({ counts, tick, source, setHidden }) => {
+      const challenge = {
+        challengeId: 1, title: 'Hosted', controlRevision: 1, isEnabled: true, tickSeconds: 60, flagLifetimeTicks: 5,
+      }
+      const service = { challengeId: 1, adTeamServiceId: 1, snapshotAvailable: false, containerIp: '', containerPort: 0 }
+      const team = { participationId: 1, teamName: 'Test', services: [service, { ...service, adTeamServiceId: 2 }] }
+      source.grid = {
+        ...adGrid, teams: [team], challenges: [challenge, { ...challenge, challengeId: 2, isEnabled: false }],
+      }
+      source.services = team.services.map(({ adTeamServiceId }) => ({ adTeamServiceId }))
+      await tick(ADMIN_OPERATOR_POLL_MS)
+      assert.equal(counts.grid, 2, 'one read discovers both new service rows')
+      await tick(ADMIN_OPERATOR_POLL_MS * 3)
+      assert.equal(counts.grid, 4, 'persistent unpublished endpoints revert to slow polling')
+      source.services = source.services.map((cell) => ({ ...cell, lastCheckStatus: 'Ok' }))
+      source.grid = {
+        ...source.grid,
+        teams: [{
+          ...team,
+          services: [{ ...service, selfHosted: true }, { ...service, adTeamServiceId: 2, challengeId: 2 }],
+        }],
+      }
+      await tick(ADMIN_OPERATOR_POLL_MS)
+      assert.equal(counts.grid, 5, 'a late healthy verdict triggers a read before the next slow refresh')
+      await setHidden(true)
+      await tick(ADMIN_OPERATOR_GRID_POLL_MS)
+      assert.equal(counts.grid, 5)
+      await setHidden(false)
+      await tick(ADMIN_OPERATOR_POLL_MS)
+      const afterRefresh = counts.grid
+      await tick(ADMIN_OPERATOR_POLL_MS * 3)
+      assert.equal(counts.grid, afterRefresh, 'BYOC and disabled challenges do not need hosted addresses')
     }
   )
 })

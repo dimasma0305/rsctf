@@ -15,6 +15,7 @@ import panel from '@Styles/CompetitionPanel.module.css'
 import { AdPatchActivity } from './AdPatchActivity'
 import { AdPatchChangeList } from './AdPatchChangeList'
 import { AdPatchHistory } from './AdPatchHistory'
+import { DevQaUploads } from './DevQaUploads'
 import classes from './AdPatchPreviewPanel.module.css'
 
 export interface PatchUnlockResult {
@@ -37,6 +38,8 @@ export interface PatchDrafts {
 const emptySelection: PatchSelection = { file: null, base: 'latest', report: null }
 
 interface AdPatchPreviewPanelProps {
+  currentRound: number
+  compareSsh?: boolean
   drafts?: PatchDrafts
   gameId: number
   challengeId: number
@@ -46,6 +49,8 @@ interface AdPatchPreviewPanelProps {
 }
 
 export function AdPatchPreviewPanel({
+  currentRound,
+  compareSsh = false,
   drafts,
   gameId,
   challengeId,
@@ -343,6 +348,9 @@ export function AdPatchPreviewPanel({
   return (
     <Stack gap="sm" data-ad-patch-preview className={classes.root}>
       {rules}
+      {playtest && gameId === 1 && challengeId === 2 && data.allowStarterDownload && (
+        <DevQaUploads gameId={gameId} challengeId={challengeId} />
+      )}
       <Stack gap="xs">
         <div className={panel.header}>
           <Input.Label htmlFor={uploadId} className={panel.title}>
@@ -444,6 +452,7 @@ export function AdPatchPreviewPanel({
         </>
       )}
       <AdPatchHistory
+        compareSsh={compareSsh}
         gameId={gameId}
         challengeId={challengeId}
         serviceId={serviceId}
@@ -452,7 +461,7 @@ export function AdPatchPreviewPanel({
         saving={saving}
         setSaving={setSaving}
       />
-      <AdPatchActivity gameId={gameId} challengeId={challengeId} />
+      <AdPatchActivity gameId={gameId} challengeId={challengeId} serviceId={serviceId} currentRound={currentRound} />
     </Stack>
   )
 }

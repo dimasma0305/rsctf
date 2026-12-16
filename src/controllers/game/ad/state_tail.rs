@@ -136,6 +136,7 @@ SELECT game.event_started, game.event_ended,
         FROM "AdCheckResults" result
        WHERE result.team_service_id = service.id
          AND result.sla_credit IS NOT NULL
+         AND result.status <> 4
        ORDER BY result.round_id DESC
        LIMIT 1
   ) latest ON service.id IS NOT NULL

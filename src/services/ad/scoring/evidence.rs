@@ -167,6 +167,7 @@ pub(super) async fn load_latest_check_statuses(
                  FROM "AdCheckResults" result
                 WHERE result.team_service_id = stable.team_service_id
                   AND result.sla_credit IS NOT NULL
+                  AND result.status <> 4
                   -- Round creation is serialized per game, so its sequence ID
                   -- increases with number. This bound lets the existing
                   -- (team_service_id, round_id) index skip the frozen suffix.
@@ -346,7 +347,8 @@ pub(super) async fn load_projected_evidence(
                SELECT check_result.team_service_id, round.number AS round_number,
                       check_result.status, check_result.flag_verified,
                       check_result.checked_at,
-                      COALESCE(
+                      -- An operator reset ended the check without a verdict.
+                      check_result.status = 4 OR COALESCE(
                         NOT delivery.delivered AND delivery.attempts = 0,
                         FALSE
                       ) AS platform_void,

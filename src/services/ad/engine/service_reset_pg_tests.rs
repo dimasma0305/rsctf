@@ -94,6 +94,73 @@ async fn interrupted_capture_parks_one_job_and_voids_only_its_undelivered_tick()
 
 #[tokio::test]
 #[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn admin_reset_exempts_only_an_interrupted_operator_check() {
+    for (player, completed, expected) in [(false, false, 4_i16), (true, false, 2), (false, true, 0)]
+    {
+        let fixture = ad_scoring_fixture().await;
+        let pool = &fixture.pool;
+        let db = SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
+        let job = Uuid::new_v4();
+        let lease = Uuid::new_v4();
+        fixture.seed_capture_owner(false, 60).await;
+        sqlx::raw_sql(
+            r#"
+            UPDATE "Games" SET end_time_utc=now()+interval '1 hour' WHERE id=900001;
+            UPDATE "GameChallenges" SET ad_self_hosted=FALSE WHERE id=900031;
+            UPDATE "AdTeamServices" SET container_id='running',host='10.13.40.22' WHERE id=900041;
+            UPDATE "AdRounds" SET finalized=FALSE WHERE id=900108;
+        "#,
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            r#"UPDATE "AdCheckResults" SET status=0, sla_credit=CASE WHEN $1 THEN 1.0 END
+                WHERE round_id=900108 AND team_service_id=900041"#,
+        )
+        .bind(completed)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            r#"INSERT INTO "ControlPlaneJobs"
+               (id,kind,scope_key,game_id,challenge_id,operation_id,fingerprint,status,
+                lease_token,lease_expires_at_utc,input)
+               VALUES ($1,'AdReset','ad-service:900041',900001,900031,$1,'fixture',1,
+                       $2,now()+interval '1 minute',$3)"#,
+        )
+        .bind(job)
+        .bind(lease)
+        .bind(json!({"serviceId":900041,"participationId":900021,"playerPolicy":player}))
+        .execute(pool)
+        .await
+        .unwrap();
+        prepare_service_reset(
+            &db,
+            fixture.game_id,
+            900041,
+            Some("running"),
+            job,
+            lease,
+            &format!("sha256:{}", "a".repeat(64)),
+            "fixture retirement",
+        )
+        .await
+        .unwrap();
+        let result: (i16, f64) = sqlx::query_as(
+            r#"SELECT status,sla_credit FROM "AdCheckResults"
+                WHERE round_id=900108 AND team_service_id=900041"#,
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        assert_eq!(result, (expected, if completed { 1.0 } else { 0.0 }));
+        fixture.cleanup().await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
 async fn resetting_a_hosted_service_checkpoints_the_exact_retirement_atomically() {
     let fixture = ad_scoring_fixture().await;
     let pool = &fixture.pool;

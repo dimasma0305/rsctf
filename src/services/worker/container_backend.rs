@@ -592,6 +592,9 @@ impl ContainerManager for WorkerContainerManager {
             id: id.to_string(),
             status: status.into(),
             memory_bytes: None,
+            memory_limit_bytes: None,
+            net_rx_bytes: None,
+            net_tx_bytes: None,
             cpu_usage: None,
         })
     }

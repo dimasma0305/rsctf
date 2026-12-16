@@ -253,6 +253,10 @@ pub(crate) mod m0394_challenge_image_repairs;
 pub(crate) mod m0395_stateless_ad;
 pub(crate) mod m0396_patch_image_identity;
 pub(crate) mod m0397_honeypot_attribution;
+pub(crate) mod m0398_ad_patch_team_delay;
+pub(crate) mod m0399_ad_zip_activity_defaults;
+pub(crate) mod m0400_ad_published_zips;
+pub(crate) mod m0401_ad_automatic_zip_sharing;
 mod m0402_overall_weights;
 
 #[cfg(test)]
@@ -538,6 +542,10 @@ impl MigratorTrait for Migrator {
             Box::new(m0395_stateless_ad::Migration),
             Box::new(m0396_patch_image_identity::Migration),
             Box::new(m0397_honeypot_attribution::Migration),
+            Box::new(m0398_ad_patch_team_delay::Migration),
+            Box::new(m0399_ad_zip_activity_defaults::Migration),
+            Box::new(m0400_ad_published_zips::Migration),
+            Box::new(m0401_ad_automatic_zip_sharing::Migration),
             Box::new(m0402_overall_weights::Migration),
         ]
     }
@@ -683,7 +691,7 @@ mod tests {
             .map(|migration| migration.name().to_owned())
             .collect::<Vec<_>>();
 
-        assert_eq!(names.len(), 229);
+        assert_eq!(names.len(), 233);
         assert_eq!(names.iter().collect::<HashSet<_>>().len(), names.len());
         let recent = [
             "m0108_koth_observer_rotation_operations",
@@ -807,6 +815,10 @@ mod tests {
             "m0395_stateless_ad",
             "m0396_patch_image_identity",
             "m0397_honeypot_attribution",
+            "m0398_ad_patch_team_delay",
+            "m0399_ad_zip_activity_defaults",
+            "m0400_ad_published_zips",
+            "m0401_ad_automatic_zip_sharing",
             "m0402_overall_weights",
         ];
         assert_eq!(&names[names.len() - recent.len()..], recent);

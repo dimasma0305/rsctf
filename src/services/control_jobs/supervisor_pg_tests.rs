@@ -163,6 +163,80 @@ async fn rollback_retries_short_admission_contention_across_services() {
 
 #[tokio::test]
 #[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn simultaneous_admin_resets_wait_for_admission_and_reuse_the_original_operation() {
+    let db = fixture().await;
+    let reset = |service: i32, operation: Uuid| {
+        let pool = db.pool.clone();
+        async move {
+            let input = serde_json::json!({
+                "serviceId": service, "participationId": 21, "playerPolicy": false,
+                "expectedBackendId": format!("original-{service}")
+            });
+            enqueue(
+                &pool,
+                ControlJobKind::AdReset,
+                &format!("ad-service:{service}"),
+                1,
+                None,
+                operation,
+                &fingerprint(&input)?,
+                input,
+            )
+            .await
+        }
+    };
+    let mut owner = db.pool.begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(ADMISSION_LOCK_KEY)
+        .execute(&mut *owner)
+        .await
+        .unwrap();
+    let release = async {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        owner.rollback().await.unwrap();
+    };
+    let (first, second, ()) = tokio::join!(
+        reset(41, Uuid::new_v4()),
+        reset(42, Uuid::new_v4()),
+        release
+    );
+    assert_ne!(first.unwrap().id, second.unwrap().id);
+    let operation = Uuid::new_v4();
+    let third = reset(43, operation);
+    tokio::pin!(third);
+    assert!(tokio::time::timeout(Duration::from_millis(200), &mut third)
+        .await
+        .is_err());
+    assert!(get_by_operation(&db.pool, operation)
+        .await
+        .unwrap()
+        .is_none());
+    let job = claim_next(&db.pool, ControlJobKind::AdReset, Duration::from_secs(90))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(complete(
+        &db.pool,
+        job.model.id,
+        job.lease_token,
+        job.input_revision,
+        serde_json::json!({})
+    )
+    .await
+    .unwrap());
+    let admitted = third.await.unwrap();
+    assert_eq!(admitted.scope_key, "ad-service:43");
+    assert_eq!(admitted.operation_id, operation);
+    assert_eq!(reset(43, operation).await.unwrap().id, admitted.id);
+    assert!(matches!(
+        reset(44, operation).await,
+        Err(AppError::Conflict(_))
+    ));
+    db.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
 async fn simultaneous_activations_wait_for_capacity_and_keep_the_selected_build() {
     let db = fixture().await;
     let activate = |service: i32, operation: Uuid, attempt: Uuid| {

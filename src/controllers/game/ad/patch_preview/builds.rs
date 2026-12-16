@@ -1,4 +1,5 @@
 use super::*;
+use crate::services::ad::patches::activity::{publication_terms, RevisionId};
 use uuid::Uuid;
 
 #[derive(serde::Deserialize)]
@@ -13,6 +14,8 @@ pub(crate) struct BuildQuery {
 #[serde(rename_all = "camelCase")]
 struct BuildStatus {
     available: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    publish_after_ticks: Option<i32>,
     #[serde(flatten)]
     build: CurrentBuild,
 }
@@ -113,6 +116,13 @@ pub async fn build(
         build.attempt = Some(new);
         build.active = false;
     }
+    let publish_after_ticks = if build.can_activate {
+        publication_terms(db, who, RevisionId(service, revision))
+            .await?
+            .map(|(ticks, _)| ticks)
+    } else {
+        None
+    };
     roster.release().await?;
     if build.can_activate {
         build.can_activate = crate::services::container::stateless::supports_patch_activation(
@@ -127,6 +137,7 @@ pub async fn build(
         [(header::CACHE_CONTROL, "private, no-store")],
         Json(BuildStatus {
             available: build.profile.is_some(),
+            publish_after_ticks,
             build,
         }),
     )

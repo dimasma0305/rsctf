@@ -98,6 +98,64 @@ async fn scoring_fixture() -> PgConnection {
 
 #[tokio::test]
 #[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn admin_reset_skips_ranked_tick_and_preserves_recovery_seed() {
+    let mut connection = scoring_fixture().await;
+    sqlx::raw_sql(
+        r#"INSERT INTO "AdRounds" VALUES
+             (1,41,1,now()-interval '3 minutes',TRUE),
+             (2,41,2,now()-interval '2 minutes',TRUE),
+             (3,41,3,now()-interval '1 minute',TRUE);
+           INSERT INTO "AdFlags" VALUES
+             (201,1,101,TRUE,1.0),(202,1,102,TRUE,1.0),
+             (203,2,101,TRUE,1.0),(204,2,102,TRUE,1.0),
+             (205,3,101,TRUE,1.0),(206,3,102,TRUE,1.0);
+           INSERT INTO "AdCheckResults" VALUES
+             (1,101,0,NULL,now()-interval '3 minutes',1.0,TRUE),
+             (1,102,0,NULL,now()-interval '3 minutes',1.0,TRUE),
+             (2,101,4,NULL,now()-interval '2 minutes',0.0,FALSE),
+             (2,102,2,NULL,now()-interval '2 minutes',0.0,FALSE),
+             (3,101,0,NULL,now()-interval '1 minute',1.0,TRUE),
+             (3,102,0,NULL,now()-interval '1 minute',0.5,TRUE)"#,
+    )
+    .execute(&mut connection)
+    .await
+    .unwrap();
+    let mut window = range(Utc::now(), false);
+    window.end_round = Some(2);
+    let interim = load_epoch_evidence(&mut connection, GAME_ID, window)
+        .await
+        .unwrap();
+    assert_eq!(interim[0].sla_tick_count, 1);
+    assert_eq!(interim[0].closing_sla_status, Some(0));
+    assert_eq!(interim[0].closing_sla_credit, Some(1.0));
+    let cutoff = Utc::now() - Duration::seconds(90);
+    let latest = load_latest_check_statuses(
+        &mut connection,
+        GAME_ID,
+        1,
+        &services(),
+        Some(cutoff),
+        Some(cutoff),
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(latest[0].status, AdCheckStatus::Ok as i16);
+    assert_eq!(latest[1].status, AdCheckStatus::Offline as i16);
+    window.end_round = Some(3);
+    let rows = load_epoch_evidence(&mut connection, GAME_ID, window)
+        .await
+        .unwrap();
+    assert_eq!(rows[0].sla_tick_count, 2);
+    assert_eq!(rows[0].sla_credit_sum, 2.0);
+    assert_eq!(rows[0].closing_sla_credit, Some(1.0));
+    assert_eq!(rows[1].sla_tick_count, 3);
+    assert_eq!(rows[1].sla_credit_sum, 1.5);
+    assert_eq!(rows[1].closing_sla_credit, Some(0.5));
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
 async fn live_sla_waits_for_both_checkers_and_counts_terminal_failures() {
     let mut connection = scoring_fixture().await;
     sqlx::raw_sql(

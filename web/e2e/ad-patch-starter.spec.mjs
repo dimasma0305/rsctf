@@ -133,6 +133,15 @@ test('hosted service waits for a complete address before offering player control
 
 test('closing a patch drawer keeps the ZIP and comparison and cancels deferred retries', async ({ page }) => {
   const game = createCompetitionFixture()
+  game.responses['/api/game/901/scoreboard/combined'] = {
+    items: [], divisions: [], generatedAt: Date.now(), isFrozenView: false, freeze: null, fullySettled: false,
+    modes: Object.fromEntries(['jeopardy', 'attackDefense', 'koth'].map(mode => [mode,
+      { active: mode !== 'koth', challengeCount: 1, weight: 0.5 }])),
+  }
+  game.responses['/api/game/901/scoreboard/page'] = {
+    challenges: game.responses['/api/game/901/details'].challenges, items: [game.rank],
+    total: 1, skip: 0, count: 30, snapshotVersion: 'fixture', updateTimeUtc: Date.now(), divisions: [], timelines: [],
+  }
   game.challenges[0].type = 'AttackDefense'
   Object.assign(game.responses['/api/game/901/challenges/9001'], { type: 'AttackDefense', adSelfHosted: false })
   const root = '/api/game/901/ad/challenges/9001'
@@ -197,6 +206,19 @@ test('closing a patch drawer keeps the ZIP and comparison and cancels deferred r
   await expect(result).toBeVisible()
   expect(attempts).toHaveLength(1)
 
+  await close()
+  await page.getByRole('link', { name: 'Scoreboard', exact: true }).first().click({ timeout: 10000 })
+  // Wait until the scoreboard has selected and canonicalized its initial tab.
+  await expect(page).toHaveURL(/\/scoreboard#\w+/)
+  await page.goBack()
+  await expect(page).toHaveURL(/\/challenges#?$/)
+  await expect(page.getByLabel('Find a challenge', { exact: true })).toHaveValue(game.challenges[0].title)
+  await open()
+  await expect(draft).toBeVisible()
+  await expect(base).toHaveValue('starter')
+  await expect(result).toBeVisible()
+  expect(attempts).toHaveLength(1)
+
   limited = true
   await base.selectOption('latest')
   await compare.click()
@@ -232,6 +254,8 @@ test('deployment preserves a 503 when no job exists and recovers a lost receipt'
   const root = '/api/game/901/ad/challenges/9001'
   const attempts = []
   let deployed = false
+  let cooling = true
+  const resetAt = Date.now()
   await page.route('**/*', async route => {
     const req = route.request()
     const url = new URL(req.url())
@@ -240,8 +264,11 @@ test('deployment preserves a 503 when no job exists and recovers a lost receipt'
     if (!path.startsWith('/api/') && !path.startsWith('/hub')) return route.continue()
     if (path === '/api/game/901/ad/state') return route.fulfill({ json: {
       flagsReady: true, currentRound: 1, services: [{ adTeamServiceId: 91, challengeId: 9001,
-        canReset: true, zipPatchEnabled: true, deliveryState: 'Managed', containerIp: '10.13.40.8', containerPort: 8080 }],
+        canReset: !cooling, previousImageAvailable: true, lastResetAt: resetAt,
+        resetCooldownSecondsRemaining: cooling ? 300 : null,
+        zipPatchEnabled: true, deliveryState: 'Managed', containerIp: '10.13.40.8', containerPort: 8080 }],
     } })
+    if (path === root + '/ssh-source') return route.fulfill({ json: { events: [], before: null } })
     if (path === root + '/patch-preview') return route.fulfill({ json: {
       treeId: 'a'.repeat(64), archiveBytes: 512, zipPatchEnabled: true, patchUnlocked: true, allowStarterDownload: true,
     } })
@@ -252,8 +279,10 @@ test('deployment preserves a 503 when no job exists and recovers a lost receipt'
     if (path === root + '/patch-revisions/1/changes') return route.fulfill({ json: [{ path: 'note.txt', kind: 'Added' }] })
     if (path === root + '/patch-revisions/1/build') return route.fulfill({ json: {
       available: true, status: 'Ready', staged: true, attempt: 'a'.repeat(32), active: deployed, canActivate: !deployed,
+      publishAfterTicks: 10,
     } })
     if (path === root + '/patch-revisions/1/activate') {
+      expect(req.postDataJSON().publishAfterTicks).toBeUndefined()
       attempts.push(req.headers()['idempotency-key'])
       return route.fulfill({ status: 503, json: { title: 'Deployment temporarily unavailable' } })
     }
@@ -270,6 +299,19 @@ test('deployment preserves a 503 when no job exists and recovers a lost receipt'
   await page.getByText('Team revision history', { exact: true }).click()
   await page.getByRole('button', { name: 'Changes in revision 1' }).click()
   const deploy = page.getByRole('button', { name: 'Deploy revision 1' })
+  await expect(page.getByText(/Image verified\. Wait for the service cooldown/)).toBeVisible()
+  await expect(page.getByText(/ready to deploy/i)).toHaveCount(0)
+  for (const action of [deploy, page.getByRole('button', { name: 'Reset', exact: true }),
+    page.getByRole('button', { name: 'Restore previous image' })]) {
+    await expect(action).toBeDisabled()
+    await expect(action).toHaveAccessibleDescription(/on cooldown for \d+s/)
+  }
+  await expect(page.getByRole('button', { name: /SSH edit history|Compare ZIP with last SSH report/ })).toHaveCount(0)
+  cooling = false
+  await expect(deploy).toBeEnabled({ timeout: 25000 })
+  const publish = page.getByRole('checkbox', { name: 'Share this ZIP after 10 completed ticks' })
+  await expect(publish).toHaveCount(0)
+  await expect(page.getByText(/this ZIP is automatically shared after 10 completed ticks/)).toBeVisible()
   await deploy.press('Enter')
   await expect(page.getByText(/Deployment temporarily unavailable/)).toBeVisible()
   await expect(page.getByText(/Reset job not found/)).toHaveCount(0)
@@ -336,7 +378,7 @@ test('open revision follows rollback and starter reset without reopening history
   const changes = page.getByRole('button', { name: 'Changes in revision 2' })
   await changes.click()
   const running = page.getByText('Your service is running this image.')
-  const ready = page.getByText(/^Image verified and ready to deploy\./)
+  const ready = page.getByText(/^Image verified\. Deployment is unavailable\./)
   await expect(running).toBeVisible()
   await observer.goto(server.origin + '/games/901/challenges#9001')
   await observer.getByText('Team revision history', { exact: true }).click()
@@ -349,7 +391,8 @@ test('open revision follows rollback and starter reset without reopening history
   await expect(draft).toBeVisible()
   // A replacement withdraws the endpoint while keeping the same team service.
   observerPort = 0
-  await expect(observer.getByRole('status').filter({ hasText: 'Waiting for your team' })).toBeVisible({ timeout: 20000 })
+  await expect(observer.getByRole('status').filter({ hasText: 'Updating your service' }))
+    .toContainText('Last known address: 10.13.40.8:8080', { timeout: 20000 })
   await expect(observer.getByRole('button', { name: 'Copy IP:port' })).toHaveCount(0)
   await expect(observer.getByRole('button', { name: 'Restore previous image' })).toHaveCount(0)
   await expect(draft).toBeHidden()
@@ -372,7 +415,7 @@ test('open revision follows rollback and starter reset without reopening history
     await expect(changes).toHaveAttribute('aria-expanded', 'true')
     await expect(observer.getByText(expected === running
       ? 'Your service is running this image.'
-      : /^Image verified and ready to deploy\./)).toBeVisible({ timeout: 25000 })
+      : /^Image verified\. Deployment is unavailable\./)).toBeVisible({ timeout: 25000 })
     await expect(otherChanges).toHaveAttribute('aria-expanded', 'true')
   }
   expect(reads).toEqual([2, 1, 2, 0])
@@ -590,7 +633,222 @@ test('admin opens the selected team’s BYOC reports from the operations table',
   await expect(open).toBeFocused()
 })
 
+async function openActivityFixture(page, respond) {
+  const game = createCompetitionFixture()
+  game.challenges[0].type = 'AttackDefense'
+  Object.assign(game.responses['/api/game/901/challenges/9001'], { type: 'AttackDefense', adSelfHosted: false })
+  const root = '/api/game/901/ad/challenges/9001'
+  const clock = { tick: 9 }
+  await page.route('**/*', async route => {
+    const req = route.request()
+    const url = new URL(req.url())
+    if (url.origin !== server.origin) return route.abort()
+    const path = url.pathname.toLowerCase()
+    if (!path.startsWith('/api/') && !path.startsWith('/hub')) return route.continue()
+    if (path === '/api/game/901/ad/state') return route.fulfill({ json: {
+      flagsReady: true, currentRound: clock.tick, services: [{ adTeamServiceId: 91, challengeId: 9001,
+        zipPatchEnabled: true, deliveryState: 'Managed', containerIp: '10.13.40.8', containerPort: 8080 }],
+    } })
+    if (path === root + '/patch-preview') return route.fulfill({ json: {
+      treeId: 'a'.repeat(64), archiveBytes: 512, zipPatchEnabled: true, patchUnlocked: true, allowStarterDownload: true,
+    } })
+    if (path === root + '/ssh-source') return route.fulfill({ json: { events: [], before: null } })
+    if (path === root + '/patch-revisions') return route.fulfill({ json: [] })
+    if (path === root + '/patch-activity') {
+      expect(url.searchParams.get('teams')).toBe('true')
+      return respond({ route, url, game, activityTick: clock.tick })
+    }
+    const result = game.fixture(url.pathname + url.search, req.method())
+    return route.fulfill({ status: result.status ?? 200, json: result.body ?? null })
+  })
+  await page.goto(server.origin + '/games/901/challenges#9001')
+  return { panel: page.locator('[data-ad-patch-preview]'), clock, title: game.challenges[0].title }
+}
+
+test('ZIP activity recovers after three 503s without a manual reload or duplicate tick read', async ({ page }) => {
+  await page.clock.install()
+  let reads = 0
+  const { panel, clock } = await openActivityFixture(page, ({ route, activityTick }) => {
+    reads++
+    if (reads >= 2 && reads <= 4) {
+      return route.fulfill({ status: 503, headers: { 'Retry-After': reads === 4 ? '75' : '1' }, json: {} })
+    }
+    return route.fulfill({ json: {
+      challenge: 'Field Notes', delayTicks: 10, next: null,
+      items: reads === 1 ? [] : [{ teamName: 'Finches', tick: 1, deployments: activityTick - 11 }],
+    } })
+  })
+  const feed = panel.locator('details').filter({ hasText: 'Patch activity across teams' })
+  await feed.locator('summary').click()
+  await expect(feed.getByText('No deployments from other teams are visible yet.')).toBeVisible()
+  await feed.getByRole('button', { name: 'Refresh activity' }).click()
+  const retry = feed.getByRole('button', { name: 'Reload patch activity' })
+  await expect(retry).toBeEnabled()
+  for (const expected of [3, 4]) {
+    await page.clock.fastForward(6000)
+    await expect.poll(() => reads).toBe(expected)
+    await expect(retry).toBeEnabled()
+  }
+  // A new round cannot bypass Retry-After. The successful retry covers that round.
+  clock.tick = 12
+  const nextClock = () => page.waitForResponse(res => res.url().toLowerCase().includes('/ad/state'))
+  await Promise.all([nextClock(), page.clock.fastForward(65_000)])
+  expect(reads).toBe(4)
+  await page.clock.fastForward(17_000)
+  await expect(feed.getByRole('cell')).toHaveText(['Finches', '1', '1'])
+  await expect(retry).toHaveCount(0)
+  await Promise.all([nextClock(), page.clock.fastForward(90_000)])
+  expect(reads).toBe(5)
+  clock.tick++
+  await Promise.all([nextClock(), page.clock.fastForward(15_000)])
+  await expect(feed.getByRole('cell')).toHaveText(['Finches', '1', '2'])
+  expect(reads).toBe(6)
+})
+
+test('named ZIP deployment counts show the delay, team, challenge, tick and next page', async ({ page }) => {
+  const publication = 'a513647e-a0ee-40a6-ada0-fb96e2f09111'
+  const { panel, clock, title } = await openActivityFixture(page, ({ route, url, game, activityTick }) => {
+    const next = url.searchParams.has('afterTeam')
+    if (next) expect(url.searchParams.get('afterTick')).toBe('5')
+    return route.fulfill({ json: {
+      challenge: game.challenges[0].title, delayTicks: 3,
+      items: activityTick < 10 ? [] : next ? [
+        { teamName: 'Owls', tick: 4, deployments: 2 },
+        { teamName: 'LongUnbrokenTeamNameForNarrowDisplays', tick: 3, deployments: 1 },
+      ] : [
+        { teamName: 'Kestrels', tick: 6, deployments: 1, zips: [publication] },
+        { teamName: 'Night Herons', tick: 6, deployments: 3 },
+        { teamName: 'Finches', tick: 5, deployments: 2 },
+      ],
+      next: activityTick >= 10 && !next ? { afterTeam: 8, afterTick: 5 } : null,
+    } })
+  })
+  await expect(panel.getByText(/3-tick delay/)).toBeVisible()
+  await panel.locator('summary').filter({ hasText: 'Patch activity across teams' }).press('Enter')
+  await expect(panel.getByText('No deployments from other teams are visible yet.')).toBeVisible()
+  await expect(panel.getByRole('button', { name: /Download ZIP/ })).toHaveCount(0)
+  // The next observed tick refreshes an open feed without a manual reload.
+  clock.tick = 10
+  await expect(panel.getByText(title, { exact: true })).toBeVisible()
+  await expect(panel.getByText('Finches')).toBeVisible({ timeout: 25000 })
+  const table = panel.getByRole('table', { name: 'Successful ZIP deployments' })
+  await expect(table.getByRole('columnheader')).toHaveText(['Team', 'Tick', 'ZIP deploys'])
+  expect(await table.getByRole('columnheader', { name: 'Tick' }).evaluate(el => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    return range.getClientRects().length
+  })).toBe(1)
+  await expect(table.getByRole('row').filter({ hasText: 'Finches' }).getByRole('cell')).toHaveText(['Finches', '5', '2'])
+  const activity = panel.locator('details').filter({ hasText: 'Patch activity across teams' })
+  await page.addScriptTag({ path: resolve(repositoryRoot, 'web/node_modules/axe-core/axe.min.js') })
+  expect(await activity.evaluate(async el => (await window.axe.run(el)).violations.map(issue => issue.id))).toEqual([])
+  expect(await activity.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await activity.screenshot({ path: test.info().outputPath('team-activity.png') })
+  const shared = new JSZip()
+  shared.file('note.txt', 'Shared by Kestrels')
+  await page.route(`**/api/game/901/ad/challenges/9001/patch-activity/${publication}/source.zip`, async route => {
+    await route.fulfill({ contentType: 'application/zip', body: await shared.generateAsync({ type: 'nodebuffer' }) })
+  })
+  await expect(activity.getByRole('button', { name: /Download ZIP/ })).toHaveCount(1)
+  const download = page.waitForEvent('download')
+  await activity.getByRole('button', { name: /Download ZIP.*Kestrels.*6/ }).press('Enter')
+  expect((await download).suggestedFilename()).toContain(publication)
+  await panel.getByRole('button', { name: 'Next page' }).click()
+  await expect(activity.getByRole('button', { name: /Download ZIP/ })).toHaveCount(0)
+  await expect(panel.getByText('Owls')).toBeVisible()
+  await expect(table.getByText('LongUnbrokenTeamNameForNarrowDisplays')).toBeVisible()
+  expect(await activity.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await expect(panel.getByText('Finches')).toHaveCount(0)
+  await panel.getByRole('button', { name: 'Latest activity' }).click()
+  await expect(panel.getByText('Finches')).toBeVisible()
+})
+
+test('browse team ZIPs searches beyond page one and clears without closing the challenge', async ({ page }) => {
+  const rows = Array.from({ length: 100 }, (_, i) => ({
+    teamName: 'ZIP QA ' + String(1 + i % 10).padStart(2, '0'),
+    tick: 100 - i, deployments: 1,
+    zips: ['a513647e-a0ee-40a6-ada0-' + String(i).padStart(12, '0')],
+  }))
+  const { panel } = await openActivityFixture(page, ({ route, url }) => {
+    const q = url.searchParams.get('search') ?? ''
+    const before = Number(url.searchParams.get('afterTick') ?? 101)
+    const matches = rows.filter(row => row.tick < before && (row.teamName.includes(q) || String(row.tick) === q))
+    const items = matches.slice(0, 20)
+    return route.fulfill({ json: { challenge: 'Field Notes', delayTicks: 10, items,
+      next: matches.length > 20 ? { afterTeam: 10, afterTick: items.at(-1).tick } : null } })
+  })
+  const open = panel.getByRole('button', { name: 'Browse team ZIPs' })
+  await open.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Browse team ZIPs' })
+  const search = dialog.getByRole('searchbox')
+  const downloads = dialog.getByRole('button', { name: /Download ZIP/ })
+  await expect(downloads).toHaveCount(20)
+  await dialog.getByRole('button', { name: 'Next page' }).click()
+  await expect(dialog.getByText('Tick 80', { exact: true })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Previous page' }).click()
+  await expect(dialog.getByText('Tick 100')).toBeVisible()
+  await search.fill('QA 10')
+  await expect(downloads).toHaveCount(10)
+  await expect(dialog.getByText('Tick 1', { exact: true })).toBeVisible()
+  await page.addScriptTag({ path: resolve(repositoryRoot, 'web/node_modules/axe-core/axe.min.js') })
+  expect(await dialog.evaluate(async el => (await window.axe.run(el)).violations.map(issue => issue.id))).toEqual([])
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await dialog.screenshot({ path: test.info().outputPath('zip-directory.png') })
+  await search.fill('37')
+  await expect(downloads).toHaveCount(1)
+  await expect(downloads).toHaveAccessibleName(/ZIP QA 04.*Tick 37/)
+  await search.fill('missing')
+  await expect(dialog.getByText('No shared ZIPs match your search.')).toBeVisible()
+  await search.press('Escape')
+  await expect(downloads).toHaveCount(20)
+  await search.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(open).toBeFocused()
+})
+
+test('admin enables only future team counts during a live ZIP event', async ({ page }) => {
+  const writes = []
+  let policy = { enabled: false, revision: 0, editable: false, canEnableLive: true }
+  await page.route('**/*', async route => {
+    const request = route.request()
+    const url = new URL(request.url())
+    if (url.origin !== server.origin) return route.abort()
+    if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/hub')) return route.continue()
+    if (url.pathname.toLowerCase() === '/api/edit/games/19/ad/patch-activity') {
+      if (request.method() === 'PUT') {
+        writes.push(request.postDataJSON())
+        policy = { enabled: true, teamDelayTicks: 10, revision: 1, editable: false }
+      }
+      return route.fulfill({ json: policy })
+    }
+    const { body = null, status = 200 } = fixture(url.pathname, request.method()) ?? {}
+    return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
+  })
+  await page.goto(server.origin + '/admin/games/19/info#section=ad')
+  const enable = page.getByRole('button', { name: 'Enable team counts' })
+  const dialog = page.getByRole('dialog', { name: 'ZIP patch activity' })
+  await enable.click()
+  await expect(dialog.getByText(/Only new deployments count/)).toBeVisible()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toBeHidden()
+  expect(writes).toEqual([])
+  await enable.click()
+  await expect(dialog.getByText(/Only new deployments count/)).toBeVisible()
+  await dialog.screenshot({ path: test.info().outputPath('enable-live.png'), animations: 'disabled' })
+  await page.addScriptTag({ path: resolve(repositoryRoot, 'web/node_modules/axe-core/axe.min.js') })
+  expect(await dialog.evaluate(async el => (await window.axe.run(el)).violations.map(issue =>
+    [issue.id, issue.nodes.map(node => node.failureSummary)]))).toEqual([])
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await dialog.getByRole('button', { name: 'Enable team counts' }).click()
+  await expect(dialog).toBeHidden()
+  expect(writes).toEqual([{ enabled: true, teamDelayTicks: 10, expectedRevision: 0, enableLive: true }])
+  await page.reload()
+  await expect(page.getByText(/10-tick delay/)).toBeVisible()
+  await expect(enable).toHaveCount(0)
+})
+
 test('organizer opts into delayed deployment counts before the game', async ({ page }) => {
+  page.setDefaultTimeout(10000)
   let policy = { enabled: false, revision: 0, editable: true }
   const writes = []
   await page.route('**/*', async route => {
@@ -601,7 +859,8 @@ test('organizer opts into delayed deployment counts before the game', async ({ p
     if (url.pathname.toLowerCase() === '/api/edit/games/19/ad/patch-activity') {
       if (request.method() === 'PUT') {
         writes.push(request.postDataJSON())
-        policy = { enabled: true, revision: 1, editable: true }
+        const { enabled, teamDelayTicks } = request.postDataJSON()
+        policy = { enabled, teamDelayTicks, revision: policy.revision + 1, editable: true }
       }
       return route.fulfill({ json: policy })
     }
@@ -609,16 +868,54 @@ test('organizer opts into delayed deployment counts before the game', async ({ p
     return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
   })
   await page.goto(server.origin + '/admin/games/19/info#section=ad')
-  const setting = page.getByRole('switch', { name: 'Share patch activity' })
-  await expect(setting).toBeEnabled()
-  await expect(setting).not.toBeChecked()
-  await setting.click()
-  await expect(setting).toBeChecked()
-  expect(writes).toEqual([{ enabled: true, expectedRevision: 0 }])
+  const edit = page.getByRole('button', { name: 'Edit visibility' })
+  const dialog = page.getByRole('dialog', { name: 'ZIP patch activity' })
+  const apply = dialog.getByRole('button', { name: 'Save visibility' })
+  await edit.click()
+  await expect(dialog.getByRole('radio', { name: /Private/ })).toBeChecked()
+  await expect(apply).toBeDisabled()
+  await dialog.getByText('Totals only', { exact: true }).click()
+  await expect(apply).toBeEnabled()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  expect(writes).toEqual([])
+  await edit.click()
+  await expect(dialog.getByRole('radio', { name: /Private/ })).toBeChecked()
+  await dialog.getByText('By team', { exact: true }).click()
+  const delay = dialog.getByLabel('Delay in completed ticks', { exact: true })
+  await expect(delay).toHaveValue('10')
+  await expect(dialog.getByText('After tick 20')).toBeVisible()
+  await expect(apply).toBeInViewport({ ratio: 0.95 })
+  expect(writes).toEqual([])
+  await page.addScriptTag({ path: resolve(repositoryRoot, 'web/node_modules/axe-core/axe.min.js') })
+  expect(await dialog.evaluate(async el => (await window.axe.run(el)).violations.map(issue => issue.id))).toEqual([])
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await dialog.screenshot({ path: test.info().outputPath('patch-visibility.png') })
+  if (test.info().project.name === 'compact') await apply.click()
+  else await apply.press('Enter')
+  await expect(dialog).toBeHidden()
+  expect(writes).toEqual([{ enabled: true, teamDelayTicks: 10, expectedRevision: 0 }])
+  await expect(page.getByText(/10-tick delay/)).toBeVisible()
+  await edit.click()
+  await expect(delay).toHaveValue('10')
+  await delay.fill('0')
+  await expect(apply).toBeDisabled()
+  await delay.fill('3')
+  await expect(dialog.getByText('After tick 13')).toBeVisible()
+  await apply.click()
+  await expect(dialog).toBeHidden()
+  expect(writes.at(-1)).toEqual({ enabled: true, teamDelayTicks: 3, expectedRevision: 1 })
+  await expect(page.getByText(/3-tick delay/)).toBeVisible()
+  await edit.click()
+  await expect(delay).toHaveValue('3')
+  await expect(apply).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
   policy.editable = false
   await page.reload()
-  await expect(setting).toBeChecked()
-  await expect(setting).toBeDisabled()
+  await expect(page.getByText('Visibility locked')).toBeVisible()
+  await expect(page.getByText(/3-tick delay/)).toBeVisible()
+  await expect(edit).toHaveCount(0)
 })
 
 test('organizer registers a starter and sees the original after the event starts', async ({ page }) => {
@@ -798,6 +1095,9 @@ for (const outcome of ['ready', 'failed']) test(`player opens a hosted challenge
     if (path === root + '/patch-revisions/1/changes') return route.fulfill({
       json: [{ path: 'contracts/version.txt', kind: 'Added' }],
     })
+    if (path === root + '/ssh-source') return route.fulfill({ json: {
+      before: null, events: [{ revision: 8, status: 'observed', trackedFiles: 1, changes: [] }],
+    } })
     if (path === root + '/patch-revisions/1/ssh-comparison') {
       expect(url.searchParams.get('service')).toBe('91')
       expect(url.searchParams.get('commit')).toBe(revisions[0].commitId)
@@ -947,7 +1247,9 @@ for (const outcome of ['ready', 'failed']) test(`player opens a hosted challenge
   await expect(panel.getByText('No rounds are available yet.')).toBeVisible()
   publishedRounds = [{ round: 3, deployments: 2 }]
   await panel.getByRole('button', { name: 'Refresh activity' }).click()
-  await expect(panel.getByText('Round 3 · 2 deployed')).toBeVisible()
+  const totals = panel.getByRole('table', { name: 'Successful ZIP deployments' })
+  await expect(totals.getByRole('columnheader')).toHaveText(['Tick', 'ZIP deploys'])
+  await expect(totals.getByRole('cell')).toHaveText(['3', '2'])
   await activity.click()
   const downloaded = page.waitForEvent('download')
   await panel.getByRole('button', { name: 'Download starter ZIP' }).click()

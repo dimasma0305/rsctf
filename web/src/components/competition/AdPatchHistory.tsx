@@ -11,6 +11,7 @@ import { AdPatchChangeList } from './AdPatchChangeList'
 import { AdPatchSshComparison } from './AdPatchSshComparison'
 
 interface Props {
+  compareSsh: boolean
   gameId: number
   challengeId: number
   serviceId: number
@@ -20,7 +21,7 @@ interface Props {
   setSaving: (saving: boolean) => void
 }
 
-export function AdPatchHistory({ gameId, challengeId, serviceId, file, report, saving, setSaving }: Props) {
+export function AdPatchHistory({ gameId, challengeId, serviceId, file, report, saving, setSaving, compareSsh }: Props) {
   const { t } = useTranslation()
   const [before, setBefore] = useState<number>()
   const [selected, setSelected] = useState<number>()
@@ -146,6 +147,7 @@ export function AdPatchHistory({ gameId, challengeId, serviceId, file, report, s
               </Group>
               {selected === r.revision && (
                 <RevisionChanges
+                  compareSsh={compareSsh}
                   gameId={gameId}
                   challengeId={challengeId}
                   serviceId={serviceId}
@@ -180,13 +182,14 @@ export function AdPatchHistory({ gameId, challengeId, serviceId, file, report, s
 }
 
 function RevisionChanges({
+  compareSsh,
   gameId,
   challengeId,
   serviceId,
   revision,
   commitId,
   showBuild,
-}: Pick<Props, 'gameId' | 'challengeId' | 'serviceId'> & { revision: number; commitId: string; showBuild: boolean }) {
+}: Pick<Props, 'gameId' | 'challengeId' | 'serviceId' | 'compareSsh'> & { revision: number; commitId: string; showBuild: boolean }) {
   const { t } = useTranslation()
   const [downloading, setDownloading] = useState(false)
   const request = useCallback(
@@ -215,10 +218,12 @@ function RevisionChanges({
   return (
     <>
       <AdPatchChangeList changes={data} />
-      <AdPatchSshComparison
-        key={`${serviceId}:${commitId}`}
-        {...{ gameId, challengeId, serviceId, revision, commitId }}
-      />
+      {compareSsh && (
+        <AdPatchSshComparison
+          key={`${serviceId}:${commitId}`}
+          {...{ gameId, challengeId, serviceId, revision, commitId }}
+        />
+      )}
       {showBuild && <AdPatchBuildAction key={commitId} {...{ gameId, challengeId, serviceId, revision, commitId }} />}
       <Group>
         <Button

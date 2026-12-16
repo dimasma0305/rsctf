@@ -14,6 +14,8 @@ import type { ControlJobModel } from './contracts/BackendContract';
 import { installErrorTelemetry, parseReportReceipt } from './utils/ErrorTelemetry';
 import { parseIssues, parseDetail, type IssueStatus } from './utils/ErrorInbox';
 import { parseHoneypotActivity, parseHoneypotHistory } from './utils/HoneypotActivity';
+import { parsePatchActivity, type ActivityCursor } from './utils/PatchActivity';
+import { parseResetPage } from './utils/AdResetHistory';
 export type { ControlJobModel, ControlJobStatus } from './contracts/BackendContract';
 
 export enum CaptchaProvider {
@@ -1195,6 +1197,9 @@ export interface ContainerRuntimeStatsModel {
 
 /** Container instance information (Admin) */
 export interface ContainerInstanceModel {
+  /** Hosted A&D runtimes are managed by event and service, without a container UUID. */
+  adGameId?: number;
+  adServiceId?: number;
   /** Team */
   team?: TeamModel | null;
   /** Challenge */
@@ -4623,6 +4628,8 @@ export interface PlayerAdPatchAccess extends AdPatchAccess {
 }
 
 export interface AdPatchActivityPolicy {
+  canEnableLive?: boolean;
+  teamDelayTicks?: number;
   enabled: boolean;
   revision: number;
   editable: boolean;
@@ -4662,6 +4669,7 @@ export interface AdSshComparison {
 
 export interface AdPatchBuild {
   available: boolean
+  publishAfterTicks?: number
   phase?: 'Queued' | 'Preparing' | 'Building' | 'Verifying' | 'Ready' | null
   failureCode?: string | null
   elapsedMs?: number | null
@@ -9218,6 +9226,14 @@ export class Api<
         ...params,
       }),
 
+    editAdResetJobs: async (id: number, skip: number, count: number) =>
+      parseResetPage((await this.request<unknown>({
+        path: `/api/edit/games/${id}/ad/ResetJobs`,
+        method: "GET",
+        query: { skip, count },
+        format: "json",
+      })).data),
+
     /**
      * @description A&D — operator force-restart of a stuck team container.
      * @tags Edit
@@ -9642,10 +9658,10 @@ export class Api<
         path: `/api/edit/games/${id}/ad/patch-activity`, method: "GET", format: "json", ...params,
       }),
 
-    setAdPatchActivityPolicy: (id: number, enabled: boolean, expectedRevision: number, params: RequestParams = {}) =>
+    setAdPatchActivityPolicy: (id: number, enabled: boolean, expectedRevision: number, params: RequestParams = {}, teamDelayTicks?: number, enableLive?: boolean) =>
       this.request<AdPatchActivityPolicy, RequestResponse>({
         path: `/api/edit/games/${id}/ad/patch-activity`, method: "PUT", type: ContentType.Json,
-        body: { enabled, expectedRevision }, format: "json", ...params,
+        body: { enabled, expectedRevision, teamDelayTicks, enableLive }, format: "json", ...params,
       }),
 
     putAdPatchStarter: (id: number, challengeId: number, zip: File, expected: string | null, params: RequestParams = {}) =>
@@ -12001,11 +12017,23 @@ export class Api<
         method: "POST", type: ContentType.Json, body: { flag }, ...params,
       }),
 
+    saveDevQaZip: (game: number, challenge: number, slot: number, revision: number, zip: File, signal: AbortSignal) =>
+      this.request<void, RequestResponse>({
+        path: `/api/game/${game}/ad/challenges/${challenge}/dev-qa-zips/${slot}/${revision}`,
+        method: "POST", body: zip, signal, headers: { "Content-Type": "application/zip" },
+      }),
+
     unlockDevPlaytest: (id: number, challenge: number, treeId: string, params: RequestParams = {}) =>
       this.request<void, RequestResponse>({
         path: `/api/game/${id}/ad/challenges/${challenge}/dev-playtest-unlock`,
         method: "POST", type: ContentType.Json, body: { treeId }, ...params,
       }),
+
+    getTeamPatchActivity: async (id: number, challenge: number, cursor: ActivityCursor | undefined, params: RequestParams = {}, zipSearch?: string) =>
+      parsePatchActivity((await this.request<unknown, RequestResponse>({
+        path: `/api/game/${id}/ad/challenges/${challenge}/patch-activity`, method: "GET",
+        query: { teams: true, ...cursor, ...(zipSearch === undefined ? {} : { zipOnly: true, search: zipSearch }) }, format: "json", ...params,
+      })).data),
 
     getAdPatchActivity: (id: number, challenge: number, params: RequestParams = {}) =>
       this.request<{ round: number; deployments: number }[] | null, RequestResponse>({
@@ -12062,6 +12090,12 @@ export class Api<
       this.request<AdPatchBuild, RequestResponse>({
         path: `/api/game/${id}/ad/challenges/${challenge}/patch-revisions/${revision}/build`,
         method, query: { service, commit, previousAttempt }, format: "json", ...params,
+      }),
+
+    downloadPublishedPatch: (game: number, challenge: number, publication: string, params: RequestParams = {}) =>
+      this.request<Blob, RequestResponse>({
+        path: `/api/game/${game}/ad/challenges/${challenge}/patch-activity/${encodeURIComponent(publication)}/source.zip`,
+        method: "GET", format: "blob", ...params,
       }),
 
     activateAdPatch: (game: number, challenge: number, revision: number, service: number, attempt: string,

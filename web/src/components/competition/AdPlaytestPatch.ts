@@ -1,6 +1,8 @@
+import { createUuid } from '@Utils/Uuid'
+
 // Keep the original build context and file modes. The normal preview still
 // checks the whole candidate against the current starter and edit policy.
-export async function makePlaytestZip(starter: Blob, challengeId: number, directory?: string): Promise<File> {
+export async function makePlaytestZip(starter: Blob, challengeId: number, directory?: string, marker?: string): Promise<File> {
   const { default: JSZip } = await import('jszip')
   const zip = await JSZip.loadAsync(await starter.arrayBuffer(), { checkCRC32: true })
   if (!zip.file('Dockerfile') || (directory && directory.split('/').some(part => !part || part === '.' || part === '..' || part.includes('\\')))) {
@@ -8,7 +10,8 @@ export async function makePlaytestZip(starter: Blob, challengeId: number, direct
   }
   const path = (directory ? directory + '/' : '') + 'playtest-qa.txt'
   if (zip.files[path]) throw new Error('A test marker already exists in this starter.')
-  zip.file(path, 'Playtest deployment check for challenge ' + challengeId + '\n', {
+  // A repeated playtest must change the source tree to enqueue a fresh build.
+  zip.file(path, marker ?? `Playtest deployment check for challenge ${challengeId} (${createUuid()})\n`, {
     createFolders: false,
     unixPermissions: 0o100644,
   })

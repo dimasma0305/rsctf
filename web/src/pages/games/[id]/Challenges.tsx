@@ -16,7 +16,7 @@ import { WithGameTab } from '@Components/WithGameTab'
 import { GAME_PAGE_CONTENT_WIDTH, WithNavBar } from '@Components/WithNavbar'
 import { WithRole } from '@Components/WithRole'
 import { CompetitionStatus } from '@Components/competition/CompetitionStatus'
-import type { PatchDrafts } from '@Components/competition/AdPatchPreviewPanel'
+import { usePatchDrafts } from '@Components/competition/ChallengeWorkspace'
 import { isChallengePollRetryable } from '@Utils/ChallengePolling'
 import { eventSshEnabled } from '@Utils/AdToolkitAccess'
 import { isReadOnlyGameArchive } from '@Utils/gameArchive'
@@ -66,12 +66,8 @@ const Challenges: FC = () => {
     )
   }, [archived, adState, adStateError, teamInfo])
   const { user } = useUser()
-  // Keep unsent entries only in this participant's open challenge workspace.
   const draftScope = `${numId}:${user?.userId}:${teamInfo?.rank?.id}`
-  const patchDrafts = useMemo<PatchDrafts>(
-    () => ({ scope: draftScope, flags: new Map(), uploads: new Map() }),
-    [draftScope]
-  )
+  const patchDrafts = usePatchDrafts(draftScope, !!user?.userId && teamInfo?.rank?.id != null)
   useEffect(() => {
     if (archived || (adStateError && !isChallengePollRetryable(adStateError))) {
       patchDrafts.flags.clear()

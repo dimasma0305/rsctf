@@ -14,6 +14,7 @@ import routes from '~react-pages'
 import { ErrorFallback } from '@Components/ErrorFallback'
 import { RoutePrefetcher } from '@Components/RoutePrefetcher'
 import { WsrxProvider } from '@Components/WsrxProvider'
+import { ChallengeWorkspace } from '@Components/competition/ChallengeWorkspace'
 import { PlayerGuideProvider } from '@Components/guide/PlayerGuide'
 import { LoadingState } from '@Components/ui/LoadingState'
 import { shouldRedirectOnUnauthorized } from '@Utils/AuthState'
@@ -129,7 +130,11 @@ const RoutedContent: FC = () => {
   // React Router intentionally reuses a route element when only params or the
   // current account change. The keyed fragment makes those identities a hard
   // lifecycle boundary for every route-local modal, search, and live buffer.
-  return <RouteLifecycleBoundary>{content}</RouteLifecycleBoundary>
+  return (
+    <ChallengeWorkspace>
+      <RouteLifecycleBoundary>{content}</RouteLifecycleBoundary>
+    </ChallengeWorkspace>
+  )
 }
 
 const ThemedApp: FC = () => {

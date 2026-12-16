@@ -9,6 +9,9 @@ use uuid::Uuid;
 pub(crate) struct ActivateBuild {
     service: i32,
     attempt: Uuid,
+    // Older clients may send this field. The organizer policy is authoritative.
+    #[serde(rename = "publishAfterTicks")]
+    _legacy_publish_after_ticks: Option<i32>,
 }
 
 pub(crate) async fn activate(

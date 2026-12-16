@@ -1,60 +1,323 @@
-import { Button, Stack, Text } from '@mantine/core'
-import { useCallback } from 'react'
+import { ActionIcon, Button, Group, Stack, Table, Text } from '@mantine/core'
+import { mdiChartTimelineVariant, mdiChevronDown, mdiClockOutline, mdiDownload, mdiLockOutline, mdiRefresh } from '@mdi/js'
+import { Icon } from '@mdi/react'
+import classes from './AdPatchActivity.module.css'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import { downloadBlob } from '@Utils/ApiHelper'
 import { useTranslation } from 'react-i18next'
-import { assertJsonResponse } from '@Utils/ChallengePolling'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { StatusAlert } from '@Components/ui/StatusAlert'
+import type { ActivityCursor } from '@Utils/PatchActivity'
 import { httpErrorStatus } from '@Utils/ProfileRetry'
 import { useChallengePolling } from '@Hooks/useChallengePolling'
+import { useDebouncedValue } from '@mantine/hooks'
+import { AccessibleModal } from '@Components/AccessibleModal'
+import { SearchInput } from '@Components/ui/SearchInput'
+import { useChallengeChildDialog } from './ByocSourceHistory'
 import api from '@Api'
 
-export function AdPatchActivity({ gameId, challengeId }: { gameId: number; challengeId: number }) {
+type Props = { gameId: number; challengeId: number; serviceId: number; currentRound: number }
+
+function PublishedZip({ gameId, challengeId, id, team, tick, number }: Pick<Props, 'gameId' | 'challengeId'> & {
+  id: string; team: string; tick: number; number?: number
+}) {
   const { t } = useTranslation()
+  const [busy, setBusy] = useState(false)
+  const label = t('game.ad.patch.download_shared', 'Download ZIP') + (number ? ` ${number}` : '')
+  return (
+    <Button size="xs" variant="default" loading={busy}
+      aria-label={`${label} · ${team} · ${t('game.ad.patch.activity_tick', 'Tick')} ${tick}`}
+      leftSection={<Icon path={mdiDownload} size={0.75} aria-hidden />}
+      onClick={() => void downloadBlob(
+        `published-zip:${gameId}:${challengeId}:${id}`,
+        () => api.game.downloadPublishedPatch(gameId, challengeId, id),
+        setBusy, t, `challenge-${challengeId}-tick-${tick}-${id}.zip`
+      )}>
+      {label}
+    </Button>
+  )
+}
+
+export function AdPatchActivity(props: Props) {
+  const [cursor, setCursor] = useState<ActivityCursor>()
+  const [open, setOpen] = useState(false)
+  // Each page owns its request. Closing the old page must not cancel the new one.
+  return <ActivityPage key={`${cursor?.afterTick ?? 0}/${cursor?.afterTeam ?? 0}`}
+    {...props} cursor={cursor} setCursor={setCursor} open={open} setOpen={setOpen} />
+}
+
+function ActivityPage({ gameId, challengeId, serviceId, currentRound, cursor, setCursor, open, setOpen }: Props & {
+  cursor?: ActivityCursor
+  setCursor: (cursor?: ActivityCursor) => void
+  open: boolean
+  setOpen: (open: boolean) => void
+}) {
+  const { t } = useTranslation()
+  const summary = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (open) summary.current?.focus({ preventScroll: true })
+  }, [open])
+  const seenRound = useRef(currentRound)
   const request = useCallback(
-    async (signal: AbortSignal) =>
-      assertJsonResponse(await api.game.getAdPatchActivity(gameId, challengeId, { signal })),
-    [gameId, challengeId]
+    (signal: AbortSignal) => {
+      // A retry also covers any ticks missed during the outage.
+      seenRound.current = currentRound
+      return api.game.getTeamPatchActivity(gameId, challengeId, cursor, { signal })
+    },
+    [gameId, challengeId, cursor, currentRound]
   )
   const { data, error, mutate, isValidating } = useChallengePolling({
-    key: `/api/game/${gameId}/ad/challenges/${challengeId}/patch-activity`,
+    key: `/api/game/${gameId}/ad/challenges/${challengeId}/patch-activity/teams/${serviceId}/${cursor?.afterTick ?? 0}/${cursor?.afterTeam ?? 0}`,
     active: true,
     request,
     refreshInterval: 0,
+    // Let the shared backoff own recovery. Focus and reconnect must respect Retry-After.
+    revalidateOnFocus: false,
+    revalidateOnReconnect: false,
+    slowRecoveryMs: 60_000,
   })
-  if (error && [401, 403, 404].includes(httpErrorStatus(error) ?? 0)) return null
-  if (error)
-    return (
-      <Button variant="subtle" onClick={() => void mutate()}>
-        {t('game.ad.patch.activity_retry', 'Reload patch activity')}
-      </Button>
-    )
-  if (!data) return null
+  // Refresh the open, newest page from the existing game clock. An older
+  // page stays in place when another tick starts.
+  useEffect(() => {
+    if (open && !cursor && currentRound !== seenRound.current && data && !error && !isValidating) {
+      void mutate()
+    }
+  }, [open, currentRound, cursor, data, error, isValidating, mutate])
+
+  if (data === null || (error && [401, 403, 404].includes(httpErrorStatus(error) ?? 0))) return null
+  if (!open && data === undefined && !error) return null
+  const named = data && !Array.isArray(data) ? data : null
+  const rows = Array.isArray(data)
+    ? data.map(row => ({ tick: row.round, deployments: row.deployments, teamName: undefined, zips: undefined }))
+    : named?.items
+  const refresh = t('game.ad.patch.activity_refresh', 'Refresh activity')
+  const tableName = t('game.ad.patch.activity_table', 'Successful ZIP deployments')
   return (
-    <details>
-      <summary>{t('game.ad.patch.activity', 'Patch activity across teams')}</summary>
-      <Stack gap="xs">
-        <Text size="sm">
-          {t('game.ad.patch.activity_help', 'Successful ZIP deployments appear after one additional round finishes.')}
-        </Text>
-        <Text size="sm">
-          {t(
-            'game.ad.patch.archive_notice',
-            'For deployed ZIPs, teams in your division can see changes to files selected by the organizer after the event and practice close. The starter can also mark files for sharing changed line ranges. File contents stay private.'
+    <div className={classes.panel}>
+      {named && !error && (
+        <ZipDirectory {...{ gameId, challengeId, serviceId }} challenge={named.challenge} />
+      )}
+      <details open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+        <summary ref={summary} className={classes.heading}>
+          <Icon path={mdiChartTimelineVariant} size={0.85} aria-hidden />
+          <Text component="span" size="sm" fw={600}>{t('game.ad.patch.activity', 'Patch activity across teams')}</Text>
+          {data && (
+            <span className={classes.delay}>
+              <Icon path={mdiClockOutline} size={0.65} aria-hidden />
+              {t('game.ad.patch.team_delay', '{{ticks}}-tick delay', { ticks: named?.delayTicks ?? 1 })}
+            </span>
           )}
+          <Icon className={classes.chevron} path={mdiChevronDown} size={0.8} aria-hidden />
+        </summary>
+        <Stack gap="xs" p="xs">
+          {error ? (
+            <StatusAlert tone="error" action={
+              <Button size="xs" variant="default" loading={isValidating} onClick={() => void mutate()}>
+                {t('game.ad.patch.activity_retry', 'Reload patch activity')}
+              </Button>
+            }>
+              {t('game.ad.patch.activity_failed', 'Could not load patch activity.')}
+            </StatusAlert>
+          ) : !data && <LoadingState variant="inline" />}
+          {data && (
+            <>
+              <Group justify="space-between" wrap="nowrap" gap="xs">
+                <div className={classes.context}>
+                  <Text size="sm" fw={600}>{named?.challenge ?? tableName}</Text>
+                  <Text size="xs" c="dimmed">
+                    {named
+                      ? t('game.ad.patch.team_scope', 'Other teams in your division')
+                      : t('game.ad.patch.activity_help', 'Anonymous totals per tick')}
+                  </Text>
+                </div>
+                {!error && (
+                  <ActionIcon variant="default" size="lg" loading={isValidating} aria-label={refresh}
+                    title={refresh} onClick={() => void mutate()}>
+                    <Icon path={mdiRefresh} size={0.8} aria-hidden />
+                  </ActionIcon>
+                )}
+              </Group>
+              {rows?.length ? (
+                <Table className={classes.table} aria-label={tableName} layout="fixed" horizontalSpacing="xs" verticalSpacing="xs">
+                  <Table.Thead>
+                    <Table.Tr>
+                      {named && <Table.Th>{t('game.ad.patch.team_name', 'Team')}</Table.Th>}
+                      <Table.Th className={classes.tick}>{t('game.ad.patch.activity_tick', 'Tick')}</Table.Th>
+                      <Table.Th className={classes.count}>{t('game.ad.patch.activity_deploys', 'ZIP deploys')}</Table.Th>
+                    </Table.Tr>
+                  </Table.Thead>
+                  <Table.Tbody>
+                    {rows.map((row, index) => (
+                      <Fragment key={`${row.tick}-${index}`}>
+                        <Table.Tr>
+                          {named && <Table.Td fw={500}><bdi>{row.teamName}</bdi></Table.Td>}
+                          <Table.Td className={classes.tick}>{row.tick}</Table.Td>
+                          <Table.Td className={classes.count}><span>{row.deployments}</span></Table.Td>
+                        </Table.Tr>
+                        {!!row.zips?.length && (
+                          <Table.Tr>
+                            <Table.Td colSpan={3}>
+                              <Group gap="xs">
+                                {row.zips.map((id, i, ids) => (
+                                  <PublishedZip key={id} {...{ gameId, challengeId, id }} team={row.teamName}
+                                    tick={row.tick} number={ids.length > 1 ? i + 1 : undefined} />
+                                ))}
+                              </Group>
+                            </Table.Td>
+                          </Table.Tr>
+                        )}
+                      </Fragment>
+                    ))}
+                  </Table.Tbody>
+                </Table>
+              ) : (
+                <StatusAlert tone="neutral">
+                  {named
+                    ? t('game.ad.patch.team_empty', 'No deployments from other teams are visible yet.')
+                    : t('game.ad.patch.activity_empty', 'No rounds are available yet.')}
+                </StatusAlert>
+              )}
+            </>
+          )}
+          {(cursor || named?.next) && (
+            <Group gap="xs" justify="space-between">
+              {cursor && (
+                <Button size="xs" variant="default" onClick={() => setCursor(undefined)}>
+                  {t('game.ad.patch.team_latest', 'Latest activity')}
+                </Button>
+              )}
+              {named?.next && (
+                <Button size="xs" variant="default" ml="auto" disabled={isValidating} onClick={() => setCursor(named.next ?? undefined)}>
+                  {t('game.ad.patch.team_more', 'Next page')}
+                </Button>
+              )}
+            </Group>
+          )}
+          {data && (
+            <Group gap="xs" align="flex-start" wrap="nowrap" c="dimmed">
+              <Icon path={mdiLockOutline} size={0.7} aria-hidden />
+              <Text size="xs" flex={1}>
+                {named
+                  ? t('game.ad.patch.shared_notice', 'Successful deployments are shared automatically after the event delay. Review downloaded files before running them.')
+                  : t('game.ad.patch.archive_notice', 'ZIP contents stay private. Marked file changes may appear after the event and practice end.')}
+              </Text>
+            </Group>
+          )}
+        </Stack>
+      </details>
+    </div>
+  )
+}
+
+type DirectoryProps = Omit<Props, 'currentRound'> & { challenge: string }
+
+function ZipDirectory(props: DirectoryProps) {
+  const { t } = useTranslation()
+  const { opened, trigger, open, close } = useChallengeChildDialog()
+  const [query, setQuery] = useState('')
+  const [search] = useDebouncedValue(query.trim(), 300)
+  const input = useRef<HTMLInputElement>(null)
+  const label = t('game.ad.patch.browse', 'Browse team ZIPs')
+  return (
+    <>
+      <Button ref={trigger} aria-haspopup="dialog" variant="default" fullWidth onClick={open}
+        leftSection={<Icon path={mdiDownload} size={0.85} aria-hidden />}>
+        {label}
+      </Button>
+      {opened && <AccessibleModal opened onClose={close} returnFocus={false} size="lg" title={label}>
+        <Stack gap="sm">
+          <Text size="sm" fw={600} className={classes.team}>{props.challenge}</Text>
+          <SearchInput visibleLabel data-autofocus inputRef={input} maxLength={100}
+            label={t('game.ad.patch.search', 'Search by team or tick')}
+            placeholder={t('game.ad.patch.search_hint', 'Team name or exact tick number')}
+            value={query} onChange={setQuery} />
+          {search === query.trim() ?
+            <ZipResults key={search} {...props} search={search} clear={() => {
+              setQuery('')
+              input.current?.focus()
+            }} /> : <LoadingState variant="inline" />}
+        </Stack>
+      </AccessibleModal>}
+    </>
+  )
+}
+
+type ResultsProps = DirectoryProps & { search: string; clear: () => void }
+
+function ZipResults(props: ResultsProps) {
+  const [pages, setPages] = useState<ActivityCursor[]>([])
+  return <ZipPage key={pages.length} {...props} pages={pages} setPages={setPages} />
+}
+
+function ZipPage({ gameId, challengeId, serviceId, search, clear, pages, setPages }: ResultsProps & {
+  pages: ActivityCursor[]; setPages: (pages: ActivityCursor[]) => void
+}) {
+  const { t } = useTranslation()
+  const cursor = pages.at(-1)
+  const request = useCallback((signal: AbortSignal) =>
+    api.game.getTeamPatchActivity(gameId, challengeId, cursor, { signal }, search),
+  [gameId, challengeId, cursor, search])
+  const { data, isValidating, error, mutate } = useChallengePolling({
+    key: `/api/game/${gameId}/ad/challenges/${challengeId}/patch-activity/zips/${serviceId}/${cursor?.afterTick ?? 0}/${cursor?.afterTeam ?? 0}?q=${encodeURIComponent(search)}`,
+    active: true, request, refreshInterval: 0, revalidateOnFocus: false, revalidateOnReconnect: false,
+  })
+  const named = data && !Array.isArray(data) ? data : null
+  const rows = named?.items.filter(row => row.zips?.length) ?? []
+  const next = named?.next
+  const count = rows.reduce((n, row) => n + (row.zips?.length ?? 0), 0)
+  const refresh = t('game.ad.patch.activity_refresh', 'Refresh activity')
+  return (
+    <>
+      <Group justify="space-between" gap="xs">
+        <Text size="xs" c="dimmed" role="status">
+          {named && !error && t('game.ad.patch.zip_count', 'Page {{page}} · {{total}} ZIPs on this page', { page: pages.length + 1, total: count })}
         </Text>
-        {data.length ? (
-          <ul>
-            {data.map((row) => (
-              <li key={row.round}>
-                {t('game.ad.patch.activity_round', 'Round {{round}} · {{deployments}} deployed', row)}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <Text size="sm">{t('game.ad.patch.activity_empty', 'No rounds are available yet.')}</Text>
-        )}
-        <Button size="xs" variant="subtle" loading={isValidating} onClick={() => void mutate()}>
-          {t('game.ad.patch.activity_refresh', 'Refresh activity')}
-        </Button>
-      </Stack>
-    </details>
+        <ActionIcon variant="default" size="lg" aria-label={refresh} title={refresh} loading={isValidating}
+          onClick={() => void mutate()}>
+          <Icon path={mdiRefresh} size={0.8} aria-hidden />
+        </ActionIcon>
+      </Group>
+      {error || data === null || Array.isArray(data) ? (
+        <StatusAlert tone="error" action={<Button size="xs" variant="default" loading={isValidating} onClick={() => void mutate()}>
+          {t('game.ad.patch.activity_retry', 'Reload patch activity')}
+        </Button>}>{t('game.ad.patch.activity_failed', 'Could not load patch activity.')}</StatusAlert>
+      ) : !data ? <LoadingState variant="inline" /> : rows.length ? (
+        <Stack gap="xs" className={classes.files} role="region" tabIndex={0}
+          aria-label={t('game.ad.patch.activity_table', 'Successful ZIP deployments')}>
+          {rows.map(({ teamName, tick, zips }) => (
+            <Group key={zips?.[0]} className={classes.file} gap="xs" justify="space-between">
+              <div className={classes.team}>
+                <Text size="sm" fw={600}><bdi>{teamName}</bdi></Text>
+                <Text size="xs" c="dimmed">{t('game.ad.patch.activity_tick', 'Tick')} {tick}</Text>
+              </div>
+              <Group gap="xs">
+                {zips?.map((id, i) => (
+                  <PublishedZip key={id} {...{ gameId, challengeId, id, tick }} team={teamName}
+                    number={zips.length > 1 ? i + 1 : undefined} />
+                ))}
+              </Group>
+            </Group>
+          ))}
+        </Stack>
+      ) : (
+        <StatusAlert tone="neutral" action={search && <Button size="xs" variant="default" onClick={clear}>
+          {t('common.workspace.clear_search', 'Clear search')}
+        </Button>}>
+          {search ? t('game.ad.patch.no_match', 'No shared ZIPs match your search.') :
+            t('game.ad.patch.no_files', 'No ZIPs are available after the sharing delay yet.')}
+        </StatusAlert>
+      )}
+      {(cursor || next) && (
+        <Group justify="space-between" gap="xs">
+          <Button size="xs" variant="default" disabled={!cursor} onClick={() => setPages(pages.slice(0, -1))}>
+            {t('game.ad.patch.previous', 'Previous page')}
+          </Button>
+          <Button size="xs" variant="default" disabled={!next || isValidating || !!error}
+            onClick={() => next && setPages([...pages, next])}>
+            {t('game.ad.patch.team_more', 'Next page')}
+          </Button>
+        </Group>
+      )}
+    </>
   )
 }

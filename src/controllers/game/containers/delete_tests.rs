@@ -55,6 +55,9 @@ impl ContainerManager for RecordingContainerManager {
             id: id.to_string(),
             status: "running".to_string(),
             memory_bytes: None,
+            memory_limit_bytes: None,
+            net_rx_bytes: None,
+            net_tx_bytes: None,
             cpu_usage: None,
         })
     }

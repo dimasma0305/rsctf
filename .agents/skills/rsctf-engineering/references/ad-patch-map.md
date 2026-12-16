@@ -121,7 +121,31 @@ records the current and previous distinct image at endpoint publication. The
 [runtime regression](../../../../src/services/ad/reset_runtime_tests.rs) checks reconciliation
 across an interrupted reset and the [publication tests](../../../../src/services/ad/service_lifecycle_tests.rs)
 cover retention and older servers.
-The [organizer policy](../../../../src/controllers/edit/ad/patch_activity.rs) controls the [delayed deployment counts and closed-game archive](../../../../src/controllers/game/ad/patch_preview/activity.rs). The [archive panel](../../../../web/src/components/competition/AdPatchArchive.tsx) displays marked starter paths for revisions that reached publication. The [HTTP regression](../../../../src/controllers/game/ad/patch_preview/tests/activity.rs) checks round finalization, practice mode, division visibility, and pagination.
+The [organizer setting](../../../../web/src/components/admin/AdPatchActivitySetting.tsx)
+saves the [visibility policy](../../../../src/controllers/edit/ad/patch_activity.rs).
+The [ZIP default migration](../../../../src/migrations/m0399_ad_zip_activity_defaults.rs)
+seeds scheduled games with hosted ZIP starters. Only administrators can enable
+future counts during play. The archive remains closed for that activation.
+The [activity service](../../../../src/services/ad/patches/activity.rs) applies the
+completed-tick delay and division scope to [deployment receipts](../../../../src/migrations/m0398_ad_patch_team_delay.rs).
+The [player route](../../../../src/controllers/game/ad/patch_preview/activity.rs)
+serves the [live activity panel](../../../../web/src/components/competition/AdPatchActivity.tsx)
+and the separate [closed-game archive](../../../../web/src/components/competition/AdPatchArchive.tsx).
+The same panel searches released ZIPs by team and tick. The separate
+[development QA uploader](../../../../web/src/components/competition/DevQaUploads.tsx)
+uses the [scoped batch policy](../../../../src/services/ad/patches/playtest/batch.rs)
+and [private revision storage](../../../../src/services/ad/patches/history.rs).
+The [deployment control](../../../../web/src/components/competition/AdPatchBuildAction.tsx)
+shows the organizer-controlled automatic ZIP sharing rule. The
+[activation route](../../../../src/controllers/game/ad/patch_preview/activation.rs)
+queues the exact revision. The [automatic publication migration](../../../../src/migrations/m0401_ad_automatic_zip_sharing.rs) applies the event policy to new successful deployments. A [publication receipt](../../../../src/migrations/m0400_ad_published_zips.rs)
+allows [download](../../../../src/controllers/game/ad/patch_preview/source.rs)
+only after the activity service confirms eligibility before and after export.
+The [HTTP regressions](../../../../src/controllers/game/ad/patch_preview/tests/activity.rs)
+check finalization, practice mode, division visibility, receipt retention and pagination.
+The [browser regressions](../../../../web/e2e/ad-patch-starter.spec.mjs) cover
+automatic activity recovery after repeated service errors, server retry delays
+and resuming tick updates without duplicate reads.
 For files marked by the organizer, the [public diff](../../../../src/services/ad/patches/public_diff.rs) computes bounded line ranges when the team saves the ZIP. Source text stays in the team's private revision.
 
 ## Worker flag delivery and ownership

@@ -22,6 +22,7 @@ mod construct;
 mod image;
 pub(super) mod network;
 mod retry;
+pub(super) mod stats;
 pub(super) mod storage;
 pub use construct::{
     from_env, from_env_gated, from_env_required, from_env_required_gated, select_local_backend,
@@ -879,10 +880,8 @@ impl DockerContainerManager {
 
     /// Pull one resource sample from Docker's non-streaming stats endpoint.
     /// Errors degrade to empty samples so lifecycle queries remain available.
-    pub(super) async fn sample_stats(&self, id: &str) -> (Option<u64>, Option<f64>) {
-        let Ok(docker) = self.client() else {
-            return (None, None);
-        };
+    pub(super) async fn sample_stats(&self, id: &str) -> Option<bollard::container::Stats> {
+        let docker = self.client().ok()?;
 
         let sample = docker_admission()
             .read("stats", async {
@@ -899,47 +898,18 @@ impl DockerContainerManager {
             })
             .await;
 
-        let stats = match sample {
-            Ok(Some(Ok(stats))) => stats,
+        match sample {
+            Ok(Some(Ok(stats))) => Some(stats),
             Ok(Some(Err(e))) => {
                 tracing::debug!(id = %id, error = %e, "container stats sample failed");
-                return (None, None);
+                None
             }
-            Ok(None) => return (None, None),
+            Ok(None) => None,
             Err(e) => {
                 tracing::debug!(id = %id, error = %e, "container stats sample was not admitted");
-                return (None, None);
-            }
-        };
-
-        let memory_bytes = stats.memory_stats.usage;
-        let cpu_delta = stats
-            .cpu_stats
-            .cpu_usage
-            .total_usage
-            .saturating_sub(stats.precpu_stats.cpu_usage.total_usage);
-        let system_delta = stats
-            .cpu_stats
-            .system_cpu_usage
-            .unwrap_or(0)
-            .saturating_sub(stats.precpu_stats.system_cpu_usage.unwrap_or(0));
-
-        let mut online_cpus = stats.cpu_stats.online_cpus.unwrap_or(0);
-        if online_cpus == 0 {
-            if let Some(percpu) = stats.cpu_stats.cpu_usage.percpu_usage.as_ref() {
-                if !percpu.is_empty() {
-                    online_cpus = percpu.len() as u64;
-                }
+                None
             }
         }
-
-        let cpu_usage = if system_delta > 0 && online_cpus > 0 {
-            Some(cpu_delta as f64 / system_delta as f64 * online_cpus as f64)
-        } else {
-            None
-        };
-
-        (memory_bytes, cpu_usage)
     }
 }
 

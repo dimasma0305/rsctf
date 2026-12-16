@@ -13,6 +13,8 @@ test('Playtest adds only a non-executable marker to a complete starter', async (
     const file = await makePlaytestZip(blob, 1, directory)
     const zip = await JSZip.loadAsync(await file.arrayBuffer())
     const path = directory ? 'contracts/playtest-qa.txt' : 'playtest-qa.txt'
+    const next = await JSZip.loadAsync(await (await makePlaytestZip(blob, 1, directory)).arrayBuffer())
+    assert.notEqual(await next.file(path)?.async('string'), await zip.file(path)?.async('string'))
     assert.deepEqual(Object.keys(zip.files).sort(), [...Object.keys(original.files), path].sort())
     assert.equal(zip.file(path)?.unixPermissions, 0o100644)
     assert.equal(zip.file('run.sh')?.unixPermissions, 0o100755)

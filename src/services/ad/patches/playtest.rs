@@ -6,6 +6,7 @@ use crate::services::live_roster::LiveParticipationIdentity;
 use crate::utils::enums::Role;
 use crate::utils::error::{AppError, AppResult};
 use sqlx::{PgConnection, PgPool};
+pub(crate) mod batch;
 
 #[derive(Clone)]
 pub(crate) struct Scope {

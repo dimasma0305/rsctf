@@ -29,6 +29,7 @@ pub use supervisor::{kick, start};
 #[path = "control_jobs/lookup.rs"]
 mod lookup;
 pub use lookup::{get_ad_reset_for_participation, latest_for_game};
+pub(crate) mod reset_history;
 #[path = "control_jobs/security_derivation.rs"]
 mod security_derivation;
 pub use security_derivation::request as request_security_derivation;

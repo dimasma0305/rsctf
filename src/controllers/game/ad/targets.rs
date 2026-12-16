@@ -194,6 +194,7 @@ async fn fetch_live_ad_service_identities(
                  FROM "AdCheckResults" result
                 WHERE result.team_service_id = service.id
                   AND result.sla_credit IS NOT NULL
+                  AND result.status <> 4
                 ORDER BY result.round_id DESC
                 LIMIT 1
              ) verdict ON TRUE

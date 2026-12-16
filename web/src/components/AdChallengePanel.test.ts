@@ -10,6 +10,16 @@ import { SWRConfig } from 'swr'
 import api, { AdServiceDeliveryState, type AdStateModel } from '../Api'
 import { installTestDom } from '../test/installDom'
 import { AdChallengePanel, adServicePresentationState } from './AdChallengePanel'
+import { cooldownDeadline } from './competition/ServiceCooldown'
+
+test('service cooldown stays anchored across polling offsets and respects partial samples', () => {
+  const reset = 1700000000789
+  for (const elapsed of [0, 3578, 11887, 299994]) {
+    const remaining = 300 - Math.floor(elapsed / 1000)
+    assert.equal(cooldownDeadline(reset, remaining, reset + elapsed), reset + 300000)
+  }
+  assert.equal(cooldownDeadline(null, 23, reset), reset + 23000)
+})
 
 const state: AdStateModel = {
   currentRound: 7,

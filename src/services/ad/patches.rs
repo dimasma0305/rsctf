@@ -5,10 +5,12 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(crate) mod activity;
 pub(crate) mod builds;
 pub use builds::check_builder;
 pub(crate) mod checkout;
 pub mod edit_policy;
+pub(crate) mod history;
 #[cfg(debug_assertions)]
 pub(crate) mod playtest;
 pub(crate) mod public_diff;

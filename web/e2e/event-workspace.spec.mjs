@@ -9,6 +9,156 @@ import { repositoryRoot } from '../../tests/visual/route-catalog.mjs'
 let server
 test.beforeAll(async () => { server = await serveAccountBuild(resolve(repositoryRoot, 'web/build')) })
 
+test('Ops discovers published addresses on a live tick without losing the team filter', async ({ page }, info) => {
+  let published = false
+  let snapshots = 0
+  await page.route('**/api/**', async route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    const response = path.includes('/ad/') ? operations(path, request.method()) : readiness(path, request.method())
+    if (path.endsWith('/ad/State')) {
+      snapshots++
+      const team = response.body.teams[0]
+      const services = team.services.slice(0, 2).map((service, i) => ({
+        ...service, selfHosted: false,
+        containerIp: published ? '10.13.41.' + (40 + i) : i ? '' : '10.13.41.40',
+        containerPort: published ? 8080 : 0,
+        containerGuid: published ? 'test-' + i : null,
+        lastCheckStatus: 'Checking', lastCheckId: null,
+      }))
+      response.body.teams = [{ ...team, services }]
+    }
+    if (path.endsWith('/ad/Live')) {
+      response.body.serverTime = Date.now()
+      response.body.services = [1, 2].map(adTeamServiceId => ({
+        adTeamServiceId, lastCheckStatus: published ? 'Ok' : 'Checking', lastCheckId: published ? adTeamServiceId : null,
+      }))
+    }
+    await route.fulfill({ status: response.status ?? 200, json: response.body ?? null })
+  })
+  await page.goto(server.origin + '/admin/games/19/adops')
+  const table = page.getByRole('table', { name: 'Attack-defense team service status' })
+  const search = page.getByRole('searchbox', { name: 'Team name' })
+  await expect(table.getByText('Stargazers')).toBeVisible()
+  await search.fill('Stargaz')
+  await expect(table.getByRole('button', { name: 'Copy IP:port' })).toHaveCount(0)
+  published = true
+  await expect(table.getByText('10.13.41.40:8080', { exact: true })).toBeVisible({ timeout: 13000 })
+  await expect(table.getByText('10.13.41.41:8080', { exact: true })).toBeVisible()
+  await expect(table.getByText('Ok', { exact: true })).toHaveCount(2)
+  await expect(search).toHaveValue('Stargaz')
+  await expect(search).toBeFocused()
+  expect(snapshots).toBe(2)
+  await search.press('Escape')
+  await expect(search).toHaveValue('')
+  await table.getByText('10.13.41.40:8080', { exact: true }).scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('published-addresses.png') })
+  await page.addScriptTag({ path: resolve(repositoryRoot, 'web/node_modules/axe-core/axe.min.js') })
+  expect(await table.evaluate(async el => (await window.axe.run(el, {
+    runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] },
+  })).violations.map(v => v.id))).toEqual([])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('Ops keeps the filtered grid through a restart and recovers without a reload', async ({ page }) => {
+  let outage = false
+  let revoked = false
+  const failed = new Set()
+  const recovered = new Set()
+  await page.route('**/api/**', async route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    const endpoint = path.split('/').at(-1)
+    if (path.includes('/ad/') && ['Engines', 'State', 'Live'].includes(endpoint)) {
+      if (revoked && endpoint === 'Live') return route.fulfill({ status: 403, json: { title: 'Forbidden' } })
+      if (outage || (revoked && endpoint === 'State')) {
+        failed.add(endpoint)
+        return route.fulfill({ status: 503, json: { title: 'Restarting' } })
+      }
+      if (failed.has(endpoint)) recovered.add(endpoint)
+    }
+    const response = path.includes('/ad/') ? operations(path, request.method()) : readiness(path, request.method())
+    await route.fulfill({ status: response.status ?? 200, json: response.body ?? null })
+  })
+  await page.goto(server.origin + '/admin/games/19/adops')
+  const search = page.getByRole('searchbox', { name: 'Team name' })
+  const row = page.getByRole('row').filter({ hasText: 'Stargazers' })
+  const refresh = page.getByRole('button', { name: 'Refresh', exact: true })
+  const stale = page.getByText('Status could not be refreshed', { exact: true })
+  await search.fill('Stargaz')
+  await expect(row).toBeVisible()
+  outage = true
+  await refresh.click()
+  await expect.poll(() => failed.size).toBe(3)
+  await expect(stale).toBeVisible()
+  await expect(row).toBeVisible()
+  await expect(search).toHaveValue('Stargaz')
+  outage = false
+  await expect.poll(() => recovered.size).toBe(3)
+  await expect(stale).toHaveCount(0)
+  await expect(row).toBeVisible()
+  await expect(search).toHaveValue('Stargaz')
+  revoked = true
+  await refresh.click()
+  await expect(page.locator('[data-ad-error]')).toBeVisible()
+  await expect(row).toHaveCount(0)
+})
+
+test('Ops reset jobs follow completion, survive reopening and hide revoked history', async ({ page }, info) => {
+  let status = 'Running'
+  let requests = 0
+  let revokeOlder = false
+  const id = 'acb0b38e-9efa-41bf-8609-1e9d26a6bfa3'
+  await page.route('**/api/**', async route => {
+    const request = route.request()
+    const { pathname: path, searchParams } = new URL(request.url())
+    if (path.endsWith('/ad/ResetJobs')) {
+      requests++
+      const older = searchParams.get('skip') === '50'
+      if (older && revokeOlder) return route.fulfill({ status: 403, json: { title: 'Forbidden' } })
+      return route.fulfill({ json: { hasMore: !older, jobs: [{
+        id, team: older ? 'Previous team' : 'QA 10', challenge: 'Notes',
+        status: older ? 'Failed' : status, createdAtUtc: 1780000000000,
+        finishedAtUtc: older || status === 'Succeeded' ? 1780000005000 : null,
+      }] } })
+    }
+    const response = path.includes('/ad/') ? operations(path, request.method()) : readiness(path, request.method())
+    await route.fulfill({ status: response.status ?? 200, json: response.body ?? null })
+  })
+  await page.goto(server.origin + '/admin/games/19/adops')
+  const open = page.getByRole('button', { name: 'Reset jobs', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'Reset jobs' })
+  await expect(open).toBeVisible()
+  expect(requests).toBe(0)
+  await open.click()
+  await expect(dialog.getByText('Running')).toBeVisible()
+  const search = dialog.getByRole('searchbox')
+  await search.fill('missing')
+  await expect(dialog.getByText(/No matching resets/)).toBeVisible()
+  await search.fill('QA 10')
+  status = 'Succeeded'
+  await expect(dialog.getByText('Succeeded')).toBeVisible()
+  await expect(dialog.getByText(/^Finished /)).toBeVisible()
+  await expect(search).toHaveValue('QA 10')
+  await search.fill('')
+  await page.screenshot({ path: info.outputPath('reset-history.png') })
+  await page.addScriptTag({ path: resolve(repositoryRoot, 'web/node_modules/axe-core/axe.min.js') })
+  expect(await dialog.evaluate(async el => (await window.axe.run(el, {
+    runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] },
+  })).violations.map(v => v.id))).toEqual([])
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await dialog.getByRole('button', { name: 'Older' }).click()
+  await expect(dialog.getByText('Failed')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await open.click()
+  await expect(dialog.getByText(id)).toBeVisible()
+  revokeOlder = true
+  await dialog.getByRole('button', { name: 'Older' }).click()
+  await expect(dialog.getByText(/Could not refresh/)).toBeVisible()
+  await expect(dialog.getByText(id)).toHaveCount(0)
+})
+
 test('pending checks stay out of errors until a live verdict arrives', async ({ page }, info) => {
   let settled = false
   await page.route('**/api/**', async route => {
@@ -22,7 +172,7 @@ test('pending checks stay out of errors until a live verdict arrives', async ({ 
       })) }]
     }
     if (path.endsWith('/ad/Live') && settled) {
-      response.body.services = ['Ok', 'InternalError', 'Ok'].map((lastCheckStatus, i) => ({
+      response.body.services = ['Ok', 'InternalError', 'AdminReset'].map((lastCheckStatus, i) => ({
         adTeamServiceId: i + 1, lastCheckStatus, lastCheckId: 90 + i,
       }))
     }
@@ -45,7 +195,9 @@ test('pending checks stay out of errors until a live verdict arrives', async ({ 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   settled = true
   await expect(pending).toHaveCount(0, { timeout: 16000 })
-  await expect(table.getByText('Ok', { exact: true })).toHaveCount(2)
+  await expect(table.getByText('Ok', { exact: true })).toHaveCount(1)
+  await expect(table.getByText('SLA exempt', { exact: true })).toHaveCount(1)
+  await expect(table.getByRole('button', { name: /Override SLA verdict.*SLA exempt/ })).toBeEnabled()
   await expect(table.getByText('Checker error', { exact: true })).toHaveCount(1)
   await expect(table.getByRole('button', { name: /Override SLA verdict.*InternalError/ })).toBeEnabled()
   await expect(summary).toHaveText('1Checker error')

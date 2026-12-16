@@ -1184,7 +1184,6 @@ const GameInfoEdit: FC = () => {
           {activeSection === 'ad' && (
             <Stack gap="sm">
               <Title order={2}>{t('admin.content.games.info.section.ad', 'Attack & Defense · King of the Hill')}</Title>
-              {gameSource && <AdPatchActivitySetting key={numId} gameId={numId} disabled={disabled} />}
               <Text size="xs" c="dimmed">
                 {t(
                   'admin.content.games.info.section.ad_hint',
@@ -1201,6 +1200,7 @@ const GameInfoEdit: FC = () => {
                   locked={overallStarted && !(import.meta.env.DEV && isAdmin && Date.now() < (gameSource?.end ?? 0))}
                 />
               )}
+              {gameSource && <AdPatchActivitySetting key={numId} gameId={numId} disabled={disabled} />}
               <Paper withBorder p="md" radius="md">
                 <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
                   <Stack gap={4}>

@@ -843,6 +843,9 @@ impl ContainerManager for KubernetesContainerManager {
             id: id.to_string(),
             status: readiness::status(&pod).to_string(),
             memory_bytes,
+            memory_limit_bytes: None,
+            net_rx_bytes: None,
+            net_tx_bytes: None,
             cpu_usage,
         })
     }

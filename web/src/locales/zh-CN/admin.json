@@ -1,4 +1,23 @@
 {
+  "reset_jobs": {
+    "exempt": "不计入 SLA",
+    "title": "重置任务",
+    "search": "在本页搜索队伍、题目或任务 ID",
+    "error": "无法刷新重置任务",
+    "no_match": "本页没有匹配的重置任务。",
+    "empty": "暂无重置任务。",
+    "Queued": "排队中",
+    "Running": "执行中",
+    "Succeeded": "成功",
+    "Failed": "失败",
+    "Cancelled": "已取消",
+    "requested": "提交时间 {{time}}",
+    "finished": "完成时间 {{time}}",
+    "newer": "较新",
+    "older": "较早",
+    "complete": "重置完成",
+    "receipt": "任务 {{id}} 已成功，请在重置任务中查看详情。"
+  },
   "overall_weights": {
     "title": "总分权重",
     "custom": "使用自定义百分比",
@@ -7,6 +26,38 @@
     "total": "合计 {{total}}% / 100%",
     "locked": "开始计分后权重已锁定。",
     "live": "修改权重会重新计算实时总排名，各赛制的得分保持不变。"
+  },
+  "ad": {
+    "patch_activity": {
+      "label": "ZIP 补丁动态",
+      "scope": "仅适用于平台托管且支持 ZIP 补丁的 A&D 题目。",
+      "kickoff": "比赛开始后将锁定可见范围。",
+      "edit": "编辑可见范围",
+      "visibility": "可见范围",
+      "private": "私密",
+      "hidden": "队伍只能看到自己的部署。",
+      "totals": "仅显示总数",
+      "anonymous": "下一回合结束后显示匿名总数。",
+      "team": "按队伍显示",
+      "team_help": "同赛区队伍可查看队名、部署回合和次数。",
+      "summary": "同赛区队伍可在 {{ticks}} 回合后查看部署次数。",
+      "example": "部署示例",
+      "tick": "第 10 回合",
+      "visible": "其他队伍可见",
+      "after": "第 {{tick}} 回合结束后",
+      "archive": "按队伍模式会在设定的延迟后自动分享成功部署的 ZIP。",
+      "stale": "设置已变更，请重新打开查看最新的可见范围。",
+      "apply": "保存可见范围",
+      "locked": "可见范围已锁定",
+      "enable": "启用各队部署次数",
+      "live_help": "再完成 10 个回合后，同赛区的队伍可查看队名、部署回合和成功部署 ZIP 的次数。仅统计启用后的部署。",
+      "live_lock": "成功部署的 ZIP 会在 10 个完整轮次后自动分享。赛事期间此设置锁定。",
+      "delay": "延迟回合数（按已完成回合计算）",
+      "invalid": "请输入 1 到 10000 之间的整数。",
+      "saved": "已保存补丁可见性。",
+      "failed": "无法加载补丁可见性。",
+      "retry": "重新加载补丁设置"
+    }
   },
   "ad_console": {
     "checking": "检测中…"

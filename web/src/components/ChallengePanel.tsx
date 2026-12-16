@@ -16,6 +16,7 @@ import { ChallengeGlobe, type GlobeNode } from '@Components/competition/Challeng
 import { ChallengeList } from '@Components/competition/ChallengeList'
 import { ChallengePanelSkeleton } from '@Components/competition/ChallengePanelSkeleton'
 import { ChallengeToolbar } from '@Components/competition/ChallengeToolbar'
+import { useChallengeWorkspace } from '@Components/competition/ChallengeWorkspace'
 import {
   isAcceptedSolve,
   matchesChallengeSearch,
@@ -72,7 +73,11 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
   const categories = useMemo(() => Object.keys(challenges ?? {}).sort(), [challenges])
   const [selectedCategory, setActiveTab] = useUrlTab('category', ['All', ...Object.values(ChallengeCategory)], 'All')
   const activeTab = selectedCategory === 'All' || categories.includes(selectedCategory) ? selectedCategory : 'All'
-  const [search, setSearch] = useState('')
+  const workspace = useChallengeWorkspace()
+  const [search, setSearch] = useState(() => workspace?.search ?? '')
+  useEffect(() => {
+    if (workspace) workspace.search = search
+  }, [workspace, search])
 
   const [hideSolved, setHideSolved] = useLocalStorage({
     key: 'hide-solved',
@@ -274,7 +279,6 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
   ])
 
   useEffect(() => {
-    setSearch('')
     setSelection(null)
     setDetailOpened(false)
     setWriteupSubmitOpened(false)

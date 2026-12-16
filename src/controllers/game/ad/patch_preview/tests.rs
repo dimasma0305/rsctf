@@ -235,6 +235,29 @@ async fn native_revision_queue_recovers_and_publishes_atomically() {
 
 #[tokio::test]
 #[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn finalized_rounds_release_zip_defaults_and_forward_only_activation() {
+    let Fixture {
+        db, state, user, ..
+    } = fixture().await;
+    let editor = crate::controllers::edit::router().with_state(state);
+    activity::check_defaults(&db.pool, &editor, &user).await;
+    db.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn finalized_rounds_release_named_deployments_after_configured_delay() {
+    let Fixture {
+        db, state, user, ..
+    } = fixture().await;
+    let editor = crate::controllers::edit::router().with_state(state.clone());
+    let player = super::super::web_router().with_state(state);
+    activity::check_named(&db.pool, &player, &editor, &user).await;
+    db.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
 async fn finalized_rounds_release_only_opted_in_challenge_counts() {
     let Fixture {
         db, state, user, ..

@@ -10,6 +10,17 @@ use crate::services::ad::scoring::test_fixture::ad_scoring_fixture;
 use crate::services::container::docker_installation_scope;
 use crate::services::control_jobs::{self, ControlJobKind};
 
+fn service_network_endpoint(container: &str) -> Value {
+    let networks: Value = serde_json::from_str(&docker(&[
+        "inspect",
+        "--format",
+        "{{json .NetworkSettings.Networks}}",
+        container,
+    ]))
+    .unwrap();
+    networks[crate::services::ad_vpn::services_network()].clone()
+}
+
 #[tokio::test]
 #[ignore = "requires PostgreSQL, Docker and the CI static-flag-service image"]
 async fn missing_reset_image_preserves_live_endpoint_and_scoring() {
@@ -39,6 +50,16 @@ async fn missing_reset_image_preserves_live_endpoint_and_scoring() {
         .parse::<std::net::SocketAddr>()
         .unwrap();
     let url = format!("http://{addr}/health");
+    // The test client probes the published loopback port. Reset preparation
+    // needs the service's actual bridge address, just as in a hosted event.
+    let network = crate::services::ad_vpn::services_network();
+    state
+        .containers
+        .ensure_network(&network, &crate::services::ad_vpn::services_cidr())
+        .await
+        .unwrap();
+    docker(&["network", "connect", &network, &live.0]);
+    let endpoint = service_network_endpoint(&live.0);
     let client = reqwest::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(2))
@@ -69,8 +90,8 @@ async fn missing_reset_image_preserves_live_endpoint_and_scoring() {
         UPDATE "AdCheckResults" SET sla_credit=NULL WHERE round_id=900108 AND team_service_id=900041;
     "#).execute(pool).await.unwrap();
     sqlx::query(r#"UPDATE "AdTeamServices" SET host=$1, port=$2, container_id=$3 WHERE id=900041"#)
-        .bind(addr.ip().to_string())
-        .bind(i32::from(addr.port()))
+        .bind(endpoint["IPAddress"].as_str().unwrap())
+        .bind(8080)
         .bind(&live.0)
         .execute(pool)
         .await
@@ -557,7 +578,11 @@ async fn reconcile_preserves_uncertain_backends_and_reclaimed_reset() {
     assert!(restored["previous_image_ref"].is_null());
     assert_ne!(replacement.0, starting.0);
     assert_eq!(restored["port"], 8080);
-    assert!(!restored["host"].as_str().unwrap().is_empty());
+    assert_eq!(restored["host"], repaired["host"]);
+    // A first-free allocation can coincidentally return the same IP when
+    // tested alone. Verify Docker received the saved IP as an explicit pin.
+    let endpoint = service_network_endpoint(&replacement.0);
+    assert_eq!(endpoint["IPAMConfig"]["IPv4Address"], repaired["host"]);
     assert_eq!(
         docker(&["exec", &replacement.0, "printenv", "RSCTF_FLAG"]),
         prepared.current_flag.unwrap()
