@@ -26,7 +26,7 @@ async function openFixture(
     if (target.startsWith('/api/') && !['HEAD', 'GET'].includes(method)) writes.push(target)
     if (target === '/api/game/challenges') return route.fulfill({ json: { data: [], length: 0, total: 0 } })
     const fallback = path === '/admin/builds' ? operations : fixture
-    const result = competition?.fixture(url.href, method) ?? fallback(target + url.search, method, 'normal', role)
+    const result = (await competition?.fixture(url.href, method)) ?? fallback(target + url.search, method, 'normal', role)
     if (target === '/api/config' && managed) {
       return route.fulfill({ json: { ...result.body, customTheme: managed } })
     }
@@ -40,10 +40,11 @@ test('bulk challenge actions work without the secure-context UUID API', async ({
   await page.addInitScript(() => Object.defineProperty(crypto, 'randomUUID', { value: undefined }))
   const path = '/api/edit/games/19/challenges'
   const list = fixture(path, 'GET').body.map(c => ({ ...c, configurationRevision: 7 }))
+  const challenges = Promise.withResolvers()
   const requests = []
   const writes = await openFixture(page, '/admin/games/19/challenges', 'Admin', undefined, undefined, {
     fixture(url) {
-      if (new URL(url).pathname === path) return { body: list }
+      if (new URL(url).pathname === path) return challenges.promise
     },
   })
   await page.route('**' + path + '/bulk', route => {
@@ -55,8 +56,17 @@ test('bulk challenge actions work without the secure-context UUID API', async ({
     } })
   })
   const select = page.getByRole('checkbox', { name: 'Select all', exact: true })
-  await select.press('Space')
   const action = { name: 'Activate selected', exact: true }
+  try {
+    await expect(select).toBeDisabled()
+    await expect(page.getByRole('button', action)).toHaveCount(0)
+  } finally {
+    challenges.resolve({ body: list })
+  }
+  await expect(select).toBeEnabled()
+  await select.press('Space')
+  await expect(select).toBeChecked()
+  await expect(page.getByRole('button', action)).toBeEnabled()
   await page.getByRole('button', action).press('Enter')
   await page.getByRole('dialog').getByRole('button', action).press('Enter')
   await expect(select).not.toBeChecked()
