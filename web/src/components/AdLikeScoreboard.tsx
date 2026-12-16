@@ -20,7 +20,7 @@ import { useDebouncedValue } from '@mantine/hooks'
 import { mdiAccountGroup, mdiClockOutline, mdiCrosshairsGps } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import cx from 'clsx'
-import { CSSProperties, FC, ReactNode, useEffect, useMemo, useState } from 'react'
+import { CSSProperties, FC, ReactNode, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ScrollingText } from '@Components/ScrollingText'
 import { SearchInput } from '@Components/ui/SearchInput'
@@ -105,7 +105,8 @@ export const useAdLikeScoreboardState = <T extends AdLikeRow>(rows: T[] | undefi
   const [activePage, setPage] = useState(1)
   const [divisionName, setDivisionName] = useState<string | null>(null)
   const [keyword, setKeyword] = useState('')
-  const [debouncedKeyword] = useDebouncedValue(keyword, 400)
+  const [delayed] = useDebouncedValue(keyword, 400)
+  const debouncedKeyword = keyword ? delayed : ''
   const [highlightedTeam, setHighlightedTeam] = useState<string | null>(null)
 
   // Neither A&D nor KotH endpoints expose a divisions array (unlike jeopardy),
@@ -142,24 +143,25 @@ export const useAdLikeScoreboardState = <T extends AdLikeRow>(rows: T[] | undefi
     return list
   }, [rows, debouncedKeyword, divisionName])
 
-  useEffect(() => {
-    setPage(1)
-  }, [debouncedKeyword, divisionName])
-
   const base = (activePage - 1) * ITEM_COUNT_PER_PAGE
   const currentItems = filteredList.slice(base, base + ITEM_COUNT_PER_PAGE)
 
   const findMyTeam = () => {
     if (!myTeamName) return
-    const idx = filteredList.findIndex((it) => it.teamName === myTeamName)
+    const idx = rows?.findIndex((it) => it.teamName === myTeamName) ?? -1
     if (idx < 0) return
+    setKeyword('')
+    setDivisionName(null)
     const page = Math.floor(idx / ITEM_COUNT_PER_PAGE) + 1
     setPage(page)
     setHighlightedTeam(myTeamName)
     requestAnimationFrame(() => {
       const el = document.querySelector(`[data-team-name="${CSS.escape(myTeamName)}"]`)
       if (el instanceof HTMLElement) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        el.scrollIntoView({
+          behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+          block: 'center',
+        })
         el.tabIndex = -1
         el.focus({ preventScroll: true })
       }
@@ -171,9 +173,9 @@ export const useAdLikeScoreboardState = <T extends AdLikeRow>(rows: T[] | undefi
     activePage,
     setPage,
     divisionName,
-    setDivisionName,
+    setDivisionName: (value: string | null) => { setDivisionName(value); setPage(1) },
     keyword,
-    setKeyword,
+    setKeyword: (value: string) => { setKeyword(value); setPage(1) },
     highlightedTeam,
     divisionOptions,
     selectValue,

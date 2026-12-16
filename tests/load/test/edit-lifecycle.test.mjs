@@ -325,6 +325,8 @@ function objectBody(kind) {
         end: Date.now() + 1,
         serverTime: Date.now(),
       };
+    case "ad-reset-jobs":
+      return { jobs: [], hasMore: false };
     case "ad-live":
       return { services: [], scoringPaused: false, serverTime: Date.now() };
     case "service-file":
@@ -402,34 +404,34 @@ function sampleResponse(operation) {
   };
 }
 
-test("catalog has exactly all 98 edit method/path operations", () => {
-  assert.equal(EDIT_OPERATIONS.length, 98);
-  assert.equal(new Set(EDIT_OPERATION_IDS).size, 98);
+test("catalog has exactly all 99 edit method/path operations", () => {
+  assert.equal(EDIT_OPERATIONS.length, 99);
+  assert.equal(new Set(EDIT_OPERATION_IDS).size, 99);
   assert.equal(
     new Set(EDIT_OPERATIONS.map(({ method, path }) => `${method} ${path}`))
       .size,
-    98,
+    99,
   );
   assert.deepEqual(
     EDIT_OPERATIONS.reduce((counts, operation) => {
       counts[operation.method] = (counts[operation.method] || 0) + 1;
       return counts;
     }, {}),
-    { GET: 36, POST: 42, PUT: 8, PATCH: 1, DELETE: 11 },
+    { GET: 37, POST: 42, PUT: 8, PATCH: 1, DELETE: 11 },
   );
   assert.deepEqual(
     EDIT_OPERATIONS.reduce((counts, operation) => {
       counts[operation.auth] = (counts[operation.auth] || 0) + 1;
       return counts;
     }, {}),
-    { manager: 80, admin: 16, "managed-list": 1, "user-submit": 1 },
+    { manager: 81, admin: 16, "managed-list": 1, "user-submit": 1 },
   );
 });
 
 test("catalog and every production controller source have exact bidirectional coverage", () => {
   const sources = controllerSources();
-  assert.deepEqual(assertEditRouterCoverage(sources), { operations: 98 });
-  assert.equal(parseEditRouterOperations(sources).length, 98);
+  assert.deepEqual(assertEditRouterCoverage(sources), { operations: 99 });
+  assert.equal(parseEditRouterOperations(sources).length, 99);
 });
 
 test("control-plane edit routes retain exact production paths and distinct fixture parameters", () => {
@@ -617,8 +619,8 @@ test("every declared response contract has an accepting and rejecting unit sampl
 
 test("coverage accounting rejects missing, duplicate, and unknown operation ids", () => {
   assert.deepEqual(assertCompleteEditCoverage(EDIT_OPERATION_IDS), {
-    covered: 98,
-    required: 98,
+    covered: 99,
+    required: 99,
   });
   assert.throws(
     () => assertCompleteEditCoverage(EDIT_OPERATION_IDS.slice(1)),
@@ -644,7 +646,7 @@ test("the disposable orchestrator has one explicit positive call for every catal
     "utf8",
   );
   const invoked = positiveCallExpressions(source).map(({ id }) => id);
-  assert.equal(invoked.length, 98);
+  assert.equal(invoked.length, 99);
   assert.deepEqual(new Set(invoked), new Set(EDIT_OPERATION_IDS));
   assert.equal(
     new Set(invoked).size,

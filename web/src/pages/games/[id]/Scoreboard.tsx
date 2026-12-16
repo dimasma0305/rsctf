@@ -3,7 +3,7 @@ import { useLocalStorage } from '@mantine/hooks'
 import { mdiCrown, mdiFlagOutline, mdiScaleBalance, mdiSnowflake, mdiSwordCross } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
-import { FC, useCallback, useEffect, useMemo, useState } from 'react'
+import { FC, useCallback, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { AdScoreboardTable } from '@Components/AdScoreboardTable'
@@ -49,10 +49,9 @@ const Scoreboard: FC = () => {
   const location = useLocation()
   // Keep the public catalog loaded even on direct #ad/#koth links. Anonymous
   // visitors cannot rely on the user-gated /Details response for tab discovery.
-  const [divisionId, setDivisionId] = useState<number | null>(null)
-  useEffect(() => setDivisionId(null), [numId])
   const isMobile = useIsMobile(1080)
-  const scoreboardQuery = useScoreboardPage(numId, divisionId, isMobile)
+  const scoreboardQuery = useScoreboardPage(numId, isMobile)
+  const { divisionId, setDivisionId } = scoreboardQuery
   const { scoreboard, error: scoreboardError, mutate: mutateJeopardyScoreboard } = scoreboardQuery
   const { game } = useGame(numId)
   const { finished, status } = useGameStatus(game)

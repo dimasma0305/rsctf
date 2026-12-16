@@ -70,11 +70,13 @@ pub async fn build(
                (COALESCE(c.registry_image_ref,c.local_image_ref) IS NOT NULL AND b.status='Ready') AS staged,
                EXISTS(SELECT 1 FROM "AdPatchActivationTargets" t
                       WHERE t.service_id=r.service_id AND t.revision=r.revision AND t.attempt=b.attempt) AS can_activate,
-               COALESCE(COALESCE(c.registry_image_ref,c.local_image_ref)=s.published_image_ref AND s.published_image_backend=s.container_id
+               COALESCE(COALESCE(d.revision=r.revision,COALESCE(c.registry_image_ref,c.local_image_ref)=s.published_image_ref)
+                        AND s.published_image_backend=s.container_id
                         AND s.host<>'' AND s.port BETWEEN 1 AND 65535,false) AS active
         FROM "AdPatchRevisions" r LEFT JOIN "AdPatchBuilds" b USING(service_id,revision)
         JOIN "AdTeamServices" s ON s.id=r.service_id
         JOIN "GameChallenges" ch ON ch.id=s.challenge_id
+        LEFT JOIN "AdDeployedPatchImages" d ON d.service_id=s.id AND d.image_ref=s.published_image_ref
         LEFT JOIN "AdPatchCandidates" c ON c.service_id=r.service_id AND c.revision=r.revision
         WHERE r.service_id=$1 AND r.revision=$2 AND r.commit_id=$3"#)
         .bind(service).bind(revision).bind(query.commit).bind(challenge)
@@ -83,7 +85,7 @@ pub async fn build(
         .ok_or_else(|| AppError::not_found("Private revision not found"))?;
     let retry = matches!(build.status.as_deref(), Some("Failed" | "Replaced"))
         && query.previous_attempt == build.attempt;
-    if mutate && (build.status.is_none() || retry) {
+    if mutate && !build.active && (build.status.is_none() || retry) {
         let permitted: bool = sqlx::query_scalar(
             r#"SELECT EXISTS(SELECT 1 FROM "AdPatchPermittedRevisions" WHERE service_id=$1 AND revision=$2)"#,
         ).bind(service).bind(revision).fetch_one(&mut *db).await.map_err(super::revisions::db_error)?;

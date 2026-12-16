@@ -7,13 +7,15 @@ import { CompletionPollSWRConfig } from '@Hooks/useCompletionPolling'
 import type { ScoreboardPageModel, RequestResponse } from '@Api'
 
 /** One request/polling owner for the visible page, including mobile and search. */
-export const useScoreboardPage = (gameId: number, divisionId: number | null, mobile: boolean) => {
+export const useScoreboardPage = (gameId: number, mobile: boolean) => {
   const { scope } = useViewerIdentity()
   const identity = `${gameId}:${scope ?? 'unscoped'}`
   const retained = useRef<{ identity: string; board: ScoreboardPageModel } | undefined>(undefined)
   const [requestedPage, setRequestedPage] = useState(1)
   const [keyword, setKeyword] = useState('')
-  const [search] = useDebouncedValue(keyword, 300)
+  const [divisionId, setDivision] = useState<number | null>(null)
+  const [delayed] = useDebouncedValue(keyword, 300)
+  const search = keyword ? delayed : ''
   const [locateTeam, setLocateTeam] = useState<string | undefined>()
   const count = mobile ? 10 : 30
   const key = scoreboardPagePath(gameId, {
@@ -30,8 +32,17 @@ export const useScoreboardPage = (gameId: number, divisionId: number | null, mob
   useEffect(() => {
     setRequestedPage(1)
     setLocateTeam(undefined)
-  }, [gameId, divisionId, mobile])
-  useEffect(() => setKeyword(''), [gameId])
+  }, [gameId, mobile])
+  useEffect(() => {
+    setDivision(null)
+    setKeyword('')
+  }, [gameId])
+
+  const setDivisionId = (value: number | null) => {
+    setDivision(value)
+    setRequestedPage(1)
+    setLocateTeam(undefined)
+  }
 
   const paging: ScoreboardPaging = {
     page: scoreboard ? Math.floor(scoreboard.skip / count) + 1 : requestedPage,
@@ -42,7 +53,12 @@ export const useScoreboardPage = (gameId: number, divisionId: number | null, mob
     keyword,
     setKeyword: (value) => { setKeyword(value); setRequestedPage(1); setLocateTeam(undefined) },
     setPage: (value) => { setRequestedPage(Math.max(1, value)); setLocateTeam(undefined) },
-    findTeam: (name) => setLocateTeam(name),
+    findTeam: (name) => {
+      setKeyword('')
+      setDivision(null)
+      setRequestedPage(1)
+      setLocateTeam(name)
+    },
   }
-  return { scoreboard, error, isValidating, mutate, key, paging }
+  return { scoreboard, error, isValidating, mutate, key, paging, divisionId, setDivisionId }
 }

@@ -3,6 +3,13 @@ import { useTranslation } from 'react-i18next'
 import { ResultPagination } from '@Components/ui/ResultPagination'
 import { getPaginationState } from '@Utils/PaginationState'
 
+export const ScoreboardEmptyMessage: FC<{ keyword: string; division: boolean }> = ({ keyword, division }) => {
+  const { t } = useTranslation()
+  return keyword.trim() || division
+    ? t('game.label.score_table.empty', 'No teams match the current filters.')
+    : t('game.content.scoreboard.ad.no_teams', 'No teams ranked yet.')
+}
+
 interface ScoreboardPaginationProps {
   value: number
   onChange: (page: number) => void

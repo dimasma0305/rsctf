@@ -78,6 +78,42 @@ pub(super) async fn check(
     let second = json(save_to(router, owner, 30, 6, &archive("two")).await).await;
     let replaced = json(request(router, "GET", 10, &route, Some(owner), Body::empty()).await).await;
     assert_eq!(replaced["status"], "Replaced");
+    assert_eq!(replaced["active"], false);
+    // A newer candidate cannot retire the live image. Simulate an upgrade
+    // with one retained activation, then expiry of the control job.
+    sqlx::raw_sql(r#"
+        UPDATE "AdTeamServices" SET host='127.0.0.1',port=8080,container_id='current',
+          published_image_backend='current',published_image_ref='live' WHERE id=30;
+        INSERT INTO "ControlPlaneJobs"(id,scope_key,operation_id,fingerprint,game_id,challenge_id,
+          kind,status,created_at_utc,finished_at_utc,result,input)
+        SELECT gen_random_uuid(),'ad-service:30',gen_random_uuid(),repeat('a',64),game_id,challenge_id,
+          'AdActivate',2,now(),now(),'{"reset":true}',jsonb_build_object('serviceId',id,
+          'participationId',participation_id,'candidateRevision',6,'candidateImageRef','live')
+          FROM "AdTeamServices" WHERE id=30;
+    "#).execute(pool).await.unwrap();
+    let removed =
+        sqlx::query(r#"DELETE FROM "AdDeployedPatchImages" WHERE service_id=30 AND revision=6"#)
+            .execute(pool)
+            .await
+            .unwrap();
+    assert_eq!(removed.rows_affected(), 1);
+    sqlx::raw_sql(crate::migrations::m0403_ad_deployed_revisions::UP_SQL)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query(r#"DELETE FROM "ControlPlaneJobs" WHERE scope_key='ad-service:30'"#)
+        .execute(pool)
+        .await
+        .unwrap();
+    let live = json(request(router, "GET", 10, &route, Some(owner), Body::empty()).await).await;
+    assert_eq!(live["active"], true);
+    assert_eq!(live["staged"], false);
+    sqlx::query(r#"UPDATE "AdTeamServices" SET published_image_backend='old' WHERE id=30"#)
+        .execute(pool)
+        .await
+        .unwrap();
+    let stale = json(request(router, "GET", 10, &route, Some(owner), Body::empty()).await).await;
+    assert_eq!(stale["active"], false);
     let route = path(&second);
     let queued = json(request(router, "GET", 10, &route, Some(owner), Body::empty()).await).await;
     assert_eq!(queued["status"], "Queued");

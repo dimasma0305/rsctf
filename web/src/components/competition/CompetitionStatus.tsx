@@ -27,7 +27,7 @@ interface CompetitionStatusProps {
   nowMs: number
   hasAd: boolean
   hasKoth: boolean
-  onAdToolkit: () => void
+  onAdToolkit: (trigger?: HTMLElement) => void
   onKothToolkit: () => void
 }
 
@@ -152,7 +152,7 @@ export const CompetitionStatus = ({
               variant="default"
               size="xs"
               leftSection={<Icon path={mdiSwordCross} size={0.8} aria-hidden="true" />}
-              onClick={onAdToolkit}
+              onClick={(event) => onAdToolkit(event.currentTarget)}
             >
               {t('game.button.ad.open_toolkit', 'A&D Toolkit')}
             </Button>

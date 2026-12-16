@@ -2,7 +2,8 @@ import { Button, Group, Stack, Text } from '@mantine/core'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { downloadBlob } from '@Utils/ApiHelper'
-import { assertJsonResponse } from '@Utils/ChallengePolling'
+import { assertJsonResponse, challengePollRetryDelay, createChallengePollOwner } from '@Utils/ChallengePolling'
+import { httpErrorStatus } from '@Utils/ProfileRetry'
 import { showErrorMsg } from '@Utils/Shared'
 import { useChallengePolling } from '@Hooks/useChallengePolling'
 import api, { type AdPatchPreview, type AdPatchRevision } from '@Api'
@@ -11,6 +12,8 @@ import { AdPatchChangeList } from './AdPatchChangeList'
 import { AdPatchSshComparison } from './AdPatchSshComparison'
 
 interface Props {
+  savedRevision?: AdPatchRevision
+  onSaved: (revision: AdPatchRevision) => void
   compareSsh: boolean
   gameId: number
   challengeId: number
@@ -21,12 +24,13 @@ interface Props {
   setSaving: (saving: boolean) => void
 }
 
-export function AdPatchHistory({ gameId, challengeId, serviceId, file, report, saving, setSaving, compareSsh }: Props) {
+export function AdPatchHistory({
+  gameId, challengeId, serviceId, file, report, saving, setSaving, compareSsh, savedRevision, onSaved,
+}: Props) {
   const { t } = useTranslation()
   const [before, setBefore] = useState<number>()
   const [selected, setSelected] = useState<number>()
-  const [notice, setNotice] = useState('')
-  const [savedRevision, setSavedRevision] = useState<AdPatchRevision | null>(null)
+  const retryAfter = useRef(0)
   const pending = useRef<AbortController | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
   const request = useCallback(
@@ -53,7 +57,6 @@ export function AdPatchHistory({ gameId, challengeId, serviceId, file, report, s
     const controller = new AbortController()
     pending.current = controller
     setSaving(true)
-    setNotice('')
     try {
       const saved = assertJsonResponse(
         await api.game.saveAdPatchRevision(gameId, challengeId, serviceId, file, report.baseRevision, {
@@ -61,12 +64,7 @@ export function AdPatchHistory({ gameId, challengeId, serviceId, file, report, s
         })
       )
       if (controller.signal.aborted) return
-      setSavedRevision(saved)
-      setNotice(
-        t('game.ad.patch.saved_revision', 'Revision {{number}} saved. Your service keeps running.', {
-          number: saved.revision,
-        })
-      )
+      onSaved(saved)
       await mutate()
     } catch (cause) {
       if (!controller.signal.aborted) {
@@ -83,6 +81,7 @@ export function AdPatchHistory({ gameId, challengeId, serviceId, file, report, s
       {!error &&
         data &&
         file &&
+        !savedRevision &&
         changed &&
         !before &&
         (outdated ? (
@@ -96,13 +95,13 @@ export function AdPatchHistory({ gameId, challengeId, serviceId, file, report, s
             </Button>
           </Group>
         ))}
-      {notice && (
-        <Text size="sm" role="status">
-          {notice}
-        </Text>
-      )}
       {savedRevision && (
         <Stack gap="xs" role="region" aria-label={t('game.ad.patch.saved_build', 'Saved revision build')}>
+          <Text size="sm" role="status">
+            {t('game.ad.patch.saved_revision', 'Revision {{number}} saved. Your service keeps running.', {
+              number: savedRevision.revision,
+            })}
+          </Text>
           <Text size="xs" c="dimmed">
             {t(
               'game.ad.patch.build_deploy_note',
@@ -147,6 +146,8 @@ export function AdPatchHistory({ gameId, challengeId, serviceId, file, report, s
               </Group>
               {selected === r.revision && (
                 <RevisionChanges
+                  key={r.commitId}
+                  retryAfter={retryAfter}
                   compareSsh={compareSsh}
                   gameId={gameId}
                   challengeId={challengeId}
@@ -181,7 +182,48 @@ export function AdPatchHistory({ gameId, challengeId, serviceId, file, report, s
   )
 }
 
+type ChangeRead = 'loading' | 'retrying' | 'failed' | AdPatchPreview['changes']
+
+// A diff belongs only to the expanded commit. Keep the server's rate-limit
+// deadline in the parent, but discard the private result when the row closes.
+function useRevisionChanges(gameId: number, challengeId: number, revision: number, retryAfter: React.RefObject<number>) {
+  const [result, setResult] = useState<ChangeRead>('loading')
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    const owner = createChallengePollOwner()
+    let retries = 0
+    const read = async () => {
+      const controller = owner.begin()
+      const { signal } = controller
+      try {
+        const response = await api.game.getAdPatchRevisionChanges(gameId, challengeId, revision, { signal })
+        if (!signal.aborted) setResult(assertJsonResponse(response))
+      } catch (cause) {
+        if (signal.aborted) return
+        const delay = challengePollRetryDelay(cause, retries)
+        if (delay === null) {
+          setResult('failed')
+          return
+        }
+        retries += 1
+        if (httpErrorStatus(cause) === 429) retryAfter.current = Date.now() + delay
+        setResult('retrying')
+        owner.schedule(delay, read)
+      } finally {
+        owner.finish(controller)
+      }
+    }
+    // Skip intermediate rows during a quick keyboard or pointer sequence.
+    const remaining = retryAfter.current - Date.now()
+    setResult(remaining > 0 ? 'retrying' : 'loading')
+    owner.schedule(Math.max(remaining, attempt ? 0 : 200), read)
+    return owner.cancel
+  }, [gameId, challengeId, revision, retryAfter, attempt])
+  return { result, reload: () => setAttempt((value) => value + 1) }
+}
+
 function RevisionChanges({
+  retryAfter,
   compareSsh,
   gameId,
   challengeId,
@@ -189,35 +231,32 @@ function RevisionChanges({
   revision,
   commitId,
   showBuild,
-}: Pick<Props, 'gameId' | 'challengeId' | 'serviceId' | 'compareSsh'> & { revision: number; commitId: string; showBuild: boolean }) {
+}: Pick<Props, 'gameId' | 'challengeId' | 'serviceId' | 'compareSsh'> & {
+  revision: number
+  commitId: string
+  showBuild: boolean
+  retryAfter: React.RefObject<number>
+}) {
   const { t } = useTranslation()
   const [downloading, setDownloading] = useState(false)
-  const request = useCallback(
-    async (signal: AbortSignal) =>
-      assertJsonResponse(await api.game.getAdPatchRevisionChanges(gameId, challengeId, revision, { signal })),
-    [gameId, challengeId, revision]
-  )
-  const { data, error, mutate } = useChallengePolling({
-    key: `/api/game/${gameId}/ad/challenges/${challengeId}/patch-revisions/${revision}/changes:${serviceId}`,
-    active: true,
-    refreshInterval: 0,
-    request,
-  })
-  if (error)
+  const { result, reload } = useRevisionChanges(gameId, challengeId, revision, retryAfter)
+  if (result === 'failed')
     return (
-      <Button size="xs" variant="subtle" onClick={() => void mutate().catch(() => {})}>
+      <Button size="xs" variant="subtle" onClick={reload}>
         {t('game.ad.patch.changes_retry', 'Reload file changes')}
       </Button>
     )
-  if (!data)
+  if (typeof result === 'string')
     return (
       <Text size="sm" role="status">
-        {t('game.ad.patch.loading_changes', 'Loading file changes…')}
+        {result === 'retrying'
+          ? t('game.ad.patch.compare_retry', 'Comparison is busy. We’ll retry automatically.')
+          : t('game.ad.patch.loading_changes', 'Loading file changes…')}
       </Text>
     )
   return (
     <>
-      <AdPatchChangeList changes={data} />
+      <AdPatchChangeList changes={result} />
       {compareSsh && (
         <AdPatchSshComparison
           key={`${serviceId}:${commitId}`}

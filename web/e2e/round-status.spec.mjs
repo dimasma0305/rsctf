@@ -16,15 +16,29 @@ async function checkAccessibility(page, region) {
   expect(issues).toEqual([])
 }
 
-async function roundFixture(page) {
+async function roundFixture(page, ranked = false) {
   const game = createCompetitionFixture()
   game.challenges[0].type = 'AttackDefense'
+  const rows = ranked ? Array.from({ length: 31 }, (_, i) => ({
+    ...game.rank, id: i + 1, rank: i + 1, name: i === 30 ? game.rank.name : 'Other ' + i,
+    projectedScore: 50, score: 50, components: { jeopardy: { score: 50 }, attackDefense: { score: 50 } },
+  })) : []
+  if (ranked) {
+    game.responses['/api/game/901'].teamName = game.rank.name
+    game.responses['/api/game/901/scoreboard/combined'] = {
+      items: rows, divisions: [], generatedAt: Date.now(), isFrozenView: false, freeze: null, fullySettled: false,
+      modes: Object.fromEntries(['jeopardy', 'attackDefense', 'koth'].map(mode => [mode,
+        { active: mode !== 'koth', challengeCount: 1, weight: 0.5 }])),
+    }
+  }
   const clock = {
     scoringPaused: true, scoringPausedAt: game.now - 60_000, startRound: 1, epochTicks: 8,
   }
   const board = {
     ...clock, latestRound: 340, currentRoundEndsAt: game.now - 36_000, tickSeconds: 120,
-    started: true, currentEpoch: 43, isFrozenView: false, challenges: [], teams: [],
+    started: true, currentEpoch: 43, isFrozenView: false, challenges: [],
+    teams: rows.map(row => ({ teamName: row.name, participationId: row.id, rank: row.rank, services: [], epochs: [],
+      settledTotal: 50, projectedTotal: 50 })),
     evidence: { eligibleFlags: 10, defenseOpportunities: 10 },
   }
   const state = {
@@ -39,6 +53,16 @@ async function roundFixture(page) {
     const path = url.pathname.toLowerCase()
     if (!path.startsWith('/api/') && !path.startsWith('/hub')) return route.continue()
     if (path === '/api/game/901/scoreboard/page') {
+      if (ranked) {
+        const query = url.searchParams
+        const count = Number(query.get('count'))
+        const skip = query.has('locateTeam') ? 30 : Number(query.get('skip'))
+        const filtered = rows.filter(row => row.name.includes(query.get('search') ?? ''))
+        return route.fulfill({ json: {
+          challenges: game.responses['/api/game/901/details'].challenges, items: filtered.slice(skip, skip + count),
+          total: filtered.length, skip, count, snapshotVersion: 'fixture', updateTimeUtc: game.now, divisions: [], timelines: [],
+        } })
+      }
       return route.fulfill({ json: { challenges: { Web: [game.challenges[0]] }, items: [], total: 0 } })
     }
     if (path === '/api/game/901/ad/state') {
@@ -54,6 +78,20 @@ async function roundFixture(page) {
   })
   return { board, reads }
 }
+
+test('Find My Team clears unmatched filters and locates the next page on all boards', async ({ page }) => {
+  await roundFixture(page, true)
+  for (const tab of ['ad', 'overall', 'jeopardy']) {
+    await page.goto(server.origin + '/games/901/scoreboard#' + tab)
+    const search = page.getByRole('searchbox', { name: /search team/i })
+    await search.fill('missing team', { timeout: 10000 })
+    await expect(page.getByText('No teams match the current filters.')).toBeVisible()
+    await page.getByRole('button', { name: /find my team/i }).click()
+    await expect(search).toHaveValue('')
+    await expect(page.locator('[data-team-name="TCP1P"]')).toBeVisible()
+    await expect(page.getByText('No teams ranked yet.')).toHaveCount(0)
+  }
+})
 
 test('public A&D clock freezes at the pause instant and resumes without private team reads', async ({ page }) => {
   const { board, reads } = await roundFixture(page)

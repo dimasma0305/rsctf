@@ -322,6 +322,78 @@ test('deployment preserves a 503 when no job exists and recovers a lost receipt'
   expect(new Set(attempts).size).toBe(2)
 })
 
+test('rapid revision switches cancel obsolete reads and reserve reload for terminal failures', async ({ page }) => {
+  const game = createCompetitionFixture()
+  game.challenges[0].type = 'AttackDefense'
+  Object.assign(game.responses['/api/game/901/challenges/9001'], { type: 'AttackDefense', adSelfHosted: false })
+  const root = '/api/game/901/ad/challenges/9001'
+  const reads = []
+  const statuses = [429, 200, 503, 403, 200, 429, 200]
+  await page.clock.install()
+  await page.route('**/*', async route => {
+    const req = route.request()
+    const url = new URL(req.url())
+    if (url.origin !== server.origin) return route.abort()
+    const path = url.pathname.toLowerCase()
+    if (!path.startsWith('/api/') && !path.startsWith('/hub')) return route.continue()
+    if (path === '/api/game/901/ad/state') return route.fulfill({ json: {
+      currentRound: 1, flagsReady: true, services: [{ adTeamServiceId: 91, challengeId: 9001,
+        deliveryState: 'Managed', zipPatchEnabled: true, containerIp: '10.13.40.8', containerPort: 8080 }],
+    } })
+    if (path === root + '/patch-preview') return route.fulfill({ json: {
+      treeId: 'a'.repeat(64), archiveBytes: 512, zipPatchEnabled: true, patchUnlocked: true, allowStarterDownload: true,
+    } })
+    if (path === root + '/patch-activity') return route.fulfill({ json: [] })
+    if (path === root + '/patch-revisions') return route.fulfill({ json: [3, 2, 1].map(revision => ({
+      revision, commitId: String(revision).repeat(64), treeId: 'b'.repeat(64), createdAt: 1700000000000,
+    })) })
+    if (path.startsWith(root + '/patch-revisions/') && path.endsWith('/changes')) {
+      const revision = Number(path.split('/').at(-2))
+      reads.push({ revision, at: Date.now() })
+      const status = statuses.shift() ?? 200
+      return route.fulfill({ status, headers: { 'Retry-After': '2' },
+        json: status === 200 ? [{ path: 'note-' + revision + '.txt', kind: 'Added' }] : {} })
+    }
+    if (path.startsWith(root + '/patch-revisions/') && path.endsWith('/build'))
+      return route.fulfill({ json: { available: true, status: 'Ready', active: true } })
+    const result = game.fixture(url.pathname + url.search, req.method())
+    return route.fulfill({ status: result.status ?? 200, json: result.body ?? null })
+  })
+  await page.goto(server.origin + '/games/901/challenges#9001')
+  await page.getByText('Team revision history', { exact: true }).click()
+  const choose = revision => page.getByRole('button', { name: 'Changes in revision ' + revision }).press('Enter')
+  const reload = page.getByRole('button', { name: 'Reload file changes' })
+  const retrying = page.getByText('Comparison is busy. We’ll retry automatically.')
+  await choose(3)
+  await choose(2)
+  await choose(1)
+  await expect(retrying).toBeVisible({ timeout: 3500 })
+  await expect(reload).toHaveCount(0)
+  await expect(page.getByText('note-1.txt')).toBeVisible()
+  expect(reads.map(read => read.revision)).toEqual([1, 1])
+  expect(reads[1].at - reads[0].at).toBeGreaterThanOrEqual(1900)
+  await choose(2)
+  await expect(retrying).toBeVisible()
+  await choose(1)
+  await expect(reload).toBeVisible()
+  await expect(page.getByText('note-1.txt')).toHaveCount(0)
+  await reload.click()
+  await expect(page.getByText('note-1.txt')).toBeVisible()
+  await expect(reload).toHaveCount(0)
+  await page.clock.fastForward(5000)
+  expect(reads.map(read => read.revision)).toEqual([1, 1, 2, 1, 1])
+  // A new selection inherits the deadline, never the previous row's result.
+  await choose(3)
+  await expect(retrying).toBeVisible()
+  await choose(2)
+  await expect(retrying).toBeVisible()
+  await expect(page.getByText('note-2.txt')).toBeVisible()
+  expect(reads.map(read => read.revision)).toEqual([1, 1, 2, 1, 1, 3, 2])
+  expect(reads[6].at - reads[5].at).toBeGreaterThanOrEqual(1900)
+  await expect(page.getByText('note-3.txt')).toHaveCount(0)
+  await expect(reload).toHaveCount(0)
+})
+
 test('open revision follows rollback and starter reset without reopening history', async ({ page }, info) => {
   const game = createCompetitionFixture()
   game.challenges[0].type = 'AttackDefense'
@@ -359,7 +431,7 @@ test('open revision follows rollback and starter reset without reopening history
     if (path === root + '/patch-revisions/2/build') {
       const history = req.frame().page() === observer ? observed : reads
       history.push(active)
-      return route.fulfill({ json: { available: true, status: 'Ready', staged: true, active: active === 2, canActivate: false } })
+      return route.fulfill({ json: { available: true, status: active === 2 ? 'Replaced' : 'Ready', staged: active !== 2, active: active === 2, canActivate: false } })
     }
     for (const action of ['rollback', 'reset']) {
       if (path === '/api/game/901/ad/services/91/' + action && req.method() === 'POST')
@@ -380,6 +452,7 @@ test('open revision follows rollback and starter reset without reopening history
   const running = page.getByText('Your service is running this image.')
   const ready = page.getByText(/^Image verified\. Deployment is unavailable\./)
   await expect(running).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Build revision 2' })).toHaveCount(0)
   await observer.goto(server.origin + '/games/901/challenges#9001')
   await observer.getByText('Team revision history', { exact: true }).click()
   const otherChanges = observer.getByRole('button', { name: 'Changes in revision 2' })
@@ -1159,6 +1232,10 @@ for (const outcome of ['ready', 'failed']) test(`player opens a hosted challenge
     return route.fulfill({ status: result.status ?? 200, json: result.body ?? null })
   })
   await page.goto(server.origin + '/games/901/challenges')
+  const challengeSearch = page.getByLabel('Find a challenge', { exact: true })
+  await challengeSearch.fill('unmatched-challenge-xyz')
+  await expect(page.getByRole('heading', { name: 'No matching challenges' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Reset filters', exact: true })).toHaveCount(1)
   await page.getByRole('button', { name: 'A&D Toolkit' }).click()
   const toolkit = page.getByRole('dialog')
   await toolkit.getByRole('button', { name: 'Patch your service' }).click()
@@ -1180,9 +1257,15 @@ for (const outcome of ['ready', 'failed']) test(`player opens a hosted challenge
   await page.goBack()
   await expect(page).toHaveURL(/\/challenges$/)
   await expect(panel).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'A&D Toolkit' })).toBeFocused()
   await page.goForward()
   await expect(page).toHaveURL(/#9001-/)
   await expect(page.getByRole('heading', { name: /A&D Warmup/ })).toBeVisible()
+  await expect(flagInput).toHaveValue('unsent draft')
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(panel).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'A&D Toolkit' })).toBeFocused()
+  await page.goBack()
   await expect(flagInput).toHaveValue('unsent draft')
   legacyDownload = true
   await page.reload()
@@ -1282,6 +1365,21 @@ for (const outcome of ['ready', 'failed']) test(`player opens a hosted challenge
   await page.setViewportSize(captureViewport)
   expect(deployed).toBe(false)
   expect(buildAttempt).not.toBeNull()
+  if (outcome === 'ready') {
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(panel).toHaveCount(0)
+    await challengeSearch.fill(game.challenges[0].title)
+    // Reopening makes one immediate read. Subsequent polls must stay spaced.
+    const priorReads = buildReadTimes.length
+    await page.getByRole('region', { name: 'Challenge list' })
+      .getByRole('link', { name: game.challenges[0].title }).click()
+    await expect(savedBuild.getByText('Build queued')).toBeVisible()
+    await expect.poll(() => buildReadTimes.length).toBe(priorReads + 1)
+    buildReadTimes.splice(0, priorReads)
+    await expect(savedBuild.getByText('Revision 1 saved. Your service keeps running.')).toBeVisible()
+    await expect(panel.getByRole('button', { name: 'Save private revision' })).toHaveCount(0)
+    expect(revisions).toHaveLength(1)
+  }
   if (outcome === 'failed') {
     await expect(panel.getByRole('button', { name: 'Reload revision history' })).toBeVisible()
     buildPhase = 'Failed'

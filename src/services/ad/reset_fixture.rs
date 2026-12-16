@@ -26,6 +26,17 @@ pub(crate) fn docker(args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
+pub(crate) fn service_network_endpoint(container: &str) -> serde_json::Value {
+    let networks: serde_json::Value = serde_json::from_str(&docker(&[
+        "inspect",
+        "--format",
+        "{{json .NetworkSettings.Networks}}",
+        container,
+    ]))
+    .unwrap();
+    networks[crate::services::ad_vpn::services_network()].clone()
+}
+
 pub(crate) fn docker_state(pool: &sqlx::PgPool) -> SharedState {
     let manager = capacity::CapacityGatedDockerManager::from_env(
         DockerContainerManager::connect().unwrap(),

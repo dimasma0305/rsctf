@@ -36,12 +36,13 @@ import { ChallengeInfo, ChallengeCategory, ChallengeType, SubmissionType } from 
 import classes from '@Styles/ChallengePanel.module.css'
 
 type ChallengePanelProps = {
+  openerRef: React.RefObject<HTMLElement | null>
   teamState: ReturnType<typeof useGameTeamInfo>
   adStateOwner?: AdStateOwner
   activity?: ReactNode
 }
 
-export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwner, activity }) => {
+export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwner, activity, openerRef }) => {
   const { pathname, search: locationSearch, hash } = useLocation()
   const challengeHref = (chal: ChallengeInfo) =>
     pathname + locationSearch + eventChallengeHash(chal.id, chal.title, hash)
@@ -193,7 +194,6 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
 
   const [selection, setSelection] = useState<{ gameId: number; challengeId: number } | null>(null)
   const [detailOpened, setDetailOpened] = useState(false)
-  const openerRef = useRef<HTMLElement | null>(null)
   const openChallenge = useCallback(
     (chal: ChallengeInfo) => {
       openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -201,7 +201,7 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
       setDetailOpened(true)
       window.location.hash = eventChallengeHash(chal.id, chal.title, hash)
     },
-    [numId, hash]
+    [numId, hash, openerRef]
   )
   // Not polled: one read per page, refreshed by solves and disclosure saves.
   const aiChatPending = useAiChatPendingChallenges(numId, game?.aiChatLinksRequired === true, allChallenges)
@@ -303,7 +303,7 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
     }
     setSelection({ gameId: numId, challengeId })
     setDetailOpened(true)
-  }, [numId, ownedHashChallengeId])
+  }, [numId, ownedHashChallengeId, openerRef])
 
   if (teamInfoError && !teamInfo) {
     return (

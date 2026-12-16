@@ -59,6 +59,13 @@ test('queued and building revisions show progress without a deployment action', 
   assert.match(await render({ status: 'Ready', staged: true, canActivate: true }), /Deploy revision 1/)
 })
 
+test('a deployed revision stays live when a newer candidate replaces it', async () => {
+  const live = await render({ status: 'Replaced', active: true })
+  assert.match(live, /Your service is running this image/)
+  assert.doesNotMatch(live, /Another revision|Build revision|Deploy revision/)
+  assert.match(await render({ status: 'Replaced', active: false }), /Build revision 1/)
+})
+
 test('failure messages are fixed public explanations, never arbitrary server output', async () => {
   assert.match(await render({ status: 'Failed', failureCode: 'BuildTimeout' }), /five-minute limit/)
   for (const failureCode of ['private source at /root/secret', '__proto__', 'toString']) {

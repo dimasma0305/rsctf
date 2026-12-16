@@ -2,7 +2,7 @@ import { Flex, Text } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import { mdiArchiveOutline } from '@mdi/js'
 import { Icon } from '@mdi/react'
-import { FC, useEffect, useMemo } from 'react'
+import { FC, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { useUser } from '@Hooks/useUser'
@@ -85,6 +85,7 @@ const Challenges: FC = () => {
     [adState, adStateError, mutateAdState, patchDrafts]
   )
   const [adGuideOpened, adGuideHandlers] = useDisclosure(false)
+  const challengeOpener = useRef<HTMLElement | null>(null)
   const [kothGuideOpened, kothGuideHandlers] = useDisclosure(false)
   const tokenOwner = useAdToken(numId, hasAdEngine && !archived)
 
@@ -119,12 +120,16 @@ const Challenges: FC = () => {
                 nowMs={serverNow.valueOf()}
                 hasAd={hasAdChallenges}
                 hasKoth={hasKothChallenges}
-                onAdToolkit={adGuideHandlers.open}
+                onAdToolkit={(trigger) => {
+                  challengeOpener.current = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
+                  adGuideHandlers.open()
+                }}
                 onKothToolkit={kothGuideHandlers.open}
               />
             )}
             <ChallengePanel
               teamState={teamState}
+              openerRef={challengeOpener}
               adStateOwner={hasAdEngine && !archived ? adStateOwner : undefined}
               activity={<GameNoticePanel compact />}
             />

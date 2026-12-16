@@ -10,7 +10,7 @@ import { type FlagVerdictKind } from '@Utils/FlagVerdict'
 import { httpErrorStatus } from '@Utils/ProfileRetry'
 import { showErrorMsg, showSuccessMsg } from '@Utils/Shared'
 import { useChallengePolling } from '@Hooks/useChallengePolling'
-import api, { type AdPatchPreview } from '@Api'
+import api, { type AdPatchPreview, type AdPatchRevision } from '@Api'
 import panel from '@Styles/CompetitionPanel.module.css'
 import { AdPatchActivity } from './AdPatchActivity'
 import { AdPatchChangeList } from './AdPatchChangeList'
@@ -24,6 +24,7 @@ export interface PatchUnlockResult {
 }
 
 interface PatchSelection {
+  savedRevision?: AdPatchRevision
   file: File | null
   base: 'latest' | 'starter'
   report: AdPatchPreview | null
@@ -452,6 +453,8 @@ export function AdPatchPreviewPanel({
         </>
       )}
       <AdPatchHistory
+        savedRevision={report ? selection.savedRevision : undefined}
+        onSaved={(savedRevision) => select({ ...selection, savedRevision })}
         compareSsh={compareSsh}
         gameId={gameId}
         challengeId={challengeId}

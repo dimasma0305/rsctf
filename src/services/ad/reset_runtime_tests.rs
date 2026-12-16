@@ -5,21 +5,12 @@ use uuid::Uuid;
 
 use crate::utils::error::AppError;
 
-use crate::services::ad::reset_fixture::{docker, docker_state, LiveService};
+use crate::services::ad::reset_fixture::{
+    docker, docker_state, service_network_endpoint, LiveService,
+};
 use crate::services::ad::scoring::test_fixture::ad_scoring_fixture;
 use crate::services::container::docker_installation_scope;
 use crate::services::control_jobs::{self, ControlJobKind};
-
-fn service_network_endpoint(container: &str) -> Value {
-    let networks: Value = serde_json::from_str(&docker(&[
-        "inspect",
-        "--format",
-        "{{json .NetworkSettings.Networks}}",
-        container,
-    ]))
-    .unwrap();
-    networks[crate::services::ad_vpn::services_network()].clone()
-}
 
 #[tokio::test]
 #[ignore = "requires PostgreSQL, Docker and the CI static-flag-service image"]

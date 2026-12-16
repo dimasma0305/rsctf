@@ -1733,6 +1733,7 @@ async function positiveReadAndMutationSurface() {
     `pure A&D engine detection was incorrect: ${JSON.stringify(adEngines.model)}`,
   );
   const adLive = await call("edit_ad_live", { jwt: identities.managerJwt });
+  await call("edit_ad_reset_jobs", { jwt: identities.managerJwt });
   requireCondition(
     adLive.model.services.some(
       (service) => service.adTeamServiceId === context.serviceId,

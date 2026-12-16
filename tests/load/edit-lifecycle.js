@@ -600,6 +600,10 @@ export const EDIT_OPERATIONS = Object.freeze([
     params: { id: "adGameId" },
     responseKind: "ad-live",
   }),
+  operation("edit_ad_reset_jobs", "GET", "/api/edit/games/{id}/ad/ResetJobs", {
+    params: { id: "adGameId" },
+    responseKind: "ad-reset-jobs",
+  }),
   operation(
     "edit_maintenance_get",
     "GET",
@@ -1404,6 +1408,12 @@ export function validateEditResponse(operationOrId, response) {
         !Number.isSafeInteger(body.serverTime)
       ) {
         throw new Error(`${item.id} invalid operator-engine metadata`);
+      }
+      break;
+    case "ad-reset-jobs":
+      object();
+      if (!Array.isArray(body.jobs) || typeof body.hasMore !== "boolean") {
+        throw new Error(`${item.id} invalid A&D reset history`);
       }
       break;
     case "ad-live":

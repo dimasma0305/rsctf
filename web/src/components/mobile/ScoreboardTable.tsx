@@ -20,7 +20,7 @@ import cx from 'clsx'
 import React, { FC, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
-import { ScoreboardPagination } from '@Components/ScoreboardPagination'
+import { ScoreboardEmptyMessage, ScoreboardPagination } from '@Components/ScoreboardPagination'
 import { ScoreboardProps } from '@Components/ScoreboardTable'
 import { ScrollingText } from '@Components/ScrollingText'
 import { MobileScoreboardItemModal } from '@Components/mobile/ScoreboardItemModal'
@@ -261,7 +261,7 @@ export const MobileScoreboardTable: FC<ScoreboardProps> = ({
                 <Table.Tr>
                   <Table.Td colSpan={4}>
                     <Text c="dimmed" ta="center" py="md">
-                      {t('game.label.score_table.empty', 'No teams match these filters')}
+                      <ScoreboardEmptyMessage keyword={paging.keyword} division={divisionId !== null} />
                     </Text>
                   </Table.Td>
                 </Table.Tr>

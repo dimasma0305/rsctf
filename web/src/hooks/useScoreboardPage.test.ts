@@ -12,15 +12,15 @@ test('paging, lookup and search each fetch a bounded server page through one SWR
   const { useScoreboardPage } = await import('./useScoreboardPage')
   const calls: string[] = []
   let current: ReturnType<typeof useScoreboardPage> | undefined
-  const Probe: FC<{ division: number | null; mobile: boolean }> = ({ division, mobile }) => {
-    current = useScoreboardPage(7, division, mobile)
+  const Probe: FC<{ mobile: boolean }> = ({ mobile }) => {
+    current = useScoreboardPage(7, mobile)
     return createElement('output', null, current.scoreboard?.total)
   }
   const host = browser.document.createElement('div')
   browser.document.body.append(host)
   const root = createRoot(host)
   const cache = new Map()
-  const render = (division: number | null = null, mobile = false) => root.render(createElement(SWRConfig, {
+  const render = (mobile = false) => root.render(createElement(SWRConfig, {
     value: {
       provider: () => cache,
       dedupingInterval: 0,
@@ -31,7 +31,7 @@ test('paging, lookup and search each fetch a bounded server page through one SWR
           count: Number(query.get('count')), items: [], snapshotVersion: 'one' }
       },
     },
-  }, createElement(Probe, { division, mobile })))
+  }, createElement(Probe, { mobile })))
   const settle = async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) }) }
   try {
     await act(async () => render())
@@ -50,9 +50,17 @@ test('paging, lookup and search each fetch a bounded server page through one SWR
     await settle()
     assert.match(calls.at(-1)!, /skip=0&count=30&search=needle/)
     assert.doesNotMatch(calls.at(-1)!, /locateTeam/)
-    await act(async () => render(2, true))
+    await act(async () => render(true))
+    await act(async () => current!.setDivisionId(2))
     await settle()
     assert.match(calls.at(-1)!, /count=10&divisionId=2/)
+    await act(async () => current!.paging.findTeam('Team 901'))
+    await settle()
+    assert.match(calls.at(-1)!, /locateTeam=Team\+901/)
+    assert.doesNotMatch(calls.at(-1)!, /search=|divisionId=/)
+    assert.equal(current!.paging.keyword, '')
+    assert.equal(current!.divisionId, null)
+    assert.equal(current!.paging.page, 91)
     assert.ok(calls.every(path => path.includes('/scoreboard/page?')))
   } finally {
     await act(async () => root.unmount())

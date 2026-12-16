@@ -287,7 +287,7 @@ export function ChallengeToolbar(props: {
               })}
             </VisuallyHidden>
           </Text>
-          {(props.search || props.category !== 'All' || props.kind !== 'all') && (
+          {props.shown > 0 && (props.search || props.category !== 'All' || props.kind !== 'all') && (
             <Button variant="subtle" size="xs" onClick={props.onReset}>
               {t('common.workspace.reset_filters', 'Reset filters')}
             </Button>

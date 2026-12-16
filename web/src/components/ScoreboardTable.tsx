@@ -25,7 +25,7 @@ import React, { FC, useEffect, useState, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { ScoreboardItemModal } from '@Components/ScoreboardItemModal'
-import { ScoreboardPagination } from '@Components/ScoreboardPagination'
+import { ScoreboardEmptyMessage, ScoreboardPagination } from '@Components/ScoreboardPagination'
 import { ScrollingText } from '@Components/ScrollingText'
 import { LoadingState } from '@Components/ui/LoadingState'
 import { SearchInput } from '@Components/ui/SearchInput'
@@ -510,7 +510,7 @@ export const ScoreboardTable: FC<ScoreboardProps> = ({ divisionId, setDivisionId
           {scoreboard && paging.total === 0 && (
             <Center mih="6rem">
               <Text size="sm" c="dimmed">
-                {t('game.content.scoreboard.no_teams', 'No teams ranked yet.')}
+                <ScoreboardEmptyMessage keyword={keyword} division={divisionId !== null} />
               </Text>
             </Center>
           )}

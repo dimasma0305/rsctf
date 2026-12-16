@@ -45,7 +45,7 @@ import {
   statusColor,
   useAdLikeScoreboardState,
 } from '@Components/AdLikeScoreboard'
-import { ScoreboardPagination } from '@Components/ScoreboardPagination'
+import { ScoreboardEmptyMessage, ScoreboardPagination } from '@Components/ScoreboardPagination'
 import { LoadingState } from '@Components/ui/LoadingState'
 import { Metric, readableMetricColor } from '@Components/ui/Metric'
 import { StatusAlert } from '@Components/ui/StatusAlert'
@@ -905,7 +905,7 @@ export const AdScoreboardTable: FC<AdScoreboardTableProps> = ({ numId, scoreboar
         {filteredList.length === 0 && (
           <Center mih="6rem">
             <Text size="sm" c="dimmed">
-              {t('game.content.scoreboard.ad.no_teams', 'No teams ranked yet.')}
+              <ScoreboardEmptyMessage keyword={keyword} division={selectValue !== 'all'} />
             </Text>
           </Center>
         )}

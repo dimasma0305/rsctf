@@ -31,7 +31,7 @@ import { Icon } from '@mdi/react'
 import { FC, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { adLikeRowHighlight, fmtPts, useAdLikeScoreboardState } from '@Components/AdLikeScoreboard'
-import { ScoreboardPagination } from '@Components/ScoreboardPagination'
+import { ScoreboardEmptyMessage, ScoreboardPagination } from '@Components/ScoreboardPagination'
 import { ScrollingText } from '@Components/ScrollingText'
 import { LoadingState } from '@Components/ui/LoadingState'
 import { SearchInput } from '@Components/ui/SearchInput'
@@ -497,7 +497,7 @@ export const CombinedScoreboardTable: FC<{
 
         {filteredList.length === 0 && (
           <Text c="dimmed" ta="center" py="xl">
-            {t('game.content.scoreboard.no_teams', 'No teams match the current filters.')}
+            <ScoreboardEmptyMessage keyword={keyword} division={selectValue !== 'all'} />
           </Text>
         )}
         <ScoreboardPagination value={activePage} onChange={setPage} total={filteredList.length} />

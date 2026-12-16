@@ -258,6 +258,7 @@ pub(crate) mod m0399_ad_zip_activity_defaults;
 pub(crate) mod m0400_ad_published_zips;
 pub(crate) mod m0401_ad_automatic_zip_sharing;
 mod m0402_overall_weights;
+pub(crate) mod m0403_ad_deployed_revisions;
 
 #[cfg(test)]
 pub(crate) use m0261_control_plane_jobs::UP_SQL as CONTROL_JOBS_SQL;
@@ -547,6 +548,7 @@ impl MigratorTrait for Migrator {
             Box::new(m0400_ad_published_zips::Migration),
             Box::new(m0401_ad_automatic_zip_sharing::Migration),
             Box::new(m0402_overall_weights::Migration),
+            Box::new(m0403_ad_deployed_revisions::Migration),
         ]
     }
 }
@@ -691,7 +693,7 @@ mod tests {
             .map(|migration| migration.name().to_owned())
             .collect::<Vec<_>>();
 
-        assert_eq!(names.len(), 233);
+        assert_eq!(names.len(), 234);
         assert_eq!(names.iter().collect::<HashSet<_>>().len(), names.len());
         let recent = [
             "m0108_koth_observer_rotation_operations",
@@ -820,6 +822,7 @@ mod tests {
             "m0400_ad_published_zips",
             "m0401_ad_automatic_zip_sharing",
             "m0402_overall_weights",
+            "m0403_ad_deployed_revisions",
         ];
         assert_eq!(&names[names.len() - recent.len()..], recent);
     }

@@ -1,4 +1,6 @@
-use crate::services::ad::reset_fixture::{docker, docker_state, LiveService};
+use crate::services::ad::reset_fixture::{
+    docker, docker_state, service_network_endpoint, LiveService,
+};
 use crate::services::ad::scoring::test_fixture::ad_scoring_fixture;
 use crate::services::container::docker_installation_scope;
 use crate::services::control_jobs::{self, ControlJobKind};
@@ -90,9 +92,17 @@ async fn player_reset_restores_the_registered_starter_after_an_organizer_rebuild
         &source.0,
     ]));
     assert_ne!(rebuilt.0, original);
+    let network = crate::services::ad_vpn::services_network();
+    state
+        .containers
+        .ensure_network(&network, &crate::services::ad_vpn::services_cidr())
+        .await
+        .unwrap();
     let live = LiveService(docker(&[
         "run",
         "-d",
+        "--network",
+        &network,
         "--label",
         &format!("rsctf.managed={scope}"),
         "--label",
@@ -100,6 +110,7 @@ async fn player_reset_restores_the_registered_starter_after_an_organizer_rebuild
         &rebuilt.0,
     ]));
 
+    let endpoint = service_network_endpoint(&live.0);
     let mut tx = pool.begin().await.unwrap();
     sqlx::raw_sql(
         r#"SET LOCAL rsctf.maintenance_writer='on';
@@ -128,10 +139,11 @@ async fn player_reset_restores_the_registered_starter_after_an_organizer_rebuild
         .unwrap();
     sqlx::query(
         r#"UPDATE "AdTeamServices" SET container_id=$1,published_image_backend=$1,
-        published_image_ref=$2 WHERE id=900041"#,
+        published_image_ref=$2,host=$3,port=8080 WHERE id=900041"#,
     )
     .bind(&live.0)
     .bind(&rebuilt.0)
+    .bind(endpoint["IPAddress"].as_str().unwrap())
     .execute(&mut *tx)
     .await
     .unwrap();
@@ -226,6 +238,11 @@ async fn player_reset_restores_the_registered_starter_after_an_organizer_rebuild
     assert_eq!(result.unwrap()["reset"], true);
     let restored = row(900041).await.unwrap();
     let replacement = LiveService(restored["container_id"].as_str().unwrap().to_owned());
+    assert_eq!(restored["host"], endpoint["IPAddress"]);
+    assert_eq!(
+        service_network_endpoint(&replacement.0)["IPAddress"],
+        restored["host"]
+    );
     assert_eq!(
         docker(&["inspect", "--format", "{{.Image}}", &replacement.0]),
         original

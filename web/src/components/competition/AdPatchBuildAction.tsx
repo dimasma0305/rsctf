@@ -66,7 +66,8 @@ export function AdPatchBuildAction({
         reader.finish(controller)
       }
     },
-    { ...CompletionPollSWRConfig, revalidateOnMount: true }
+    // Reopening owns a fresh read even when the prior panel just unmounted.
+    { ...CompletionPollSWRConfig, revalidateOnMount: true, dedupingInterval: 0 }
   )
   useCompletionPolling({
     key,
@@ -175,15 +176,13 @@ export function AdPatchBuildAction({
         : data.phase === 'Verifying'
           ? t('game.ad.patch.verifying', 'Verifying the built image…')
           : t('game.ad.patch.building', 'Building in an isolated container…'),
-    Ready: data.active
-      ? t('game.ad.patch.active', 'Your service is running this image.')
-      : data.staged
-        ? staged
-        : t('game.ad.patch.ready', 'Candidate ready. Your service is still running its current version.'),
+    Ready: data.staged
+      ? staged
+      : t('game.ad.patch.ready', 'Candidate ready. Your service is still running its current version.'),
     Failed: t('game.ad.patch.failed', 'Build failed. Your service keeps running.'),
     Replaced: t('game.ad.patch.replaced', 'Another revision is the current candidate.'),
   }
-  const canBuild = !data.status || data.status === 'Failed' || data.status === 'Replaced'
+  const canBuild = !data.active && (!data.status || data.status === 'Failed' || data.status === 'Replaced')
   const failureMessages: Record<string, string> = {
     BuilderUnavailable: t(
       'game.ad.patch.failure.unavailable',
@@ -240,7 +239,11 @@ export function AdPatchBuildAction({
   const waiting = !data.available && (data.status === 'Queued' || data.status === 'Building')
   return (
     <Group gap="xs">
-      {data.status && (
+      {data.active ? (
+        <Text size="sm" role="status">
+          {t('game.ad.patch.active', 'Your service is running this image.')}
+        </Text>
+      ) : data.status && (
         <Text size="sm" role="status">
           {waiting
             ? t('game.ad.patch.waiting_worker', 'Waiting for the challenge builder to reconnect.')
