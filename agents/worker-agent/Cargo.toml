@@ -2,7 +2,7 @@
 
 [package]
 name = "rsctf-worker-agent"
-version = "0.1.224"
+version = "0.1.225"
 edition = "2021"
 license = "MIT"
 description = "Trusted Docker worker for RSCTF"

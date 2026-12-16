@@ -1,6 +1,6 @@
 [package]
 name = "rsctf"
-version = "0.1.224"
+version = "0.1.225"
 autobins = false
 edition = "2021"
 license = "MIT"
