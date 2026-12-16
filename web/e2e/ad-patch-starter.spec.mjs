@@ -732,7 +732,7 @@ test('admin opens the selected team’s BYOC reports from the operations table',
   await expect(open).toBeFocused()
 })
 
-async function openActivityFixture(page, respond) {
+async function openActivityFixture(page, respond, previewFailure) {
   const game = createCompetitionFixture()
   game.challenges[0].type = 'AttackDefense'
   Object.assign(game.responses['/api/game/901/challenges/9001'], { type: 'AttackDefense', adSelfHosted: false })
@@ -748,6 +748,7 @@ async function openActivityFixture(page, respond) {
       flagsReady: true, currentRound: clock.tick, services: [{ adTeamServiceId: 91, challengeId: 9001,
         zipPatchEnabled: true, deliveryState: 'Managed', containerIp: '10.13.40.8', containerPort: 8080 }],
     } })
+    if (path === root + '/patch-preview' && previewFailure?.()) return route.fulfill({ status: 503, json: {} })
     if (path === root + '/patch-preview') return route.fulfill({ json: {
       treeId: 'a'.repeat(64), archiveBytes: 512, zipPatchEnabled: true, patchUnlocked: true, allowStarterDownload: true,
     } })
@@ -763,6 +764,29 @@ async function openActivityFixture(page, respond) {
   await page.goto(server.origin + '/games/901/challenges#9001')
   return { panel: page.locator('[data-ad-patch-preview]'), clock, title: game.challenges[0].title }
 }
+
+test('patch preview recovers past three failed reads and retains controls on refresh failure', async ({ page }) => {
+  await page.clock.install()
+  let reads = 0
+  const { panel } = await openActivityFixture(page, ({ route }) => route.fulfill({ json: [] }),
+    () => [1, 2, 3, 5].includes(++reads))
+  const retry = page.getByRole('button', { name: 'Retry patch preview' })
+  await expect(retry).toBeVisible()
+  await expect(page.getByText(/Patch settings could not refresh/)).toBeVisible()
+  for (const n of [2, 3, 4]) {
+    await page.clock.fastForward(n === 4 ? 22_000 : 6000)
+    await expect.poll(() => reads).toBe(n)
+  }
+  const starter = panel.getByRole('button', { name: 'Download starter ZIP' })
+  await expect(starter).toBeVisible()
+  await page.clock.fastForward(12_000)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(retry).toBeVisible()
+  await expect(starter).toBeVisible()
+  await page.clock.fastForward(6000)
+  await expect(retry).toHaveCount(0)
+  await expect(starter).toBeVisible()
+})
 
 test('ZIP activity recovers after three 503s without a manual reload or duplicate tick read', async ({ page }) => {
   await page.clock.install()
@@ -809,9 +833,11 @@ test('ZIP activity recovers after three 503s without a manual reload or duplicat
 test('failed ZIP activity keeps directory access and keyboard focus through retries', async ({ page }) => {
   let reads = 0
   const { panel } = await openActivityFixture(page, ({ route, url }) => {
+    if (url.searchParams.has('zipOnly')) return route.fulfill({ status: 503, json: {} })
     if (!url.searchParams.has('zipOnly') && [2, 3].includes(++reads))
       return route.fulfill({ status: 503, headers: { 'Retry-After': '60' }, json: {} })
-    return route.fulfill({ json: { challenge: 'Field Notes', delayTicks: 10, next: null, items: [] } })
+    return route.fulfill({ json: { challenge: 'Field Notes', delayTicks: 10, next: null,
+      items: reads === 1 ? [{ teamName: 'Owls', tick: 6, deployments: 1, zips: ['a513647e-a0ee-40a6-ada0-000000000001'] }] : [] } })
   })
   const summary = panel.locator('summary').filter({ hasText: 'Patch activity across teams' })
   await summary.press('Enter')
@@ -823,7 +849,11 @@ test('failed ZIP activity keeps directory access and keyboard focus through retr
   await browse.click()
   const search = page.getByRole('searchbox', { name: 'Search by team or tick' })
   await expect(search).toBeFocused()
+  const directory = page.getByRole('dialog', { name: 'Browse team ZIPs' })
+  await expect(directory.getByText(/Retrying automatically/)).toBeVisible()
+  await expect(directory.getByRole('button', { name: /Download ZIP.*Owls/ })).toBeVisible()
   await search.press('Escape')
+  await expect(search).toBeHidden()
   await expect(browse).toBeFocused()
   await retry.press('Enter')
   await expect.poll(() => reads).toBe(3)
@@ -893,7 +923,32 @@ test('named ZIP deployment counts show the delay, team, challenge, tick and next
   await expect(panel.getByText('Finches')).toBeVisible()
 })
 
-test('browse team ZIPs searches beyond page one and clears without closing the challenge', async ({ page }) => {
+test('ZIP search retains the last valid page while recovering from a temporary failure', async ({ page }) => {
+  let reads = 0
+  const { panel } = await openActivityFixture(page, ({ route, url }) => {
+    if (url.searchParams.has('zipOnly') && ++reads === 1) return route.fulfill({ status: 429, json: {} })
+    return route.fulfill({ json: { challenge: 'Field Notes', delayTicks: 10, next: null,
+      items: [{ teamName: 'Owls', tick: 6, deployments: 1, zips: ['a513647e-a0ee-40a6-ada0-000000000001'] }] } })
+  })
+  await panel.getByRole('button', { name: 'Browse team ZIPs' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Browse team ZIPs' })
+  const download = dialog.getByRole('button', { name: /Download ZIP.*Owls/ })
+  await expect(download).toBeVisible()
+  const search = dialog.getByRole('searchbox')
+  await search.fill('Tick 8')
+  await expect(download).toHaveCount(0)
+  await search.fill('Tick 6')
+  await expect(download).toBeVisible()
+  expect(reads).toBe(0)
+  await dialog.getByRole('button', { name: 'Refresh activity' }).click()
+  await expect(dialog.getByText(/Retrying automatically/)).toBeVisible()
+  await expect(download).toBeVisible()
+  await expect(dialog.getByText(/Retrying automatically/)).toHaveCount(0)
+  await expect(download).toBeVisible()
+  expect(reads).toBe(2)
+})
+
+test('browse team ZIPs searches beyond page one and clears without closing the challenge', async ({ page }, info) => {
   const rows = Array.from({ length: 100 }, (_, i) => ({
     teamName: 'ZIP QA ' + String(1 + i % 10).padStart(2, '0'),
     tick: 100 - i, deployments: 1,
@@ -915,6 +970,10 @@ test('browse team ZIPs searches beyond page one and clears without closing the c
   await expect(downloads).toHaveCount(20)
   await dialog.getByRole('button', { name: 'Next page' }).click()
   await expect(dialog.getByText('Tick 80', { exact: true })).toBeVisible()
+  const otherSize = info.project.name === 'compact' ? { width: 1440, height: 1000 } : { width: 320, height: 568 }
+  await page.setViewportSize(otherSize)
+  await expect(dialog.getByText('Tick 80', { exact: true })).toBeVisible()
+  await page.setViewportSize(info.project.use.viewport)
   await dialog.getByRole('button', { name: 'Previous page' }).click()
   await expect(dialog.getByText('Tick 100')).toBeVisible()
   await search.fill('QA 10')
@@ -927,6 +986,12 @@ test('browse team ZIPs searches beyond page one and clears without closing the c
   await search.fill('37')
   await expect(downloads).toHaveCount(1)
   await expect(downloads).toHaveAccessibleName(/ZIP QA 04.*Tick 37/)
+  await search.fill('Tick 36')
+  await expect(downloads).toHaveAccessibleName(/ZIP QA 05.*Tick 36/)
+  await page.setViewportSize(otherSize)
+  await expect(search).toHaveValue('Tick 36')
+  await expect(downloads).toHaveAccessibleName(/ZIP QA 05.*Tick 36/)
+  await page.setViewportSize(info.project.use.viewport)
   await search.fill('missing')
   await expect(dialog.getByText('No shared ZIPs match your search.')).toBeVisible()
   await search.press('Escape')

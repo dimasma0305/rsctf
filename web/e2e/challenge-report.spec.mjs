@@ -10,8 +10,7 @@ test.beforeAll(async () => { server = await serveAccountBuild(resolve(repository
 test.afterAll(async () => { await server?.close() })
 
 const reference = 'ERR-018f47d2-0c9a-4b31-8d1f-a1976639466f'
-async function player(page) {
-  const game = createCompetitionFixture()
+async function player(page, game = createCompetitionFixture()) {
   game.config.defaultLifetime = 10
   await page.addInitScript(userId => {
     localStorage.setItem('rsctf-player-guide:' + userId, JSON.stringify({ interactiveEnabled: false, completedVersion: 5, seenFeatures: [] }))
@@ -109,6 +108,47 @@ test('report an unsolved challenge, retry safely and restore focus', async ({ pa
   await page.keyboard.press('Escape')
   await expect(trigger).toBeFocused()
   await trigger.click()
+  await expect(problem).toHaveValue('')
+})
+
+test('challenge report survives refresh, reuses its retry ID and clears on success', async ({ page }) => {
+  const writes = await player(page)
+  const open = page.getByRole('button', { name: 'Report challenge' })
+  const dialog = page.getByRole('dialog', { name: 'Report challenge' })
+  const problem = dialog.getByLabel('What went wrong?')
+  const expected = dialog.getByLabel('What did you expect?')
+  const send = dialog.getByRole('button', { name: 'Send report' })
+  await open.click()
+  await problem.fill('Attachment missing')
+  await expected.fill('A downloadable file')
+  await page.reload()
+  await open.click()
+  await expect(problem).toHaveValue('Attachment missing')
+  await expect(expected).toHaveValue('A downloadable file')
+  expect(writes).toHaveLength(0)
+  await send.click()
+  await expect(dialog.getByText(/Could not send/)).toBeVisible()
+  await page.reload()
+  await open.click()
+  await send.click()
+  await expect(dialog.getByRole('status')).toContainText(reference)
+  expect(writes[1]).toEqual(writes[0])
+  await page.reload()
+  await open.click()
+  await expect(problem).toHaveValue('')
+  await expect(expected).toHaveValue('')
+})
+
+test('report drafts do not follow a player to a different team', async ({ page }) => {
+  const game = createCompetitionFixture()
+  await player(page, game)
+  const open = page.getByRole('button', { name: 'Report challenge' })
+  await open.click()
+  const problem = page.getByLabel('What went wrong?')
+  await problem.fill('Private draft')
+  game.responses['/api/game/901/details'].rank.id++
+  await page.reload()
+  await open.click()
   await expect(problem).toHaveValue('')
 })
 

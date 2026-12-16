@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { parsePatchActivity, validDelay } from './PatchActivity'
+import { parsePatchActivity, patchSearch, validDelay } from './PatchActivity'
+
+test('ZIP search accepts displayed tick labels and preserves team names', () => {
+  assert.equal(patchSearch('  tICK  636 ', 'Tick'), '636')
+  assert.equal(patchSearch('Ronde 24', 'Ronde'), '24')
+  for (const query of ['636', 'Tick', 'Tick 12 QA', 'Tickers 12', 'ZIP QA 10']) {
+    assert.equal(patchSearch(query, 'Tick'), query)
+  }
+})
 
 test('team activity accepts bounded pages and preserves disabled and anonymous policies', () => {
   const page = { delayTicks: 3, challenge: 'Field Notes', next: null,

@@ -58,6 +58,7 @@ import { AdChallengePanel } from '@Components/AdChallengePanel'
 import { AdScoringLabel } from '@Components/competition/CompetitionStatus'
 import type { AdStateOwner } from '@Components/AdChallengePanel'
 import { SourceHistoryOpenContext } from '@Components/competition/ByocSourceHistory'
+import { ZipDirectory, ZipDirectoryContext, type DirectoryProps } from '@Components/competition/AdPatchActivity'
 import { ChallengeDeadlineNotice } from '@Components/ChallengeDeadlineNotice'
 import { FlagInput } from '@Components/FlagInput'
 import { FlagVerdictDialog } from '@Components/FlagVerdictOverlay'
@@ -244,7 +245,22 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
   const reportButton = useRef<HTMLButtonElement>(null)
   const reportOpen = reportFor !== undefined && reportFor === challenge?.id && !!modalProps.opened
   const [historyOpen, setHistoryOpen] = useState(false)
-  const childDialogOpen = !!flagVerdict || reportOpen || historyOpen
+  const [directory, setDirectory] = useState<DirectoryProps>()
+  const directoryButton = useRef<HTMLButtonElement>(null)
+  const restoreDirectoryFocus = useRef(false)
+  const directoryControl = useMemo(() => ({ trigger: directoryButton, open: setDirectory }), [])
+  const directoryOpen = !!directory && modalProps.opened && directory.gameId === gameId &&
+    directory.challengeId === challenge?.id && adStateOwner?.data?.services.some(service =>
+      service.adTeamServiceId === directory.serviceId && service.challengeId === challenge?.id)
+  useEffect(() => {
+    if (directory && !directoryOpen) setDirectory(undefined)
+    if (directory || !restoreDirectoryFocus.current) return
+    // Wait until React has removed inert from the current presentation.
+    restoreDirectoryFocus.current = false
+    const target = directoryButton.current ?? panelHeadingRef.current ?? closeButtonRef.current
+    target?.focus()
+  }, [directory, directoryOpen])
+  const childDialogOpen = !!flagVerdict || reportOpen || historyOpen || !!directoryOpen
   const [focusAfterVerdict, setFocusAfterVerdict] = useState<FlagVerdictKind | PatchUnlockResult | null>(null)
   // This component is also mounted already-open from a challenge card. Give
   // Mantine's portal a closed first frame so its entrance can run in that case.
@@ -259,7 +275,7 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
     setFocusAfterVerdict(null)
   }, [challenge?.id, modalProps.opened])
   useEffect(() => {
-    if (embedded && modalProps.opened) panelHeadingRef.current?.focus({ preventScroll: true })
+    if (embedded && modalProps.opened && !panelHeadingRef.current?.closest('[inert]')) panelHeadingRef.current?.focus({ preventScroll: true })
   }, [embedded, modalProps.opened, challenge?.id])
 
   const showPatchUnlockResult = (result: PatchUnlockResult) => {
@@ -1154,8 +1170,14 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
 
   return (
     <>
-      <SourceHistoryOpenContext.Provider value={setHistoryOpen}>{presentation}</SourceHistoryOpenContext.Provider>
+      <SourceHistoryOpenContext.Provider value={setHistoryOpen}>
+        <ZipDirectoryContext.Provider value={directoryControl}>{presentation}</ZipDirectoryContext.Provider>
+      </SourceHistoryOpenContext.Provider>
       {/* The drawer, inline panel and phone dialog can replace each other during rotation. */}
+      {directoryOpen && <ZipDirectory {...directory} close={() => {
+        restoreDirectoryFocus.current = true
+        setDirectory(undefined)
+      }} />}
       {reportOpen && gameId && challenge?.id && !testInstance && !readOnlyArchive && (
         <ReportProblem
           key={`${gameId}:${challenge.id}`}

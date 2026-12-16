@@ -5,7 +5,9 @@ import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 
 import { useTranslation } from 'react-i18next'
 import { FlagInput } from '@Components/FlagInput'
 import { downloadBlob } from '@Utils/ApiHelper'
-import { assertJsonResponse, challengePollRetryDelay } from '@Utils/ChallengePolling'
+import { assertJsonResponse, challengePollRetryDelay, isAbortError, isChallengePollRetryable } from '@Utils/ChallengePolling'
+import { StatusAlert } from '@Components/ui/StatusAlert'
+import { LoadingState } from '@Components/ui/LoadingState'
 import { type FlagVerdictKind } from '@Utils/FlagVerdict'
 import { httpErrorStatus } from '@Utils/ProfileRetry'
 import { showErrorMsg, showSuccessMsg } from '@Utils/Shared'
@@ -65,9 +67,11 @@ export function AdPatchPreviewPanel({
       assertJsonResponse(await api.game.getAdPatchPreviewInfo(gameId, challengeId, { signal })),
     [gameId, challengeId]
   )
-  const { data, error, mutate } = useChallengePolling({
-    key: `/api/game/${gameId}/ad/challenges/${challengeId}/patch-preview`,
+  const { data, error, mutate, isValidating } = useChallengePolling({
+    key: `/api/game/${gameId}/ad/challenges/${challengeId}/patch-preview/${serviceId}`,
     active: true,
+    recoverInterruptedRead: true,
+    slowRecoveryMs: 15_000,
     refreshInterval: (access) => (access?.zipPatchEnabled && !access.patchUnlocked ? 15_000 : 0),
     request,
   })
@@ -146,15 +150,22 @@ export function AdPatchPreviewPanel({
     })
   }
 
-  if (error) {
-    if (denied) return null
-    return (
-      <Button size="xs" variant="subtle" onClick={() => void mutate()}>
+  if (denied) return null
+  const recovering = isChallengePollRetryable(error)
+  const notice = error && !isAbortError(error) && (
+    <StatusAlert tone="warning" action={
+      <Button size="xs" variant="default" loading={isValidating} onClick={() => void mutate()}>
         {t('game.ad.patch.retry', 'Retry patch preview')}
       </Button>
-    )
+    }>
+      {recovering
+        ? t('game.ad.patch.preview_recovering', 'Patch settings could not refresh. Retrying automatically.')
+        : t('game.ad.patch.preview_failed', 'Could not load patch settings. Try again.')}
+    </StatusAlert>
+  )
+  if (!data || (error && !recovering && !isAbortError(error))) {
+    return notice || (data === undefined ? <LoadingState variant="inline" /> : null)
   }
-  if (!data) return null
   const downloadStarter = data.allowStarterDownload && (
     <Button
       size="xs"
@@ -175,7 +186,7 @@ export function AdPatchPreviewPanel({
       {t('game.ad.patch.download', 'Download starter ZIP')}
     </Button>
   )
-  if (!data.zipPatchEnabled) return downloadStarter || null
+  if (!data.zipPatchEnabled) return <>{notice}{downloadStarter}</>
   const policy = data.patchPolicy
   const playtest = import.meta.env.DEV && data.devPlaytest === true
   const runPlaytest = async () => {
@@ -259,6 +270,7 @@ export function AdPatchPreviewPanel({
   if (!data.patchUnlocked) {
     return (
       <Stack gap="sm" data-ad-patch-preview className={classes.root}>
+        {notice}
         {rules}
         <Stack gap="xs">
           <Text size="sm">
@@ -348,6 +360,7 @@ export function AdPatchPreviewPanel({
   }
   return (
     <Stack gap="sm" data-ad-patch-preview className={classes.root}>
+      {notice}
       {rules}
       {playtest && gameId === 1 && challengeId === 2 && data.allowStarterDownload && (
         <DevQaUploads gameId={gameId} challengeId={challengeId} />

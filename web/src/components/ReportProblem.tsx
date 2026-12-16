@@ -1,5 +1,5 @@
 import { Button, Checkbox, Group, Stack, Text, Textarea } from '@mantine/core'
-import { useChallengeWorkspace, type ReportDraft } from '@Components/competition/ChallengeWorkspace'
+import { saveReports, useChallengeWorkspace, type ReportDraft } from '@Components/competition/ChallengeWorkspace'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AccessibleModal } from '@Components/AccessibleModal'
@@ -25,7 +25,8 @@ export function ReportProblem({ reference, challenge, onEdit }: ReportTarget) {
     ? t('challenge.report.title', 'Report challenge')
     : t('common.error_report.details', 'Add more details')
   const sent = t('common.error_report.sent', 'Details added. Thank you.')
-  const reports = useChallengeWorkspace()?.reports
+  const workspace = useChallengeWorkspace()
+  const reports = workspace?.reports
   const key = challenge && `${challenge.gameId}:${challenge.challengeId}`
   const [draft, setDraft] = useState<ReportDraft>(() =>
     (key && reports?.get(key)) || { trying: '', expected: '', contact: false })
@@ -48,8 +49,9 @@ export function ReportProblem({ reference, challenge, onEdit }: ReportTarget) {
   const edit = (change: Partial<ReportDraft>) => {
     const next = { ...draft, operation: undefined, ...change }
     if (key && reports) {
+      reports.delete(key)
       if (next.trying || next.expected || next.contact) reports.set(key, next)
-      else reports.delete(key)
+      saveReports(workspace)
     }
     setDraft(next)
     setMessage('')
@@ -72,7 +74,10 @@ export function ReportProblem({ reference, challenge, onEdit }: ReportTarget) {
           operationId: operation,
         })
         setReceipt(id)
-        if (key && reports?.get(key)?.operation === operation) reports.delete(key)
+        if (key && workspace && reports?.get(key)?.operation === operation) {
+          reports.delete(key)
+          saveReports(workspace)
+        }
       } else {
         await api.errorInbox.feedback({ ...details, reference: reference.slice(4) })
         setReceipt(reference)

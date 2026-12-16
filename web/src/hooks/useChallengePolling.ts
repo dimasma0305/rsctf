@@ -21,6 +21,7 @@ interface ChallengePollingOptions<T> {
   recoveryOwner?: ChallengeRecoveryOwner
   recoveryKey?: string
   slowRecoveryMs?: number
+  recoverInterruptedRead?: boolean
 }
 
 /**
@@ -37,6 +38,7 @@ export const useChallengePolling = <T>({
   recoveryOwner: sharedRecoveryOwner,
   recoveryKey,
   slowRecoveryMs,
+  recoverInterruptedRead = false,
 }: ChallengePollingOptions<T>) => {
   const requestOwner = useMemo(createChallengePollOwner, [])
   const localRecoveryOwner = useMemo(createChallengeRecoveryOwner, [])
@@ -75,7 +77,7 @@ export const useChallengePolling = <T>({
   // The zero refresh cadence plus disabled focus/reconnect recovery below stop
   // terminal failures; only closing/reopening or changing keys clears them.
   const liveKey = active && key ? key : null
-  return useSWR<T>(liveKey, fetcher, {
+  const result = useSWR<T>(liveKey, fetcher, {
     // A newly opened panel owns its reads. Only coalesce concurrent requests.
     dedupingInterval: 0,
     // An error owns the sole recovery timer below. Suppressing the ordinary
@@ -124,4 +126,13 @@ export const useChallengePolling = <T>({
       recoveryOwner.schedule(ownedRecoveryKey, delay, retry)
     },
   })
+  const { error, isValidating, mutate } = result
+  useEffect(() => {
+    // A replacement panel can join the previous owner's in-flight read just
+    // before its cleanup cancels it. SWR never retries an abort on its own.
+    if (!liveKey || !recoverInterruptedRead || !isAbortError(error) || isValidating) return
+    const timer = setTimeout(() => void mutate(), 250)
+    return () => clearTimeout(timer)
+  }, [liveKey, recoverInterruptedRead, error, isValidating, mutate])
+  return result
 }

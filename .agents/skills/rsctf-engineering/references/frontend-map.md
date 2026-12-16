@@ -103,7 +103,9 @@ browser capture and ephemeral sessions. [ReportProblem](../../../../web/src/comp
 owns automatic-report feedback and the standalone **Report challenge** form.
 [ChallengeModal](../../../../web/src/components/ChallengeModal.tsx) keeps the dialog
 mounted across layout changes. [ChallengeWorkspace](../../../../web/src/components/competition/ChallengeWorkspace.tsx)
-retains unsent reports per challenge within the viewer's event.
+retains unsent reports across reloads in tab storage scoped by viewer, team and event.
+The challenge modal also hosts the [team ZIP browser](../../../../web/src/components/competition/AdPatchActivity.tsx)
+above the responsive layout so changing width preserves the current search and page.
 [Report browser checks](../../../../web/e2e/challenge-report.spec.mjs) cover rotation, reopening and retry.
 The [admin inbox](../../../../web/src/pages/admin/errors.tsx)
 uses typed, validated API responses. See the [operator guide](../../../../docs/deploy/error-inbox.md).

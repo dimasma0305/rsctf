@@ -1,4 +1,12 @@
 export type ActivityCursor = { afterTick: number; afterTeam: number }
+
+export function patchSearch(value: string, tickLabel: string) {
+  const query = value.trim()
+  const label = query.slice(0, tickLabel.length)
+  const number = query.slice(tickLabel.length)
+  return label.toLowerCase() === tickLabel.toLowerCase() && /^\s+\d+$/.test(number)
+    ? number.trim() : query
+}
 type Anonymous = { round: number; deployments: number }[]
 type Named = {
   challenge: string

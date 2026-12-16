@@ -2,18 +2,18 @@ import { ActionIcon, Button, Group, Stack, Table, Text } from '@mantine/core'
 import { mdiChartTimelineVariant, mdiChevronDown, mdiClockOutline, mdiDownload, mdiLockOutline, mdiRefresh } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import classes from './AdPatchActivity.module.css'
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import { createContext, Fragment, useCallback, useContext, useEffect, useRef, useState, type RefObject } from 'react'
 import { downloadBlob } from '@Utils/ApiHelper'
 import { useTranslation } from 'react-i18next'
 import { LoadingState } from '@Components/ui/LoadingState'
 import { StatusAlert } from '@Components/ui/StatusAlert'
-import type { ActivityCursor } from '@Utils/PatchActivity'
+import { patchSearch, type ActivityCursor } from '@Utils/PatchActivity'
+import { isAbortError, isChallengePollRetryable } from '@Utils/ChallengePolling'
 import { httpErrorStatus } from '@Utils/ProfileRetry'
 import { useChallengePolling } from '@Hooks/useChallengePolling'
 import { useDebouncedValue } from '@mantine/hooks'
 import { AccessibleModal } from '@Components/AccessibleModal'
 import { SearchInput } from '@Components/ui/SearchInput'
-import { useChallengeChildDialog } from './ByocSourceHistory'
 import api from '@Api'
 
 type Props = { gameId: number; challengeId: number; serviceId: number; currentRound: number }
@@ -54,6 +54,7 @@ function ActivityPage({ gameId, challengeId, serviceId, currentRound, cursor, se
 }) {
   const { t } = useTranslation()
   const summary = useRef<HTMLElement>(null)
+  const directory = useContext(ZipDirectoryContext)
   useEffect(() => {
     if (open) summary.current?.focus({ preventScroll: true })
   }, [open])
@@ -66,7 +67,7 @@ function ActivityPage({ gameId, challengeId, serviceId, currentRound, cursor, se
     },
     [gameId, challengeId, cursor, currentRound]
   )
-  const { data, error, mutate, isValidating } = useChallengePolling({
+  const { data, error: failure, mutate, isValidating } = useChallengePolling({
     key: `/api/game/${gameId}/ad/challenges/${challengeId}/patch-activity/teams/${serviceId}/${cursor?.afterTick ?? 0}/${cursor?.afterTeam ?? 0}`,
     active: true,
     request,
@@ -74,8 +75,13 @@ function ActivityPage({ gameId, challengeId, serviceId, currentRound, cursor, se
     // Let the shared backoff own recovery. Focus and reconnect must respect Retry-After.
     revalidateOnFocus: false,
     revalidateOnReconnect: false,
-    slowRecoveryMs: 60_000,
+    slowRecoveryMs: 15_000,
+    recoverInterruptedRead: true,
   })
+  const error = isAbortError(failure) ? undefined : failure
+  const failureMessage = isChallengePollRetryable(error)
+    ? t('game.ad.patch.activity_recovering', 'Patch activity could not refresh. Retrying automatically.')
+    : t('game.ad.patch.activity_failed', 'Could not load patch activity.')
   // Refresh the open, newest page from the existing game clock. An older
   // page stays in place when another tick starts.
   useEffect(() => {
@@ -94,8 +100,17 @@ function ActivityPage({ gameId, challengeId, serviceId, currentRound, cursor, se
   const tableName = t('game.ad.patch.activity_table', 'Successful ZIP deployments')
   return (
     <div className={classes.panel}>
-      {named && (
-        <ZipDirectory {...{ gameId, challengeId, serviceId }} challenge={named.challenge} />
+      {named && directory && (
+        <Button ref={directory.trigger} aria-haspopup="dialog" variant="default" fullWidth
+          onClick={() => directory.open({
+            gameId, challengeId, serviceId, challenge: named.challenge,
+            // The entire published list fits in this response. Never filter a partial page locally.
+            complete: !cursor && !named.next && (!error || isChallengePollRetryable(error)) ? named : undefined,
+            needsRefresh: !!error || currentRound !== seenRound.current,
+          })}
+          leftSection={<Icon path={mdiDownload} size={0.85} aria-hidden />}>
+          {t('game.ad.patch.browse', 'Browse team ZIPs')}
+        </Button>
       )}
       <details open={open} onToggle={event => setOpen(event.currentTarget.open)}>
         <summary ref={summary} className={classes.heading}>
@@ -103,7 +118,7 @@ function ActivityPage({ gameId, challengeId, serviceId, currentRound, cursor, se
           <Text component="span" size="sm" fw={600}>{t('game.ad.patch.activity', 'Patch activity across teams')}</Text>
           {error && !open ? (
             <Text component="span" className={classes.delay} size="xs" role="alert">
-              {t('game.ad.patch.activity_failed', 'Could not load patch activity.')}
+              {failureMessage}
             </Text>
           ) : data && (
             <span className={classes.delay}>
@@ -123,7 +138,7 @@ function ActivityPage({ gameId, challengeId, serviceId, currentRound, cursor, se
                 {t('game.ad.patch.activity_retry', 'Reload patch activity')}
               </Button>
             }>
-              {t('game.ad.patch.activity_failed', 'Could not load patch activity.')}
+              {failureMessage}
             </StatusAlert>
           ) : !data && <LoadingState variant="inline" />}
           {data && (!error || !!rows?.length) && (
@@ -220,47 +235,54 @@ function ActivityPage({ gameId, challengeId, serviceId, currentRound, cursor, se
   )
 }
 
-type DirectoryProps = Omit<Props, 'currentRound'> & { challenge: string }
+type Activity = Awaited<ReturnType<typeof api.game.getTeamPatchActivity>>
+export type DirectoryProps = Omit<Props, 'currentRound'> & {
+  challenge: string
+  complete?: Exclude<Activity, unknown[] | null>
+  needsRefresh: boolean
+}
+export const ZipDirectoryContext = createContext<{
+  trigger: RefObject<HTMLButtonElement | null>
+  open: (directory: DirectoryProps) => void
+} | null>(null)
 
-function ZipDirectory(props: DirectoryProps) {
+export function ZipDirectory({ close, ...props }: DirectoryProps & { close: () => void }) {
   const { t } = useTranslation()
-  const { opened, trigger, open, close } = useChallengeChildDialog()
+  const [opened, setOpened] = useState(true)
+  const [remote, setRemote] = useState(!props.complete || props.needsRefresh)
   const [query, setQuery] = useState('')
-  const [search] = useDebouncedValue(query.trim(), 300)
+  const normalized = patchSearch(query, t('game.ad.patch.activity_tick', 'Tick'))
+  const [debounced] = useDebouncedValue(normalized, 300)
+  const search = remote ? debounced : normalized
   const input = useRef<HTMLInputElement>(null)
   const label = t('game.ad.patch.browse', 'Browse team ZIPs')
   return (
-    <>
-      <Button ref={trigger} aria-haspopup="dialog" variant="default" fullWidth onClick={open}
-        leftSection={<Icon path={mdiDownload} size={0.85} aria-hidden />}>
-        {label}
-      </Button>
-      {opened && <AccessibleModal opened onClose={close} returnFocus={false} size="lg" title={label}>
+    <AccessibleModal opened={opened} onClose={() => setOpened(false)} onExitTransitionEnd={close}
+      returnFocus={false} size="lg" title={label} zIndex="var(--app-z-feedback)">
         <Stack gap="sm">
           <Text size="sm" fw={600} className={classes.team}>{props.challenge}</Text>
           <SearchInput visibleLabel data-autofocus inputRef={input} maxLength={100}
             label={t('game.ad.patch.search', 'Search by team or tick')}
             placeholder={t('game.ad.patch.search_hint', 'Team name or exact tick number')}
             value={query} onChange={setQuery} />
-          {search === query.trim() ?
-            <ZipResults key={search} {...props} search={search} clear={() => {
+          {search === normalized ?
+            <ZipResults key={search} {...props} remote={remote} refresh={() => setRemote(true)} search={search} clear={() => {
               setQuery('')
               input.current?.focus()
             }} /> : <LoadingState variant="inline" />}
         </Stack>
-      </AccessibleModal>}
-    </>
+    </AccessibleModal>
   )
 }
 
-type ResultsProps = DirectoryProps & { search: string; clear: () => void }
+type ResultsProps = DirectoryProps & { search: string; clear: () => void; remote: boolean; refresh: () => void }
 
 function ZipResults(props: ResultsProps) {
   const [pages, setPages] = useState<ActivityCursor[]>([])
   return <ZipPage key={pages.length} {...props} pages={pages} setPages={setPages} />
 }
 
-function ZipPage({ gameId, challengeId, serviceId, search, clear, pages, setPages }: ResultsProps & {
+function ZipPage({ gameId, challengeId, serviceId, search, clear, pages, setPages, complete, remote, refresh: requestRefresh }: ResultsProps & {
   pages: ActivityCursor[]; setPages: (pages: ActivityCursor[]) => void
 }) {
   const { t } = useTranslation()
@@ -270,28 +292,39 @@ function ZipPage({ gameId, challengeId, serviceId, search, clear, pages, setPage
   [gameId, challengeId, cursor, search])
   const { data, isValidating, error, mutate } = useChallengePolling({
     key: `/api/game/${gameId}/ad/challenges/${challengeId}/patch-activity/zips/${serviceId}/${cursor?.afterTick ?? 0}/${cursor?.afterTeam ?? 0}?q=${encodeURIComponent(search)}`,
-    active: true, request, refreshInterval: 0, revalidateOnFocus: false, revalidateOnReconnect: false,
-    slowRecoveryMs: 60_000,
+    active: remote, request, refreshInterval: 0, revalidateOnFocus: false, revalidateOnReconnect: false,
+    slowRecoveryMs: 15_000,
+    recoverInterruptedRead: true,
   })
-  const named = data && !Array.isArray(data) ? data : null
-  const rows = named?.items.filter(row => row.zips?.length) ?? []
+  const named = data && !Array.isArray(data) ? data : !cursor ? complete : undefined
+  const rows = named?.items.filter(row => row.zips?.length && (named !== complete ||
+    row.teamName.toLowerCase().includes(search.toLowerCase()) || String(row.tick) === search)) ?? []
   const next = named?.next
   const count = rows.reduce((n, row) => n + (row.zips?.length ?? 0), 0)
   const refresh = t('game.ad.patch.activity_refresh', 'Refresh activity')
+  if (data === null || Array.isArray(data) || [401, 403, 404].includes(httpErrorStatus(error) ?? 0)) {
+    return <StatusAlert tone="error">{t('game.ad.patch.activity_failed', 'Could not load patch activity.')}</StatusAlert>
+  }
   return (
     <>
       <Group justify="space-between" gap="xs">
         <Text size="xs" c="dimmed" role="status">
-          {named && !error && t('game.ad.patch.zip_count', 'Page {{page}} · {{total}} ZIPs on this page', { page: pages.length + 1, total: count })}
+          {named && t('game.ad.patch.zip_count', 'Page {{page}} · {{total}} ZIPs on this page', { page: pages.length + 1, total: count })}
         </Text>
         <ActionIcon variant="default" size="lg" aria-label={refresh} title={refresh}
-          aria-disabled={isValidating} aria-busy={isValidating} onClick={() => { if (!isValidating) void mutate() }}>
+          aria-disabled={isValidating} aria-busy={isValidating} onClick={() => {
+            if (!remote) requestRefresh()
+            else if (!isValidating) void mutate()
+          }}>
           <Icon path={mdiRefresh} size={0.8} aria-hidden />
         </ActionIcon>
       </Group>
-      {error || data === null || Array.isArray(data) ? (
-        <StatusAlert tone="error">{t('game.ad.patch.activity_failed', 'Could not load patch activity.')}</StatusAlert>
-      ) : !data ? <LoadingState variant="inline" /> : rows.length ? (
+      {error && !isAbortError(error) && <StatusAlert tone="warning">
+        {isChallengePollRetryable(error)
+          ? t('game.ad.patch.activity_recovering', 'Patch activity could not refresh. Retrying automatically.')
+          : t('game.ad.patch.activity_failed', 'Could not load patch activity.')}
+      </StatusAlert>}
+      {!named ? (!error || isAbortError(error)) && <LoadingState variant="inline" /> : rows.length ? (
         <Stack gap="xs" className={classes.files} role="region" tabIndex={0}
           aria-label={t('game.ad.patch.activity_table', 'Successful ZIP deployments')}>
           {rows.map(({ teamName, tick, zips }) => (
