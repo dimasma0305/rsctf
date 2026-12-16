@@ -1712,6 +1712,7 @@ export interface GameInfoModel {
    * @format int64
    */
   bloodBonus?: number;
+  overallWeights?: { jeopardy: number; attackDefense: number; koth: number } | null;
   /**
    * A&D — warmup seconds before round 1 starts (default 1800 = 30 min).
    * @format int32

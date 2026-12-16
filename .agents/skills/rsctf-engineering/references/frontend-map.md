@@ -24,6 +24,7 @@ reuses that status owner instead of adding another poller for the same revision.
 [WithGameEditTab](../../../../web/src/components/admin/WithGameEditTab.tsx) owns event navigation and header actions.
 [EventTeamsEmpty](../../../../web/src/components/admin/EventTeamsEmpty.tsx) connects operations and writeup review to team registration.
 [Information](../../../../web/src/pages/admin/games/%5Bid%5D/Info.tsx) groups the summary, description and poster under Event page and submission requirements under Writeup settings.
+[Overall weights](../../../../web/src/components/admin/OverallWeightsSetting.tsx) edits format percentages. The [Overall scoreboard](../../../../web/src/components/CombinedScoreboardTable.tsx) displays effective shares from the server.
 [Teams](../../../../web/src/pages/admin/games/%5Bid%5D/Review.tsx) loads the roster when a team expands.
 The [event workspace journey](../../../../web/e2e/event-workspace.spec.mjs) checks roster layout, settings drafts, direct links, empty states and keyboard focus.
 

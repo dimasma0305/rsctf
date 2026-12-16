@@ -1,4 +1,13 @@
 {
+  "overall_weights": {
+    "title": "Bobot skor keseluruhan",
+    "custom": "Gunakan persentase khusus",
+    "dynamic": "Secara default, bobot tiap format mengikuti jumlah tantangan aktif yang telah disetujui saat penilaian dimulai.",
+    "hint": "Masukkan persentase bulat dengan total 100%. Format tanpa tantangan diabaikan dan bobot lainnya disesuaikan hingga 100%.",
+    "total": "Total {{total}}% dari 100%",
+    "locked": "Bobot dikunci saat penilaian dimulai.",
+    "live": "Perubahan bobot menghitung ulang peringkat keseluruhan. Skor tiap format tetap sama."
+  },
   "organizer": {
     "schedule": "Detail dan jadwal acara",
     "eventActions": "Tindakan acara",

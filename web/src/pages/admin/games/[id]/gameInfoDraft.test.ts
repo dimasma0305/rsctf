@@ -22,6 +22,15 @@ const schedule = {
   writeupDeadline: saved.writeupDeadline!,
 }
 
+test('Overall weights survive unrelated edits and switching to dynamic sends explicit null', () => {
+  const overallWeights = { jeopardy: 50, attackDefense: 50, koth: 0 }
+  const custom = buildGameInfoUpdatePayload({ ...saved, overallWeights, title: 'Finals' }, schedule, false)
+  assert.deepEqual(custom.overallWeights, overallWeights)
+  const dynamic = buildGameInfoUpdatePayload({ ...custom, overallWeights: null }, schedule, false)
+  assert.equal(gameInfoDraftChanged(custom, dynamic), true)
+  assert.equal(prepareGameInfoSave(dynamic, null, () => 'reset').payload.overallWeights, null)
+})
+
 test('an unchanged game info form does not become dirty', () => {
   const baseline = buildGameInfoUpdatePayload(
     { ...saved, operationId: 'server-owned-value', serverTime: 1_000 },

@@ -83,6 +83,7 @@ pub(super) fn requested_game(
     requested.writeup_deadline = model.writeup_deadline;
     requested.freeze_time_utc = model.freeze_time_utc;
     requested.blood_bonus_value = super::blood_bonus_from_value(model.blood_bonus_value);
+    requested.overall_weights = model.overall_weights.unwrap_or(current.overall_weights);
     requested.discord_webhook = discord_webhook;
     requested.ad_warmup_seconds = model.ad_warmup_seconds;
     requested.ad_snapshot_retention_days = model.ad_snapshot_retention_days;
@@ -136,6 +137,7 @@ fn editable_projection(game: &game::Model) -> [serde_json::Value; 3] {
             "writeupDeadline": game.writeup_deadline,
             "freeze": game.freeze_time_utc,
             "bloodBonus": game.blood_bonus_value,
+            "overallWeights": game.overall_weights,
             "discordWebhook": game.discord_webhook,
             "adWarmupSeconds": game.ad_warmup_seconds,
             "adSnapshotRetentionDays": game.ad_snapshot_retention_days,
@@ -178,6 +180,7 @@ pub(super) fn scoreboard_changed(current: &game::Model, requested: &game::Model)
         "end": current.end_time_utc,
         "freeze": current.freeze_time_utc,
         "blood": current.blood_bonus_value,
+        "overallWeights": current.overall_weights,
         "adEpoch": current.ad_epoch_ticks,
         "kothEpoch": current.koth_epoch_ticks,
     }) != serde_json::json!({
@@ -188,6 +191,7 @@ pub(super) fn scoreboard_changed(current: &game::Model, requested: &game::Model)
         "end": requested.end_time_utc,
         "freeze": requested.freeze_time_utc,
         "blood": requested.blood_bonus_value,
+        "overallWeights": requested.overall_weights,
         "adEpoch": requested.ad_epoch_ticks,
         "kothEpoch": requested.koth_epoch_ticks,
     })
@@ -317,6 +321,28 @@ mod tests {
         current.content = "new".into();
         assert!(configuration_changed(&original, &current));
         assert!(!scoreboard_changed(&original, &current));
+        current.overall_weights = Some(OverallWeights {
+            jeopardy: 50,
+            attack_defense: 50,
+            koth: 0,
+        });
+        assert!(scoreboard_changed(&original, &current));
+        let mut payload = serde_json::to_value(GameInfoModel::from_game(&current)).unwrap();
+        payload.as_object_mut().unwrap().remove("overallWeights");
+        let old = serde_json::from_value(payload.clone()).unwrap();
+        assert_eq!(
+            requested_game(&current, &old, None).overall_weights,
+            current.overall_weights
+        );
+        payload["overallWeights"] = serde_json::Value::Null;
+        let reset = serde_json::from_value(payload).unwrap();
+        let dynamic = requested_game(&current, &reset, None);
+        assert!(configuration_changed(&current, &dynamic));
+        assert_eq!(dynamic.overall_weights, None);
+        assert_ne!(
+            request_digest(&old).unwrap(),
+            request_digest(&reset).unwrap()
+        );
     }
 
     #[tokio::test]

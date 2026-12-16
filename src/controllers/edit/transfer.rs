@@ -95,6 +95,8 @@ pub struct ExportGameModel {
     #[serde(default = "default_blood_bonus")]
     pub blood_bonus_value: i64,
     #[serde(default)]
+    pub overall_weights: Option<crate::models::data::OverallWeights>,
+    #[serde(default)]
     pub poster_hash: Option<String>,
     // A&D / KotH tunables (optional; only applied when present).
     #[serde(default)]
@@ -218,6 +220,7 @@ impl ExportGameModel {
             writeup_deadline: g.writeup_deadline,
             writeup_note: g.writeup_note.clone(),
             blood_bonus_value: g.blood_bonus_value,
+            overall_weights: g.overall_weights,
             poster_hash: g.poster_hash.clone(),
             ad_warmup_seconds: g.ad_warmup_seconds,
             ad_tick_seconds: g.ad_tick_seconds,

@@ -9,6 +9,8 @@ mod exercise;
 mod extra;
 pub mod flag_egress_event;
 mod games;
+mod overall_weights;
+pub use overall_weights::OverallWeights;
 pub mod honeypot_hit;
 mod koth;
 mod play;

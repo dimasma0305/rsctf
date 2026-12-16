@@ -45,6 +45,8 @@ pub mod game {
         pub freeze_time_utc: Option<DateTime<Utc>>,
         pub writeup_note: String,
         pub blood_bonus_value: i64,
+        #[sea_orm(column_type = "JsonBinary", nullable)]
+        pub overall_weights: Option<super::super::OverallWeights>,
         pub repo_binding_id: Option<i32>,
         pub event_manifest_path: Option<String>,
         pub challenge_configuration_revision: i64,

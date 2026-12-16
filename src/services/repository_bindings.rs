@@ -766,6 +766,7 @@ async fn upsert_event_game(
         team_member_count_limit: Set(team_member_count_limit),
         container_count_limit: Set(container_count_limit),
         blood_bonus_value: Set(manifest.blood_bonus.unwrap_or(DEFAULT_BLOOD_BONUS)),
+        overall_weights: Set(manifest.overall_weights),
         repo_binding_id: Set(Some(binding_id)),
         event_manifest_path: Set(Some(manifest_rel.to_string())),
         // A&D knobs: sparse — only set when the manifest's `ad:` names them.

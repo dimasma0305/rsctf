@@ -1,5 +1,13 @@
 //! edit: game CRUD/clone/writeups (see edit/mod.rs for the router + shared DTOs/helpers).
 use super::*;
+use crate::models::data::OverallWeights;
+
+// Older clients omit this field. Explicit null restores dynamic weighting.
+fn read_weights<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<OverallWeights>>, D::Error> {
+    Option::<OverallWeights>::deserialize(deserializer).map(Some)
+}
 mod creation;
 pub use creation::add_game;
 #[cfg(test)]
@@ -82,6 +90,12 @@ pub struct GameInfoModel {
     pub writeup_note: String,
     #[serde(default = "default_blood_bonus", rename = "bloodBonus")]
     pub blood_bonus_value: i64,
+    #[serde(
+        default,
+        deserialize_with = "read_weights",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub overall_weights: Option<Option<OverallWeights>>,
     // --- A&D / KotH knobs (only overwrite when provided) ---
     #[serde(default)]
     pub ad_warmup_seconds: Option<i32>,
@@ -164,6 +178,7 @@ impl GameInfoModel {
             writeup_deadline: g.writeup_deadline,
             writeup_note: g.writeup_note.clone(),
             blood_bonus_value: g.blood_bonus_value,
+            overall_weights: Some(g.overall_weights),
             ad_warmup_seconds: g.ad_warmup_seconds,
             ad_snapshot_retention_days: g.ad_snapshot_retention_days,
             ad_tick_seconds: g.ad_tick_seconds,
@@ -612,6 +627,19 @@ pub async fn update_game(
     // FOR UPDATE therefore waits for every in-flight FirstSolve, blocks new
     // ones, and makes the following immutable-boundary decision race-free.
     let competition_scoring_started = competition_scoring_started_locked(&mut *tx, id).await?;
+    if current.overall_weights != requested.overall_weights && competition_scoring_started {
+        // Only a development administrator can reweight an ongoing playtest.
+        // Official scoring inputs and finalized competitions remain locked.
+        if !(cfg!(debug_assertions)
+            && user.is_admin()
+            && st.pg().connect_options().get_database() == Some("rsctf_dev")
+            && Utc::now() < current.end_time_utc)
+        {
+            return Err(AppError::bad_request(
+                "Overall weights are locked after scoring starts.",
+            ));
+        }
+    }
 
     let requested_epoch_ticks = model.ad_epoch_ticks.unwrap_or(current_epoch_ticks);
     validate_scoring_transition(
@@ -762,6 +790,7 @@ pub async fn update_game(
                ai_chat_links_enabled = $42,
                ai_chat_links_required = $43,
                solver_uploads_enabled = $44,
+               overall_weights = $45,
                challenge_configuration_revision = challenge_configuration_revision + 1,
                configuration_revision = configuration_revision + 1
              WHERE id = $1 AND configuration_revision = $41"#,
@@ -810,6 +839,7 @@ pub async fn update_game(
     .bind(model.ai_chat_links_enabled)
     .bind(model.ai_chat_links_required)
     .bind(model.solver_uploads_enabled)
+    .bind(requested.overall_weights.map(sqlx::types::Json))
     .execute(&mut **tx)
     .await
     .map_err(|error| AppError::internal(error.to_string()))?;

@@ -44,10 +44,13 @@ async fn request(
     )
 }
 
-#[tokio::test]
-#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
-async fn http_extension_waits_for_cleanup_and_retries_the_same_operation_after_recovery() {
-    let db = crate::utils::test_database::TestDatabase::new("http_cleanup_extension").await;
+async fn editor_fixture() -> (
+    crate::utils::test_database::TestDatabase,
+    axum::Router,
+    CurrentUser,
+    std::path::PathBuf,
+) {
+    let db = crate::utils::test_database::TestDatabase::new("http_game_editor").await;
     let connection = SqlxPostgresConnector::from_sqlx_postgres_pool(db.pool.clone());
     crate::migrations::Migrator::up(&connection, None)
         .await
@@ -82,7 +85,88 @@ async fn http_extension_waits_for_cleanup_and_retries_the_same_operation_after_r
         crate::services::token::TokenService::new("0123456789abcdef0123456789abcdef", 60),
         Arc::new(crate::services::container::NoopContainerManager),
     );
-    let router = crate::controllers::edit::router().with_state(state.clone());
+    let router = crate::controllers::edit::router().with_state(state);
+    (db, router, admin, root)
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn overall_weights_round_trip_and_lock_after_start() {
+    let (db, router, admin, root) = editor_fixture().await;
+    let now = chrono::Utc::now();
+    let weights = json!({"jeopardy":50,"attackDefense":50,"koth":0});
+    let (status, mut game) = request(
+        &router,
+        Some(admin.clone()),
+        "POST",
+        "/api/edit/games",
+        &json!({"title":"Weights", "hidden":true, "overallWeights":weights,
+            "start":(now + chrono::Duration::hours(1)).timestamp_millis(),
+            "end":(now + chrono::Duration::hours(2)).timestamp_millis()}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{game}");
+    assert_eq!(game["overallWeights"], weights);
+    let id = game["id"].as_i64().unwrap() as i32;
+    let path = format!("/api/edit/games/{id}");
+    for split in [Value::Null, weights] {
+        game["overallWeights"] = split.clone();
+        game["operationId"] = json!(Uuid::new_v4());
+        let (status, body) = request(&router, Some(admin.clone()), "PUT", &path, &game).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, saved) =
+            request(&router, Some(admin.clone()), "GET", &path, &Value::Null).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        assert_eq!(saved.get("overallWeights"), Some(&split));
+        game = saved;
+    }
+    let (status, cloned_id) = request(
+        &router,
+        Some(admin.clone()),
+        "POST",
+        &format!("{path}/clone"),
+        &json!({
+            "title": "Weights copy", "operationId": Uuid::new_v4(),
+            "expectedSourceRevision": game["configurationRevision"],
+            "expectedChallengeRevision": game["sourceRevision"],
+            "startTimeUtc": game["start"], "endTimeUtc": game["end"],
+            "includeChallenges": false
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{cloned_id}");
+    let (status, cloned) = request(
+        &router,
+        Some(admin.clone()),
+        "GET",
+        &format!("/api/edit/games/{cloned_id}"),
+        &Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{cloned}");
+    assert_eq!(cloned["overallWeights"], game["overallWeights"]);
+    sqlx::query(r#"UPDATE "Games" SET start_time_utc = now() - interval '1 minute' WHERE id = $1"#)
+        .bind(id)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let (_, mut started) = request(&router, Some(admin.clone()), "GET", &path, &Value::Null).await;
+    started["overallWeights"] = Value::Null;
+    started["operationId"] = json!(Uuid::new_v4());
+    let (status, body) = request(&router, Some(admin), "PUT", &path, &started).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body["title"].as_str().unwrap().contains("weights"));
+    drop(router);
+    db.close().await;
+    if root.exists() {
+        tokio::fs::remove_dir_all(root).await.unwrap();
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn http_extension_waits_for_cleanup_and_retries_the_same_operation_after_recovery() {
+    let (db, router, admin, root) = editor_fixture().await;
     let now = chrono::Utc::now();
     let (status, mut game) = request(
         &router,
@@ -163,7 +247,6 @@ async fn http_extension_waits_for_cleanup_and_retries_the_same_operation_after_r
         );
     }
     drop(router);
-    drop(state);
     db.close().await;
     if root.exists() {
         tokio::fs::remove_dir_all(root).await.unwrap();

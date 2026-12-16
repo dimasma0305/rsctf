@@ -2,10 +2,10 @@
 //!
 //! Each format keeps its own official scoring contract. This projection maps
 //! every active format onto the same fixed 0-100 interval, then weights that
-//! result by the format's locked challenge count. No field-relative or
-//! leader-relative scaling is used.
+//! result by the configured percentages or, by default, challenge counts.
 
 use super::*;
+use crate::models::data::OverallWeights;
 use axum::http::HeaderMap;
 
 const SCORE_UNITS_PER_POINT: i64 = 10_000;
@@ -25,8 +25,23 @@ struct ModeChallengeCounts {
 }
 
 impl ModeChallengeCounts {
-    fn total(self) -> i64 {
-        self.jeopardy + self.attack_defense + self.koth
+    fn weights(self, custom: Option<OverallWeights>) -> [i64; 3] {
+        let counts = [self.jeopardy, self.attack_defense, self.koth];
+        if let Some(custom) = custom {
+            let shares = [custom.jeopardy, custom.attack_defense, custom.koth];
+            let active = std::array::from_fn(|i| {
+                if counts[i] > 0 {
+                    i64::from(shares[i])
+                } else {
+                    0
+                }
+            });
+            // A template can be imported before its challenges are enabled.
+            if active != [0; 3] {
+                return active;
+            }
+        }
+        counts
     }
 
     fn from_board(board: &ScoreboardModel) -> Self {
@@ -48,7 +63,7 @@ pub struct CombinedMode {
     pub active: bool,
     /// Locked number of enabled, approved challenges in this format.
     pub challenge_count: i64,
-    /// Constant challenge-count share of the combined score, in `[0,1]`.
+    /// Effective share of the combined score, in `[0,1]`.
     pub weight: f64,
 }
 
@@ -61,21 +76,21 @@ pub struct CombinedModes {
 }
 
 impl CombinedModes {
-    fn new(counts: ModeChallengeCounts) -> Self {
-        let total = counts.total();
-        let mode = |challenge_count| CombinedMode {
+    fn new(counts: ModeChallengeCounts, weights: [i64; 3]) -> Self {
+        let total = weights.iter().sum::<i64>();
+        let mode = |challenge_count, weight: i64| CombinedMode {
             active: challenge_count > 0,
             challenge_count,
             weight: if total == 0 {
                 0.0
             } else {
-                challenge_count as f64 / total as f64
+                weight as f64 / total as f64
             },
         };
         Self {
-            jeopardy: mode(counts.jeopardy),
-            attack_defense: mode(counts.attack_defense),
-            koth: mode(counts.koth),
+            jeopardy: mode(counts.jeopardy, weights[0]),
+            attack_defense: mode(counts.attack_defense, weights[1]),
+            koth: mode(counts.koth, weights[2]),
         }
     }
 }
@@ -114,9 +129,9 @@ pub struct CombinedScoreboardItem {
     pub division: Option<String>,
     pub rank: i32,
     pub division_rank: Option<i32>,
-    /// Challenge-count-weighted mean of official component scores.
+    /// Weighted mean of official component scores.
     pub score: f64,
-    /// Challenge-count-weighted mean including open A&D/KotH epochs.
+    /// Weighted mean including open A&D/KotH epochs.
     pub projected_score: f64,
     pub components: CombinedScoreComponents,
 }
@@ -138,6 +153,8 @@ pub struct CombinedScoreboardModel {
     pub is_frozen_view: bool,
     /// True when every active epoch-scored format has durably settled.
     pub fully_settled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub overall_weights: Option<OverallWeights>,
     pub modes: CombinedModes,
     pub divisions: Vec<CombinedDivision>,
     pub items: Vec<CombinedScoreboardItem>,
@@ -351,7 +368,10 @@ fn combine_scoreboards(
     divisions: HashMap<i32, DivisionAccess>,
     counts: ModeChallengeCounts,
 ) -> CombinedScoreboardModel {
-    let total_challenges = counts.total();
+    let weights = counts.weights(game.overall_weights);
+    let weighted = |scores: [i64; 3]| {
+        challenge_weighted_mean_units(scores.into_iter().zip(weights), weights.iter().sum())
+    };
     // The combined model represents the oldest source snapshot, not the time
     // this inexpensive projection happened to serialize it.
     let generated_at = std::iter::once(jeopardy.update_time_utc)
@@ -416,24 +436,9 @@ fn combine_scoreboards(
             } else {
                 0
             };
-            let score_units = challenge_weighted_mean_units(
-                [
-                    (jeopardy_units, counts.jeopardy),
-                    (ad_units, counts.attack_defense),
-                    (koth_units, counts.koth),
-                ]
-                .into_iter(),
-                total_challenges,
-            );
-            let projected_units = challenge_weighted_mean_units(
-                [
-                    (jeopardy_units, counts.jeopardy),
-                    (ad_projected_units, counts.attack_defense),
-                    (koth_projected_units, counts.koth),
-                ]
-                .into_iter(),
-                total_challenges,
-            );
+            let score_units = weighted([jeopardy_units, ad_units, koth_units]);
+            let projected_units =
+                weighted([jeopardy_units, ad_projected_units, koth_projected_units]);
             let division = item
                 .division_id
                 .and_then(|id| divisions.get(&id).map(|division| division.name.clone()));
@@ -501,7 +506,8 @@ fn combine_scoreboards(
         freeze: game.freeze_time_utc,
         is_frozen_view,
         fully_settled,
-        modes: CombinedModes::new(counts),
+        overall_weights: game.overall_weights,
+        modes: CombinedModes::new(counts, weights),
         divisions: division_models,
         items: items.into_iter().map(|item| item.model).collect(),
     }
@@ -513,10 +519,7 @@ pub(crate) async fn build_combined_scoreboard(
     is_monitor: bool,
 ) -> AppResult<CombinedScoreboardModel> {
     let jeopardy = build_scoreboard_cached(st, game, is_monitor).await?;
-    // The scoreboard contains only enabled, approved challenges. Their scoring
-    // eligibility is immutable after the competition boundary, so these counts
-    // are the event's durable, precommitted Overall budget without a separate
-    // operator-controlled weight or scoring-version selector.
+    // Eligibility and default shares use the event-wide approved challenge set.
     let counts = ModeChallengeCounts::from_board(&jeopardy);
     let ad_future = async {
         if counts.attack_defense > 0 {
@@ -598,7 +601,7 @@ async fn build_combined_scoreboard_bundle(
     result.ok_or_else(|| AppError::internal("combined scoreboard cache fill failed"))
 }
 
-/// `GET /api/game/{id}/scoreboard/combined` — challenge-weighted normalized standings
+/// `GET /api/game/{id}/scoreboard/combined` — weighted normalized standings
 /// across every active competition format in the game.
 pub async fn combined_scoreboard(
     State(st): State<SharedState>,
@@ -667,11 +670,12 @@ mod tests {
 
     #[test]
     fn format_weight_is_its_locked_share_of_challenges() {
-        let uneven = CombinedModes::new(ModeChallengeCounts {
+        let counts = ModeChallengeCounts {
             jeopardy: 0,
             attack_defense: 1,
             koth: 2,
-        });
+        };
+        let uneven = CombinedModes::new(counts, counts.weights(None));
         assert!(!uneven.jeopardy.active);
         assert_eq!(uneven.jeopardy.challenge_count, 0);
         assert_eq!(uneven.jeopardy.weight, 0.0);
@@ -679,6 +683,52 @@ mod tests {
         assert!((uneven.attack_defense.weight - 1.0 / 3.0).abs() < f64::EPSILON);
         assert_eq!(uneven.koth.challenge_count, 2);
         assert!((uneven.koth.weight - 2.0 / 3.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn overall_weights_keep_counts_and_apply_only_to_active_formats() {
+        let counts = ModeChallengeCounts {
+            jeopardy: 1,
+            attack_defense: 3,
+            koth: 0,
+        };
+        let custom = OverallWeights {
+            jeopardy: 50,
+            attack_defense: 50,
+            koth: 0,
+        };
+        let scores = [100 * SCORE_UNITS_PER_POINT, 40 * SCORE_UNITS_PER_POINT, 0];
+        let score = |weights: [i64; 3]| {
+            score_from_units(challenge_weighted_mean_units(
+                scores.into_iter().zip(weights),
+                weights.iter().sum(),
+            ))
+        };
+        assert_eq!(score(counts.weights(None)), 55.0);
+        let weights = counts.weights(Some(custom));
+        assert_eq!(score(weights), 70.0);
+        let modes = CombinedModes::new(counts, weights);
+        assert_eq!(modes.attack_defense.challenge_count, 3);
+        assert_eq!(modes.attack_defense.weight, 0.5);
+        assert!(!modes.koth.active);
+        let three = OverallWeights {
+            jeopardy: 20,
+            attack_defense: 30,
+            koth: 50,
+        };
+        assert_eq!(score(counts.weights(Some(three))), 64.0);
+        assert_eq!(
+            ModeChallengeCounts { koth: 1, ..counts }.weights(Some(three)),
+            [20, 30, 50]
+        );
+        assert_eq!(
+            ModeChallengeCounts {
+                koth: 1,
+                ..Default::default()
+            }
+            .weights(Some(custom)),
+            [0, 0, 1]
+        );
     }
 
     #[test]
@@ -893,11 +943,15 @@ mod tests {
             freeze: None,
             is_frozen_view: false,
             fully_settled: true,
-            modes: CombinedModes::new(ModeChallengeCounts {
-                jeopardy: 1,
-                attack_defense: 1,
-                koth: 1,
-            }),
+            overall_weights: None,
+            modes: CombinedModes::new(
+                ModeChallengeCounts {
+                    jeopardy: 1,
+                    attack_defense: 1,
+                    koth: 1,
+                },
+                [1, 1, 1],
+            ),
             divisions: vec![CombinedDivision {
                 id: 1,
                 name: "Open".to_owned(),

@@ -51,6 +51,7 @@ import { useNavigate, useParams } from 'react-router'
 import { IconTabs } from '@Components/IconTabs'
 import { RequestError } from '@Components/RequestError'
 import { AdPatchActivitySetting } from '@Components/admin/AdPatchActivitySetting'
+import { OverallWeightsSetting, weightTotal } from '@Components/admin/OverallWeightsSetting'
 import { SwitchLabel } from '@Components/admin/SwitchLabel'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
 import { ACTION_COLORS } from '@Components/ui/buttonScale'
@@ -150,6 +151,8 @@ const GameInfoEdit: FC = () => {
   const adScoringStarted = game?.adScoringStartRound != null
   const kothScoringStarted = game?.kothScoringStartRound != null
   const engineScoringStarted = adScoringStarted || kothScoringStarted
+  const overallStarted = engineScoringStarted || (!!gameSource && Date.now() >= gameSource.start)
+  const invalidWeights = game?.overallWeights != null && weightTotal(game.overallWeights) !== 100
   const kothEpochTicks = game?.kothEpochTicks ?? 12
   const kothCycleTicks = game?.kothCycleTicks ?? 3
   const kothCooldownTicks = game?.kothChampionCooldownTicks ?? 1
@@ -336,7 +339,7 @@ const GameInfoEdit: FC = () => {
   }
 
   const onUpdateInfo = async () => {
-    if (!dirty || !updatePayload || saveOwner.current) return
+    if (!dirty || !updatePayload || saveOwner.current || invalidWeights) return
     if (!game?.title) {
       showNotification({
         color: 'orange',
@@ -1189,6 +1192,15 @@ const GameInfoEdit: FC = () => {
                 )}
               </Text>
               <Divider />
+              {game && (
+                <OverallWeightsSetting
+                  value={game.overallWeights}
+                  onChange={(overallWeights) => setGame({ ...game, overallWeights })}
+                  disabled={disabled}
+                  started={overallStarted}
+                  locked={overallStarted && !(import.meta.env.DEV && isAdmin && Date.now() < (gameSource?.end ?? 0))}
+                />
+              )}
               <Paper withBorder p="md" radius="md">
                 <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
                   <Stack gap={4}>
@@ -1803,7 +1815,7 @@ const GameInfoEdit: FC = () => {
               </Group>
               <Button
                 leftSection={<Icon path={disabled ? mdiDotsHorizontal : mdiContentSaveOutline} size={0.9} />}
-                disabled={disabled || timeRangeInvalid || vpnPolicyReasonInvalid}
+                disabled={disabled || timeRangeInvalid || vpnPolicyReasonInvalid || invalidWeights}
                 onClick={onUpdateInfo}
               >
                 {t('admin.button.save')}

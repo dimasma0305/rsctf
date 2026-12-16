@@ -10,25 +10,30 @@ export function validCombinedBoard(model, minimumModes = 2) {
     return false;
   const modes = MODE_KEYS.filter((key) => model?.modes?.[key]?.active === true);
   if (modes.length < minimumModes) return false;
-  const challengeCounts = [];
-  let totalChallenges = 0;
+  const custom = model.overallWeights;
+  if (custom != null && (
+    MODE_KEYS.some((key) => !Number.isSafeInteger(custom[key]) || custom[key] < 0) ||
+    MODE_KEYS.reduce((sum, key) => sum + custom[key], 0) !== 100
+  )) return false;
+  const useCustom = custom != null && modes.some((key) => custom[key] > 0);
+  const weights = [];
+  let totalWeight = 0;
   for (const key of MODE_KEYS) {
     const mode = model?.modes?.[key];
     if (mode?.active === true) {
       if (!Number.isSafeInteger(mode.challengeCount) || mode.challengeCount <= 0)
         return false;
-      challengeCounts.push(mode.challengeCount);
-      totalChallenges += mode.challengeCount;
+      const units = useCustom ? custom[key] : mode.challengeCount;
+      weights.push(units);
+      totalWeight += units;
     } else if (mode?.challengeCount !== 0 || mode?.weight !== 0) {
       return false;
     }
   }
   for (let index = 0; index < modes.length; index += 1) {
     if (
-      Math.abs(
-        model.modes[modes[index]].weight -
-          challengeCounts[index] / totalChallenges,
-      ) >= 1e-9
+      !Number.isFinite(model.modes[modes[index]].weight) ||
+      Math.abs(model.modes[modes[index]].weight - weights[index] / totalWeight) >= 1e-9
     )
       return false;
   }
@@ -61,12 +66,12 @@ export function validCombinedBoard(model, minimumModes = 2) {
         projected > 100
       )
         return false;
-      settledTotal += settled * challengeCounts[index];
-      projectedTotal += projected * challengeCounts[index];
+      settledTotal += settled * weights[index];
+      projectedTotal += projected * weights[index];
     }
     if (
-      Math.abs(settledTotal / totalChallenges - item.score) >= 0.0002 ||
-      Math.abs(projectedTotal / totalChallenges - item.projectedScore) >= 0.0002
+      Math.abs(settledTotal / totalWeight - item.score) >= 0.0002 ||
+      Math.abs(projectedTotal / totalWeight - item.projectedScore) >= 0.0002
     )
       return false;
   }

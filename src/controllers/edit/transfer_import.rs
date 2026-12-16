@@ -259,6 +259,7 @@ fn imported_game_model(
         freeze_time_utc: Set(source.freeze_time_utc),
         writeup_note: Set(source.writeup_note.clone()),
         blood_bonus_value: Set(blood_bonus_from_value(source.blood_bonus_value)),
+        overall_weights: Set(source.overall_weights),
         // Posters are direct hash owners rather than attachment rows. Archives
         // do not bundle/refcount them, so retaining this hash would create a
         // deployment-local dangling reference.

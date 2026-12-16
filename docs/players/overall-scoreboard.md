@@ -4,7 +4,13 @@ Games that mix Jeopardy, Attack & Defense, and King of the Hill have an
 **Overall** scoreboard. It combines the formats without changing how any
 individual format awards points.
 
-## Locked challenge-count normalization
+## Format shares
+
+The percentages on the **Overall** tab tell you how much each format contributes.
+For a 50% Jeopardy and 50% A&D event, a Jeopardy score of 100 and an A&D score
+of 40 give an Overall score of 70. Organizers can set these shares before play.
+
+## Dynamic weights (default)
 
 Every active format is mapped to `[0, 100]`. Let `C_J`, `C_A`, and `C_K` be the
 numbers of enabled, approved Jeopardy, Attack & Defense, and KotH challenges.
@@ -23,9 +29,7 @@ KotH = 2 / 3
 
 Challenge eligibility, review state, and enabled state are locked once
 competition scoring begins. The counts therefore remain constant for the
-event. A challenge added later is disabled and cannot enter the score. There is
-no version selector, separate Overall-weight setting, leader-relative scaling of
-the outer budgets, or dependence on live solve counts. A leader joining,
+event. A challenge added later is disabled and cannot enter the score. A leader joining,
 leaving, or improving cannot rescale another team's outer format budget. Inside
 the A&D and KotH formats, each service or hill is scaled to its capped field
 best before the format total is formed; that belongs to each format's own

@@ -32,6 +32,7 @@ pub struct GzEventModel {
     pub writeup_deadline: Option<DateTime<Utc>>,
     pub writeup_note: Option<String>,
     pub blood_bonus: Option<i64>,
+    pub overall_weights: Option<crate::models::data::OverallWeights>,
     pub ad: Option<GzEventAd>,
 }
 

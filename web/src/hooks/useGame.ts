@@ -802,7 +802,7 @@ export interface CombinedMode {
   active: boolean
   /** Locked number of enabled, approved challenges in this format. */
   challengeCount: number
-  /** Constant challenge-count share in [0, 1]. */
+  /** Effective share of Overall in [0, 1]. */
   weight: number
 }
 
@@ -838,6 +838,7 @@ export interface CombinedScoreboardModel {
   freeze: number | null
   isFrozenView: boolean
   fullySettled: boolean
+  overallWeights?: { jeopardy: number; attackDefense: number; koth: number }
   modes: {
     jeopardy: CombinedMode
     attackDefense: CombinedMode
@@ -847,7 +848,7 @@ export interface CombinedScoreboardModel {
   items: CombinedScoreboardItem[]
 }
 
-/** Fixed, challenge-count-weighted 0-100 board across every active competition format. */
+/** Weighted 0-100 board across every active competition format. */
 export const useCombinedScoreboard = (numId: number, doFetch: boolean = true) => {
   const { game } = useGame(numId)
   const { status } = useGameStatus(game)

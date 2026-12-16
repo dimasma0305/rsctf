@@ -110,7 +110,7 @@ const CombinedInfoModal: FC<{
         <StatusAlert tone="info" iconPath={mdiScaleBalance}>
           {t(
             'game.content.scoreboard.combined.info_summary',
-            'Every enabled challenge supplies one fixed Overall budget unit. Each format is normalized to 0-100, then weighted by its locked challenge count. Dynamic Jeopardy values never change this outer budget.'
+            'Each format scores up to 100. The percentages below show how much each format contributes to Overall.'
           )}
         </StatusAlert>
         <SimpleGrid cols={{ base: 1, xs: modes.length }} spacing="xs">
@@ -150,8 +150,7 @@ const CombinedInfoModal: FC<{
         <Paper withBorder p="sm" radius="md">
           <Text size="sm" fw={800} ta="center" className={misc.ffmono}>
             {t('game.content.scoreboard.combined.formula', {
-              defaultValue: 'Overall = Σ(format score × challenge count) ÷ {{count}} challenges',
-              count: modes.reduce((sum, mode) => sum + scoreboard.modes[mode.key].challengeCount, 0),
+              defaultValue: 'Overall = Σ(format score × format share)',
             })}
           </Text>
         </Paper>
@@ -331,7 +330,7 @@ export const CombinedScoreboardTable: FC<{
               <Text size="xs" c="dimmed">
                 {t(
                   'game.content.scoreboard.combined.description',
-                  'Normalized 0-100 format scores, weighted by each format’s locked challenge count.'
+                  'Each format’s score out of 100 is multiplied by its share of Overall.'
                 )}
               </Text>
             </Stack>

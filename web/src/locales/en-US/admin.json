@@ -1,4 +1,13 @@
 {
+  "overall_weights": {
+    "title": "Overall score weights",
+    "custom": "Use custom percentages",
+    "dynamic": "Dynamic by default. Each format’s share is based on the number of enabled, approved challenges when scoring starts.",
+    "hint": "Enter whole percentages that add up to 100%. Formats without challenges are skipped and the remaining shares scale to 100%.",
+    "total": "Total {{total}}% of 100%",
+    "locked": "Weights are locked once scoring starts.",
+    "live": "Changing weights recalculates live Overall standings. Individual format scores stay the same."
+  },
   "organizer": {
     "schedule": "Event details and schedule",
     "eventActions": "Event actions",

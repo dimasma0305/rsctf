@@ -42,6 +42,20 @@ test("combined-board contract accepts challenge-count weights and exact weighted
   assert.equal(validCombinedBoard(board()), true);
 });
 
+test("custom weights apply to both settled and projected scores", () => {
+  const model = board();
+  model.overallWeights = { jeopardy: 50, attackDefense: 50, koth: 0 };
+  assert.equal(validCombinedBoard(model), false);
+  model.modes.jeopardy.weight = 0.5;
+  model.modes.attackDefense.weight = 0.5;
+  model.modes.koth.weight = 0;
+  model.items[0].score = 75;
+  model.items[0].projectedScore = 90;
+  assert.equal(validCombinedBoard(model), true);
+  model.items[0].projectedScore = 45;
+  assert.equal(validCombinedBoard(model), false);
+});
+
 test("combined-board contract rejects field-relative weights and fabricated totals", () => {
   const badWeight = structuredClone(board());
   badWeight.modes.jeopardy.weight = 0.5;

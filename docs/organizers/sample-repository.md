@@ -37,6 +37,22 @@ the layout `challenges/AD/<category>/<challenge>/`,
 `challenges/Jeopardy/<category>/<challenge>/`. Because every challenge lives below
 the root event manifest, the binding imports them into the same game.
 
+## Overall score weights
+
+Omit `overallWeights` for dynamic weights based on enabled, approved challenge counts.
+For a 50/50 split like Tryhard Finals, add this top-level block to `.gzevent`:
+
+```yaml
+overallWeights:
+  jeopardy: 50
+  attackDefense: 50
+  koth: 0
+```
+
+Use whole percentages totaling 100. Omitted formats receive zero.
+The manifest sets the initial weights when creating a game. Rescans keep the
+organizer's saved settings. For an existing game, use [event settings](./games#scoreboard-and-submissions).
+
 ## Validate it in GitHub Actions
 
 Challenge repositories can invoke rsctf's own parser without copying platform code

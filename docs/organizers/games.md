@@ -55,7 +55,19 @@ schedule/practice/blood settings, and format cadence at the competition
 boundary. Configure and rehearse them before start; there is no formula-version
 selector or live scoring-policy override.
 
-When at least two challenge formats are active, the public scoreboard opens on an **Overall** tab. RSCTF normalizes each format to 0-100 and gives it one fixed budget unit per enabled, approved challenge. Jeopardy is divided by the attainable score allowed by the team's division, including blood-bonus headroom; A&D and KotH use their official settled epoch totals. Dynamic Jeopardy values stay inside the Jeopardy component and never alter its outer challenge count. Challenge eligibility and counts lock at the competition boundary, and the formula is absolute rather than leader-relative, so field composition cannot rescale a team's result. See the [Overall scoreboard guide](../players/overall-scoreboard).
+When at least two formats are active, the scoreboard opens on **Overall**.
+By default the split is dynamic. Three approved, enabled A&D challenges and one
+Jeopardy challenge give A&D 75% and Jeopardy 25%.
+
+Before scoring starts, open **Information → Attack & Defense · King of the Hill → Overall score weights**.
+Turn on **Use custom percentages**, enter whole numbers totaling 100, and save.
+Turn the switch off to restore dynamic weights. Formats without eligible challenges
+are skipped and the remaining weights scale to 100%. If all active formats have
+zero weight, the dynamic split applies.
+
+Weights affect only the [Overall scoreboard](../players/overall-scoreboard).
+Each format contributes its score out of 100. Jeopardy uses the team's attainable
+division score, including blood bonuses. A&D and KotH use settled epoch scores.
 
 ## Back up and restore competition data
 
