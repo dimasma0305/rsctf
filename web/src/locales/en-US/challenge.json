@@ -1,5 +1,8 @@
 {
+  "filtered_out": "Your filters hide this challenge from the list.",
+  "reveal_in_list": "Clear filters to show in list",
   "report": {
+    "limit": "Limit reached",
     "title": "Report challenge",
     "problem": "What went wrong?",
     "expected": "What did you expect?",

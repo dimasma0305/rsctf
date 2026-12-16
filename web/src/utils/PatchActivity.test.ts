@@ -5,7 +5,10 @@ import { parsePatchActivity, patchSearch, validDelay } from './PatchActivity'
 test('ZIP search accepts displayed tick labels and preserves team names', () => {
   assert.equal(patchSearch('  tICK  636 ', 'Tick'), '636')
   assert.equal(patchSearch('Ronde 24', 'Ronde'), '24')
-  for (const query of ['636', 'Tick', 'Tick 12 QA', 'Tickers 12', 'ZIP QA 10']) {
+  assert.equal(patchSearch('  rOuNd   636 ', 'Tick'), '636')
+  assert.equal(patchSearch('Ronde 24', 'Tick', 'Ronde'), '24')
+  assert.equal(patchSearch('Round 24', '回合', '回合'), '24')
+  for (const query of ['636', 'Tick', 'Tick 12 QA', 'Round Table 2', 'Round 4 QA', 'Tickers 12', 'ZIP QA 10']) {
     assert.equal(patchSearch(query, 'Tick'), query)
   }
 })

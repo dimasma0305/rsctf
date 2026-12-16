@@ -76,6 +76,7 @@ export function AdPatchPreviewPanel({
     request,
   })
   const [selection, setSelection] = useState(() => drafts?.uploads.get(serviceId) ?? emptySelection)
+  const [sharingDelay, setSharingDelay] = useState<number>()
   const maxBytes = data?.maxZipBytes ?? 72 * 1024 * 1024
   const { file, base } = selection
   const report = selection.report?.starterTree === data?.treeId ? selection.report : null
@@ -383,11 +384,16 @@ export function AdPatchPreviewPanel({
           data-autofocus={focusAfterUnlock === 'success' || undefined}
           placeholder={t('game.ad.patch.choose_zip', 'Choose patch ZIP')}
           inputWrapperOrder={['input', 'description', 'error']}
-          description={t(
-            'game.ad.patch.zip_format',
-            'Upload the full build context with Dockerfile at the ZIP root (up to {{mib}} MiB).',
-            { mib }
-          )}
+          description={<>
+            {t('game.ad.patch.zip_format', 'Upload the full build context with Dockerfile at the ZIP root (up to {{mib}} MiB).', { mib })}
+            {sharingDelay !== undefined && (
+              <Text component="span" display="block" inherit fw={600} mt="xs" aria-live="polite">
+                {t('game.ad.patch.upload_sharing',
+                  'This ZIP becomes available to other teams in your division automatically {{ticks}} ticks after a successful deployment.',
+                  { ticks: sharingDelay })}
+              </Text>
+            )}
+          </>}
           accept=".zip,application/zip"
           leftSection={<Icon path={mdiZipBoxOutline} size={0.9} aria-hidden="true" />}
           classNames={{ input: classes.upload, placeholder: classes.choose, description: panel.label }}
@@ -447,7 +453,7 @@ export function AdPatchPreviewPanel({
         <Icon path={mdiInformationOutline} size={0.7} aria-hidden="true" />
         {t(
           'game.ad.patch.deploy_step',
-          'Preview and save a private revision to build it automatically. Your running service changes only when you deploy the verified build.'
+          'Saving builds your revision privately. Only deployment changes your running service.'
         )}
       </div>
       {report && (
@@ -477,7 +483,8 @@ export function AdPatchPreviewPanel({
         saving={saving}
         setSaving={setSaving}
       />
-      <AdPatchActivity gameId={gameId} challengeId={challengeId} serviceId={serviceId} currentRound={currentRound} />
+      <AdPatchActivity gameId={gameId} challengeId={challengeId} serviceId={serviceId}
+        currentRound={currentRound} onSharingDelay={setSharingDelay} />
     </Stack>
   )
 }

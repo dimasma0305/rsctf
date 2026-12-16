@@ -3,6 +3,7 @@ import { useLocation } from 'react-router'
 import { useViewerIdentity } from '@Utils/ViewerIdentity'
 import type { PatchDrafts } from './AdPatchPreviewPanel'
 
+export const reportTextLimit = 500
 export interface ReportDraft {
   trying: string
   expected: string
@@ -36,8 +37,8 @@ function restoreReports(workspace: Workspace) {
     for (const row of saved.reports) {
       if (!Array.isArray(row)) continue
       const [key, draft] = row
-      if (typeof key !== 'string' || typeof draft?.trying !== 'string' || draft.trying.length > 500 ||
-          typeof draft.expected !== 'string' || draft.expected.length > 500 || typeof draft.contact !== 'boolean') continue
+      if (typeof key !== 'string' || typeof draft?.trying !== 'string' || draft.trying.length > reportTextLimit ||
+          typeof draft.expected !== 'string' || draft.expected.length > reportTextLimit || typeof draft.contact !== 'boolean') continue
       workspace.reports.set(key, {
         trying: draft.trying, expected: draft.expected, contact: draft.contact,
         operation: typeof draft.operation === 'string' && /^[a-f0-9-]{36}$/i.test(draft.operation) ? draft.operation : undefined,

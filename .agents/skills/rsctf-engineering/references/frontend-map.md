@@ -16,6 +16,15 @@ combines it with organizer-only challenge runtime diagnostics.
 [ChallengeWorkspace](../../../../web/src/components/competition/ChallengeWorkspace.tsx)
 keeps the player's search and team ZIP previews in memory while navigating
 within an event. Unlock input stays on the Challenges page.
+[ChallengePanel](../../../../web/src/components/ChallengePanel.tsx) keeps the challenge type and
+Unsolved filters in per-event tab storage. When a filter hides the open challenge,
+the detail panel offers to clear the filters. Closing it returns focus to the
+opener or the search field. [ChallengeToolbar](../../../../web/src/components/competition/ChallengeToolbar.tsx)
+dismisses Filters when the challenge moves into a drawer or dialog. Resetting
+inside Filters returns focus to the same button across phone and desktop layouts.
+Resetting in the list focuses search.
+The [browser checks](../../../../web/e2e/challenge-report.spec.mjs) cover separate
+tabs, Back navigation, resizing and keyboard focus.
 [ServiceCooldown](../../../../web/src/components/competition/ServiceCooldown.tsx)
 provides the timer shared by reset, restore and revision deployment controls.
 

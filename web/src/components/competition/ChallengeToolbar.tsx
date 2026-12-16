@@ -20,7 +20,7 @@ import {
   mdiViewGridOutline,
 } from '@mdi/js'
 import { Icon } from '@mdi/react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { AccessibleModal } from '@Components/AccessibleModal'
 import { SearchInput } from '@Components/ui/SearchInput'
 import { useTranslation } from 'react-i18next'
@@ -34,7 +34,9 @@ type Kind = 'all' | 'jeopardy' | 'ad' | 'koth'
 // Presentation only: the panel remains the single owner of filtering and reads.
 export function ChallengeToolbar(props: {
   compact: boolean
+  detailOverlayOpen: boolean
   search: string
+  searchRef: RefObject<HTMLInputElement | null>
   onSearch: (value: string) => void
   view: ChallengeView
   onView: (value: ChallengeView) => void
@@ -51,13 +53,20 @@ export function ChallengeToolbar(props: {
   shown: number
   total: number
   onReset: () => void
+  onResetList: () => void
   onWriteup?: () => void
 }) {
   const { t } = useTranslation()
   const filterRef = useRef<HTMLButtonElement>(null)
   const [filtersOpened, setFiltersOpened] = useState(false)
+  // A resize can turn inline details into a dialog. Drop the old focus trap
+  // immediately and leave the applied filters intact when details close.
+  useEffect(() => {
+    if (props.detailOverlayOpen) setFiltersOpened(false)
+  }, [props.detailOverlayOpen])
   const touch = useMediaQuery('(pointer: coarse)', undefined, { getInitialValueInEffect: false })
   const filterDialog = props.compact || touch
+  const filterPopover = !filterDialog && !props.detailOverlayOpen
   const categoryLabels = useChallengeCategoryLabelMap()
   const activeFilters = Number(props.hideSolved) + Number(props.category !== 'All') + Number(props.kind !== 'all')
   const categoryOptions = [
@@ -90,7 +99,7 @@ export function ChallengeToolbar(props: {
     <Button
       data-challenge-filters
       aria-haspopup="dialog"
-      aria-expanded={filtersOpened}
+      aria-expanded={filtersOpened && !props.detailOverlayOpen}
       ref={filterRef}
       onClick={() => setFiltersOpened((opened) => !opened)}
       className={classes.filterButton}
@@ -157,7 +166,13 @@ export function ChallengeToolbar(props: {
           </Button>
         )}
       </Stack>
-      <Button variant="subtle" onClick={props.onReset}>
+      <Button
+        variant="subtle"
+        onClick={() => {
+          props.onReset()
+          setFiltersOpened(false)
+        }}
+      >
         {t('common.workspace.reset_filters', 'Reset filters')}
       </Button>
     </Stack>
@@ -168,6 +183,7 @@ export function ChallengeToolbar(props: {
       <div className={classes.toolbarMain}>
         <SearchInput
           id="challenge-search"
+          inputRef={props.searchRef}
           visibleLabel
           className={classes.search}
           label={t('common.workspace.search_challenges', 'Find a challenge')}
@@ -195,36 +211,36 @@ export function ChallengeToolbar(props: {
             }))}
           />
         </div>
-        {filterDialog ? (
-          <>
-            {filterButton}
-            <AccessibleModal
-              title={filterTitle}
-              opened={filtersOpened}
-              onClose={() => setFiltersOpened(false)}
-              size="sm"
-              centered
-            >
-              {filterControls}
-            </AccessibleModal>
-          </>
-        ) : (
-          <Popover
-            middlewares={{ shift: { crossAxis: true, padding: 8 } }}
-            opened={filtersOpened}
-            onChange={setFiltersOpened}
-            position="bottom-end"
-            width="min(20rem, calc(100vw - 2rem))"
-            trapFocus
-            returnFocus
-            withArrow
-            withinPortal={false}
-          >
-            <Popover.Target>{filterButton}</Popover.Target>
+        {/* Keep the focused trigger mounted when only the filter surface changes. */}
+        <Popover
+          middlewares={{ shift: { crossAxis: true, padding: 8 } }}
+          opened={filterPopover && filtersOpened}
+          onChange={filterPopover ? setFiltersOpened : undefined}
+          withRoles={filterPopover}
+          position="bottom-end"
+          width="min(20rem, calc(100vw - 2rem))"
+          trapFocus
+          returnFocus
+          withArrow
+          withinPortal={false}
+        >
+          <Popover.Target>{filterButton}</Popover.Target>
+          {filterPopover && (
             <Popover.Dropdown role="dialog" aria-label={filterTitle}>
               {filterControls}
             </Popover.Dropdown>
-          </Popover>
+          )}
+        </Popover>
+        {filterDialog && !props.detailOverlayOpen && (
+          <AccessibleModal
+            title={filterTitle}
+            opened={filtersOpened}
+            onClose={() => setFiltersOpened(false)}
+            size="sm"
+            centered
+          >
+            {filterControls}
+          </AccessibleModal>
         )}
         {props.onWriteup && (
           <Button
@@ -287,8 +303,8 @@ export function ChallengeToolbar(props: {
               })}
             </VisuallyHidden>
           </Text>
-          {props.shown > 0 && (props.search || props.category !== 'All' || props.kind !== 'all') && (
-            <Button variant="subtle" size="xs" onClick={props.onReset}>
+          {props.shown > 0 && (props.search || activeFilters > 0) && (
+            <Button variant="subtle" size="xs" onClick={props.onResetList}>
               {t('common.workspace.reset_filters', 'Reset filters')}
             </Button>
           )}

@@ -1,5 +1,5 @@
 import { Button, Center, Divider, Group, ScrollArea, Stack, Text, Title } from '@mantine/core'
-import { useElementSize, useLocalStorage } from '@mantine/hooks'
+import { useElementSize, useLocalStorage, useSessionStorage } from '@mantine/hooks'
 import { mdiCrown, mdiFlagOutline, mdiSwordCross, mdiVpn } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useCallback, useEffect, useState, useMemo, useRef, type ReactNode } from 'react'
@@ -75,13 +75,15 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
   const [selectedCategory, setActiveTab] = useUrlTab('category', ['All', ...Object.values(ChallengeCategory)], 'All')
   const activeTab = selectedCategory === 'All' || categories.includes(selectedCategory) ? selectedCategory : 'All'
   const workspace = useChallengeWorkspace()
+  const searchRef = useRef<HTMLInputElement>(null)
   const [search, setSearch] = useState(() => workspace?.search ?? '')
   useEffect(() => {
     if (workspace) workspace.search = search
   }, [workspace, search])
 
-  const [hideSolved, setHideSolved] = useLocalStorage({
-    key: 'hide-solved',
+  const [hideSolved, setHideSolved] = useSessionStorage<boolean>({
+    key: `challenge-hide-solved:${numId}`,
+    sync: false,
     defaultValue: false,
     getInitialValueInEffect: false,
   })
@@ -89,8 +91,9 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
   // 4-way filter: All / CTF (jeopardy) / A&D / KotH — distinct buckets so a
   // mixed game can drill into one engine at a time. Visible only when the
   // game actually has more than one kind to switch between.
-  const [challengeKind, setChallengeKind] = useLocalStorage<'all' | 'jeopardy' | 'ad' | 'koth'>({
-    key: 'challenge-kind-filter',
+  const [challengeKind, setChallengeKind] = useSessionStorage<'all' | 'jeopardy' | 'ad' | 'koth'>({
+    key: `challenge-kind:${numId}`,
+    sync: false,
     defaultValue: 'all',
     getInitialValueInEffect: false,
   })
@@ -100,6 +103,10 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
     setHideSolved(false)
     setActiveTab('All')
     setChallengeKind('all')
+  }
+  const resetList = () => {
+    resetFilters()
+    searchRef.current?.focus()
   }
 
   const kindOf = (c: ChallengeInfo): 'jeopardy' | 'ad' | 'koth' =>
@@ -136,10 +143,11 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
   // Coerce out-of-band state if the game doesn't actually have the selected kind
   // (e.g. operator disabled all KotH challenges while the user had it selected).
   useEffect(() => {
+    if (!challenges) return
     if (challengeKind === 'jeopardy' && !hasJeopardy) setChallengeKind('all')
     if (challengeKind === 'ad' && !hasAd) setChallengeKind('all')
     if (challengeKind === 'koth' && !hasKoth) setChallengeKind('all')
-  }, [challengeKind, hasJeopardy, hasAd, hasKoth, setChallengeKind])
+  }, [challenges, challengeKind, hasJeopardy, hasAd, hasKoth, setChallengeKind])
 
   const currentChallenges = useMemo(() => {
     const candidates = activeTab === 'All' ? allChallenges : (challenges?.[activeTab] ?? [])
@@ -284,12 +292,23 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
     setWriteupSubmitOpened(false)
   }, [numId])
 
+  const previousDetail = useRef<number | null>(null)
   useEffect(() => {
     const challengeId = ownedHashChallengeId
+    const previousId = previousDetail.current
+    previousDetail.current = challengeId
     if (challengeId === null) {
       setSelection(null)
       setDetailOpened(false)
-      if (openerRef.current?.isConnected) openerRef.current.focus({ preventScroll: true })
+      if (previousId !== null) {
+        const opener = openerRef.current
+        openerRef.current = null
+        const frame = requestAnimationFrame(() => {
+          if (opener?.isConnected && opener.getClientRects().length) opener.focus()
+          else searchRef.current?.focus()
+        })
+        return () => cancelAnimationFrame(frame)
+      }
       return
     }
 
@@ -300,6 +319,9 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
       document.activeElement.closest('[data-guide="challenge-card"]')
     ) {
       openerRef.current = document.activeElement
+    } else if (previousId !== null && openerRef.current !== document.activeElement) {
+      // Back/Forward can select a different challenge without a click.
+      openerRef.current = null
     }
     setSelection({ gameId: numId, challengeId })
     setDetailOpened(true)
@@ -378,6 +400,8 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
     <div ref={workspaceRef} className={classes.explorer}>
       <ChallengeToolbar
         compact={isCompact}
+        detailOverlayOpen={Boolean(detailOpened && challenge?.id && !inlineDetail)}
+        searchRef={searchRef}
         search={search}
         onSearch={setSearch}
         view={view}
@@ -402,6 +426,7 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
         shown={currentChallenges.length}
         total={allChallenges.length}
         onReset={resetFilters}
+        onResetList={resetList}
         onWriteup={game?.writeupRequired ? () => setWriteupSubmitOpened(true) : undefined}
       />
       <div
@@ -527,7 +552,7 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
                   <Text size="sm" c="dimmed" ta="center">
                     {t('common.workspace.challenge_filter_hint', 'Try another search or clear your filters.')}
                   </Text>
-                  <Button variant="default" onClick={resetFilters}>
+                  <Button variant="default" onClick={resetList}>
                     {t('common.workspace.reset_filters', 'Reset filters')}
                   </Button>
                 </Stack>
@@ -549,6 +574,7 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
         {detailOpened && challenge?.id && (
           <GameChallengeModal
             embedded={inlineDetail}
+            onRevealInList={currentChallenges.some(item => item.id === challenge.id) ? undefined : resetFilters}
             drawer={!inlineDetail && !isCompact}
             gameId={numId}
             gameTitle={game?.title ?? ''}
@@ -559,9 +585,6 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
               window.location.hash = closeEventChallengeHash(hash)
               setDetailOpened(false)
               setSelection(null)
-              requestAnimationFrame(() => {
-                if (openerRef.current?.isConnected) openerRef.current.focus({ preventScroll: true })
-              })
             }}
             gameEnded={finished}
             practiceMode={game?.practiceMode}

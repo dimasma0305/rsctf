@@ -1,5 +1,8 @@
 {
+  "filtered_out": "Filter Anda menyembunyikan soal ini dari daftar.",
+  "reveal_in_list": "Hapus filter untuk menampilkan soal",
   "report": {
+    "limit": "Batas karakter tercapai",
     "title": "Laporkan soal",
     "problem": "Apa kendalanya?",
     "expected": "Apa yang Anda harapkan?",

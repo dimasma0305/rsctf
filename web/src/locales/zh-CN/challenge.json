@@ -1,4 +1,9 @@
 {
+  "filtered_out": "当前筛选条件隐藏了列表中的此题。",
+  "reveal_in_list": "清除筛选并显示此题",
+  "report": {
+    "limit": "已达字数上限"
+  },
   "bonus": {
     "first_blood": "一血",
     "second_blood": "二血",

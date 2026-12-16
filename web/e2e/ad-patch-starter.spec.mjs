@@ -923,6 +923,20 @@ test('named ZIP deployment counts show the delay, team, challenge, tick and next
   await expect(panel.getByText('Finches')).toBeVisible()
 })
 
+test('upload explains automatic sharing even with no deployments and activity collapsed', async ({ page }) => {
+  const { panel } = await openActivityFixture(page, ({ route }) => route.fulfill({ json: {
+    challenge: 'Field Notes', delayTicks: 17, next: null, items: [],
+  } }))
+  await expect(panel.getByText(/other teams in your division automatically 17 ticks/)).toBeVisible()
+  await expect(panel.getByText(/Successful deployments are shared/)).toBeHidden()
+})
+
+test('anonymous counts do not advertise automatic ZIP downloads', async ({ page }) => {
+  const { panel } = await openActivityFixture(page, ({ route }) => route.fulfill({ json: [] }))
+  await expect(panel.getByText('Patch activity across teams')).toBeVisible()
+  await expect(panel.getByText(/other teams in your division automatically/)).toHaveCount(0)
+})
+
 test('ZIP search retains the last valid page while recovering from a temporary failure', async ({ page }) => {
   let reads = 0
   const { panel } = await openActivityFixture(page, ({ route, url }) => {
@@ -937,6 +951,8 @@ test('ZIP search retains the last valid page while recovering from a temporary f
   const search = dialog.getByRole('searchbox')
   await search.fill('Tick 8')
   await expect(download).toHaveCount(0)
+  await search.fill('Round 6')
+  await expect(download).toBeVisible()
   await search.fill('Tick 6')
   await expect(download).toBeVisible()
   expect(reads).toBe(0)
@@ -986,6 +1002,8 @@ test('browse team ZIPs searches beyond page one and clears without closing the c
   await search.fill('37')
   await expect(downloads).toHaveCount(1)
   await expect(downloads).toHaveAccessibleName(/ZIP QA 04.*Tick 37/)
+  await search.fill('Round 36')
+  await expect(downloads).toHaveAccessibleName(/ZIP QA 05.*Tick 36/)
   await search.fill('Tick 36')
   await expect(downloads).toHaveAccessibleName(/ZIP QA 05.*Tick 36/)
   await page.setViewportSize(otherSize)

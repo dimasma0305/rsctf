@@ -117,7 +117,8 @@
       "no_starter": "本题未开放初始 ZIP 下载。",
       "zip_format": "上传完整的构建目录，Dockerfile 须位于 ZIP 根目录（上限 {{mib}} MiB）。",
       "zip_too_large": "请选择不超过 {{mib}} MiB 的 ZIP。",
-      "deploy_step": "先预览并保存队伍的私有版本，系统会自动构建。部署已验证的构建后才会更新运行中的服务。",
+      "deploy_step": "保存后会自动构建私有版本。只有部署才会改变运行中的服务。",
+      "upload_sharing": "部署成功并经过 {{ticks}} 个回合后，同赛区的其他队伍将自动获得此 ZIP 的下载权限。",
       "ssh_proof": "使用工具箱 SSH 需要已注册的队伍密钥，且队伍须已成功提交本题的有效 flag。flag 过期后，访问权限随之失效。"
     }
   },

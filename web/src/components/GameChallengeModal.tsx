@@ -60,6 +60,7 @@ import api, {
 } from '@Api'
 
 interface GameChallengeModalProps extends ModalProps {
+  onRevealInList?: () => void
   embedded?: boolean
   drawer?: boolean
   gameId: number

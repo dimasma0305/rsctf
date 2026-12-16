@@ -1,5 +1,5 @@
 import { Button, Checkbox, Group, Stack, Text, Textarea } from '@mantine/core'
-import { saveReports, useChallengeWorkspace, type ReportDraft } from '@Components/competition/ChallengeWorkspace'
+import { reportTextLimit, saveReports, useChallengeWorkspace, type ReportDraft } from '@Components/competition/ChallengeWorkspace'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AccessibleModal } from '@Components/AccessibleModal'
@@ -46,6 +46,14 @@ export function ReportProblem({ reference, challenge, onEdit }: ReportTarget) {
   }, [receipt])
   if (!challenge && !validErrorReference(reference)) return null
   const close = () => setOpened(false)
+  const counter = (value: string) => (
+    <Text span inherit>
+      {value.length} / {reportTextLimit}
+      <Text span inherit fw={600} aria-live="polite">
+        {value.length >= reportTextLimit && ` · ${t('challenge.report.limit', 'Limit reached')}`}
+      </Text>
+    </Text>
+  )
   const edit = (change: Partial<ReportDraft>) => {
     const next = { ...draft, operation: undefined, ...change }
     if (key && reports) {
@@ -152,7 +160,9 @@ export function ReportProblem({ reference, challenge, onEdit }: ReportTarget) {
                 }
                 value={trying}
                 onChange={(e) => edit({ trying: e.currentTarget.value })}
-                maxLength={500}
+                maxLength={reportTextLimit}
+                description={counter(trying)}
+                inputWrapperOrder={['label', 'input', 'description', 'error']}
                 required
                 autosize
                 minRows={2}
@@ -163,7 +173,9 @@ export function ReportProblem({ reference, challenge, onEdit }: ReportTarget) {
                 label={t('challenge.report.expected', 'What did you expect?')}
                 value={expected}
                 onChange={(e) => edit({ expected: e.currentTarget.value })}
-                maxLength={500}
+                maxLength={reportTextLimit}
+                description={counter(expected)}
+                inputWrapperOrder={['label', 'input', 'description', 'error']}
                 autosize
                 minRows={2}
                 maxRows={4}

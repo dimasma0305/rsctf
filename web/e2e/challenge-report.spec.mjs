@@ -10,7 +10,7 @@ test.beforeAll(async () => { server = await serveAccountBuild(resolve(repository
 test.afterAll(async () => { await server?.close() })
 
 const reference = 'ERR-018f47d2-0c9a-4b31-8d1f-a1976639466f'
-async function player(page, game = createCompetitionFixture()) {
+async function player(page, game = createCompetitionFixture(), detailReady) {
   game.config.defaultLifetime = 10
   await page.addInitScript(userId => {
     localStorage.setItem('rsctf-player-guide:' + userId, JSON.stringify({ interactiveEnabled: false, completedVersion: 5, seenFeatures: [] }))
@@ -38,12 +38,155 @@ async function player(page, game = createCompetitionFixture()) {
         }, json: { title: 'Challenge image unavailable', reference, status: 503 } })
       }
     }
+    if (detailReady && path === '/api/game/901/challenges/9001') await detailReady
     const result = game.fixture(url.href, request.method())
     return route.fulfill({ status: result.status ?? 200, json: result.body ?? null })
   })
   await page.goto(server.origin + '/games/901/challenges#9001')
   return writes
 }
+
+test('challenge type and unsolved filters stay in their tab after reload', async ({ page, context }) => {
+  const second = await context.newPage()
+  for (const tab of [page, second]) {
+    const game = createCompetitionFixture()
+    game.challenges[2].type = 'AttackDefense'
+    await player(tab, game)
+    await tab.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(tab.getByRole('button', { name: 'Report challenge' })).toHaveCount(0)
+  }
+  const unsolved = page.getByRole('switch', { name: 'Unsolved' })
+  await unsolved.click()
+  await page.getByRole('button', { name: /^Filters/ }).click()
+  await page.getByRole('combobox', { name: 'Challenge type' }).click()
+  await page.getByRole('option', { name: 'CTF', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Filters · 2' })).toBeVisible()
+  await page.reload()
+  await expect(unsolved).toBeChecked()
+  await expect(page.getByRole('button', { name: 'Filters · 2' })).toBeVisible()
+  await expect(second.getByRole('switch', { name: 'Unsolved' })).not.toBeChecked()
+  await expect(second.getByRole('button', { name: 'Filters', exact: true })).toBeVisible()
+  await second.close()
+})
+
+test('Back explains a filtered selection and Close restores focus to search', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  await player(page)
+  const search = page.getByRole('searchbox', { name: 'Find a challenge' })
+  const hidden = page.getByText('Your filters hide this challenge from the list.')
+  await expect(page.getByRole('button', { name: 'Report challenge' })).toBeVisible()
+  await search.fill('Cookie Jar')
+  await expect(hidden).toBeVisible()
+  await page.getByRole('region', { name: 'Challenge list' }).getByRole('link', { name: /Cookie Jar/ }).click()
+  await expect(hidden).toHaveCount(0)
+  await page.goBack()
+  await expect(hidden).toBeVisible()
+  await expect(search).toHaveValue('Cookie Jar')
+  await page.setViewportSize(info.project.use.viewport)
+  await page.getByRole('button', { name: 'Clear filters to show in list' }).click()
+  await expect(hidden).toHaveCount(0)
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  await expect(search).toHaveValue('')
+  await search.fill('nothing matches this')
+  await expect(hidden).toBeVisible()
+  await page.getByRole('button', { name: 'Close', exact: true }).press('Enter')
+  await expect(search).toBeFocused()
+  await page.getByRole('button', { name: 'Reset filters' }).press('Enter')
+  await expect(search).toBeFocused()
+})
+
+test('resizing with Filters open keeps only the challenge dialog and restores list focus', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  await player(page)
+  await expect(page.getByRole('button', { name: 'Report challenge' })).toBeVisible()
+  const search = page.getByRole('searchbox', { name: 'Find a challenge' })
+  await search.fill('Ret2win')
+  const filters = page.getByRole('button', { name: /^Filters/ })
+  await filters.click()
+  await expect(page.getByRole('combobox', { name: 'Category', exact: true })).toBeVisible()
+  await page.setViewportSize(info.project.name === 'desktop' ? { width: 900, height: 800 } : info.project.use.viewport)
+  const detail = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'Report challenge' }) })
+  await expect(detail).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(1)
+  await expect.poll(() => detail.evaluate(el => el.contains(document.activeElement))).toBe(true)
+  await detail.getByRole('button', { name: 'Close', exact: true }).press('Enter')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(search).toBeFocused()
+  await expect(search).toHaveValue('Ret2win')
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  await expect(filters).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('late challenge details keep focus inside Filters', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  const detail = Promise.withResolvers()
+  await player(page, createCompetitionFixture(), detail.promise)
+  const filters = page.getByRole('button', { name: /^Filters/ })
+  const category = page.getByRole('combobox', { name: 'Category', exact: true })
+  try {
+    await filters.press('Enter')
+    await expect(category).toBeFocused()
+  } finally {
+    detail.resolve()
+  }
+  await expect(page.getByRole('button', { name: 'Report challenge' })).toBeVisible()
+  await expect(category).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(filters).toBeFocused()
+})
+
+test('Reset filters inside the popup keeps keyboard focus across layout changes', async ({ page }, info) => {
+  await player(page)
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  const search = page.getByRole('searchbox', { name: 'Find a challenge' })
+  await search.fill('Ret2win')
+  const filters = page.getByRole('button', { name: /^Filters/ })
+  await filters.press('Enter')
+  const popup = page.getByRole('dialog', { name: /Filters/ })
+  await popup.getByRole('button', { name: 'Reset filters' }).press('Enter')
+  await expect(search).toHaveValue('')
+  await expect(popup).toHaveCount(0)
+  await expect(filters).toBeFocused()
+  const desktop = { width: 1600, height: 1000 }
+  const phone = { width: 390, height: 844 }
+  const layouts = info.project.name === 'compact' ? [desktop, phone, desktop] : [phone, desktop, phone]
+  for (const size of layouts) {
+    await page.setViewportSize(size)
+    await expect(page.getByRole('radiogroup', { name: 'Challenge view' })).toBeVisible({ visible: size === desktop })
+    await expect(filters).toBeFocused()
+    await expect(filters).toHaveAttribute('aria-expanded', 'false')
+    await expect(popup).toHaveCount(0)
+  }
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('combobox', { name: 'Category', exact: true })).toBeFocused()
+  await expect(filters).toHaveAttribute('aria-expanded', 'true')
+  await page.keyboard.press('Escape')
+  await expect(popup).toHaveCount(0)
+  await expect(filters).toBeFocused()
+  await search.fill('Ret2win')
+  await page.getByRole('button', { name: 'Reset filters' }).press('Enter')
+  await expect(search).toBeFocused()
+})
+
+test('report fields show independent counters and warn at the typing limit', async ({ page }) => {
+  const writes = await player(page)
+  await page.getByRole('button', { name: 'Report challenge' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Report challenge' })
+  for (const label of ['What went wrong?', 'What did you expect?']) {
+    const field = dialog.getByLabel(label)
+    await field.fill('x'.repeat(499))
+    await expect(field).toHaveAccessibleDescription('499 / 500')
+    await field.press('x')
+    await field.press('y')
+    await expect(field).toHaveValue('x'.repeat(500))
+    await expect(field).toHaveAccessibleDescription(/500 \/ 500.*Limit reached/)
+    await field.fill('')
+    await expect(field).toHaveAccessibleDescription('0 / 500')
+  }
+  expect(writes).toEqual([])
+})
 
 test('report an unsolved challenge, retry safely and restore focus', async ({ page }, info) => {
   const writes = await player(page)

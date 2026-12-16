@@ -93,6 +93,7 @@ export interface SolverInfo {
 }
 
 export interface ChallengeModalProps extends Omit<ModalProps, 'children' | 'stackId' | 'title'> {
+  onRevealInList?: () => void
   /** Same content/actions in the desktop competition workspace; mobile keeps the modal. */
   embedded?: boolean
   drawer?: boolean
@@ -207,6 +208,7 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
     overlayProps,
     withCloseButton = true,
     closeButtonProps,
+    onRevealInList,
     ...modalProps
   } = props
   // A&D and KotH both run on the live engine — neither has a static challenge
@@ -275,7 +277,11 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
     setFocusAfterVerdict(null)
   }, [challenge?.id, modalProps.opened])
   useEffect(() => {
-    if (embedded && modalProps.opened && !panelHeadingRef.current?.closest('[inert]')) panelHeadingRef.current?.focus({ preventScroll: true })
+    const heading = panelHeadingRef.current
+    if (!embedded || !modalProps.opened || !heading || heading.closest('[inert]')) return
+    // The detail response can arrive after the player has returned to the toolbar.
+    if (document.activeElement?.closest('[data-challenge-toolbar], [role="dialog"]')) return
+    heading.focus({ preventScroll: true })
   }, [embedded, modalProps.opened, challenge?.id])
 
   const showPatchUnlockResult = (result: PatchUnlockResult) => {
@@ -439,6 +445,19 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
       type="scroll"
       data-guide="challenge-material"
     >
+      {onRevealInList && (
+        <StatusAlert tone="neutral" mb="xs" p="xs" action={
+          <Button size="xs" variant="default" onClick={() => {
+            onRevealInList()
+            const target = panelHeadingRef.current ?? closeButtonRef.current
+            target?.focus()
+          }}>
+            {t('challenge.reveal_in_list', 'Clear filters to show in list')}
+          </Button>
+        }>
+          {t('challenge.filtered_out', 'Your filters hide this challenge from the list.')}
+        </StatusAlert>
+      )}
       {loadError ? (
         <StatusAlert
           tone={eventVpnDisconnected ? 'info' : 'error'}

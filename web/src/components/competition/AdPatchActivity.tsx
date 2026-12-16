@@ -16,7 +16,13 @@ import { AccessibleModal } from '@Components/AccessibleModal'
 import { SearchInput } from '@Components/ui/SearchInput'
 import api from '@Api'
 
-type Props = { gameId: number; challengeId: number; serviceId: number; currentRound: number }
+type Props = {
+  gameId: number
+  challengeId: number
+  serviceId: number
+  currentRound: number
+  onSharingDelay: (ticks: number | undefined) => void
+}
 
 function PublishedZip({ gameId, challengeId, id, team, tick, number }: Pick<Props, 'gameId' | 'challengeId'> & {
   id: string; team: string; tick: number; number?: number
@@ -46,7 +52,7 @@ export function AdPatchActivity(props: Props) {
     {...props} cursor={cursor} setCursor={setCursor} open={open} setOpen={setOpen} />
 }
 
-function ActivityPage({ gameId, challengeId, serviceId, currentRound, cursor, setCursor, open, setOpen }: Props & {
+function ActivityPage({ gameId, challengeId, serviceId, currentRound, onSharingDelay, cursor, setCursor, open, setOpen }: Props & {
   cursor?: ActivityCursor
   setCursor: (cursor?: ActivityCursor) => void
   open: boolean
@@ -90,9 +96,14 @@ function ActivityPage({ gameId, challengeId, serviceId, currentRound, cursor, se
     }
   }, [open, currentRound, cursor, data, error, isValidating, mutate])
 
-  if (data === null || (error && [401, 403, 404].includes(httpErrorStatus(error) ?? 0))) return null
-  if (!open && data === undefined && !error) return null
+  const unavailable = data === null || [401, 403, 404].includes(httpErrorStatus(error) ?? 0)
   const named = data && !Array.isArray(data) ? data : null
+  // Reuse the event policy on the existing activity read, including an empty first page.
+  useEffect(() => {
+    if (unavailable || data !== undefined) onSharingDelay(unavailable ? undefined : named?.delayTicks)
+  }, [unavailable, data, named, onSharingDelay])
+  if (unavailable) return null
+  if (!open && data === undefined && !error) return null
   const rows = Array.isArray(data)
     ? data.map(row => ({ tick: row.round, deployments: row.deployments, teamName: undefined, zips: undefined }))
     : named?.items
@@ -236,7 +247,7 @@ function ActivityPage({ gameId, challengeId, serviceId, currentRound, cursor, se
 }
 
 type Activity = Awaited<ReturnType<typeof api.game.getTeamPatchActivity>>
-export type DirectoryProps = Omit<Props, 'currentRound'> & {
+export type DirectoryProps = Omit<Props, 'currentRound' | 'onSharingDelay'> & {
   challenge: string
   complete?: Exclude<Activity, unknown[] | null>
   needsRefresh: boolean
@@ -251,7 +262,7 @@ export function ZipDirectory({ close, ...props }: DirectoryProps & { close: () =
   const [opened, setOpened] = useState(true)
   const [remote, setRemote] = useState(!props.complete || props.needsRefresh)
   const [query, setQuery] = useState('')
-  const normalized = patchSearch(query, t('game.ad.patch.activity_tick', 'Tick'))
+  const normalized = patchSearch(query, t('game.ad.patch.activity_tick', 'Tick'), t('game.content.ad.round', 'Round'))
   const [debounced] = useDebouncedValue(normalized, 300)
   const search = remote ? debounced : normalized
   const input = useRef<HTMLInputElement>(null)
@@ -263,7 +274,7 @@ export function ZipDirectory({ close, ...props }: DirectoryProps & { close: () =
           <Text size="sm" fw={600} className={classes.team}>{props.challenge}</Text>
           <SearchInput visibleLabel data-autofocus inputRef={input} maxLength={100}
             label={t('game.ad.patch.search', 'Search by team or tick')}
-            placeholder={t('game.ad.patch.search_hint', 'Team name or exact tick number')}
+            placeholder={t('game.ad.patch.search_hint', 'Team, tick or round')}
             value={query} onChange={setQuery} />
           {search === normalized ?
             <ZipResults key={search} {...props} remote={remote} refresh={() => setRemote(true)} search={search} clear={() => {
