@@ -192,7 +192,9 @@ async fn starter_http_scope_replay_and_concurrent_registration() {
         crate::services::token::TokenService::new("0123456789abcdef0123456789abcdef", 60),
         Arc::new(RegistrationRuntime),
     );
-    let router = crate::controllers::edit::router().with_state(st.clone());
+    let router = crate::controllers::edit::router()
+        .layer(axum::Extension(crate::controllers::fixture_peer()))
+        .with_state(st.clone());
     let v1 = zip(b"FROM scratch\n", zip::CompressionMethod::Stored);
     let v2 = zip(b"FROM scratch\n# v2\n", zip::CompressionMethod::Stored);
     let with_data = archive(

@@ -123,11 +123,17 @@ pub(super) async fn assert_preparation_publication_and_cancellation(
         let (paused, staging) = pause_owned_python(&root.join("checkers")).await;
         assert!(staging.join("src/run.py").is_file());
         assert!(!import.is_finished());
-        assert_eq!(
-            state.pg().size() as usize - state.pg().num_idle(),
-            1,
-            "only the test's publication guard may occupy a connection during preparation"
-        );
+        // SQLx returns dropped connections asynchronously. Keep Python stopped
+        // and the guard held while pending returns settle. An import retaining
+        // a connection across preparation cannot make progress here.
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while state.pg().size() as usize != state.pg().num_idle() + 1 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("only the publication guard may occupy a connection during preparation");
+        assert!(!import.is_finished());
         held.release().await.unwrap();
 
         tokio::time::timeout(Duration::from_secs(2), async {

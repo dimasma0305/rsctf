@@ -1,6 +1,25 @@
 use super::*;
 
 #[test]
+fn fixture_clients_have_independent_but_enforced_query_limits() {
+    let client = || {
+        let mut req = Request::new(axum::body::Body::empty());
+        req.extensions_mut()
+            .insert(crate::controllers::fixture_peer());
+        req
+    };
+    let first = client();
+    let second = client();
+    let query = |req| check(Policy::Query, partition_key(Policy::Query, req));
+    for _ in 0..30 {
+        assert!(query(&first).is_ok());
+    }
+    assert!(query(&first).is_err());
+    assert!(query(&second).is_ok());
+    assert!(query(&first).is_err());
+}
+
+#[test]
 fn anonymous_content_addressed_assets_are_globally_admitted() {
     assert!(globally_limited_path("/api/game/1"));
     assert!(globally_limited_path(

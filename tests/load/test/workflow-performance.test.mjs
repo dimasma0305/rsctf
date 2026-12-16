@@ -178,6 +178,17 @@ test('integration jobs use the exact same-run test outputs instead of compiling 
   }
 })
 
+test('Kubernetes uses the server runner and requires signed Ubuntu packages before running the callback', () => {
+  const callback = job(ciWorkflow, 'kubernetes-callback')
+  assert.equal(callback.match(/runs-on: (\S+)/)[1], job(ciWorkflow, 'rust').match(/runs-on: (\S+)/)[1])
+  assert.match(callback, /bash scripts\/ci-install-ubuntu-packages\.sh libpcap-dev[\s\S]*scripts\/test-kubernetes-koth-callback\.sh/)
+  const installer = readFileSync(new URL('../../../scripts/ci-install-ubuntu-packages.sh', import.meta.url), 'utf8')
+  assert.match(installer, /Dir::Etc::sourcelist=\$sources/)
+  assert.match(installer, /Dir::Etc::sourceparts=\/dev\/null/)
+  assert.match(installer, /update --error-on=any/)
+  assert.doesNotMatch(installer, /allow-unauthenticated|allow-insecure|\|\| true/)
+})
+
 test('artifact selection distinguishes the library from the same-named binary test', () => {
   const filter = job(ciWorkflow, 'rust').match(/test_binary="\$\(jq -rs '([^']+)'/)?.[1]
   assert.ok(filter)

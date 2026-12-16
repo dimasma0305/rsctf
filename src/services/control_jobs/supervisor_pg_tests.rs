@@ -349,6 +349,50 @@ async fn error_inbox_job_reference_survives_claim_and_idempotent_retry() {
 }
 
 #[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn capture_stop_fences_gameplay_without_blocking_other_lanes() {
+    let db = fixture().await;
+    let pool = &db.pool;
+    let reset = queue(pool, ControlJobKind::AdReset, 1).await;
+    sqlx::raw_sql(
+        r#"INSERT INTO "TrafficCaptureReconcileRequests" VALUES (42, NULL);
+           UPDATE "ControlPlaneJobs" SET input = '{"captureStopGeneration":42}' WHERE kind = 'AdReset';"#,
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    let claim = |kind| claim_next(pool, kind, Duration::from_secs(30));
+    assert!(claim(ControlJobKind::AdReset).await.unwrap().is_none());
+    let mut owner = pool.begin().await.unwrap();
+    sqlx::query(r#"LOCK TABLE "TrafficCaptureReconcileRequests" IN ACCESS EXCLUSIVE MODE"#)
+        .execute(&mut *owner)
+        .await
+        .unwrap();
+    for kind in [
+        ControlJobKind::ImagePreflight,
+        ControlJobKind::VariantGeneration,
+    ] {
+        let id = queue(pool, kind, 1).await;
+        let job = tokio::time::timeout(Duration::from_secs(2), claim(kind))
+            .await
+            .expect("non-gameplay claim waited for capture")
+            .unwrap()
+            .unwrap();
+        assert_eq!(job.model.id, id);
+    }
+    sqlx::query(
+        r#"UPDATE "TrafficCaptureReconcileRequests" SET succeeded = TRUE WHERE generation = 42"#,
+    )
+    .execute(&mut *owner)
+    .await
+    .unwrap();
+    owner.commit().await.unwrap();
+    let job = claim(ControlJobKind::AdReset).await.unwrap().unwrap();
+    assert_eq!(job.model.id, reset);
+    db.close().await;
+}
+
+#[tokio::test]
 #[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL; run database regressions serially"]
 async fn empty_polls_skip_transactions_without_hiding_new_or_expired_work() {
     fn transactions() -> u64 {

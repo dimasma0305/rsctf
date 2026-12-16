@@ -792,14 +792,12 @@ async fn claim_matching(
     }
     let lease_token = Uuid::new_v4();
     let lease_seconds = i64::try_from(lease.as_secs().clamp(5, 900)).unwrap_or(900);
+    let capture_stop_guard = lane.capture_stop_guard();
     let sql = format!(
         r#"WITH candidate AS (
                SELECT candidate.id, candidate.status AS previous_status FROM "ControlPlaneJobs" candidate
                 WHERE candidate.kind = ANY($1)
-                  AND NOT EXISTS (
-                      SELECT 1 FROM "TrafficCaptureReconcileRequests" pending
-                       WHERE pending.generation = (candidate.input->>'captureStopGeneration')::bigint
-                         AND pending.succeeded IS NULL)
+                  {capture_stop_guard}
                   AND (status = 0 OR (
                        status = 1 AND lease_expires_at_utc <= clock_timestamp()
                   ))

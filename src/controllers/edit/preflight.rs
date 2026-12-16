@@ -215,13 +215,10 @@ mod tests {
         use tower::ServiceExt;
         // Each call is its own client: the route's concurrency policy must
         // not turn a second request from one address into a 429 here.
-        static NEXT_CLIENT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(1);
-        let client = NEXT_CLIENT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let peer = std::net::SocketAddr::from(([10, 200, (client >> 8) as u8, client as u8], 4000));
         let mut request = Request::builder()
             .method(method)
             .uri(path)
-            .extension(axum::extract::ConnectInfo(peer));
+            .extension(crate::controllers::fixture_peer());
         if let Some(token) = token {
             request = request.header("Authorization", format!("Bearer {token}"));
         }

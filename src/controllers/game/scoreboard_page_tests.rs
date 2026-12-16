@@ -347,6 +347,7 @@ async fn postgres_pages_and_ctftime_preserve_public_monitor_and_unlisted_boundar
         .oneshot(
             Request::builder()
                 .uri(format!("/api/game/{}/scoreboard/ctftime", f.off_game))
+                .extension(crate::controllers::fixture_peer())
                 .header(header::AUTHORIZATION, format!("Bearer {token}"))
                 .body(Body::empty())
                 .unwrap(),

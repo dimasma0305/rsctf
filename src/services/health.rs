@@ -114,6 +114,19 @@ impl ReadinessProbe {
         self.capture_restore.load(Ordering::Acquire) != 0
     }
 
+    /// Direct job fixtures must wait for the same owner activation that gates
+    /// traffic on a serving replica. Spawning the reconciler only starts it.
+    #[cfg(test)]
+    pub(crate) async fn wait_for_capture_restore(&self) {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while self.capture_restore_in_progress() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("capture owner failed to finish startup before service replacement");
+    }
+
     pub fn lifecycle(&self) -> RuntimeReadiness {
         match self.lifecycle.load(Ordering::Acquire) {
             value if value == RuntimeReadiness::Ready as u8 => RuntimeReadiness::Ready,

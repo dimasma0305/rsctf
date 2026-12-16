@@ -48,7 +48,7 @@ test.describe('private HTTP origin', () => {
     await dialog.getByText('No team assignment', { exact: true }).click()
     const autoConfirm = dialog.getByRole('switch', { name: /Auto-confirm email/ })
     await expect(autoConfirm).toBeChecked()
-    await dialog.getByText(/^Auto-confirm email/).click()
+    await autoConfirm.click()
     await expect(autoConfirm).not.toBeChecked()
     await dialog.getByRole('button', { name: 'Import 1 Users' }).click()
     await expect(dialog.getByText(/Import complete/)).toBeVisible()

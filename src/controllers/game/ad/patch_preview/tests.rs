@@ -253,6 +253,7 @@ async fn hosted_and_byoc_source_history_is_team_private() {
     } = fixture().await;
     let router = super::super::web_router()
         .merge(crate::controllers::admin::ad::router())
+        .layer(axum::Extension(crate::controllers::fixture_peer()))
         .with_state(state);
     byoc_history::check(&db.pool, &router, &user).await;
     db.close().await;

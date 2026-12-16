@@ -62,6 +62,20 @@ impl Lane {
         }
     }
 
+    /// Only gameplay jobs can retire a service. Other lanes must be able to
+    /// claim work independently of the capture owner's reconciliation table.
+    pub(super) const fn capture_stop_guard(self) -> &'static str {
+        match self {
+            Self::Gameplay => {
+                r#"AND NOT EXISTS (
+                    SELECT 1 FROM "TrafficCaptureReconcileRequests" pending
+                     WHERE pending.generation = (candidate.input->>'captureStopGeneration')::bigint
+                       AND pending.succeeded IS NULL)"#
+            }
+            Self::Build | Self::Maintenance => "",
+        }
+    }
+
     pub(super) const fn lock_key(self) -> i64 {
         0x5253_4354_464C_4E00 + self as i64
     }

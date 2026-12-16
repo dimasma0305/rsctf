@@ -221,6 +221,7 @@ async fn player_reset_restores_the_registered_starter_after_an_organizer_rebuild
         .unwrap();
     let (shutdown, rx) = tokio::sync::watch::channel(false);
     let capture = crate::services::traffic::start_capture_reconciler(state.clone(), rx);
+    state.readiness.wait_for_capture_restore().await;
     let result = crate::services::ad::reset::execute_job(&state, &claimed).await;
     assert_eq!(result.unwrap()["reset"], true);
     let restored = row(900041).await.unwrap();

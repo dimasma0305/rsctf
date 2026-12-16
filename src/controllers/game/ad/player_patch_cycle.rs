@@ -201,6 +201,7 @@ pub(crate) async fn exercise(
     let before = evidence().await.unwrap();
     let (shutdown, rx) = tokio::sync::watch::channel(false);
     let capture = crate::services::traffic::start_capture_reconciler(state.clone(), rx);
+    state.readiness.wait_for_capture_restore().await;
     let (host, port, mut serving): (String, i32, String) =
         sqlx::query_as(r#"SELECT host,port,container_id FROM "AdTeamServices" WHERE id=900041"#)
             .fetch_one(pool)

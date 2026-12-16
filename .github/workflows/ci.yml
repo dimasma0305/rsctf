@@ -57,7 +57,7 @@ jobs:
           persist-credentials: false
 
       - name: Install native build dependencies
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libpcap-dev
+        run: bash scripts/ci-install-ubuntu-packages.sh libpcap-dev
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
@@ -122,7 +122,7 @@ jobs:
         run: python3 github-action/test_run.py
 
       - name: Install native build dependencies
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libpcap-dev
+        run: bash scripts/ci-install-ubuntu-packages.sh libpcap-dev
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
@@ -146,7 +146,7 @@ jobs:
 
       - name: Test native offline patch builder and registry transfer
         run: |
-          sudo apt-get install --yes --no-install-recommends python3-venv python3-packaging skopeo docker-registry apache2-utils apparmor-utils
+          bash scripts/ci-install-ubuntu-packages.sh python3-venv python3-packaging skopeo docker-registry apache2-utils apparmor-utils
           sudo install -m 0644 deploy/apparmor/rsctf-patch-builder /etc/apparmor.d/rsctf-patch-builder
           sudo apparmor_parser -r /etc/apparmor.d/rsctf-patch-builder
           mkdir "$RUNNER_TEMP/native-patch-base"
@@ -387,7 +387,7 @@ jobs:
           submodules: recursive
 
       - name: Install native build dependencies
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libpcap-dev
+        run: bash scripts/ci-install-ubuntu-packages.sh libpcap-dev
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
@@ -417,7 +417,7 @@ jobs:
 
       - name: Prepare real Docker snapshot recovery fixture
         run: |
-          sudo apt-get update && sudo apt-get install --yes --no-install-recommends python3-venv python3-packaging
+          bash scripts/ci-install-ubuntu-packages.sh python3-venv python3-packaging
           docker build --tag rsctf-coverage-smoke:ci \
             examples/challenge-repository/challenges/Jeopardy/Web/static-flag-service/src
           image_id="$(docker image inspect rsctf-coverage-smoke:ci --format '{{.Id}}')"
@@ -549,7 +549,7 @@ jobs:
           targets: x86_64-unknown-linux-musl
 
       - name: Install musl linker
-        run: sudo apt-get update && sudo apt-get install --yes musl-tools libpcap-dev
+        run: bash scripts/ci-install-ubuntu-packages.sh musl-tools libpcap-dev
 
       - name: Restore worker build cache
         uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # v2
@@ -620,8 +620,7 @@ jobs:
         run: |
           test "$(cat ci-artifacts/source-sha)" = "$GITHUB_SHA"
           chmod 0755 ci-artifacts/rsctf-tests
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends ipset wireguard-tools
+          bash scripts/ci-install-ubuntu-packages.sh ipset wireguard-tools
           sudo ip link add rsctf-ci-svc type dummy
           trap 'sudo ip netns del rscpeer0 2>/dev/null || true; sudo ip link del rscpeer0 2>/dev/null || true; sudo ip link del wg0 2>/dev/null || true; sudo ip link del rsctf-ci-svc' EXIT
           sudo ip addr add 10.214.103.253/24 dev rsctf-ci-svc
@@ -774,7 +773,7 @@ jobs:
     name: Kubernetes KotH callback isolation
     needs: [plan, rust]
     if: needs.plan.outputs.server == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - name: Check out repository
@@ -784,7 +783,7 @@ jobs:
           submodules: recursive
 
       - name: Install native build dependencies
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libpcap-dev
+        run: bash scripts/ci-install-ubuntu-packages.sh libpcap-dev
 
       - name: Download same-run tested binaries
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -1171,7 +1170,7 @@ jobs:
           persist-credentials: false
 
       - name: Install native and PostgreSQL client dependencies
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends iptables libpcap-dev postgresql-client
+        run: bash scripts/ci-install-ubuntu-packages.sh iptables libpcap-dev postgresql-client
 
       - name: Download same-run tested application
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -1265,7 +1264,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install kernel test dependencies
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libpcap0.8t64 wireguard-tools iptables ipset iproute2
+        run: bash scripts/ci-install-ubuntu-packages.sh libpcap0.8t64 wireguard-tools iptables ipset iproute2
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: ci-server-${{ github.sha }}
@@ -1411,7 +1410,7 @@ jobs:
           submodules: recursive
 
       - name: Install runtime test dependencies
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libpcap-dev iptables ipset iproute2 python3-venv python3-packaging postgresql-client
+        run: bash scripts/ci-install-ubuntu-packages.sh libpcap-dev iptables ipset iproute2 python3-venv python3-packaging postgresql-client
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
@@ -1598,9 +1597,7 @@ jobs:
           persist-credentials: false
 
       - name: Install POSIX shell compatibility checker
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends busybox-static
+        run: bash scripts/ci-install-ubuntu-packages.sh busybox-static
 
       - name: Validate engineering navigation links
         run: |
