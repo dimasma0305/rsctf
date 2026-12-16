@@ -5,6 +5,11 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish a new coordinated stable version after main passes verification
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -490,6 +495,32 @@ jobs:
           subject-digest: ${{ needs.build-agent.outputs.digest }}
           push-to-registry: true
           create-storage-record: false
+
+  publish-prepared:
+    name: Tag the verified version and start release workflows
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_release
+    needs: [finalize-main]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: write
+    steps:
+      - name: Check out the verified commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Publish only a prepared version at the current main commit
+        working-directory: scripts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from release import publish_prepared
+
+          publish_prepared(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"])
+          PY
 
   promote-release:
     name: Promote verified commit images

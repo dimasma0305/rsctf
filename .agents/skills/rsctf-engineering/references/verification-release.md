@@ -29,10 +29,21 @@ publication and deployment. State the scope in the handoff.
 2. Run the applicable [local gates](checks-map.md) and repository conventions,
    including the Rust file-size limit, then push the verified changes.
 3. Run `python3 scripts/release.py` from a maintainer checkout. The
-   [release command](../../../../scripts/release.py) selects the next patch version,
-   coordinates the package and chart metadata, and tags the verified commit after
-   the main image passes CI. It waits for the image, Helm chart, and release assets.
-   Record the published version and immutable digest.
+   [release command](../../../../scripts/release.py) prepares the next patch or
+   resumes the current release. It waits for the versioned image, Helm chart,
+   and GitHub Release. Confirm the release is public and record its URL, commit
+   and immutable image digest. A green main image build alone is insufficient.
+
+The [image workflow](../../../../.github/workflows/image.yml) automatically tags
+a new coordinated stable version after CI and image verification on the current
+`main` commit. It explicitly starts all three tag workflows because a tag created
+by the Actions token does not trigger push workflows. If dispatch is interrupted,
+rerun the failed tagging job to start missing publishers only. Fix a failed
+publisher in its own workflow. Never move an existing release tag.
+
+Ordinary pushes do not start native builds. For an image-only run, disable
+`publish_release` when dispatching the image workflow. The managed KotH load
+workflow does this automatically.
 
 ## Verify production
 

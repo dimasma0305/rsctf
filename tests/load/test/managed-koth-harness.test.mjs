@@ -124,7 +124,7 @@ test('managed KotH workflow validates an exact main candidate and reaps the deri
   assert.match(workflow, /ref: \$\{\{ inputs\.source_sha \}\}/);
   assert.match(workflow, /SOURCE_SHA: \$\{\{ inputs\.source_sha \}\}/);
   assert.match(workflow, /The load candidate must be the exact current main commit/);
-  assert.match(workflow, /gh workflow run image\.yml --ref main/);
+  assert.match(workflow, /gh workflow run image\.yml --ref main -f publish_release=false/);
   assert.match(workflow, /The exact current-main candidate image was not published within 40 minutes/);
   assert.match(workflow, /printf 'explicit\\0%s'/);
   assert.match(workflow, /label=rsctf\.managed=\$managed_scope/);

@@ -15,6 +15,14 @@ versions = runpy.run_path(str(ROOT / "scripts/check-release-versions.py"))
 STABLE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 
 
+def publishers(number):
+    return {
+        "image.yml": ("-f", "publish_release=false"),
+        "chart.yml": ("-f", f"version={number}"),
+        "worker-agent-release.yml": (),
+    }
+
+
 def output(*args, cwd=ROOT):
     return subprocess.check_output(args, cwd=cwd, text=True).strip()
 
@@ -38,13 +46,17 @@ def remote_tags(root):
     return tags
 
 
+def latest_version(tags):
+    return max((tuple(map(int, tag.split("."))) for tag in tags), default=(-1, 0, 0))
+
+
 def release_number(current, tags, head):
     if not STABLE.fullmatch(current):
         raise ValueError(f"Expected a stable package version, found {current}")
     if tags.get(current) == head:
         return current
     current_parts = tuple(map(int, current.split(".")))
-    latest = max((tuple(map(int, tag.split("."))) for tag in tags), default=(-1, 0, 0))
+    latest = latest_version(tags)
     if current_parts > latest:
         return current  # Already prepared, including a retry after a failed build.
     major, minor, patch = latest
@@ -95,28 +107,64 @@ def main_worktree():
             subprocess.run(["git", "worktree", "remove", "--force", path], cwd=ROOT, check=True)
 
 
-def workflow(repo, file, ref, head, event):
-    def find():
-        result = output("gh", "run", "list", "--repo", repo, "--workflow", file, "--branch", ref,
-                        "--commit", head, "--event", event, "--limit", "1", "--json", "databaseId")
-        runs = json.loads(result)
-        return runs[0]["databaseId"] if runs else None
+def find_run(repo, file, ref, head):
+    result = output("gh", "run", "list", "--repo", repo, "--workflow", file, "--branch", ref,
+                    "--commit", head, "--limit", "1", "--json", "databaseId")
+    runs = json.loads(result)
+    return runs[0]["databaseId"] if runs else None
 
-    run = find()
+
+def require_current_main(root, head):
+    if output("git", "ls-remote", "--exit-code", "origin", "refs/heads/main", cwd=root).split()[0] != head:
+        raise ValueError("main advanced during verification. Run the release command again.")
+
+
+def publish_prepared(repo, head):
+    """Called only by the main image job after its CI and attestations succeed."""
+    if output("git", "rev-parse", "HEAD", cwd=ROOT) != head:
+        raise ValueError("The checkout differs from the verified commit.")
+    number = versions["check_versions"](ROOT)
+    tags = remote_tags(ROOT)
+    tag = "v" + number
+    if (not STABLE.fullmatch(number) or tuple(map(int, number.split("."))) < latest_version(tags)
+            or (number in tags and tags[number] != head)):
+        print(f"No new stable release prepared at {head} ({tag}).")
+        return
+    require_current_main(ROOT, head)
+    if number not in tags:
+        # Creating a ref never moves a tag that appeared since the preflight.
+        output("gh", "api", "--method", "POST", f"repos/{repo}/git/refs",
+               "-f", f"ref=refs/tags/{tag}", "-f", f"sha={head}")
+        print(f"Created {tag} at {head}.", flush=True)
+
+    # GITHUB_TOKEN tag pushes do not trigger push workflows. On a partial
+    # dispatch retry, start only the missing publishers for this exact tag.
+    for file, inputs in publishers(number).items():
+        if number in tags and find_run(repo, file, tag, head):
+            continue
+        output("gh", "workflow", "run", file, "--repo", repo, "--ref", tag, *inputs)
+        print(f"Dispatched {file} for {tag}.", flush=True)
+
+
+def workflow(repo, file, ref, head, event):
+    run = find_run(repo, file, ref, head)
     if not run and event == "workflow_dispatch":
-        output("gh", "workflow", "run", file, "--repo", repo, "--ref", ref)
+        output("gh", "workflow", "run", file, "--repo", repo, "--ref", ref, "-f", "publish_release=true")
     for _ in range(30):
         if run:
             break
         time.sleep(3)
-        run = find()
+        run = find_run(repo, file, ref, head)
     if not run:
         raise ValueError(f"No {file} run found for {ref} at {head}. Check Actions before retrying.")
     print(f"Verifying {file}: https://github.com/{repo}/actions/runs/{run}", flush=True)
     subprocess.run(["gh", "run", "watch", str(run), "--repo", repo, "--interval", "45", "--exit-status"], check=True)
     receipt = json.loads(output("gh", "run", "view", str(run), "--repo", repo,
                                 "--json", "headSha,headBranch,event,conclusion"))
-    if receipt != {"headSha": head, "headBranch": ref, "event": event, "conclusion": "success"}:
+    allowed = {"push", "workflow_dispatch"} if event == "push" else {event}
+    if receipt.pop("event", None) not in allowed or receipt != {
+        "headSha": head, "headBranch": ref, "conclusion": "success"
+    }:
         raise ValueError(f"Run {run} did not verify {ref} at {head}: {receipt}")
 
 
@@ -140,10 +188,13 @@ def release(dry_run):
             push(root, "HEAD:refs/heads/main")
         if tags.get(number) != head:
             workflow(repo, "image.yml", "main", head, "workflow_dispatch")
-            if output("git", "ls-remote", "origin", "refs/heads/main", cwd=root).split()[0] != head:
-                raise ValueError("main advanced during verification. Run the release command again.")
-            push(root, f"{head}:refs/tags/{tag}")
-        for file in ("image.yml", "chart.yml", "worker-agent-release.yml"):
+            published = remote_tags(root).get(number)
+            if published is None:  # Older or image-only runs leave tagging to this command.
+                require_current_main(root, head)
+                push(root, f"{head}:refs/tags/{tag}")
+            elif published != head:
+                raise ValueError(f"{tag} already belongs to a different commit.")
+        for file in publishers(number):
             workflow(repo, file, tag, head, "push")
         print(f"Published https://github.com/{repo}/releases/tag/{tag}")
 

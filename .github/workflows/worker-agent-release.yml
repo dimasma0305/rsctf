@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -19,6 +20,7 @@ env:
 jobs:
   validate-release:
     name: Validate publication source
+    if: github.ref_type == 'tag'
     uses: ./.github/workflows/release-validation.yml
     permissions:
       contents: read

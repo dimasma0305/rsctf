@@ -77,6 +77,18 @@ test('manual and tag publication reuse one attested quality decision', () => {
   )
 })
 
+test('only verified main can auto-tag and tag dispatches cannot recurse', () => {
+  const publish = job(imageWorkflow, 'publish-prepared')
+  assert.match(imageWorkflow, /publish_release:[\s\S]*?type: boolean\s+default: true/)
+  assert.match(publish, /needs: \[finalize-main\]/)
+  assert.match(publish, /if: github.event_name == 'workflow_dispatch' && github.ref == 'refs\/heads\/main' && inputs.publish_release\n/)
+  assert.doesNotMatch(publish, /always\(|continue-on-error/)
+  assert.match(publish, /publish_prepared\(os.environ\["GITHUB_REPOSITORY"\], os.environ\["GITHUB_SHA"\]\)/)
+  assert.match(releaseWorkflow, /^  workflow_dispatch:$/m)
+  assert.match(job(releaseWorkflow, 'validate-release'), /if: github.ref_type == 'tag'/)
+  assert.match(job(imageWorkflow, 'promote-release'), /if: github.ref_type == 'tag'/)
+})
+
 test('native server compilation does not wait for the companion image', () => {
   const server = job(imageWorkflow, 'build-server')
   assert.match(server, /needs: \[prepare\]/)

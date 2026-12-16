@@ -76,6 +76,90 @@ class ReleaseVersionsTest(unittest.TestCase):
         self.assertEqual(release.release_number("1.2.11", tags, "new"), "1.2.11")
         self.assertEqual(release.release_number("1.2.10", tags, "reserved"), "1.2.10")
 
+    def test_verified_publish_resumes_only_missing_tag_workflows(self):
+        repo = "owner/rsctf"
+        tags = {"1.2.2": "previous"}
+        dispatched = {}
+        fail_chart = True
+
+        def run(*args, cwd=None):
+            nonlocal fail_chart
+            if args == ("git", "rev-parse", "HEAD"):
+                return "verified"
+            if args == ("git", "ls-remote", "--exit-code", "origin", "refs/heads/main"):
+                return "verified\trefs/heads/main"
+            if args[:2] == ("gh", "api"):
+                self.assertEqual(args[2:], ("--method", "POST", f"repos/{repo}/git/refs",
+                                            "-f", "ref=refs/tags/v1.2.3", "-f", "sha=verified"))
+                self.assertNotIn("1.2.3", tags)
+                tags["1.2.3"] = "verified"
+                return ""
+            if args[:3] == ("gh", "run", "list"):
+                self.assertEqual(args[7:11], ("--branch", "v1.2.3", "--commit", "verified"))
+                return '[{"databaseId":42}]' if args[6] in dispatched else "[]"
+            self.assertEqual(args[:3], ("gh", "workflow", "run"))
+            self.assertEqual(tags["1.2.3"], "verified")
+            self.assertEqual(args[4:8], ("--repo", repo, "--ref", "v1.2.3"))
+            self.assertNotIn(args[3], dispatched)
+            if args[3] == "chart.yml" and fail_chart:
+                fail_chart = False
+                raise subprocess.CalledProcessError(1, "gh")
+            dispatched[args[3]] = args[8:]
+            return ""
+
+        with patch.object(release, "ROOT", self.root), patch.object(release, "remote_tags",
+                side_effect=lambda root: tags.copy()), patch.object(release, "output", side_effect=run):
+            with self.assertRaises(subprocess.CalledProcessError):
+                release.publish_prepared(repo, "verified")
+            self.assertEqual(dispatched, {"image.yml": ("-f", "publish_release=false")})
+            release.publish_prepared(repo, "verified")
+            release.publish_prepared(repo, "verified")
+            self.assertEqual(dispatched, {
+                "image.yml": ("-f", "publish_release=false"),
+                "chart.yml": ("-f", "version=1.2.3"),
+                "worker-agent-release.yml": (),
+            })
+
+    def test_automatic_publication_requires_a_new_version_and_current_verified_head(self):
+        with patch.object(release, "ROOT", self.root), patch.object(release, "remote_tags") as tags, \
+                patch.object(release, "output") as run:
+            for existing in [{"1.2.3": "previous"}, {"1.2.4": "later"}]:
+                tags.return_value = existing
+                run.return_value = "verified"
+                release.publish_prepared("owner/rsctf", "verified")
+                run.assert_called_once_with("git", "rev-parse", "HEAD", cwd=self.root)
+                run.reset_mock()
+            tags.return_value = {}
+            run.side_effect = ["wrong", "verified", "newer\trefs/heads/main"]
+            with self.assertRaisesRegex(ValueError, "checkout differs"):
+                release.publish_prepared("owner/rsctf", "verified")
+            with self.assertRaisesRegex(ValueError, "main advanced"):
+                release.publish_prepared("owner/rsctf", "verified")
+            self.assertFalse(any(call.args[0] == "gh" for call in run.call_args_list))
+
+    def test_release_watcher_accepts_automatic_tag_dispatch_and_rejects_other_events(self):
+        for event in ["push", "workflow_dispatch", "pull_request"]:
+            receipt = {"headSha": "abc", "headBranch": "v1.2.3", "event": event, "conclusion": "success"}
+            with self.subTest(event=event), patch.object(release, "output", side_effect=[
+                '[{"databaseId":1}]', json.dumps(receipt),
+            ]), patch.object(subprocess, "run"):
+                if event == "pull_request":
+                    with self.assertRaises(ValueError):
+                        release.workflow("owner/rsctf", "image.yml", "v1.2.3", "abc", "push")
+                else:
+                    release.workflow("owner/rsctf", "image.yml", "v1.2.3", "abc", "push")
+
+    def test_local_command_does_not_push_a_second_tag_after_automatic_publication(self):
+        with patch.object(release, "main_worktree") as checkout, \
+                patch.object(release, "output", side_effect=["origin", "owner/rsctf"]), \
+                patch.object(release, "remote_tags", side_effect=[{}, {"1.2.3": "verified"}]), \
+                patch.object(release, "workflow") as watch, patch.object(release, "push") as push:
+            checkout.return_value.__enter__.return_value = (self.root, "verified")
+            release.release(False)
+            push.assert_not_called()
+            self.assertEqual([call.args[2] for call in watch.call_args_list],
+                             ["main", "v1.2.3", "v1.2.3", "v1.2.3"])
+
     def test_quality_failure_and_resume_against_a_real_git_remote(self):
         def git(*args):
             return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()

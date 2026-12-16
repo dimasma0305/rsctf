@@ -110,7 +110,7 @@ jobs:
                   --jq 'any(.[]; .status == "queued" or .status == "in_progress" or .status == "waiting")'
               )"
               if [[ "$active_publication" != "true" ]]; then
-                gh workflow run image.yml --ref main
+                gh workflow run image.yml --ref main -f publish_release=false
               fi
               digest=""
               for _ in $(seq 1 80); do
