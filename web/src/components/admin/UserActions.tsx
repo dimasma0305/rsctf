@@ -94,7 +94,7 @@ export function UserActions(props: {
               ref={trigger}
               variant="subtle"
               mih={44}
-              disabled={props.disabled || running || (selfServiceOnly && !canEmail)}
+              disabled={props.disabled || running || !canEdit || (selfServiceOnly && !canEmail)}
               title={selfServiceOnly && !canEmail ? t('interface.users.admin_password_help') : undefined}
               rightSection={<Icon path={mdiDotsHorizontal} size={0.85} aria-hidden="true" />}
             >
@@ -116,6 +116,7 @@ export function UserActions(props: {
               </Menu.Label>
             ) : (
               <Menu.Item
+                data-autofocus={!canEmail || undefined}
                 leftSection={<Icon path={mdiLockReset} size={0.85} aria-hidden="true" />}
                 onClick={() => setAction('reset')}
               >

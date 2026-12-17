@@ -61,9 +61,9 @@ const responses = {
   "/api/admin/users": {
     data: [
       {
-        id: player.profile.userId,
+        id: "22222222-2222-4222-8222-222222222222",
         userName: "Fixture player",
-        email: "player@example.invalid",
+        email: "fixture-player@example.invalid",
         role: "User",
         emailConfirmed: true,
         registrationTimeUtc: Date.now(),

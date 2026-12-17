@@ -675,17 +675,31 @@ try {
     });
     await check("verification-label-matches-the-write", async () => {
       await visit("/admin/users");
-      state.allowWrites = true;
-      const switches = "[role=switch]";
-      await click(switches);
-      await pause(200);
-      assert.equal(state.writes.length, 1);
-      assert.deepEqual(state.writes[0].body, { emailConfirmed: false });
-      assert.ok(
-        await evaluate(
-          `${find(switches)}.getAttribute('aria-label').includes('email verification')`,
-        ),
+      const verification = (user) =>
+        `[role=switch][aria-label=${JSON.stringify("Change email verification for " + user.userName)}]`;
+      const admin = verification(
+        state.users.find((user) => user.role === "Admin"),
       );
+      const player = state.users.find((user) => user.role === "User");
+      const editable = verification(player);
+      await wait(find(admin));
+      const protectedAdmin = `${find(admin)}.checked && ${find(admin)}.disabled`;
+      assert.ok(await evaluate(protectedAdmin));
+      await click(admin);
+      assert.equal(state.writes.length, 0, "confirmed admin stays verified");
+
+      state.allowWrites = true;
+      assert.ok(
+        await evaluate(`${find(editable)}.checked && !${find(editable)}.disabled`),
+      );
+      await click(editable);
+      await wait(() => state.writes.length > 0);
+      await wait(`!${find(editable)}.checked && !${find(editable)}.disabled`);
+      assert.equal(state.writes.length, 1);
+      assert.equal(state.writes[0].method, "PUT");
+      assert.equal(state.writes[0].path, `/api/admin/users/${player.id}`);
+      assert.deepEqual(state.writes[0].body, { emailConfirmed: false });
+      assert.ok(await evaluate(protectedAdmin));
     });
   }
   if (!baseline) {
