@@ -58,7 +58,16 @@ export function ChallengeToolbar(props: {
 }) {
   const { t } = useTranslation()
   const filterRef = useRef<HTMLButtonElement>(null)
+  const controlsRef = useRef<HTMLDivElement>(null)
   const [filtersOpened, setFiltersOpened] = useState(false)
+  // The replacement dialog never saw the original opener. Restore focus from
+  // the stable toolbar, unless the player already moved to another control.
+  const restoreFilterFocus = () => {
+    const active = document.activeElement
+    if (active === document.body || controlsRef.current?.closest('[role="dialog"]')?.contains(active)) {
+      filterRef.current?.focus()
+    }
+  }
   // A resize can turn inline details into a dialog. Drop the old focus trap
   // immediately and leave the applied filters intact when details close.
   useEffect(() => {
@@ -111,7 +120,7 @@ export function ChallengeToolbar(props: {
     </Button>
   )
   const filterControls = (
-    <Stack gap="md">
+    <Stack ref={controlsRef} gap="md">
       <Select
         id="challenge-category-filter"
         data-autofocus
@@ -220,7 +229,8 @@ export function ChallengeToolbar(props: {
           position="bottom-end"
           width="min(20rem, calc(100vw - 2rem))"
           trapFocus
-          returnFocus
+          returnFocus={false}
+          onExitTransitionEnd={restoreFilterFocus}
           withArrow
           withinPortal={false}
         >
@@ -236,6 +246,8 @@ export function ChallengeToolbar(props: {
             title={filterTitle}
             opened={filtersOpened}
             onClose={() => setFiltersOpened(false)}
+            returnFocus={false}
+            onExitTransitionEnd={restoreFilterFocus}
             size="sm"
             centered
           >

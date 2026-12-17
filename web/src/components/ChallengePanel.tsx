@@ -293,6 +293,7 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
   }, [numId])
 
   const previousDetail = useRef<number | null>(null)
+  const lastClosed = useRef<{ gameId: number; challengeId: number; opener: HTMLElement } | null>(null)
   useEffect(() => {
     const challengeId = ownedHashChallengeId
     const previousId = previousDetail.current
@@ -303,6 +304,7 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
       if (previousId !== null) {
         const opener = openerRef.current
         openerRef.current = null
+        lastClosed.current = opener ? { gameId: numId, challengeId: previousId, opener } : null
         const frame = requestAnimationFrame(() => {
           if (opener?.isConnected && opener.getClientRects().length) opener.focus()
           else searchRef.current?.focus()
@@ -314,11 +316,19 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
 
     // A hash is only a request to open a challenge. It becomes authoritative
     // after this game's current team response proves ownership.
+    const closed = lastClosed.current
+    lastClosed.current = null
     if (
       document.activeElement instanceof HTMLElement &&
       document.activeElement.closest('[data-guide="challenge-card"]')
     ) {
       openerRef.current = document.activeElement
+    } else if (
+      !openerRef.current && closed?.gameId === numId && closed.challengeId === challengeId &&
+      closed.opener === document.activeElement
+    ) {
+      // Forward can reopen the same challenge without another Toolkit click.
+      openerRef.current = closed.opener
     } else if (previousId !== null && openerRef.current !== document.activeElement) {
       // Back/Forward can select a different challenge without a click.
       openerRef.current = null

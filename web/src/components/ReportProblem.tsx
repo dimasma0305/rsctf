@@ -33,6 +33,27 @@ export function ReportProblem({ reference, challenge, onEdit }: ReportTarget) {
   const { trying, expected, contact } = draft
   const [receipt, setReceipt] = useState('')
   const [opened, setOpened] = useState(!!challenge)
+  const form = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!opened) return
+    let frame = 0
+    const revealEditor = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const field = document.activeElement
+        if (field instanceof HTMLTextAreaElement && form.current?.contains(field)) {
+          field.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+        }
+      })
+    }
+    window.addEventListener('resize', revealEditor)
+    window.visualViewport?.addEventListener('resize', revealEditor)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('resize', revealEditor)
+      window.visualViewport?.removeEventListener('resize', revealEditor)
+    }
+  }, [opened])
   useEffect(() => {
     if (!opened || !onEdit) return
     onEdit(true)
@@ -125,7 +146,7 @@ export function ReportProblem({ reference, challenge, onEdit }: ReportTarget) {
           its Escape listener may run after the report's listener. */}
       <AccessibleModal opened={opened} onClose={close} onExitTransitionEnd={challenge?.onClose}
         returnFocus={!challenge} title={title} zIndex="var(--app-z-feedback)">
-        <Stack gap="xs">
+        <Stack ref={form} gap="xs">
           {challenge ? (
             <Text size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}>
               {challenge.title}

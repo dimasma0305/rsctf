@@ -170,6 +170,71 @@ test('Reset filters inside the popup keeps keyboard focus across layout changes'
   await expect(search).toBeFocused()
 })
 
+test('open Filters returns focus after changing layouts before Escape or Reset', async ({ page }, info) => {
+  await player(page)
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  const search = page.getByRole('searchbox', { name: 'Find a challenge' })
+  const filters = page.getByRole('button', { name: /^Filters/ })
+  const popup = page.getByRole('dialog', { name: /Filters/ })
+  const category = popup.getByRole('combobox', { name: 'Category', exact: true })
+  const phone = { width: 390, height: 844 }
+  const desktop = { width: 1600, height: 1000 }
+  const layouts = info.project.name === 'compact' ? [desktop, phone] : [phone, desktop]
+  for (const size of layouts) {
+    await search.fill('Ret2win')
+    await filters.press('Enter')
+    await expect(category).toBeFocused()
+    await page.setViewportSize(size)
+    await expect(popup).toHaveAccessibleName(size === phone ? 'Filters and view' : 'Filters')
+    await expect(category).toBeFocused()
+    if (size === layouts[0]) await page.keyboard.press('Escape')
+    else await popup.getByRole('button', { name: 'Reset filters' }).press('Enter')
+    await expect(popup).toHaveCount(0)
+    await expect(filters).toBeFocused({ timeout: 2000 })
+    await expect(search).toHaveValue(size === layouts[0] ? 'Ret2win' : '')
+  }
+})
+
+async function rotateReport(page, text) {
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  const writes = await player(page)
+  const trigger = page.getByRole('button', { name: 'Report challenge' })
+  await trigger.click()
+  const dialog = page.getByRole('dialog', { name: 'Report challenge' })
+  await expect(dialog.getByLabel('What went wrong?')).toBeFocused()
+  const field = dialog.getByLabel('What did you expect?')
+  await field.fill(text)
+  await page.keyboard.press('Control+End')
+  await page.setViewportSize({ width: 690, height: 320 })
+  await expect(page.locator('[role="dialog"][inert]')).toHaveCount(1)
+  await expect(field).toBeFocused()
+  await expect(field).toHaveValue(text)
+  return { field, dialog, trigger, writes }
+}
+
+test('rotated report keeps the active editor visible without another keystroke', async ({ page }, info) => {
+  const text = info.project.name === 'compact' ? 'A readable field' : 'Phone landscape draft line. '.repeat(16)
+  const { field } = await rotateReport(page, text)
+  await expect.poll(() => field.evaluate(el => {
+    const box = el.getBoundingClientRect()
+    return [box.top + 4, box.bottom - 4].every(y => document.elementFromPoint(box.x + 12, y) === el)
+  }), { timeout: 2500 }).toBe(true)
+  expect(await field.evaluate(el => el.selectionStart)).toBe(text.length)
+})
+
+test('rotated report restores focus inside the replacement challenge on close', async ({ page }, info) => {
+  const { dialog, trigger, writes } = await rotateReport(page, 'Keep this draft')
+  await page.keyboard.press('x')
+  if (info.project.name === 'compact') await dialog.getByRole('button', { name: 'Close' }).last().click()
+  else await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(trigger).toBeFocused({ timeout: 2500 })
+  await expect(trigger).toBeInViewport()
+  await page.keyboard.press('Enter')
+  await expect(dialog.getByLabel('What did you expect?')).toHaveValue('Keep this draftx')
+  expect(writes).toEqual([])
+})
+
 test('report fields show independent counters and warn at the typing limit', async ({ page }) => {
   const writes = await player(page)
   await page.getByRole('button', { name: 'Report challenge' }).click()

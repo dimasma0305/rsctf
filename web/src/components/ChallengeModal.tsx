@@ -249,19 +249,20 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
   const [historyOpen, setHistoryOpen] = useState(false)
   const [directory, setDirectory] = useState<DirectoryProps>()
   const directoryButton = useRef<HTMLButtonElement>(null)
-  const restoreDirectoryFocus = useRef(false)
+  const restoreChildFocus = useRef<'directory' | 'report' | null>(null)
   const directoryControl = useMemo(() => ({ trigger: directoryButton, open: setDirectory }), [])
   const directoryOpen = !!directory && modalProps.opened && directory.gameId === gameId &&
     directory.challengeId === challenge?.id && adStateOwner?.data?.services.some(service =>
       service.adTeamServiceId === directory.serviceId && service.challengeId === challenge?.id)
   useEffect(() => {
     if (directory && !directoryOpen) setDirectory(undefined)
-    if (directory || !restoreDirectoryFocus.current) return
+    if (directory || reportOpen || !restoreChildFocus.current) return
     // Wait until React has removed inert from the current presentation.
-    restoreDirectoryFocus.current = false
-    const target = directoryButton.current ?? panelHeadingRef.current ?? closeButtonRef.current
+    const opener = restoreChildFocus.current === 'report' ? reportButton : directoryButton
+    restoreChildFocus.current = null
+    const target = opener.current ?? panelHeadingRef.current ?? closeButtonRef.current
     target?.focus()
-  }, [directory, directoryOpen])
+  }, [directory, directoryOpen, reportOpen])
   const childDialogOpen = !!flagVerdict || reportOpen || historyOpen || !!directoryOpen
   const [focusAfterVerdict, setFocusAfterVerdict] = useState<FlagVerdictKind | PatchUnlockResult | null>(null)
   // This component is also mounted already-open from a challenge card. Give
@@ -1194,15 +1195,15 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
       </SourceHistoryOpenContext.Provider>
       {/* The drawer, inline panel and phone dialog can replace each other during rotation. */}
       {directoryOpen && <ZipDirectory {...directory} close={() => {
-        restoreDirectoryFocus.current = true
+        restoreChildFocus.current = 'directory'
         setDirectory(undefined)
       }} />}
       {reportOpen && gameId && challenge?.id && !testInstance && !readOnlyArchive && (
         <ReportProblem
           key={`${gameId}:${challenge.id}`}
           challenge={{ gameId, challengeId: challenge.id, title: challenge.title ?? '', onClose: () => {
+            restoreChildFocus.current = 'report'
             setReportFor(undefined)
-            requestAnimationFrame(() => reportButton.current?.focus({ preventScroll: true }))
           } }}
         />
       )}

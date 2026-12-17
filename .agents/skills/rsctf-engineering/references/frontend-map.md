@@ -20,8 +20,9 @@ within an event. Unlock input stays on the Challenges page.
 Unsolved filters in per-event tab storage. When a filter hides the open challenge,
 the detail panel offers to clear the filters. Closing it returns focus to the
 opener or the search field. [ChallengeToolbar](../../../../web/src/components/competition/ChallengeToolbar.tsx)
-dismisses Filters when the challenge moves into a drawer or dialog. Resetting
-inside Filters returns focus to the same button across phone and desktop layouts.
+dismisses Filters when the challenge moves into a drawer or dialog. Escape and
+Reset inside Filters return focus to the toolbar button even if the layout changes
+while Filters is open.
 Resetting in the list focuses search.
 The [browser checks](../../../../web/e2e/challenge-report.spec.mjs) cover separate
 tabs, Back navigation, resizing and keyboard focus.
@@ -110,8 +111,10 @@ coordinates the challenge, team and file lists.
 [ErrorTelemetry](../../../../web/src/utils/ErrorTelemetry.ts) owns sanitized
 browser capture and ephemeral sessions. [ReportProblem](../../../../web/src/components/ReportProblem.tsx)
 owns automatic-report feedback and the standalone **Report challenge** form.
+It keeps the active text field in view as the viewport resizes.
 [ChallengeModal](../../../../web/src/components/ChallengeModal.tsx) keeps the dialog
-mounted across layout changes. [ChallengeWorkspace](../../../../web/src/components/competition/ChallengeWorkspace.tsx)
+mounted across layout changes and restores focus after the challenge becomes
+interactive again. [ChallengeWorkspace](../../../../web/src/components/competition/ChallengeWorkspace.tsx)
 retains unsent reports across reloads in tab storage scoped by viewer, team and event.
 The challenge modal also hosts the [team ZIP browser](../../../../web/src/components/competition/AdPatchActivity.tsx)
 above the responsive layout so changing width preserves the current search and page.
