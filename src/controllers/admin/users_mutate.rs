@@ -9,12 +9,16 @@ use reset_crypto::{decrypt_admin_reset, encrypt_admin_reset};
 
 #[path = "users_mutate_policy.rs"]
 mod policy;
+use crate::services::admin_accounts;
+#[cfg(test)]
+use admin_accounts::{
+    email_change_requires_stamp_rotation, role_change_requires_stamp_rotation,
+    unban_requires_prior_shared_revocation,
+};
 #[cfg(test)]
 use policy::affected_team_ids;
 use policy::{
-    account_lifecycle_key, email_change_requires_stamp_rotation, revoke_user_shared_teams,
-    role_change_requires_stamp_rotation, role_request_requires_shared_revocation,
-    unban_requires_prior_shared_revocation, validate_admin_update,
+    account_lifecycle_key, revoke_user_shared_teams, role_request_requires_shared_revocation,
 };
 
 /// Fence an account before roster teardown and return its locked email.
@@ -48,7 +52,7 @@ pub(crate) async fn fence_user_for_deletion(
     let Some((role, normalized_email)) = account else {
         return Err(AppError::not_found("User not found"));
     };
-    if role == Role::Admin as i16 {
+    if Role::is_admin_value(role) {
         return Err(AppError::bad_request("Cannot delete another administrator"));
     }
     // Team mutations take the same lock, so links cannot appear after this
@@ -127,121 +131,39 @@ pub async fn update_user(
             &account_lifecycle_key(userid),
         )
         .await?;
-    let mut txn = crate::controllers::account::locked_registration_transaction(&st).await?;
-    let mut target = user::Entity::find_by_id(userid)
-        .one(&txn)
-        .await?
-        .ok_or_else(|| AppError::not_found("User not found"))?;
-    validate_admin_update(&txn, &target, caller.id, model.role).await?;
-
-    // Keep the durable role Banned while retrying every partially completed
-    // team-wide revocation. Release the registration transaction first: the
-    // teardown acquires roster transactions and performs nested DB/external
-    // work, so retaining this connection could starve a small pool. Reacquire
-    // the cross-replica registration lock and revalidate all mutable state
-    // before applying the requested unban or profile edits.
-    if unban_requires_prior_shared_revocation(target.role, model.role) {
-        txn.rollback().await?;
-        revoke_user_shared_teams(&st, userid).await?;
-        txn = crate::controllers::account::locked_registration_transaction(&st).await?;
-        target = user::Entity::find_by_id(userid)
-            .one(&txn)
-            .await?
-            .ok_or_else(|| AppError::not_found("User not found"))?;
-        validate_admin_update(&txn, &target, caller.id, model.role).await?;
-    }
-
-    // Repeating an already-banned update is the retry path when an earlier
-    // external VPN/BYOC teardown failed after the role change committed.
-    let revoke_shared = role_request_requires_shared_revocation(model.role);
-    let original_user_name = target.user_name.clone();
-    let original_normalized_email = target.normalized_email.clone();
-    let rotate_stamp = role_change_requires_stamp_rotation(target.role, model.role)
-        || (target.email_confirmed && model.email_confirmed == Some(false))
-        || email_change_requires_stamp_rotation(
-            original_normalized_email.as_deref(),
-            model.email.as_deref(),
-        );
-    let mut credential_email_to_invalidate = None;
-    let mut user_name_changed = false;
-
     crate::controllers::account::validate_profile_fields(
         model.bio.as_deref(),
         model.phone.as_deref(),
         model.real_name.as_deref(),
         model.std_number.as_deref(),
     )?;
-
-    let mut am: user::ActiveModel = target.into();
-
-    if let Some(name) = model.user_name {
-        let name = name.trim().to_string();
-        if !name.is_empty() {
-            if name.len() > crate::controllers::account::MAX_USER_NAME_BYTES {
-                return Err(AppError::bad_request("Username is too long"));
-            }
-            let norm = name.to_uppercase();
-            if user::Entity::find()
-                .filter(user::Column::NormalizedUserName.eq(norm.clone()))
-                .filter(user::Column::Id.ne(userid))
-                .one(&txn)
+    if model
+        .user_name
+        .as_deref()
+        .is_some_and(|v| v.trim().len() > crate::controllers::account::MAX_USER_NAME_BYTES)
+    {
+        return Err(AppError::bad_request("Username is too long"));
+    }
+    if model.email.as_deref().is_some_and(|v| {
+        v.trim().to_lowercase().len() > crate::controllers::account::MAX_EMAIL_BYTES
+    }) {
+        return Err(AppError::bad_request("Email is too long"));
+    }
+    let revoke_shared = role_request_requires_shared_revocation(model.role);
+    let admin_accounts::Effects {
+        user_name_changed,
+        credential_email_to_invalidate,
+    } = match admin_accounts::apply_update(st.pg(), &caller, userid, &model, false).await? {
+        Some(effects) => effects,
+        None => {
+            // Keep the ban in place across external work. Recheck both accounts
+            // under the registration lock after releasing the roster leases.
+            revoke_user_shared_teams(&st, userid).await?;
+            admin_accounts::apply_update(st.pg(), &caller, userid, &model, true)
                 .await?
-                .is_some()
-            {
-                return Err(AppError::conflict("Username already taken"));
-            }
-            user_name_changed = original_user_name.as_deref() != Some(name.as_str());
-            am.normalized_user_name = Set(Some(norm));
-            am.user_name = Set(Some(name));
+                .ok_or_else(|| AppError::conflict("Account state changed"))?
         }
-    }
-    if let Some(email) = model.email {
-        let email = email.trim().to_lowercase();
-        if !email.is_empty() {
-            if email.len() > crate::controllers::account::MAX_EMAIL_BYTES {
-                return Err(AppError::bad_request("Email is too long"));
-            }
-            let norm = email.to_uppercase();
-            if user::Entity::find()
-                .filter(user::Column::NormalizedEmail.eq(norm.clone()))
-                .filter(user::Column::Id.ne(userid))
-                .one(&txn)
-                .await?
-                .is_some()
-            {
-                return Err(AppError::conflict("Email already registered"));
-            }
-            if original_normalized_email.as_deref() != Some(norm.as_str()) {
-                credential_email_to_invalidate = original_normalized_email.clone();
-            }
-            am.normalized_email = Set(Some(norm));
-            am.email = Set(Some(email));
-        }
-    }
-    if let Some(bio) = model.bio {
-        am.bio = Set(bio);
-    }
-    if let Some(phone) = model.phone {
-        am.phone_number = Set(Some(phone));
-    }
-    if let Some(real_name) = model.real_name {
-        am.real_name = Set(real_name);
-    }
-    if let Some(std_number) = model.std_number {
-        am.std_number = Set(std_number);
-    }
-    if let Some(email_confirmed) = model.email_confirmed {
-        am.email_confirmed = Set(email_confirmed);
-    }
-    if let Some(role) = model.role {
-        am.role = Set(role);
-    }
-    if rotate_stamp {
-        am.security_stamp = Set(Some(Uuid::new_v4().to_string()));
-    }
-
-    am.update(&txn).await?;
-    txn.commit().await?;
+    };
     if user_name_changed {
         if let Err(error) = crate::controllers::team::flush_scoreboard_for_user(&st, userid).await {
             tracing::warn!(%error, user_id = %userid, "post-admin-rename scoreboard invalidation deferred");
@@ -371,6 +293,15 @@ pub async fn reset_password(
             "A valid password-reset operation ID is required",
         ));
     }
+    let target = user::Entity::find_by_id(userid)
+        .one(&st.db)
+        .await?
+        .ok_or_else(|| AppError::not_found("User not found"))?;
+    if target.role.is_admin() {
+        return Err(AppError::bad_request(
+            "Administrator passwords must be changed from the account security flow",
+        ));
+    }
     #[allow(clippy::type_complexity)]
     let existing: Option<(Uuid, Uuid, i16, Option<Vec<u8>>, Option<Vec<u8>>, bool)> =
         sqlx::query_as(
@@ -416,15 +347,6 @@ pub async fn reset_password(
         &[&source_scope],
     )
     .await?;
-    let target = user::Entity::find_by_id(userid)
-        .one(&st.db)
-        .await?
-        .ok_or_else(|| AppError::not_found("User not found"))?;
-    if target.role == Role::Admin {
-        return Err(AppError::bad_request(
-            "Administrator passwords must be changed from the account security flow",
-        ));
-    }
     let target_stamp = target
         .security_stamp
         .clone()
@@ -491,7 +413,7 @@ pub async fn reset_password(
     let updated = sqlx::query(
         r#"UPDATE "AspNetUsers"
               SET password_hash = $2, security_stamp = $3
-            WHERE id = $1 AND security_stamp = $4 AND role <> $5"#,
+            WHERE id = $1 AND security_stamp = $4 AND role < $5"#,
     )
     .bind(userid)
     .bind(hash)
@@ -795,6 +717,7 @@ mod tests {
 
         let ordinary = Uuid::new_v4();
         let administrator = Uuid::new_v4();
+        let operator = Uuid::new_v4();
         let captain = Uuid::new_v4();
         let roster_member = Uuid::new_v4();
         let participant = Uuid::new_v4();
@@ -802,6 +725,7 @@ mod tests {
         for (id, role) in [
             (ordinary, Role::User),
             (administrator, Role::Admin),
+            (operator, Role::SuperAdmin),
             (captain, Role::User),
             (roster_member, Role::User),
             (participant, Role::User),
@@ -900,10 +824,12 @@ mod tests {
         );
         assert_eq!(affected_team_ids(&pool, captain).await.unwrap(), vec![1]);
 
-        let error = fence_user_for_deletion(&pool, administrator)
-            .await
-            .expect_err("administrator deletion must remain forbidden");
-        assert_eq!(error.status(), axum::http::StatusCode::BAD_REQUEST);
+        for protected in [administrator, operator] {
+            let error = fence_user_for_deletion(&pool, protected)
+                .await
+                .expect_err("administrator deletion must remain forbidden");
+            assert_eq!(error.status(), axum::http::StatusCode::BAD_REQUEST);
+        }
         let error = fence_user_for_deletion(&pool, captain)
             .await
             .expect_err("captain deletion must remain forbidden");

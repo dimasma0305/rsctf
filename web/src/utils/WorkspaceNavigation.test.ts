@@ -20,6 +20,7 @@ test('workspace navigation keeps anonymous, player and event-manager boundaries'
     ['games']
   )
   assert.equal(getAdminNavigation(user(Role.Admin)).length, ADMIN_NAVIGATION.length)
+  assert.deepEqual(getAdminNavigation(user(Role.SuperAdmin)), getAdminNavigation(user(Role.Admin)))
   assert.ok(!getWorkspaceNavigation('/games').some((item) => item.requiresAuth || item.admin || item.requiresDonations))
   assert.ok(getWorkspaceNavigation('/games', user(Role.User)).some((item) => item.link === '/challenges'))
   const manager = getWorkspaceNavigation('/admin/games/19/info', user(Role.User, true))

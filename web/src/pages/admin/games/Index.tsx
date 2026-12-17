@@ -51,7 +51,8 @@ import { showErrorMsg } from '@Utils/Shared'
 import { useIsMobile } from '@Utils/ThemeOverride'
 import { getGameStatus, useGameTimingSWRConfig } from '@Hooks/useGame'
 import { useUser } from '@Hooks/useUser'
-import api, { GameInfoModel, Role } from '@Api'
+import { isPlatformAdmin } from '@Utils/AccountRoles'
+import api, { GameInfoModel } from '@Api'
 import classes from '@Styles/AdminDirectory.module.css'
 import misc from '@Styles/Misc.module.css'
 import tableClasses from '@Styles/Table.module.css'
@@ -224,7 +225,7 @@ const Games: FC = () => {
   return (
     <AdminPage
       headerActions={
-        user?.role === Role.Admin && (
+        isPlatformAdmin(user?.role) && (
           <Button
             color={ACTION_COLORS.positive}
             leftSection={<Icon path={mdiPlus} size={0.9} aria-hidden="true" />}
@@ -237,7 +238,7 @@ const Games: FC = () => {
       headProps={{ justify: 'space-between' }}
       head={
         <>
-          {user?.role === Role.Admin && (
+          {isPlatformAdmin(user?.role) && (
             <Group
               gap="sm"
               wrap="wrap"
@@ -410,7 +411,7 @@ const Games: FC = () => {
                         </Table.Td>
                         <Table.Td>
                           <Group justify="right" gap="xs" wrap="nowrap">
-                            {user?.role === Role.Admin && (
+                            {isPlatformAdmin(user?.role) && (
                               <ActionIcon
                                 color={ACTION_COLORS.neutral}
                                 title={t('admin.button.games.clone_short', 'Clone')}
@@ -542,7 +543,7 @@ const Games: FC = () => {
                     aria-label={t('admin.button.games.actions_for', 'Actions for {{name}}', { name: gameTitle })}
                     className={mobileClasses.gameActions}
                   >
-                    {user?.role === Role.Admin && (
+                    {isPlatformAdmin(user?.role) && (
                       <Button
                         h={44}
                         variant="subtle"

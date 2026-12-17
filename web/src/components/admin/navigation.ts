@@ -22,7 +22,8 @@ import {
   mdiRobotOutline,
   mdiFingerprint,
 } from '@mdi/js'
-import { Role, type ProfileUserInfoModel } from '@Api'
+import { isPlatformAdmin } from '@Utils/AccountRoles'
+import { type ProfileUserInfoModel } from '@Api'
 
 // Shared navigation hints only; each event and operation remains server-authorized.
 export const EVENT_ADMIN_SECTIONS = [
@@ -91,9 +92,9 @@ export const EVENT_ADMIN_SECTIONS = [
 ] as const
 
 export const getEventAdminSections = (user?: ProfileUserInfoModel) =>
-  !user || (user.role !== Role.Admin && !user.hasManagedGames)
+  !user || (!isPlatformAdmin(user.role) && !user.hasManagedGames)
     ? []
-    : EVENT_ADMIN_SECTIONS.filter((item) => !('adminOnly' in item) || user.role === Role.Admin)
+    : EVENT_ADMIN_SECTIONS.filter((item) => !('adminOnly' in item) || isPlatformAdmin(user?.role))
 
 export const getAdminEventContext = (pathname: string) => {
   const match = pathname.match(/^\/admin\/games\/(\d+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?\/?$/)

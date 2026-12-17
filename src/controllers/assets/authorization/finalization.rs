@@ -151,7 +151,7 @@ async fn finalize_monitor_asset(
                  FROM "AspNetUsers" account
                 WHERE account.id = $1
                   AND account.security_stamp = $2
-                  AND account.role IN ($3, $4)
+                  AND account.role IN ($3, $4, $5)
                 FOR SHARE OF account
            )"#,
     )
@@ -159,6 +159,7 @@ async fn finalize_monitor_asset(
     .bind(expected_security_stamp)
     .bind(Role::Monitor as i16)
     .bind(Role::Admin as i16)
+    .bind(Role::SuperAdmin as i16)
     .fetch_one(&mut *transaction)
     .await
     .map_err(|error| AppError::internal(error.to_string()))?;

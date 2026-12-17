@@ -212,12 +212,12 @@ fn authorize_cached_entry(
 
 impl CurrentUser {
     pub fn is_admin(&self) -> bool {
-        self.role == Role::Admin
+        self.role.is_admin()
     }
     pub fn is_monitor(&self) -> bool {
-        matches!(self.role, Role::Monitor | Role::Admin)
+        self.role == Role::Monitor || self.is_admin()
     }
-    /// Enforce a minimum role (ordered Banned < User < Monitor < Admin).
+    /// Enforce a minimum role (ordered Banned < User < Monitor < Admin < SuperAdmin).
     pub fn require_role(&self, min: Role) -> Result<(), AppError> {
         if self.role.into_value() >= min.into_value() && self.role != Role::Banned {
             Ok(())

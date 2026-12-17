@@ -18,7 +18,8 @@ import { useIsMobile } from '@Utils/ThemeOverride'
 import { useAntiCheatReport } from '@Hooks/useAntiCheatReport'
 import { useUrlTab } from '@Hooks/useUrlTab'
 import { useUser } from '@Hooks/useUser'
-import api, { DetectorCapability, Role } from '@Api'
+import { isPlatformAdmin } from '@Utils/AccountRoles'
+import api, { DetectorCapability } from '@Api'
 import classes from './CheatCheck.module.css'
 
 const detectorTones: Record<DetectorCapability['status'], StatusTone> = {
@@ -51,7 +52,7 @@ const GameReview: FC<{ numId: number }> = ({ numId }) => {
   const { t, i18n } = useTranslation()
   const { user } = useUser()
   const isMobile = useIsMobile()
-  const isAdmin = user?.role === Role.Admin
+  const isAdmin = isPlatformAdmin(user?.role)
   const [activeTab, handleTabChange] = useUrlTab(
     'tab',
     isAdmin ? ['analysis', 'submissions', 'honeypot'] : ['analysis', 'submissions'],
@@ -158,7 +159,7 @@ const GameReview: FC<{ numId: number }> = ({ numId }) => {
               >
                 {t('common.button.refresh', 'Refresh')}
               </Button>
-              {user?.role === Role.Admin && (
+              {isAdmin && (
                 <Button
                   size="xs"
                   variant="subtle"
@@ -374,7 +375,7 @@ const GameReview: FC<{ numId: number }> = ({ numId }) => {
               <CheatInfo
                 report={report || null}
                 mutate={mutate}
-                canManageParticipations={user?.role === Role.Admin}
+                canManageParticipations={isAdmin}
                 globalSearch={globalSearch}
                 setGlobalSearch={setGlobalSearch}
                 filters={filters}

@@ -24,7 +24,8 @@ test('agent signatures are a settings section and rescans are admin-only', () =>
   assert.match(navigation, /key: 'agent_signatures',\s*icon: mdiFingerprint/)
   assert.match(settings, /activeSection === 'agent_signatures' && <AgentSignaturesSettings \/>/)
   assert.match(settings, /agent_signatures: agentSignaturesConfigured \? 'configured' : 'inactive'/)
-  assert.match(cheat, /\{user\?\.role === Role\.Admin && \(\s*<Button[\s\S]*?data-agent-rescan/)
+  assert.match(cheat, /const isAdmin = isPlatformAdmin\(user\?\.role\)/)
+  assert.match(cheat, /\{isAdmin && \(\s*<Button[\s\S]*?data-agent-rescan/)
   assert.match(cheat, /api\.admin\.adminRescanAgentArtifacts\(numId\)/)
 })
 

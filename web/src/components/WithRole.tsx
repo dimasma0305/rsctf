@@ -11,6 +11,7 @@ interface WithRoleProps {
 }
 
 export const RoleMap = new Map<Role, number>([
+  [Role.SuperAdmin, 4],
   [Role.Admin, 3],
   [Role.Monitor, 1],
   [Role.User, 0],

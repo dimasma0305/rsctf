@@ -610,16 +610,10 @@ try {
     await check("user-menu-guards-and-retry-owner", async () => {
       await visit("/admin/users");
       const self = `[data-user-actions="${state.users[0].id}"]`;
-      const selfMenu = await openUserMenu(self);
       assert.equal(
-        await evaluate(
-          `${find(selfMenu + " [role=menuitem][data-disabled]")}.textContent.trim()`,
-        ),
-        "Delete user",
-      );
-      await press("Escape");
-      await wait(
-        `!document.querySelector(${JSON.stringify(selfMenu)}) && ${find(self + " button:last-child")}?.getAttribute('aria-expanded') === 'false' && ${find(self + " button:last-child")} === document.activeElement`,
+        await evaluate(`${find(self + " button:last-child")}.disabled`),
+        true,
+        "Admin self-service must not offer credential or deletion actions",
       );
       const group = `[data-user-actions="${state.users[1].id}"]`;
       const send = async () => {

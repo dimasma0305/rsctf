@@ -173,7 +173,7 @@ test('repeated mobile action landmarks use entity-specific names', () => {
 
 test('admin accounts show recovery guidance instead of a direct reset action', () => {
   const source = readFileSync('src/components/admin/UserActions.tsx', 'utf8')
-  assert.match(source, /selfServiceOnly = props\.user\.role === Role\.Admin/)
+  assert.match(source, /selfServiceOnly = isPlatformAdmin\(props\.user\.role\)/)
   assert.match(source, /selfServiceOnly \? \([\s\S]*?interface\.users\.admin_password_help[\s\S]*?: \([\s\S]*?setAction\('reset'\)/)
   assert.match(source, /action === 'reset' && selfServiceOnly/)
 })

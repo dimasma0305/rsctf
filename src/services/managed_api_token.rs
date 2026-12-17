@@ -46,7 +46,7 @@ SELECT token.id,
    AND token.audience = $3
    AND NOT token.is_revoked
    AND (token.expires_at IS NULL OR token.expires_at > clock_timestamp())
-   AND account.role = $4
+   AND account.role IN ($4, $5)
    AND account.security_stamp IS NOT NULL
    AND account.security_stamp <> ''
  LIMIT 1
@@ -154,6 +154,7 @@ async fn lookup(st: SharedState, token_hash: String) -> LookupResult {
         .bind(VERSION)
         .bind(AUDIENCE)
         .bind(Role::Admin as i16)
+        .bind(Role::SuperAdmin as i16)
         .fetch_optional(st.pg())
         .await
     {
@@ -183,7 +184,7 @@ async fn lookup(st: SharedState, token_hash: String) -> LookupResult {
     }
     let expected_digest = owner_stamp_digest(&stamp);
     if stored_digest.as_deref() != Some(expected_digest.as_slice())
-        || role != Role::Admin as i16
+        || !Role::is_admin_value(role)
         || !scopes_are_valid(&scopes)
     {
         return LookupResult::Missing;
@@ -204,6 +205,7 @@ async fn lookup(st: SharedState, token_hash: String) -> LookupResult {
     LookupResult::Found(VerifiedManagedApiToken {
         user: CurrentUser {
             id: owner_id,
+            // Managed tokens never carry interactive Super Admin privileges.
             role: Role::Admin,
             name,
             security_stamp: stamp,
@@ -301,7 +303,7 @@ mod tests {
             "token.audience = $3",
             "NOT token.is_revoked",
             "token.expires_at > clock_timestamp()",
-            "account.role = $4",
+            "account.role IN ($4, $5)",
             "account.security_stamp IS NOT NULL",
             "account.security_stamp <> ''",
             "LIMIT 1",
@@ -428,6 +430,15 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(first_used, second_used);
+
+        sqlx::query(r#"UPDATE "AspNetUsers" SET role = $2 WHERE id = $1"#)
+            .bind(owner_id)
+            .bind(Role::SuperAdmin as i16)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let capped = authenticate(&state, &token).await.unwrap().unwrap();
+        assert_eq!(capped.user.role, Role::Admin);
 
         sqlx::query(r#"UPDATE "ApiTokens" SET audience = 'wrong' WHERE id = $1"#)
             .bind(token_id)

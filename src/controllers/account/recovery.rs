@@ -207,7 +207,7 @@ pub async fn recovery(
     // can drop the transaction after the SMTP intent has begun committing and
     // leave the caller with an ambiguous success. Every PostgreSQL statement in
     // the preparation path has a shorter server-side timeout instead.
-    process_recovery_mail(&st, operation_id, &norm_email, request_ip.as_deref()).await?;
+    process_recovery_mail(&st, operation_id, &norm_email, request_ip.as_deref(), None).await?;
 
     Ok(recovery_success(response_started).await)
 }

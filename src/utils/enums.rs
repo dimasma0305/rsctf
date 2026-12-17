@@ -46,8 +46,18 @@ macro_rules! db_enum_num {
 
 db_enum!(
     /// Global account role.
-    Role { Banned = 0, User = 1, Monitor = 2, Admin = 3 }
+    Role { Banned = 0, User = 1, Monitor = 2, Admin = 3, SuperAdmin = 4 }
 );
+
+impl Role {
+    pub fn is_admin(self) -> bool {
+        matches!(self, Self::Admin | Self::SuperAdmin)
+    }
+
+    pub fn is_admin_value(value: i16) -> bool {
+        value == Self::Admin as i16 || value == Self::SuperAdmin as i16
+    }
+}
 
 db_enum!(
     ChallengeReviewStatus { Active = 0, Pending = 1, Rejected = 2 }

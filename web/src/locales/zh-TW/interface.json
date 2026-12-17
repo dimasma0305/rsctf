@@ -27,6 +27,7 @@
     "actions_for": "{{name}}的操作",
     "password_link": "傳送密碼設定連結",
     "reset_password": "重設密碼",
+    "confirm_role": "將 {{name}} 的角色改為 {{role}} 並結束其所有工作階段。",
     "admin_password_help": "管理員須在帳戶安全性設定中自行變更密碼，或使用電子郵件中的設定連結。",
     "delete": "刪除使用者",
     "email_confirm": "傳送密碼設定郵件給{{name}}？",

@@ -27,6 +27,7 @@
     "actions_for": "Tindakan untuk {{name}}",
     "password_link": "Kirim tautan pengaturan kata sandi",
     "reset_password": "Atur ulang kata sandi",
+    "confirm_role": "Ubah peran {{name}} menjadi {{role}} dan akhiri semua sesinya.",
     "admin_password_help": "Admin harus mengubah kata sandi sendiri di keamanan akun atau menggunakan tautan yang dikirim lewat email.",
     "delete": "Hapus pengguna",
     "email_confirm": "Kirim email pengaturan kata sandi kepada {{name}}?",

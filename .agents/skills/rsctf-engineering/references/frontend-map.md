@@ -122,6 +122,7 @@ above the responsive layout so changing width preserves the current search and p
 The [admin inbox](../../../../web/src/pages/admin/errors.tsx)
 uses typed, validated API responses. See the [operator guide](../../../../docs/deploy/error-inbox.md).
 
+Admin Users applies [account role controls](../../../../web/src/utils/AccountRoles.ts).
 Admin Users and Teams share [directory search and paging](../../../../web/src/hooks/useAdminDirectory.ts)
 and [toolbar controls](../../../../web/src/components/admin/DirectoryControls.tsx).
 The Games directory uses the same pager. [TableViewport](../../../../web/src/components/ui/TableViewport.tsx)

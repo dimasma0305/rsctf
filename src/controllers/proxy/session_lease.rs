@@ -133,7 +133,7 @@ const PREVIEW_LEASE_SQL: &str = r#"SELECT EXISTS (
      WHERE account.id = $1
        AND account.security_stamp = $2
        AND account.email_confirmed = TRUE
-       AND account.role IN ($4, $5)
+       AND account.role IN ($4, $5, $6)
        AND container.is_proxy = TRUE
        AND container.game_instance_id IS NULL
        AND container.exercise_instance_id IS NULL
@@ -160,6 +160,7 @@ async fn preview_lease_is_valid(
             .bind(container_id)
             .bind(Role::Admin as i16)
             .bind(Role::Monitor as i16)
+            .bind(Role::SuperAdmin as i16)
             .fetch_one(pool),
     )
     .await
@@ -177,7 +178,7 @@ mod tests {
         for gate in [
             "account.security_stamp = $2",
             "account.email_confirmed = TRUE",
-            "account.role IN ($4, $5)",
+            "account.role IN ($4, $5, $6)",
             "container.id = $3",
             "container.is_proxy = TRUE",
             "container.game_instance_id IS NULL",

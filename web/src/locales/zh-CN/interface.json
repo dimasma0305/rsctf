@@ -27,6 +27,7 @@
     "actions_for": "{{name}}的操作",
     "password_link": "发送密码设置链接",
     "reset_password": "重置密码",
+    "confirm_role": "将 {{name}} 的角色改为 {{role}} 并结束其所有会话。",
     "admin_password_help": "管理员须在账户安全设置中自行修改密码，或使用邮件中的设置链接。",
     "delete": "删除用户",
     "email_confirm": "向{{name}}发送密码设置邮件？",

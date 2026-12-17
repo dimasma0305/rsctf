@@ -98,7 +98,7 @@ async fn lock_credential_recipient(
             WHERE id = $1
               AND normalized_email = $2
               AND security_stamp = $3
-              AND role NOT IN ($4, $5)
+              AND role < $4 AND role <> $5
             FOR UPDATE"#,
     )
     .bind(credential.user_id)
@@ -536,23 +536,15 @@ pub async fn send_password_setup_email(
             ));
         }
     }
-    let normalized_email: String = sqlx::query_scalar(
-        r#"SELECT normalized_email
-             FROM "AspNetUsers"
-            WHERE id = $1 AND normalized_email IS NOT NULL AND role <> $2"#,
-    )
-    .bind(user_id)
-    .bind(Role::Banned as i16)
-    .fetch_optional(st.pg())
-    .await
-    .map_err(|error| AppError::internal(error.to_string()))?
-    .ok_or_else(|| AppError::not_found("User with a deliverable email was not found"))?;
+    let normalized_email =
+        crate::services::admin_accounts::setup_address(st.pg(), &caller, user_id).await?;
     let request_ip = crate::services::anti_cheat::client_ip(&headers, Some(peer.ip()));
     crate::controllers::account::process_recovery_mail(
         &st,
         request.operation_id,
         &normalized_email,
         request_ip.as_deref(),
+        Some((&caller, user_id)),
     )
     .await?;
     let queued: bool = sqlx::query_scalar(
@@ -586,14 +578,7 @@ pub async fn send_password_setup_email(
         .await
         .map_err(|error| AppError::internal(error.to_string()))?;
     }
-    crate::services::audit::info(
-        &st,
-        "AdminController",
-        Some(caller.name),
-        None,
-        format!("Queued password setup email for user {user_id}"),
-    )
-    .await;
+
     Ok(MessageResponse::ok("Password setup email queued"))
 }
 

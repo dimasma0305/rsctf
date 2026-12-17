@@ -19,7 +19,8 @@ import {
   mdiAlertCircleOutline,
   mdiSitemapOutline,
 } from '@mdi/js'
-import { ProfileUserInfoModel, Role } from '@Api'
+import { isPlatformAdmin } from '@Utils/AccountRoles'
+import { ProfileUserInfoModel } from '@Api'
 
 export interface PrimaryNavigationItem {
   icon: string
@@ -60,7 +61,7 @@ export const canAccessNavigationItem = (
   user?: ProfileUserInfoModel,
   donationsEnabled = false
 ) =>
-  (!item.admin || user?.role === Role.Admin || user?.hasManagedGames === true) &&
+  (!item.admin || isPlatformAdmin(user?.role) || user?.hasManagedGames === true) &&
   (!item.requiresAuth || Boolean(user)) &&
   (!item.requiresDonations || donationsEnabled)
 
@@ -112,7 +113,7 @@ export const ADMIN_NAVIGATION = [
 ] as const
 
 export const getAdminNavigation = (user?: ProfileUserInfoModel) =>
-  ADMIN_NAVIGATION.filter((item) => user?.role === Role.Admin || (user?.hasManagedGames && item.path === 'games'))
+  ADMIN_NAVIGATION.filter((item) => isPlatformAdmin(user?.role) || (user?.hasManagedGames && item.path === 'games'))
 
 export const navigationGroup = (item: PrimaryNavigationItem) =>
   item.group ?? (['/posts', '/guide', '/about', '/donations'].includes(item.link) ? 'community' : 'workspace')

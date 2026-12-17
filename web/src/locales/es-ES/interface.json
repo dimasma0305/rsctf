@@ -27,6 +27,7 @@
     "actions_for": "Acciones para {{name}}",
     "password_link": "Enviar enlace para configurar la contraseña",
     "reset_password": "Restablecer contraseña",
+    "confirm_role": "Asignar el rol {{role}} a {{name}} y cerrar todas sus sesiones.",
     "admin_password_help": "Los administradores deben cambiar su propia contraseña en la sección de seguridad de su cuenta o mediante el enlace enviado por correo.",
     "delete": "Eliminar usuario",
     "email_confirm": "¿Enviar un correo de configuración de contraseña a {{name}}?",

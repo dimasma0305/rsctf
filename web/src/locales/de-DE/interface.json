@@ -27,6 +27,7 @@
     "actions_for": "Aktionen für {{name}}",
     "password_link": "Link zur Passworteinrichtung senden",
     "reset_password": "Passwort zurücksetzen",
+    "confirm_role": "{{name}} die Rolle {{role}} zuweisen und alle Sitzungen beenden.",
     "admin_password_help": "Administratoren müssen ihr Passwort in den Sicherheitseinstellungen ihres Kontos oder über den Link in der E-Mail selbst ändern.",
     "delete": "Benutzer löschen",
     "email_confirm": "E-Mail zur Passworteinrichtung an {{name}} senden?",

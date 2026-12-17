@@ -4,7 +4,8 @@ import { Icon } from '@mdi/react'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AccessibleModal } from '@Components/AccessibleModal'
-import { Role, type UserInfoModel } from '@Api'
+import { canEditAccount, canSendSetup, isPlatformAdmin } from '@Utils/AccountRoles'
+import type { Role, UserInfoModel } from '@Api'
 
 type AccountAction = 'email' | 'reset' | 'delete'
 
@@ -12,7 +13,8 @@ type AccountAction = 'email' | 'reset' | 'delete'
 export function UserActions(props: {
   user: UserInfoModel
   disabled: boolean
-  canDelete: boolean
+  actorRole?: Role | null
+  own: boolean
   onEdit: () => void
   onEmail: () => Promise<void>
   onReset: () => Promise<void>
@@ -24,7 +26,10 @@ export function UserActions(props: {
   const [action, setAction] = useState<AccountAction | null>(null)
   const [running, setRunning] = useState(false)
   const name = props.user.userName ?? ''
-  const selfServiceOnly = props.user.role === Role.Admin
+  const selfServiceOnly = isPlatformAdmin(props.user.role)
+  const canEdit = canEditAccount(props.actorRole, props.user.role, props.own)
+  const canEmail = !!props.user.email && canSendSetup(props.actorRole, props.user.role, props.own)
+  const canDelete = canEdit && !props.own && !selfServiceOnly
   const actions = {
     email: {
       label: t('interface.users.password_link'),
@@ -46,7 +51,8 @@ export function UserActions(props: {
     if (!busy.current) setAction(null)
   }
   const confirm = async () => {
-    if (!action || busy.current || props.disabled || (action === 'reset' && selfServiceOnly)) return
+    if (!action || busy.current || props.disabled || !canEdit || (action === 'reset' && selfServiceOnly) ||
+      (action === 'email' && !canEmail) || (action === 'delete' && !canDelete)) return
     busy.current = true
     setRunning(true)
     try {
@@ -69,7 +75,7 @@ export function UserActions(props: {
         <Button
           variant="default"
           mih={44}
-          disabled={props.disabled}
+          disabled={props.disabled || !canEdit}
           leftSection={<Icon path={mdiPencilOutline} size={0.8} aria-hidden="true" />}
           onClick={props.onEdit}
         >
@@ -88,7 +94,8 @@ export function UserActions(props: {
               ref={trigger}
               variant="subtle"
               mih={44}
-              disabled={props.disabled || running}
+              disabled={props.disabled || running || (selfServiceOnly && !canEmail)}
+              title={selfServiceOnly && !canEmail ? t('interface.users.admin_password_help') : undefined}
               rightSection={<Icon path={mdiDotsHorizontal} size={0.85} aria-hidden="true" />}
             >
               {t('interface.actions.more')}
@@ -98,7 +105,7 @@ export function UserActions(props: {
           <Menu.Dropdown>
             <Menu.Item
               leftSection={<Icon path={mdiEmailArrowRightOutline} size={0.85} aria-hidden="true" />}
-              disabled={!props.user.email}
+              disabled={!canEmail}
               onClick={() => setAction('email')}
             >
               {actions.email.label}
@@ -120,7 +127,7 @@ export function UserActions(props: {
               color="var(--app-danger-text)"
               c="light-dark(var(--mantine-color-red-9), var(--mantine-color-red-3))"
               leftSection={<Icon path={mdiDeleteOutline} size={0.85} aria-hidden="true" />}
-              disabled={!props.canDelete}
+              disabled={!canDelete}
               onClick={() => setAction('delete')}
             >
               {actions.delete.label}

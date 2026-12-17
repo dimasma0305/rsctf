@@ -13,10 +13,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::Utc;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseTransaction, EntityTrait,
-    PaginatorTrait, QueryFilter, Set,
-};
+use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, Set};
 use serde::Serialize;
 use std::net::SocketAddr;
 use uuid::Uuid;
@@ -154,20 +151,6 @@ impl ProfileUserInfoModel {
 // ---------------------------------------------------------------------------
 // Handlers
 // ---------------------------------------------------------------------------
-
-/// Compatibility transaction helper for account/admin identity mutations that
-/// still use SeaORM. New identity-admission writes use the underlying sqlx pool.
-pub(crate) async fn locked_registration_transaction(
-    st: &SharedState,
-) -> AppResult<DatabaseTransaction> {
-    let transaction = crate::utils::database::begin_seaorm_transaction(&st.db).await?;
-    transaction
-        .execute_unprepared(&format!(
-            "SELECT pg_advisory_xact_lock({REGISTRATION_LOCK_ID})"
-        ))
-        .await?;
-    Ok(transaction)
-}
 
 /// `POST /api/account/register` -> `RequestResponseOfRegisterStatus`.
 ///

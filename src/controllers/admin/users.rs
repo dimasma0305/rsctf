@@ -89,27 +89,7 @@ impl From<user::Model> for ProfileUserInfoModel {
     }
 }
 
-/// Admin user-mutation body (RSCTF `AdminUserInfoModel`).
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AdminUserInfoModel {
-    #[serde(default)]
-    pub user_name: Option<String>,
-    #[serde(default)]
-    pub email: Option<String>,
-    #[serde(default)]
-    pub bio: Option<String>,
-    #[serde(default)]
-    pub phone: Option<String>,
-    #[serde(default)]
-    pub real_name: Option<String>,
-    #[serde(default)]
-    pub std_number: Option<String>,
-    #[serde(default)]
-    pub email_confirmed: Option<bool>,
-    #[serde(default)]
-    pub role: Option<Role>,
-}
+pub use crate::services::admin_accounts::AdminUserInfoModel;
 
 /// RSCTF `UserCreateModel` — one row of the batch user-creation body.
 #[derive(Debug, Deserialize)]

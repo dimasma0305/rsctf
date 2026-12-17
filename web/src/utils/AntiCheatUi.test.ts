@@ -33,7 +33,8 @@ test('identity analysis offers no username column or filter, since the server re
 })
 
 test('participation mutations are admin-gated and evidence shows stable IDs and applied scores', () => {
-  assert.match(reportPage, /canManageParticipations=\{user\?\.role === Role\.Admin\}/)
+  assert.match(reportPage, /const isAdmin = isPlatformAdmin\(user\?\.role\)/)
+  assert.match(reportPage, /canManageParticipations=\{isAdmin\}/)
   assert.match(analysis, /canManageParticipations && item\.participationId !== undefined/)
   assert.match(analysis, /eventId == null \? '—' : `#\$\{evt\.eventId\}`/)
   assert.match(analysis, /const contribution = evidenceContribution\(evt\)/)

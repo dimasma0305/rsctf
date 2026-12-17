@@ -27,6 +27,7 @@
     "actions_for": "{{name}}에 대한 작업",
     "password_link": "비밀번호 설정 링크 보내기",
     "reset_password": "비밀번호 재설정",
+    "confirm_role": "{{name}}의 역할을 {{role}}(으)로 변경하고 모든 세션을 종료합니다.",
     "admin_password_help": "관리자는 계정 보안 설정이나 이메일로 받은 설정 링크에서 직접 비밀번호를 변경해야 합니다.",
     "delete": "사용자 삭제",
     "email_confirm": "{{name}}에게 비밀번호 설정 이메일을 보낼까요?",

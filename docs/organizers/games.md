@@ -150,7 +150,7 @@ links. The server normalizes each link and accepts it only when it matches an
 enabled provider; administrators manage that list under
 [AI chat providers](../reference/configuration#ai-chat-providers).
 
-Users with the Monitor or Admin platform role review the links under
+Monitors, Admins and Super Admins review the links under
 **Monitoring → AI chats**, newest first. Each entry names the team, challenge,
 member who last saved it, and time. A link whose provider has since been
 switched off or deleted stays visible and is marked as no longer accepted.
@@ -301,4 +301,16 @@ Run at least several accelerated test ticks with two test teams. Verify flag rot
 
 ## Managers and monitors
 
-Give the smallest role that supports the person's job. Game managers can operate their assigned games; monitors can observe sensitive event data; platform administrators can change global configuration and users. Revoke temporary access after the event.
+Give each person the smallest role that supports their work. Game managers
+operate their assigned games. Monitors can review sensitive event data.
+Admins manage platform settings and ordinary user accounts. Revoke temporary
+access after the event.
+
+Super Admins have all Admin permissions. Only a Super Admin can change another
+Admin's profile, send that Admin a password setup link, or grant administrator
+access. In **Admin → Users**, select **Edit** on a confirmed account, choose
+the role, confirm the change and save. The account must sign in again.
+
+Super Admins cannot edit each other. A Super Admin can step down to Admin
+when another confirmed Super Admin remains. Operators can
+[designate the first Super Admin](../deploy/operations#designate-the-first-super-admin).

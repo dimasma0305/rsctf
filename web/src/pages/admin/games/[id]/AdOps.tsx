@@ -89,7 +89,6 @@ import {
 import { useUrlTab } from '@Hooks/useUrlTab'
 import { useUser } from '@Hooks/useUser'
 import api, {
-  Role,
   AdCheckStatus,
   AdFileBlob,
   AdFileViewModel,
@@ -99,6 +98,7 @@ import api, {
   AdSnapshotTimeDiffModel,
   AdTeamCellModel,
 } from '@Api'
+import { isPlatformAdmin } from '@Utils/AccountRoles'
 import ops from '@Styles/AdOperations.module.css'
 import tableClasses from '@Styles/AdOpsTable.module.css'
 import misc from '@Styles/Misc.module.css'
@@ -1892,7 +1892,7 @@ const AdOps: FC = () => {
                                     </Badge>
                                   </Tooltip>
                                 )}
-                                {user?.role === Role.Admin && (
+                                {isPlatformAdmin(user?.role) && (
                                   <ByocSourceHistory
                                     hostedSsh={!cell.selfHosted}
                                     gameId={numId}

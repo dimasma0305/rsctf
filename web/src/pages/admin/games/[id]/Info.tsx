@@ -78,7 +78,8 @@ import { useConfig } from '@Hooks/useConfig'
 import { useAdminGame } from '@Hooks/useGame'
 import { useUrlTab } from '@Hooks/useUrlTab'
 import { useUser } from '@Hooks/useUser'
-import api, { EventVpnOverrideModel, Role } from '@Api'
+import { isPlatformAdmin } from '@Utils/AccountRoles'
+import api, { EventVpnOverrideModel } from '@Api'
 import classes from '@Styles/AdminGameInfo.module.css'
 import misc from '@Styles/Misc.module.css'
 import {
@@ -147,7 +148,7 @@ const GameInfoEdit: FC = () => {
   const clipboard = useClipboard()
 
   const { t } = useTranslation()
-  const isAdmin = user?.role === Role.Admin
+  const isAdmin = isPlatformAdmin(user?.role)
   const adScoringStarted = game?.adScoringStartRound != null
   const kothScoringStarted = game?.kothScoringStartRound != null
   const engineScoringStarted = adScoringStarted || kothScoringStarted

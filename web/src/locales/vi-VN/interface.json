@@ -27,6 +27,7 @@
     "actions_for": "Thao tác cho {{name}}",
     "password_link": "Gửi liên kết thiết lập mật khẩu",
     "reset_password": "Đặt lại mật khẩu",
+    "confirm_role": "Đổi vai trò của {{name}} thành {{role}} và kết thúc mọi phiên đăng nhập của họ.",
     "admin_password_help": "Quản trị viên phải tự đổi mật khẩu trong phần bảo mật tài khoản hoặc dùng liên kết thiết lập được gửi qua email.",
     "delete": "Xóa người dùng",
     "email_confirm": "Gửi email thiết lập mật khẩu cho {{name}}?",

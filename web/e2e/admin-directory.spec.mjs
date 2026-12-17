@@ -116,6 +116,53 @@ test('the games directory replaces its loader without showing an empty panel und
   await expect(panel.locator('a[href="/games/19"]').filter({ visible: true })).toBeVisible()
 })
 
+for (const role of ['Admin', 'SuperAdmin']) {
+  test(role + ' account controls protect peers and require confirmation for promotions', async ({ page }) => {
+    const rows = ['Admin', 'SuperAdmin', 'User'].map((target, i) => ({
+      id: uid.replace(/^1/, String(i + 2)), userName: 'Account' + i, role: target,
+      email: 'account' + i + '@example.test', emailConfirmed: true,
+    }))
+    await page.route('**/api/**', async route => {
+      const path = new URL(route.request().url()).pathname.toLowerCase()
+      if (path === '/api/admin/users') return route.fulfill({ json: { data: rows, total: 3, length: 3 } })
+      const result = fixture(path, route.request().method())
+      if (path === '/api/account/profile') return route.fulfill({ json: { ...result.body, role } })
+      await route.fulfill({ status: result.status ?? 200, json: result.body ?? {} })
+    })
+    await page.goto(server.origin + '/admin/users')
+    const actions = i => page.locator('[data-user-actions="' + rows[i].id + '"]').filter({ visible: true })
+    const edit = i => actions(i).getByRole('button', { name: 'Edit', exact: true })
+    await expect(edit(1)).toBeDisabled()
+    await expect(edit(0)).toBeEnabled({ enabled: role === 'SuperAdmin' })
+    const more = actions(0).getByRole('button', { name: /More/ })
+    await expect(more).toBeEnabled({ enabled: role === 'SuperAdmin' })
+    await expect(actions(1).getByRole('button', { name: /More/ })).toBeDisabled()
+    if (role === 'SuperAdmin') {
+      await more.press('Enter')
+      await expect(page.getByRole('menuitem', { name: 'Send password setup link' })).toBeEnabled()
+      await expect(page.getByRole('menuitem', { name: /Reset password/i })).toHaveCount(0)
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('menu')).toBeHidden()
+    }
+    await edit(2).click()
+    const dialog = page.getByRole('dialog')
+    const promotion = dialog.getByRole('radio', { name: 'Super Admin' })
+    await expect(promotion).toBeEnabled({ enabled: role === 'SuperAdmin' })
+    if (role === 'SuperAdmin') {
+      await dialog.getByText('Super Admin', { exact: true }).click()
+      const save = dialog.getByRole('button', { name: /Save/ })
+      await expect(save).toBeDisabled()
+      await dialog.getByRole('checkbox', { name: /Account2/ }).press('Space')
+      await expect(save).toBeEnabled()
+    }
+    await page.addScriptTag({ path: axePath })
+    const violations = await dialog.evaluate(async element =>
+      (await window.axe.run(element, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa'] })).violations.map(v => v.id))
+    expect(violations).toEqual([])
+    expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+  })
+}
+
 for (const directory of ['users', 'teams']) {
   test(directory + ' keeps the newest search, clears, pages and retries', async ({ page }) => {
     let releaseFirst

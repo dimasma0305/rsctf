@@ -199,6 +199,7 @@ export enum Role {
   User = "User",
   Monitor = "Monitor",
   Admin = "Admin",
+  SuperAdmin = "SuperAdmin",
 }
 
 /** Login response status */

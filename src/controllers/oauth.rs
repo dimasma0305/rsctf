@@ -642,8 +642,9 @@ async fn create_external_user(
     // policy snapshot instead of passing an unversioned success boolean.
     account_policy.authorize_captcha(crate::services::captcha::CaptchaAdmission::OAuthProvider)?;
     let has_admin: bool =
-        sqlx::query_scalar(r#"SELECT EXISTS (SELECT 1 FROM "AspNetUsers" WHERE role = $1)"#)
+        sqlx::query_scalar(r#"SELECT EXISTS (SELECT 1 FROM "AspNetUsers" WHERE role IN ($1, $2))"#)
             .bind(Role::Admin as i16)
+            .bind(Role::SuperAdmin as i16)
             .fetch_one(&mut *txn)
             .await
             .map_err(|error| AppError::internal(error.to_string()))?;

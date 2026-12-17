@@ -2,6 +2,7 @@ import {
   Avatar,
   Button,
   Center,
+  Checkbox,
   Grid,
   Group,
   Modal,
@@ -20,10 +21,12 @@ import dayjs from 'dayjs'
 import { FC, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { showErrorMsg } from '@Utils/Shared'
+import { canSelectRole, isPlatformAdmin, roleLabel } from '@Utils/AccountRoles'
 import { useUser } from '@Hooks/useUser'
 import api, { AdminUserInfoModel, Role, UserInfoModel } from '@Api'
 
 export const RoleColorMap = new Map<Role, string>([
+  [Role.SuperAdmin, 'violet'],
   [Role.Admin, 'blue'],
   [Role.User, 'green'],
   [Role.Monitor, 'yellow'],
@@ -44,13 +47,18 @@ export const UserEditModal: FC<UserEditModalProps> = (props) => {
 
   const { t } = useTranslation()
   const isSelf = self?.userId === user.id
+  const [confirmed, setConfirmed] = useState(false)
+  const privilegedChange = profile.role !== user.role && (isPlatformAdmin(profile.role) || isPlatformAdmin(user.role))
+  const canSave = !!profile.role && canSelectRole(self?.role, user.role, isSelf, profile.role) &&
+    (!privilegedChange || confirmed)
 
   useEffect(() => {
     setProfile({ ...user })
-  }, [user])
+    setConfirmed(false)
+  }, [user, modalProps.opened])
 
   const onChangeProfile = async () => {
-    if (!user.id) return
+    if (!user.id || !canSave || disabled) return
 
     setDisabled(true)
 
@@ -97,26 +105,35 @@ export const UserEditModal: FC<UserEditModalProps> = (props) => {
           label={t('admin.label.users.role')}
           value={profile.role as Role | undefined}
           onChange={(value) => {
+            setConfirmed(false)
             setProfile({ ...profile, role: value as Role })
           }}
         >
-          <Group grow mt="xs">
-            {Object.keys(Role).map((role) => (
+          <SimpleGrid cols={{ base: 1, xs: 2 }} mt="xs">
+            {Object.values(Role).map((role) => (
               <Radio
                 key={role}
                 value={role}
                 label={
                   <Text size="sm" fw="bold">
-                    {role}
+                    {roleLabel(role)}
                   </Text>
                 }
-                color={RoleColorMap.get(role as Role)}
-                disabled={disabled || isSelf}
+                color={RoleColorMap.get(role)}
+                disabled={disabled || !canSelectRole(self?.role, user.role, isSelf, role)}
               />
             ))}
-          </Group>
+          </SimpleGrid>
         </Radio.Group>
-        <SimpleGrid cols={2}>
+        {privilegedChange && (
+          <Checkbox
+            checked={confirmed}
+            disabled={disabled}
+            onChange={(event) => setConfirmed(event.currentTarget.checked)}
+            label={t('interface.users.confirm_role', { name: user.userName, role: roleLabel(profile.role) })}
+          />
+        )}
+        <SimpleGrid cols={{ base: 1, xs: 2 }}>
           <TextInput
             label={t('account.label.email')}
             type="email"
@@ -181,7 +198,7 @@ export const UserEditModal: FC<UserEditModalProps> = (props) => {
         </Stack>
 
         <Group grow m="auto" w="100%">
-          <Button fullWidth disabled={disabled} onClick={onChangeProfile}>
+          <Button fullWidth loading={disabled} disabled={!canSave || disabled} onClick={onChangeProfile}>
             {t('admin.button.save')}
           </Button>
         </Group>

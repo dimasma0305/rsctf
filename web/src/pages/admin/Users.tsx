@@ -25,6 +25,7 @@ import { ScrollingText } from '@Components/ScrollingText'
 import { AdminPage } from '@Components/admin/AdminPage'
 import { DirectoryEmpty, DirectoryPager, DirectorySearch } from '@Components/admin/DirectoryControls'
 import { UserActions } from '@Components/admin/UserActions'
+import { canEditAccount, isPlatformAdmin, roleLabel } from '@Utils/AccountRoles'
 import { UserEditModal, RoleColorMap } from '@Components/admin/UserEditModal'
 import { UserImportHistoryModal } from '@Components/admin/UserImportHistoryModal'
 import { UserImportModal } from '@Components/admin/UserImportModal'
@@ -72,7 +73,12 @@ const Users: FC = () => {
     viewport.current?.scrollTo({ top: 0, behavior: 'smooth' })
   }, [pager.page])
 
+  const canToggleVerification = (user: UserInfoModel) =>
+    canEditAccount(currentUser?.role, user.role, currentUser?.userId === user.id) &&
+    !(isPlatformAdmin(user.role) && user.emailConfirmed)
+
   const onToggleEmailVerified = async (user: UserInfoModel) => {
+    if (!canToggleVerification(user)) return
     setDisabled(true)
 
     try {
@@ -232,7 +238,8 @@ const Users: FC = () => {
     <UserActions
       user={user}
       disabled={disabled}
-      canDelete={user.id !== currentUser?.userId}
+      actorRole={currentUser?.role}
+      own={user.id === currentUser?.userId}
       onEdit={() => {
         setActiveUser(user)
         setEditModalOpened(true)
@@ -329,7 +336,7 @@ const Users: FC = () => {
                     <Table.Tr key={user.id}>
                       <Table.Td>
                         <Switch
-                          disabled={disabled}
+                          disabled={disabled || !canToggleVerification(user)}
                           title={t('interface.users.verification_hint')}
                           checked={user.emailConfirmed ?? false}
                           aria-label={t('interface.users.toggle_verification', {
@@ -347,7 +354,7 @@ const Users: FC = () => {
                             <ScrollingText text={user.userName ?? ''} ff="monospace" size="sm" fw="bold" maw="8rem" />
                           </Group>
                           <Badge size="sm" color={RoleColorMap.get(user.role ?? Role.User)}>
-                            {user.role}
+                            {roleLabel(user.role)}
                           </Badge>
                         </Group>
                       </Table.Td>
@@ -420,7 +427,7 @@ const Users: FC = () => {
                         {displayName}
                       </Text>
                       <Badge size="sm" variant="light" color={RoleColorMap.get(user.role ?? Role.User)} w="fit-content">
-                        {user.role ?? Role.User}
+                        {roleLabel(user.role ?? Role.User)}
                       </Badge>
                     </Stack>
                   </Group>
@@ -438,7 +445,7 @@ const Users: FC = () => {
                     <Switch
                       h={44}
                       size="md"
-                      disabled={disabled}
+                      disabled={disabled || !canToggleVerification(user)}
                       checked={user.emailConfirmed ?? false}
                       aria-label={t('interface.users.toggle_verification', {
                         name: displayName,

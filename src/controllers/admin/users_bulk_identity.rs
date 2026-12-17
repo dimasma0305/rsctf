@@ -358,7 +358,7 @@ pub(super) async fn provision_explicit_user(
         Some((id, role, existing_user_name)) => {
             let id = *id;
             let role = *role;
-            if role == Role::Admin as i16 || role == Role::Banned as i16 {
+            if Role::is_admin_value(role) || role == Role::Banned as i16 {
                 return Err(AppError::bad_request(
                     "Administrator or banned accounts cannot be updated by batch import",
                 ));
@@ -544,7 +544,7 @@ async fn provision_import_user_inner(
     let security_stamp = Uuid::new_v4().to_string();
     let (id, user_name, created) = match matches.into_iter().next() {
         Some((id, role, user_name)) => {
-            if role == Role::Admin as i16 || role == Role::Banned as i16 {
+            if Role::is_admin_value(role) || role == Role::Banned as i16 {
                 transaction.rollback().await.map_err(database_error)?;
                 return Ok((
                     ImportProvision::Skipped(

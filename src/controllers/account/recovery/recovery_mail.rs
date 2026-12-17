@@ -7,6 +7,10 @@ pub(crate) async fn process_recovery_mail(
     operation_id: Uuid,
     normalized_email: &str,
     request_ip: Option<&str>,
+    admin: Option<(
+        &crate::middlewares::privilege_authentication::CurrentUser,
+        Uuid,
+    )>,
 ) -> AppResult<()> {
     // Source/deployment overload is account-independent, so the route can
     // preserve its Retry-After response. Other preparation errors are folded
@@ -68,6 +72,9 @@ pub(crate) async fn process_recovery_mail(
         let Some(user_id) = user_id else {
             return Ok(());
         };
+        if admin.is_some_and(|(_, expected)| expected != user_id) {
+            return Err(AppError::conflict("Account email changed"));
+        }
         preparation.bind_account(user_id).await?;
         let mut transaction = st
             .pg()
@@ -120,6 +127,15 @@ pub(crate) async fn process_recovery_mail(
 
         match outcome {
             crate::services::mail_outbox::EnqueueOutcome::Inserted => {
+                if let Some((actor, id)) = admin {
+                    crate::services::admin_accounts::record_setup(
+                        &mut transaction,
+                        actor,
+                        id,
+                        operation_id,
+                    )
+                    .await?;
+                }
                 insert_reset_ticket(&mut transaction, &ticket, &token_hash).await?;
                 transaction
                     .commit()
@@ -151,6 +167,9 @@ pub(crate) async fn process_recovery_mail(
     }
     .await;
     preparation.release().await;
+    if admin.is_some() {
+        return result;
+    }
     if let Err(error) = result {
         tracing::debug!(%error, operation_id = %operation_id, "password-recovery mail intent was not committed");
     }

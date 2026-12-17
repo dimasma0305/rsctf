@@ -55,7 +55,7 @@ impl Scope {
         challenge: i32,
     ) -> bool {
         pool.connect_options().get_database() == Some(self.database.as_str())
-            && user.role == Role::Admin
+            && user.role.is_admin()
             && user.id == who.user_id
             && user.name == self.account
             && who.game_id == self.game
@@ -85,7 +85,7 @@ pub(crate) async fn grant(
             JOIN "AspNetUsers" u ON u.id=t.captain_id
             JOIN "AdPatchStarters" a ON a.challenge_id=s.challenge_id
             WHERE s.id=$1 AND s.game_id=$2 AND s.challenge_id=$3 AND p.id=$4
-              AND t.id=$5 AND t.name='Playtest' AND u.id=$6 AND u.role=$7
+              AND t.id=$5 AND t.name='Playtest' AND u.id=$6 AND u.role IN ($7,$10)
               AND u.user_name=$8 AND a.zip_patch_enabled
             FOR SHARE OF u,t,a
         ), granted AS (
@@ -107,6 +107,7 @@ pub(crate) async fn grant(
     .bind(Role::Admin as i16)
     .bind(account)
     .bind(message)
+    .bind(Role::SuperAdmin as i16)
     .execute(db)
     .await
     .map_err(|error| AppError::internal(error.to_string()))?;

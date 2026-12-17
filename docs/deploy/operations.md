@@ -1,5 +1,33 @@
 # Back up and update
 
+## Designate the first Super Admin
+
+Wait until every replica supports Super Admin. Verify the intended operator's
+identity and copy the UUID of their confirmed Admin account. Connect with an
+individual PostgreSQL operator login. Select the intended installation using
+your normal PostgreSQL connection settings. Check the database name and host
+with `psql -X -c '\conninfo'` before running this command from the source tree.
+
+```bash
+psql -X -v admin_id='<confirmed-admin-uuid>' -f scripts/bootstrap-super-admin.sql
+```
+
+The transaction promotes one existing Admin, revokes their sessions and managed
+tokens, and records the database login and account UUID in the `AdminAccounts`
+log. It stops if a Super Admin already exists or the audit write fails.
+No account is promoted automatically. Have the operator sign in again.
+
+In **Admin → Users**, a Super Admin can edit an Admin or grant an administrator
+role to a confirmed account. Verify the recipient controls the account and
+has replaced any temporary password before granting access. To recover an
+Admin account, verify the recipient, correct the email if necessary, then
+choose **More → Send password setup link**. The link is single-use. Changing
+the address or completing password setup revokes earlier sessions.
+
+Super Admins cannot edit each other. To hand over access, promote a successor,
+verify they can sign in, then edit your own role to Admin. At least one other
+confirmed Super Admin must remain.
+
 ## Manage services
 
 Run these commands from the installation directory with Python 3.9 or later.

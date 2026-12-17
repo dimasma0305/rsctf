@@ -68,7 +68,7 @@ impl Target {
             WHERE s.game_id=1 AND s.challenge_id=2 AND c.title='Field Notes'
               AND t.id=$1 AND t.name=$2 AND lower(u.email)=$3 AND p.status=$4
               AND viewer.division_id IS NOT DISTINCT FROM p.division_id
-              AND host.name='Playtest' AND admin.id=$6 AND admin.role=$7 AND admin.user_name=$8
+              AND host.name='Playtest' AND admin.id=$6 AND admin.role IN ($7,$9) AND admin.user_name=$8
             FOR SHARE OF s,p,t,u,c,viewer,host,admin"#,
         )
         .bind(i32::from(self.slot) + 2)
@@ -79,6 +79,7 @@ impl Target {
         .bind(who.user_id)
         .bind(crate::utils::enums::Role::Admin as i16)
         .bind(account)
+        .bind(crate::utils::enums::Role::SuperAdmin as i16)
         .fetch_optional(&mut **db)
         .await?
         .ok_or(AppError::Forbidden)?;

@@ -50,7 +50,7 @@ SELECT $1, $2, $3, account.id, $4, $5,
        NULL, FALSE, $6, $7, $8, $9
   FROM "AspNetUsers" account
  WHERE account.id = $10
-   AND account.role = $11
+   AND account.role IN ($11, $14)
    AND account.security_stamp = $12
    AND account.security_stamp <> ''
    AND (
@@ -250,6 +250,7 @@ pub async fn generate_token(
         .bind(Role::Admin as i16)
         .bind(&user.security_stamp)
         .bind(MAX_ACTIVE_TOKENS_PER_OWNER)
+        .bind(Role::SuperAdmin as i16)
         .fetch_optional(&mut *transaction)
         .await
         .map_err(database_error)?
@@ -344,7 +345,7 @@ pub async fn restore_token(
     let Some(current_stamp) = state
         .5
         .as_deref()
-        .filter(|stamp| !stamp.is_empty() && state.4 == Some(Role::Admin as i16))
+        .filter(|stamp| !stamp.is_empty() && state.4.is_some_and(Role::is_admin_value))
     else {
         return Err(AppError::conflict(
             "The token owner or security generation is no longer valid",

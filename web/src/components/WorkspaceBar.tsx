@@ -17,7 +17,7 @@ import { searchNavigation } from '@Utils/NavigationSearch'
 import { useIsMobile } from '@Utils/ThemeOverride'
 import { useConfig } from '@Hooks/useConfig'
 import { useUser } from '@Hooks/useUser'
-import { Role } from '@Api'
+import { isPlatformAdmin } from '@Utils/AccountRoles'
 import classes from '@Styles/WorkspaceBar.module.css'
 
 export const WorkspaceBar: FC = () => {
@@ -53,7 +53,7 @@ export const WorkspaceBar: FC = () => {
           section: t('common.workspace.admin', 'Administration'),
           keywords: '',
         })),
-        ...(user?.role === Role.Admin
+        ...(isPlatformAdmin(user?.role)
           ? SETTINGS_SECTIONS.map((item) => ({
               ...item,
               link: `/admin/settings#section=${item.key}`,
@@ -92,7 +92,7 @@ export const WorkspaceBar: FC = () => {
   )
   const adminCrumbs = [
     {
-      link: user?.role === Role.Admin ? '/admin/dashboard' : '/admin/games',
+      link: isPlatformAdmin(user?.role) ? '/admin/dashboard' : '/admin/games',
       title: t('common.workspace.admin', 'Administration'),
     },
     ...(adminPage ? [{ link: `/admin/${adminPage.path}`, title: t(adminPage.label, adminPage.fallback) }] : []),

@@ -110,12 +110,13 @@ pub(super) async fn publish(
         .map_err(database)?;
     let authorized = sqlx::query_scalar::<_, uuid::Uuid>(
         r#"
-        SELECT id FROM "AspNetUsers" WHERE id=$1 AND role=$2 AND security_stamp=$3 FOR SHARE
+        SELECT id FROM "AspNetUsers" WHERE id=$1 AND role IN ($2,$4) AND security_stamp=$3 FOR SHARE
     "#,
     )
     .bind(admin.id)
     .bind(crate::utils::enums::Role::Admin as i16)
     .bind(&admin.security_stamp)
+    .bind(crate::utils::enums::Role::SuperAdmin as i16)
     .fetch_optional(&mut *db)
     .await
     .map_err(database)?;
