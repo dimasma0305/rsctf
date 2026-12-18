@@ -84,6 +84,8 @@ pub struct ChallengeYaml {
     /// Omission preserves an existing selection; new challenges use Standard.
     #[serde(rename = "scoreCurve", alias = "ScoreCurve")]
     pub score_curve: Option<ScoreCurve>,
+    #[serde(rename = "flagSolveMode", alias = "FlagSolveMode")]
+    pub flag_solve_mode: Option<crate::utils::enums::FlagSolveMode>,
     /// When true the challenge opts out of sync entirely -- never created.
     pub ignore: Option<bool>,
     pub hints: Option<Vec<String>>,

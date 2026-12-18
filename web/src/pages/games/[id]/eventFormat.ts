@@ -9,6 +9,8 @@ const formatAnswer = (t: TFunction, result: string) => {
   switch (result) {
     case 'Accepted':
       return t('game.event.answer.accepted')
+    case 'Partial':
+      return t('game.event.answer.partial', 'Partial progress')
     case 'WrongAnswer':
       return t('game.event.answer.wrong')
     case 'CheatDetected':

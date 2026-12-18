@@ -69,6 +69,12 @@ db_enum!(
 );
 
 db_enum!(
+    /// Static Jeopardy flag completion policy. Existing challenges retain Any.
+    #[derive(Default)]
+    FlagSolveMode { #[default] Any = 0, Required = 1 }
+);
+
+db_enum!(
     ChallengeBuildStatus {
         None = 0, Success = 1, Failed = 2, Building = 3,
         NotApplicable = 4, Queued = 5, MissingDockerfile = 6
@@ -102,7 +108,7 @@ db_enum!(
 );
 
 db_enum!(
-    SubmissionType { Unaccepted = 0, FirstBlood = 1, SecondBlood = 2, ThirdBlood = 3, Normal = 4 }
+    SubmissionType { Unaccepted = 0, FirstBlood = 1, SecondBlood = 2, ThirdBlood = 3, Normal = 4, Partial = 5 }
 );
 
 db_enum!(
@@ -182,7 +188,7 @@ db_enum!(
 
 db_enum!(
     /// Flag-submission outcome. Negative `NotFound` matches the C# `sbyte`.
-    AnswerResult { NotFound = -1, FlagSubmitted = 0, Accepted = 1, WrongAnswer = 2, CheatDetected = 3 }
+    AnswerResult { NotFound = -1, FlagSubmitted = 0, Accepted = 1, WrongAnswer = 2, CheatDetected = 3, Partial = 4 }
 );
 
 db_enum_num!(

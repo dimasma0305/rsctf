@@ -138,6 +138,7 @@ async fn challenge_catalog_cannot_escape_join_start_visibility_deletion_or_divis
         r#"
         CREATE TABLE "Games" (
           id INTEGER PRIMARY KEY, title TEXT NOT NULL, hidden BOOLEAN NOT NULL,
+          freeze_time_utc TIMESTAMPTZ,
           start_time_utc TIMESTAMPTZ NOT NULL, end_time_utc TIMESTAMPTZ NOT NULL,
           deletion_pending BOOLEAN NOT NULL DEFAULT FALSE,
           summary TEXT NOT NULL DEFAULT '', poster_hash TEXT,
@@ -150,6 +151,7 @@ async fn challenge_catalog_cannot_escape_join_start_visibility_deletion_or_divis
           difficulty DOUBLE PRECISION NOT NULL, accepted_count INTEGER NOT NULL,
           score_curve SMALLINT NOT NULL, is_enabled BOOLEAN NOT NULL,
           review_status SMALLINT NOT NULL,
+          flag_solve_mode SMALLINT NOT NULL DEFAULT 0, deadline_utc TIMESTAMPTZ,
           deletion_pending BOOLEAN NOT NULL DEFAULT FALSE
         );
         CREATE TABLE "Participations" (
@@ -172,6 +174,9 @@ async fn challenge_catalog_cannot_escape_join_start_visibility_deletion_or_divis
           submission_id INTEGER NOT NULL,
           PRIMARY KEY (participation_id, challenge_id)
         );
+        CREATE TABLE "Submissions" (id INTEGER PRIMARY KEY, game_id INTEGER, participation_id INTEGER, challenge_id INTEGER, status SMALLINT, submit_time_utc TIMESTAMPTZ);
+        CREATE TABLE "StaticFlagProgress" (participation_id INTEGER, challenge_id INTEGER, submission_id INTEGER, required_count INTEGER);
+        CREATE TABLE "FlagContexts" (challenge_id INTEGER, flag TEXT);
         "#,
     )
     .execute(&pool)
@@ -246,7 +251,9 @@ async fn challenge_catalog_cannot_escape_join_start_visibility_deletion_or_divis
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query(r#"INSERT INTO "FirstSolves" VALUES (11, 101, 1001)"#)
+    sqlx::raw_sql(r#"INSERT INTO "Participations" VALUES (12,1,12,1,NULL);
+        INSERT INTO "Submissions" VALUES (1001,1,11,101,1,clock_timestamp()),(1002,1,12,101,1,clock_timestamp());
+        INSERT INTO "FirstSolves" VALUES (11,101,1001),(12,101,1002)"#)
         .execute(&pool)
         .await
         .unwrap();

@@ -35,6 +35,7 @@ fn maximum_load_profile_board() -> ScoreboardModel {
             last_submission_time: at,
             solved_challenges: (1..=LOAD_PROFILE_CHALLENGES)
                 .map(|challenge_id| ChallengeItem {
+                    flag_progress: None,
                     id: challenge_id,
                     score: 100,
                     submission_type: SubmissionType::Normal,

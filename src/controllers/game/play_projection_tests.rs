@@ -16,6 +16,7 @@ fn challenge(id: i32, category: ChallengeCategory) -> ChallengeInfo {
 
 fn solve(id: i32) -> ChallengeItem {
     ChallengeItem {
+        flag_progress: None,
         id,
         score: 100,
         submission_type: SubmissionType::Normal,

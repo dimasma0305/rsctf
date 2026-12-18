@@ -75,6 +75,9 @@ pub mod game_challenge {
         pub min_score_rate: f64,
         pub difficulty: f64,
         pub score_curve: ScoreCurve,
+        #[sea_orm(default_value = 0)]
+        #[serde(default)]
+        pub flag_solve_mode: crate::utils::enums::FlagSolveMode,
         pub shared_container_id: Option<Uuid>,
         /// Container network mode (RSCTF `Challenge.NetworkMode`, nullable, default
         /// `Open`). String on the wire (`"Open"`/`"Isolated"`/`"Custom"`).

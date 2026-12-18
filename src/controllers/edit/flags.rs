@@ -800,6 +800,7 @@ mod policy_tests {
                 participation_id INTEGER NOT NULL,
                 challenge_id INTEGER NOT NULL
             );
+            CREATE TABLE "StaticFlagProgress" (participation_id INTEGER NOT NULL);
             INSERT INTO "Games"
                 (id, start_time_utc, ad_scoring_start_round, koth_scoring_start_round)
             VALUES (20, clock_timestamp() - INTERVAL '1 hour', 1, 1);

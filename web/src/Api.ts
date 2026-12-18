@@ -35,6 +35,7 @@ export enum DonationProvider {
 
 /** Judgement result */
 export enum AnswerResult {
+  Partial = "Partial",
   FlagSubmitted = "FlagSubmitted",
   Accepted = "Accepted",
   WrongAnswer = "WrongAnswer",
@@ -55,6 +56,7 @@ export enum EventType {
 
 /** Submission type */
 export enum SubmissionType {
+  Partial = "Partial",
   Unaccepted = "Unaccepted",
   FirstBlood = "FirstBlood",
   SecondBlood = "SecondBlood",
@@ -80,6 +82,16 @@ export enum ScoreCurve {
   Standard = "Standard",
   Linear = "Linear",
   Logarithmic = "Logarithmic",
+}
+
+export enum FlagSolveMode {
+  Any = "Any",
+  Required = "Required",
+}
+
+export interface FlagProgress {
+  completed: number;
+  required: number;
 }
 
 /** Deterministic challenge content generated separately for each participation. */
@@ -2289,6 +2301,8 @@ export interface ChallengeEditDetailModel {
   difficulty: number;
   /** Dynamic-scoring decay curve shape (Standard / Linear / Logarithmic). */
   scoreCurve: ScoreCurve;
+  flagSolveMode?: FlagSolveMode;
+  effectiveSolveCount?: number;
   /** A&D — Docker image for the per-challenge checker container. */
   adCheckerImage?: string | null;
   /** A&D — When true, team containers can reach the public internet. */
@@ -2690,6 +2704,7 @@ export interface ChallengeUpdateModel {
   difficulty?: number | null;
   /** Dynamic-scoring decay curve shape (Standard / Linear / Logarithmic). */
   scoreCurve?: ScoreCurve | null;
+  flagSolveMode?: FlagSolveMode | null;
   /** A&D — Docker image for the per-challenge checker container. */
   adCheckerImage?: string | null;
   /** A&D — When true, team containers can reach the public internet. */
@@ -3457,6 +3472,7 @@ export interface ArrayResponseOfBasicGameInfoModel {
 
 /** A challenge visible through one of the caller's accepted, started events. */
 export interface ChallengeCatalogItem {
+  flagProgress?: FlagProgress | null;
   /** @format int32 */
   id: number;
   title: string;
@@ -4051,6 +4067,7 @@ export interface ScoreboardItem {
 }
 
 export interface ChallengeItem {
+  flagProgress?: FlagProgress;
   /**
    * Challenge ID
    * @format int32
@@ -4887,6 +4904,8 @@ export interface ParticipationReviewDetailModel {
 
 /** Challenge detailed information */
 export interface ChallengeDetailModel {
+  flagSolveMode?: FlagSolveMode;
+  flagProgress?: FlagProgress | null;
   /**
    * Challenge ID
    * @format int32

@@ -268,6 +268,7 @@ mod tests {
             CREATE TEMP TABLE "GameChallenges" (
                 id integer primary key, game_id integer, "Type" smallint, category smallint,
                 review_status smallint, build_status smallint, score_curve smallint,
+                flag_solve_mode smallint NOT NULL DEFAULT 0,
                 network_mode smallint, variant_mode smallint,
                 variant_generator_build_status smallint, solve_receipt_mode smallint,
                 title text

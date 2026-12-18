@@ -651,6 +651,7 @@ mod tests {
             min_score_rate: 0.25,
             difficulty: 5.0,
             score_curve: crate::utils::enums::ScoreCurve::Standard,
+            flag_solve_mode: crate::utils::enums::FlagSolveMode::Any,
             shared_container_id: None,
             network_mode: Some(crate::utils::enums::NetworkMode::Open),
             variant_mode: crate::utils::enums::ChallengeVariantMode::Disabled,

@@ -336,6 +336,8 @@ pub struct ExportChallengeModel {
     #[serde(default = "default_score_curve")]
     pub score_curve: ScoreCurve,
     #[serde(default)]
+    pub flag_solve_mode: crate::utils::enums::FlagSolveMode,
+    #[serde(default)]
     pub enable_traffic_capture: bool,
     #[serde(default)]
     pub enable_shared_container: bool,
@@ -416,6 +418,7 @@ impl ExportChallengeModel {
             min_score_rate: c.min_score_rate,
             difficulty: c.difficulty,
             score_curve: c.score_curve,
+            flag_solve_mode: c.flag_solve_mode,
             enable_traffic_capture: c.enable_traffic_capture,
             enable_shared_container: c.enable_shared_container,
             disable_blood_bonus: c.disable_blood_bonus,
@@ -559,6 +562,11 @@ pub(in crate::controllers::edit) fn validate_import_challenges(
             challenge.min_score_rate,
             challenge.difficulty,
             challenge.submission_limit,
+        )?;
+        crate::utils::flag_progress::validate_mode(
+            challenge.flag_solve_mode,
+            challenge.challenge_type,
+            challenge.variant_mode,
         )?;
         crate::services::container::validate_network_mode_value(
             challenge.challenge_type,

@@ -1,6 +1,7 @@
 //! Player-facing event and joined-event challenge discovery.
 //!
-//! Both catalogs are one-query, paginated projections. The challenge catalog
+//! Both catalogs are paginated projections. Challenge scores use one additional
+//! batched evidence query for the page's games. The challenge catalog
 //! starts from the caller's accepted participation rows, so filters can never
 //! widen access beyond challenges the player may already open in an event.
 
@@ -242,6 +243,7 @@ impl Default for ChallengeCatalogQuery {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChallengeCatalogItem {
+    pub flag_progress: Option<crate::utils::flag_progress::FlagProgress>,
     pub id: i32,
     pub title: String,
     pub category: ChallengeCategory,
@@ -260,6 +262,9 @@ pub struct ChallengeCatalogItem {
 
 #[derive(sqlx::FromRow)]
 struct ChallengeCatalogRow {
+    flag_solve_mode: i16,
+    flags_completed: i64,
+    flags_required: i64,
     id: i32,
     title: String,
     category: i16,
@@ -267,7 +272,6 @@ struct ChallengeCatalogRow {
     original_score: i32,
     min_score_rate: f64,
     difficulty: f64,
-    accepted_count: i32,
     score_curve: i16,
     solved: bool,
     game_id: i32,
@@ -314,6 +318,9 @@ async fn load_challenge_catalog(
                        challenge.original_score, challenge.min_score_rate,
                        challenge.difficulty, challenge.accepted_count,
                        challenge.score_curve,
+                       challenge.flag_solve_mode,
+                       (SELECT COUNT(*) FROM "StaticFlagProgress" p WHERE p.participation_id=eligible.id AND p.challenge_id=challenge.id) AS flags_completed,
+                       (SELECT COUNT(DISTINCT flag) FROM "FlagContexts" WHERE challenge_id=challenge.id) AS flags_required,
                        first_solve.challenge_id IS NOT NULL AS solved,
                        game.id AS game_id, game.title AS game_title,
                        game.start_time_utc AS game_start,
@@ -391,6 +398,14 @@ async fn load_challenge_catalog(
     .await
     .map_err(|error| AppError::internal(error.to_string()))?;
 
+    let games: Vec<_> = rows
+        .iter()
+        .map(|row| row.game_id)
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .map(crate::services::static_flags::GameId)
+        .collect();
+    let counts = crate::services::static_flags::effective_counts(pool, &games, true).await?;
     let total = rows.first().map_or(0, |row| row.total_count);
     let items = rows
         .into_iter()
@@ -401,21 +416,28 @@ async fn load_challenge_catalog(
             let score = if challenge_type.uses_ad_engine() {
                 0
             } else {
-                calculate_challenge_score(
+                super::scoreboard_board::calculate_fractional_challenge_score(
                     row.original_score,
                     row.min_score_rate,
                     row.difficulty,
-                    row.accepted_count,
+                    counts.get(&row.id).map_or(0.0, |count| count.0),
                     curve,
                 )
             };
             Ok(ChallengeCatalogItem {
+                flag_progress: (row.flag_solve_mode == 1).then(|| {
+                    crate::utils::flag_progress::FlagProgress::new(
+                        crate::utils::enums::FlagSolveMode::Required,
+                        row.flags_completed as u32,
+                        row.flags_required as u32,
+                    )
+                }),
                 id: row.id,
                 title: row.title,
                 category,
                 challenge_type,
                 score,
-                solve_count: row.accepted_count,
+                solve_count: counts.get(&row.id).map_or(0, |count| count.1),
                 solved: row.solved,
                 game_id: row.game_id,
                 game_title: row.game_title,

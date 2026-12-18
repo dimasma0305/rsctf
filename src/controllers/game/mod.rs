@@ -182,6 +182,8 @@ pub type MonitorSubmissionModel = crate::services::submission_feed::SubmissionMe
 #[serde(rename_all = "camelCase")]
 pub struct ChallengeItem {
     pub id: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flag_progress: Option<crate::utils::flag_progress::FlagProgress>,
     pub score: i32,
     #[serde(rename = "type")]
     pub submission_type: SubmissionType,
@@ -329,6 +331,8 @@ pub(crate) use crate::services::player_containers::uses_shared_container;
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChallengeDetailModel {
+    pub flag_solve_mode: crate::utils::enums::FlagSolveMode,
+    pub flag_progress: Option<crate::utils::flag_progress::FlagProgress>,
     pub id: i32,
     pub title: String,
     pub content: String,
@@ -763,6 +767,7 @@ fn parse_answer_result(name: &str) -> Option<AnswerResult> {
     match name {
         "FlagSubmitted" => Some(AnswerResult::FlagSubmitted),
         "Accepted" => Some(AnswerResult::Accepted),
+        "Partial" => Some(AnswerResult::Partial),
         "WrongAnswer" => Some(AnswerResult::WrongAnswer),
         "CheatDetected" => Some(AnswerResult::CheatDetected),
         "NotFound" => Some(AnswerResult::NotFound),

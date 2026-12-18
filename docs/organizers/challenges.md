@@ -618,6 +618,40 @@ Jeopardy scoring once the event starts or the challenge has submission/solve
 history; a requested curve change is reported as a deferred grading update.
 The curve does not replace A&D or KotH scoring rules.
 
+## Multiple flags on static Jeopardy challenges
+
+For `StaticAttachment` and `StaticContainer`, select **Flag completion** in the
+challenge editor or set `flagSolveMode` in the manifest:
+
+```yaml
+name: Two phases
+type: StaticAttachment
+flagSolveMode: Required
+flags:
+  - "example{phase_one}"
+  - "example{phase_two}"
+```
+
+`Any` is the default: any listed answer earns one full solve and the current
+challenge value. Further answers earn no additional points.
+
+`Required` awards progress for each distinct listed answer. With two answers,
+one earns half the current value. With three, one earns a third and two earn
+two thirds. Duplicate configured values represent one answer, and repeated
+submissions never add progress. Full-solve recognition and first blood require
+all answers. This setting is unavailable for per-team variants, A&D and KotH.
+
+Dynamic scoring uses the sum of eligible progress fractions. Teams at `1/2`,
+`2/2`, and `1/2` contribute `2.0` effective solves. Each team's base contribution
+is recalculated as `floor(current challenge value × completed / required)`.
+Rounding applies to total progress, so a 1,000-point three-flag challenge awards
+333, 666, then 1,000 base points. Full solves retain the event's configured blood
+bonus and its existing rounding rule. Deadline, division and freeze rules apply
+to each flag's submission time.
+
+Choose the mode before competition scoring locks. Repository sync preserves
+locked grading settings; omitting the field preserves an existing selection.
+
 ## Attachments
 
 Upload only the files players need. Remove credentials, source-control history, internal hostnames, and unintended answers. Download the attachment using a normal player account before enabling the challenge.

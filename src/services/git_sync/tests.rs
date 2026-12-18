@@ -2,6 +2,7 @@ use super::*;
 
 #[cfg(target_os = "linux")]
 mod checker_publication;
+mod multi_flag_regression;
 mod repository_concurrency;
 pub(crate) mod repository_fixture;
 mod repository_identity_plan;

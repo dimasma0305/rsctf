@@ -8,6 +8,7 @@ import { ScoreboardSummary, ScoreboardTitle } from '@Components/ScoreboardSummar
 import { MemberContributionPie, MemberContributionPieProps } from '@Components/charts/MemberContributionPie'
 import { TeamRadarMap, TeamRadarMapProps } from '@Components/charts/TeamRadarMap'
 import { TableViewport } from '@Components/ui/TableViewport'
+import { flagProgressText } from '@Utils/FlagProgress'
 import { useLanguage } from '@Utils/I18n'
 import { BloodsTypes, BonusLabel } from '@Utils/Shared'
 import { filterJeopardyChallenges } from '@Utils/scoreboard'
@@ -201,12 +202,18 @@ export const ScoreboardItemModal: FC<ScoreboardItemModalProps> = (props) => {
             item={item}
             challengeCount={challengeCount}
             member={
-              selectedUser ? { score: userScore, solved: userChallenges.length, bloods: userFirstBloods } : undefined
+              selectedUser
+                ? {
+                    score: userScore,
+                    solved: userChallenges.filter((c) => c.type !== SubmissionType.Partial).length,
+                    bloods: userFirstBloods,
+                  }
+                : undefined
             }
           />
         </Stack>
 
-        {item?.solvedCount && item.solvedCount > 0 ? (
+        {(item?.solvedChallenges?.length ?? 0) > 0 ? (
           <TableViewport
             label={t('game.label.score_table.solve_history', 'Solved challenge history')}
             h="12rem"
@@ -218,9 +225,7 @@ export const ScoreboardItemModal: FC<ScoreboardItemModalProps> = (props) => {
             >
               <Table.Thead>
                 <Table.Tr>
-                  {!selectedUser && (
-                    <Table.Th scope="col">{t('common.label.user')}</Table.Th>
-                  )}
+                  {!selectedUser && <Table.Th scope="col">{t('common.label.user')}</Table.Th>}
                   <Table.Th scope="col">{t('common.label.challenge')}</Table.Th>
                   <Table.Th scope="col">{t('game.label.score_table.type')}</Table.Th>
                   <Table.Th scope="col">{t('game.label.score_table.score')}</Table.Th>
@@ -256,6 +261,9 @@ export const ScoreboardItemModal: FC<ScoreboardItemModalProps> = (props) => {
                         )}
                         <Table.Td>
                           <ScrollingText text={info?.title ?? `#${chal.id}`} miw="10rem" maw="16rem" />
+                          {flagProgressText(chal.flagProgress) && (
+                            <Text size="xs">{flagProgressText(chal.flagProgress)} flags</Text>
+                          )}
                         </Table.Td>
                         <Table.Td fz="sm">{info?.category}</Table.Td>
                         <Table.Td ff="monospace" fz="sm">

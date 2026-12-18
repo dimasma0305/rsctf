@@ -80,6 +80,11 @@ async fn load_challenge_rows_locked(
                         WHEN 2 THEN 'Logarithmic'
                         ELSE concat('__invalid_', challenge.score_curve)
                     END,
+                    'flag_solve_mode', CASE challenge.flag_solve_mode
+                        WHEN 0 THEN 'Any'
+                        WHEN 1 THEN 'Required'
+                        ELSE concat('__invalid_', challenge.flag_solve_mode)
+                    END,
                     'network_mode', CASE
                         WHEN challenge.network_mode IS NULL THEN NULL
                         WHEN challenge.network_mode = 0 THEN 'Open'
@@ -143,6 +148,7 @@ mod tests {
             "challenge.review_status",
             "challenge.build_status",
             "challenge.score_curve",
+            "challenge.flag_solve_mode",
             "challenge.network_mode",
             "challenge.variant_mode",
             "challenge.variant_generator_build_status",

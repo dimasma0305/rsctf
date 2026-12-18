@@ -3,6 +3,25 @@ use super::import_with_game_lock;
 use chrono::DateTime;
 
 #[test]
+fn flag_solve_mode_manifest_defaults_and_validates_wire_names() {
+    use crate::utils::enums::FlagSolveMode;
+    let sparse: ChallengeYaml = serde_norway::from_str("name: sparse\n").unwrap();
+    assert_eq!(sparse.flag_solve_mode, None);
+    for mode in [FlagSolveMode::Any, FlagSolveMode::Required] {
+        let parsed: ChallengeYaml =
+            serde_norway::from_str(&format!("flagSolveMode: {mode:?}\n")).unwrap();
+        assert_eq!(parsed.flag_solve_mode, Some(mode));
+    }
+    for invalid in [
+        "flagSolveMode: required",
+        "flagSolveMode: 1",
+        "flagSolveMode: Required\nFlagSolveMode: Any",
+    ] {
+        assert!(serde_norway::from_str::<ChallengeYaml>(invalid).is_err());
+    }
+}
+
+#[test]
 fn score_curve_manifest_accepts_supported_names_and_legacy_key() {
     for key in ["scoreCurve", "ScoreCurve"] {
         for curve in [

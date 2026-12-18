@@ -174,6 +174,11 @@ pub(crate) async fn competition_scoring_started_locked(
                   OR game.ad_scoring_start_round IS NOT NULL
                   OR game.koth_scoring_start_round IS NOT NULL
                   OR EXISTS (
+                       SELECT 1 FROM "StaticFlagProgress" progress
+                       JOIN "Participations" participation ON participation.id=progress.participation_id
+                       WHERE participation.game_id=game.id
+                  )
+                  OR EXISTS (
                        SELECT 1
                          FROM "FirstSolves" first_solve
                          JOIN "Participations" participation

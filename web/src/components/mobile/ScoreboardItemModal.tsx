@@ -8,6 +8,7 @@ import { ScoreboardSummary, ScoreboardTitle } from '@Components/ScoreboardSummar
 import { ScrollingText } from '@Components/ScrollingText'
 import { TeamRadarMap } from '@Components/charts/TeamRadarMap'
 import { TableViewport } from '@Components/ui/TableViewport'
+import { flagProgressText } from '@Utils/FlagProgress'
 import { useLanguage } from '@Utils/I18n'
 import { filterJeopardyChallenges } from '@Utils/scoreboard'
 import { ChallengeInfo } from '@Api'
@@ -75,7 +76,7 @@ export const MobileScoreboardItemModal: FC<ScoreboardItemModalProps> = React.mem
           </Center>
           <ScoreboardSummary item={item} challengeCount={challengeCount} />
         </Stack>
-        {item?.solvedCount && item.solvedCount > 0 ? (
+        {(item?.solvedChallenges?.length ?? 0) > 0 ? (
           <TableViewport
             label={t('game.label.score_table.solve_history', 'Solved challenge history')}
             h="12rem"
@@ -102,6 +103,9 @@ export const MobileScoreboardItemModal: FC<ScoreboardItemModalProps> = React.mem
                       <Table.Tr key={chal.id} ff="monospace">
                         <Table.Td>
                           <ScrollingText text={info?.title ?? ''} />
+                          {flagProgressText(chal.flagProgress) && (
+                            <Text size="xs">{flagProgressText(chal.flagProgress)} flags</Text>
+                          )}
                         </Table.Td>
                         <Table.Td>{chal.score}</Table.Td>
                         <Table.Td>{dayjs(chal.time).locale(locale).format('SL HH:mm')}</Table.Td>

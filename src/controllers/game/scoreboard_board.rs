@@ -2,6 +2,10 @@
 //! — split from scoreboard.rs to stay under the 1000-line rule.
 use super::*;
 
+#[cfg(test)]
+#[path = "scoreboard/fractional_tests.rs"]
+mod fractional_tests;
+
 type FirstSolve = (DateTime<Utc>, Option<Uuid>);
 type SolvesByParticipation = HashMap<i32, HashMap<i32, FirstSolve>>;
 type EligibleSolve = (DateTime<Utc>, i32, i32, bool, bool, Option<Uuid>);
@@ -21,111 +25,16 @@ const FIRST_SOLVE_SCOREBOARD_SQL: &str = r#"SELECT submission.participation_id, 
            ON challenge.id = submission.challenge_id
           AND challenge.game_id = submission.game_id
           AND challenge.is_enabled
+          AND challenge.flag_solve_mode = 0
           AND challenge.review_status = $3
         WHERE submission.game_id = $1 AND submission.status = $2"#;
 
-/// Port of RSCTF `GameChallenge.CalculateChallengeScore`: the current worth of a
-/// challenge at `accepted_count` distinct eligible solves, decayed from
-/// `original` down toward the `min_rate` floor along the chosen curve, then
-/// floored. Computed in `f64` to mirror C# `double` byte-for-byte.
-pub(crate) fn calculate_challenge_score(
-    original: i32,
-    min_rate: f64,
-    difficulty: f64,
-    accepted_count: i32,
-    curve: ScoreCurve,
-) -> i32 {
-    // Persisted rows are constrained and every write boundary validates these
-    // values, but retain a defensive boundary here for rolling upgrades and old
-    // databases. Invalid metadata must never produce negative/NaN scoreboard
-    // values.
-    let original = original.max(0);
-    let min_rate = if min_rate.is_finite() {
-        min_rate.clamp(0.0, 1.0)
-    } else {
-        crate::utils::scoring::DEFAULT_JEOPARDY_MIN_SCORE_RATE
-    };
-    let difficulty = if difficulty.is_finite() && difficulty > 0.0 {
-        difficulty
-    } else {
-        5.0
-    };
-    if accepted_count <= 1 {
-        return original;
-    }
-    let factor = match curve {
-        ScoreCurve::Linear => {
-            min_rate.max(1.0 - (1.0 - min_rate) * ((accepted_count - 1) as f64 / difficulty))
-        }
-        ScoreCurve::Logarithmic => {
-            min_rate + (1.0 - min_rate) / (1.0 + (accepted_count as f64).ln() / difficulty)
-        }
-        // Standard (default): the historical exponential decay.
-        ScoreCurve::Standard => {
-            min_rate + (1.0 - min_rate) * ((1 - accepted_count) as f64 / difficulty).exp()
-        }
-    };
-    (original as f64 * factor).floor() as i32
-}
-
-/// Round half-to-even (banker's rounding), matching C# `Convert.ToInt32(double)`
-/// — RSCTF applies this to `challenge.Score * bloodFactor`. (Scores are
-/// non-negative, so only the positive half-case is exercised.)
-fn banker_round(x: f64) -> i32 {
-    let floor = x.floor();
-    let diff = x - floor;
-    let rounded = if diff > 0.5 {
-        floor + 1.0
-    } else if diff < 0.5 || (floor as i64) % 2 == 0 {
-        floor
-    } else {
-        floor + 1.0
-    };
-    rounded as i32
-}
-
-fn blood_factor(bonus: i64, slot: usize) -> f32 {
-    let bits = match slot {
-        0 => (bonus >> 20) & 0x3ff,
-        1 => (bonus >> 10) & 0x3ff,
-        _ => bonus & 0x3ff,
-    };
-    bits as f32 / 1000.0 + 1.0
-}
-
-pub(crate) fn blood_adjusted_score(score: i32, bonus: i64, slot: usize) -> i32 {
-    banker_round((score.max(0) as f32 * blood_factor(bonus, slot)) as f64)
-}
-
-/// Maximum contribution one scoring-eligible team can earn from a Jeopardy
-/// challenge at its current dynamic worth. The combined board uses this fixed
-/// attainable ceiling instead of normalizing against the current leader.
-pub(crate) fn maximum_jeopardy_contribution(score: i32, bonus: i64, blood_eligible: bool) -> i32 {
-    let score = score.max(0);
-    if !blood_eligible {
-        return score;
-    }
-    (0..3)
-        .map(|slot| blood_adjusted_score(score, bonus, slot))
-        .fold(score, i32::max)
-}
-
-fn solve_contribution(
-    score: i32,
-    bonus: i64,
-    submission_type: SubmissionType,
-    blood_bonus_disabled: bool,
-) -> i32 {
-    if blood_bonus_disabled {
-        return score;
-    }
-    match submission_type {
-        SubmissionType::FirstBlood => blood_adjusted_score(score, bonus, 0),
-        SubmissionType::SecondBlood => blood_adjusted_score(score, bonus, 1),
-        SubmissionType::ThirdBlood => blood_adjusted_score(score, bonus, 2),
-        _ => score,
-    }
-}
+#[path = "scoreboard/math.rs"]
+mod math;
+#[cfg(test)]
+use math::calculate_challenge_score;
+use math::solve_contribution;
+pub(crate) use math::{calculate_fractional_challenge_score, maximum_jeopardy_contribution};
 
 fn compare_scoreboard_rows(
     a: &(ScoreboardItem, DateTime<Utc>),
@@ -148,14 +57,20 @@ fn may_rank_overall(division_id: Option<i32>, defaults: &HashMap<i32, i32>) -> b
 
 /// Fold a scoreboard item's (submit-time-ordered) solves into a cumulative
 /// `{time, score}` series — one RSCTF `TopTimeLine`.
-fn build_timeline_series(item: &ScoreboardItem) -> Json {
+fn build_timeline_series(item: &ScoreboardItem, steps: Option<&Vec<(DateTime<Utc>, i32)>>) -> Json {
     let mut acc: i64 = 0;
-    let series: Vec<Json> = item
-        .solved_challenges
+    let mut events = steps.cloned().unwrap_or_else(|| {
+        item.solved_challenges
+            .iter()
+            .map(|c| (c.time, c.score))
+            .collect()
+    });
+    events.sort_by_key(|event| event.0);
+    let series: Vec<Json> = events
         .iter()
-        .map(|c| {
-            acc += c.score as i64;
-            serde_json::json!({ "time": c.time.timestamp_millis(), "score": acc })
+        .map(|(time, score)| {
+            acc += i64::from(*score);
+            serde_json::json!({ "time": time.timestamp_millis(), "score": acc })
         })
         .collect();
     serde_json::json!({ "id": item.id, "name": item.name, "items": series })
@@ -439,6 +354,25 @@ pub(crate) async fn build_scoreboard(
     let (mut challenges_map, challenge_count) = build_challenges_map(&challenges);
     let meta_of: HashMap<i32, &game_challenge::Model> =
         challenges.iter().map(|c| (c.id, c)).collect();
+    let cutoff = crate::utils::scoring::public_scoreboard_frozen(
+        g.freeze_time_utc,
+        g.end_time_utc,
+        Utc::now(),
+        is_monitor,
+    )
+    .then_some(g.freeze_time_utc)
+    .flatten();
+    let flag_snapshots = crate::services::static_flags::snapshots(
+        st.pg(),
+        crate::services::static_flags::GameId(game_id),
+        cutoff,
+    )
+    .await?;
+    let progress: HashMap<_, _> = flag_snapshots
+        .iter()
+        .map(|(part, cid, _, _, progress, _)| ((*part, *cid), *progress))
+        .collect();
+    let mut flag_timings = HashMap::new();
 
     // FirstSolves is the canonical one-row-per-team-and-challenge accepted set.
     // Joining back to its submission provides the timestamp/user; joining Games
@@ -470,6 +404,10 @@ pub(crate) async fn build_scoreboard(
                 }
             })
             .or_insert((*submit_time_utc, *user_id));
+    }
+    for (part, cid, time, user, _, steps) in flag_snapshots {
+        solved.entry(part).or_default().insert(cid, (time, user));
+        flag_timings.insert((part, cid), steps);
     }
 
     // Resolve the submitting users to display names (RSCTF `ChallengeItem.UserName`).
@@ -536,15 +474,6 @@ pub(crate) async fn build_scoreboard(
     // gets the FROZEN projection — post-freeze solves are fully invisible (they don't
     // contribute to dynamic solve counts, blood, ranks, or timelines). Monitors always
     // see the live board. Mirrors RSCTF `GameController.Scoreboard` + `GenScoreboard`.
-    let now = Utc::now();
-    let cutoff = crate::utils::scoring::public_scoreboard_frozen(
-        g.freeze_time_utc,
-        g.end_time_utc,
-        now,
-        is_monitor,
-    )
-    .then_some(g.freeze_time_utc)
-    .flatten();
     let is_frozen_view = cutoff.is_some();
 
     // Per-snapshot eligibility (RSCTF `GenScoreboard`): a solve is "valid" when it lands
@@ -554,6 +483,7 @@ pub(crate) async fn build_scoreboard(
     // GetScore. Practice mode keeps challenges playable after close, but official
     // standings and dynamic decay always remain inside the event window.
     let mut accepted_count: HashMap<i32, i32> = HashMap::new();
+    let mut effective_numerators: HashMap<i32, BTreeMap<u32, u64>> = HashMap::new();
     // (time, part_id, chal_id, score_eligible, blood_eligible, user_id)
     let mut solve_list: Vec<EligibleSolve> = Vec::new();
     for p in &parts {
@@ -575,14 +505,39 @@ pub(crate) async fn build_scoreboard(
             let score_eligible = within_valid && perm.contains(GamePermission::GET_SCORE);
             let affect_dynamic =
                 within_valid && perm.contains(GamePermission::AFFECT_DYNAMIC_SCORE);
-            let blood_eligible = within_valid && perm.contains(GamePermission::GET_BLOOD);
+            let flags = progress.get(&(p.id, *cid));
+            let complete = flags.is_none_or(|flags| flags.is_complete());
+            let blood_eligible =
+                within_valid && complete && perm.contains(GamePermission::GET_BLOOD);
             if affect_dynamic {
-                *accepted_count.entry(*cid).or_insert(0) += 1;
+                let (completed, required) =
+                    flags.map_or((1, 1), |flags| (flags.completed(), flags.required()));
+                *effective_numerators
+                    .entry(*cid)
+                    .or_default()
+                    .entry(required)
+                    .or_default() += u64::from(completed);
+                if complete {
+                    *accepted_count.entry(*cid).or_insert(0) += 1;
+                }
             }
             solve_list.push((*t, p.id, *cid, score_eligible, blood_eligible, *uid));
         }
     }
 
+    // Sum equal-denominator numerators first, in deterministic denominator order.
+    let effective_count: HashMap<i32, f64> = effective_numerators
+        .into_iter()
+        .map(|(id, counts)| {
+            (
+                id,
+                counts
+                    .into_iter()
+                    .map(|(required, completed)| completed as f64 / f64::from(required))
+                    .sum(),
+            )
+        })
+        .collect();
     // Current (dynamic) score per challenge. A&D / KotH are live-scored — 0 here,
     // matching RSCTF `GenScoreboard`.
     let mut current_score: HashMap<i32, i32> = HashMap::new();
@@ -593,11 +548,11 @@ pub(crate) async fn build_scoreboard(
         ) {
             0
         } else {
-            calculate_challenge_score(
+            calculate_fractional_challenge_score(
                 c.original_score,
                 c.min_score_rate,
                 c.difficulty,
-                accepted_count.get(&c.id).copied().unwrap_or(0),
+                effective_count.get(&c.id).copied().unwrap_or(0.0),
                 c.score_curve,
             )
         };
@@ -615,6 +570,7 @@ pub(crate) async fn build_scoreboard(
             .then_with(|| a.2.cmp(&b.2))
     });
     let mut per_part_items: HashMap<i32, Vec<ChallengeItem>> = HashMap::new();
+    let mut timeline_steps: HashMap<i32, Vec<(DateTime<Utc>, i32)>> = HashMap::new();
     // Last SCORE-ELIGIBLE solve time per participation (RSCTF only advances
     // LastSubmissionTime for scoring solves, so ineligible late solves can't push a
     // team above one with earlier eligible solves). Solves are iterated in ascending
@@ -628,7 +584,12 @@ pub(crate) async fn build_scoreboard(
             .get(chal_id)
             .map(|c| c.disable_blood_bonus)
             .unwrap_or(false);
-        let mut sub_type = SubmissionType::Normal;
+        let flags = progress.get(&(*part_id, *chal_id)).copied();
+        let mut sub_type = if flags.is_some_and(|flags| !flags.is_complete()) {
+            SubmissionType::Partial
+        } else {
+            SubmissionType::Normal
+        };
         // Bloods: a team that cannot score (score_eligible) must not consume a
         // first/second/third-blood SLOT, which would downgrade the tier of every
         // legitimately-scoring solver after it (RSCTF gates blood on BloodEligible
@@ -656,10 +617,39 @@ pub(crate) async fn build_scoreboard(
         // optional point multiplier. Disabling the bonus keeps the tier but uses
         // the base score, matching the organizer-facing setting's meaning.
         let contribution = if *score_eligible {
-            solve_contribution(score, bonus, sub_type, disable_blood)
+            solve_contribution(
+                flags.map_or(score, |flags| flags.points(score)),
+                bonus,
+                sub_type,
+                disable_blood,
+            )
         } else {
             0
         };
+        if let Some(team) = part_team.get(part_id) {
+            let events = timeline_steps.entry(*team).or_default();
+            if let (Some(flags), Some(times)) = (flags, flag_timings.get(&(*part_id, *chal_id))) {
+                let mut previous = 0;
+                for (index, at) in times.iter().enumerate() {
+                    let value = if index + 1 == times.len() {
+                        contribution
+                    } else if *score_eligible {
+                        crate::utils::flag_progress::FlagProgress::new(
+                            crate::utils::enums::FlagSolveMode::Required,
+                            index as u32 + 1,
+                            flags.required(),
+                        )
+                        .points(score)
+                    } else {
+                        0
+                    };
+                    events.push((*at, value - previous));
+                    previous = value;
+                }
+            } else {
+                events.push((*time, contribution));
+            }
+        }
         // Every solve is listed in the team's cells (score 0 when ineligible), but only
         // score-eligible solves advance the tie-break last-submission time.
         if *score_eligible {
@@ -669,6 +659,7 @@ pub(crate) async fn build_scoreboard(
             .entry(*part_id)
             .or_default()
             .push(ChallengeItem {
+                flag_progress: flags,
                 id: *chal_id,
                 score: contribution,
                 submission_type: sub_type,
@@ -709,7 +700,10 @@ pub(crate) async fn build_scoreboard(
                     rank: 0,
                     division_rank: None,
                     last_submission_time: last,
-                    solved_count: solved_challenges.len(),
+                    solved_count: solved_challenges
+                        .iter()
+                        .filter(|c| c.submission_type != SubmissionType::Partial)
+                        .count(),
                     solved_challenges,
                 },
                 last,
@@ -752,14 +746,14 @@ pub(crate) async fn build_scoreboard(
     let mut by_div: BTreeMap<i32, Vec<Json>> = BTreeMap::new();
     for item in &ranked {
         if (1..=10).contains(&item.rank) {
-            overall.push(build_timeline_series(item));
+            overall.push(build_timeline_series(item, timeline_steps.get(&item.id)));
         }
         if let (Some(div_id), Some(drank)) = (item.division_id, item.division_rank) {
             if drank <= 10 {
                 by_div
                     .entry(div_id)
                     .or_default()
-                    .push(build_timeline_series(item));
+                    .push(build_timeline_series(item, timeline_steps.get(&item.id)));
             }
         }
     }
@@ -907,7 +901,7 @@ mod tests {
                );
                CREATE TEMP TABLE "GameChallenges" (
                  id INTEGER PRIMARY KEY, game_id INTEGER,
-                 is_enabled BOOLEAN, review_status SMALLINT
+                 is_enabled BOOLEAN, review_status SMALLINT, flag_solve_mode SMALLINT DEFAULT 0
                );
                CREATE TEMP TABLE "Submissions" (
                  id INTEGER PRIMARY KEY, participation_id INTEGER,
@@ -921,7 +915,7 @@ mod tests {
                INSERT INTO "Games" VALUES (
                  7, TRUE, '2026-01-01T00:00:00Z', '2026-01-01T01:00:00Z'
                );
-               INSERT INTO "GameChallenges" VALUES (9, 7, TRUE, 0);
+               INSERT INTO "GameChallenges" VALUES (9, 7, TRUE, 0, 0);
                INSERT INTO "Submissions" VALUES
                  (101, 11, 9, 7, 1, '2026-01-01T00:00:00Z', NULL),
                  (102, 11, 9, 7, 1, '2026-01-01T00:01:00Z', NULL),

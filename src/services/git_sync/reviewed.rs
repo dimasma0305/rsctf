@@ -54,3 +54,9 @@ pub(crate) async fn prepare_checker(
     )
     .await
 }
+/// Serialize checker publication with collection until its database reference commits.
+pub(crate) async fn acquire_checker_artifact_guard(
+    st: &crate::app_state::SharedState,
+) -> crate::utils::error::AppResult<crate::utils::single_flight::PgAdvisoryLock> {
+    super::checker_gc::acquire_checker_artifact_guard(st.pg()).await
+}

@@ -51,6 +51,7 @@ fn challenge() -> game_challenge::Model {
         min_score_rate: 0.01,
         difficulty: 5.0,
         score_curve: ScoreCurve::Standard,
+        flag_solve_mode: crate::utils::enums::FlagSolveMode::Any,
         shared_container_id: None,
         network_mode: Some(NetworkMode::Open),
         variant_mode: ChallengeVariantMode::Disabled,
@@ -87,6 +88,14 @@ fn jeopardy_enabled_toggle_remains_an_operational_change_after_scoring_starts() 
 #[test]
 fn actual_jeopardy_scoring_changes_remain_locked() {
     let current = challenge();
+    assert!(challenge_scoring_fields_changed(
+        &update(serde_json::json!({"flagSolveMode":"Required"})),
+        &current
+    ));
+    assert!(!challenge_scoring_fields_changed(
+        &update(serde_json::json!({"flagSolveMode":"Any"})),
+        &current
+    ));
 
     assert!(challenge_scoring_fields_changed(
         &update(serde_json::json!({ "originalScore": 500 })),

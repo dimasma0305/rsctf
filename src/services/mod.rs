@@ -72,6 +72,7 @@ pub(crate) mod repository_push;
 pub mod runtime_topology;
 pub(crate) mod scoreboard_invalidation;
 pub mod settings_branding;
+pub(crate) mod static_flags;
 pub mod submission_feed;
 pub(crate) mod supervision;
 pub mod suspicion;

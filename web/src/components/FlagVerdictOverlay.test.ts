@@ -22,7 +22,7 @@ test('verdict dialog has a visible title, immediate actions, and honest score pr
   const root = createRoot(container)
   ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   let dismissals = 0
-  const render = (kind: 'success' | 'wrong', sequence: number, score?: number) =>
+  const render = (kind: 'success' | 'wrong', sequence: number, score?: number, context?: 'partial') =>
     createElement(
       HeadlessMantineProvider,
       null,
@@ -43,7 +43,7 @@ test('verdict dialog has a visible title, immediate actions, and honest score pr
             null,
             createElement(FlagVerdictOverlay, {
               key: sequence,
-              verdict: { kind, sequence },
+              verdict: { kind, sequence, context },
               challengeTitle: 'Tower <not markup>',
               score,
               onDismiss: () => {
@@ -94,6 +94,9 @@ test('verdict dialog has a visible title, immediate actions, and honest score pr
     }
     await act(async () => root.render(render('success', 4, 0)))
     assert.match(browser.document.querySelector('[role="dialog"]')?.textContent ?? '', /Challenge value0 pts/)
+    await act(async () => root.render(render('success', 5, 500, 'partial')))
+    assert.match(browser.document.querySelector('[role="dialog"]')?.textContent ?? '', /remaining distinct flags/)
+    assert.doesNotMatch(browser.document.querySelector('[role="dialog"]')?.textContent ?? '', /Challenge value|500 pts/)
   } finally {
     await act(async () => root.unmount())
     delete (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT

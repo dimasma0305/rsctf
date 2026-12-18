@@ -53,6 +53,7 @@ export const FlagVerdictOverlay: FC<FlagVerdictOverlayProps> = ({ verdict, chall
   const actionRef = useRef<HTMLButtonElement>(null)
   const success = verdict.kind === 'success'
   const patchUnlock = verdict.context === 'patch-unlock'
+  const partial = verdict.context === 'partial'
   const titleStart = t(
     success ? 'challenge.verdict.success.title_start' : 'challenge.verdict.wrong.title_start',
     'Flag'
@@ -61,13 +62,18 @@ export const FlagVerdictOverlay: FC<FlagVerdictOverlayProps> = ({ verdict, chall
     success ? 'challenge.verdict.success.title_accent' : 'challenge.verdict.wrong.title_accent',
     success ? 'Accepted' : 'Denied'
   )
-  const description = patchUnlock
-    ? success
-      ? t('game.ad.patch.flag_accepted', 'ZIP patching is unlocked for your team.')
-      : t('game.ad.patch.flag_denied', 'Enter a valid recent flag recovered from your own service.')
-    : success
-      ? t('challenge.verdict.success.description', 'Flag verified. Nicely done.', { challenge: challengeTitle })
-      : t('challenge.verdict.wrong.description', 'That flag did not match. Check your answer and try again.')
+  const description = partial
+    ? t(
+        'challenge.verdict.partial.description',
+        'Flag recognized. Your progress is saved; submit the remaining distinct flags to complete the challenge. Repeated flags give no extra credit.'
+      )
+    : patchUnlock
+      ? success
+        ? t('game.ad.patch.flag_accepted', 'ZIP patching is unlocked for your team.')
+        : t('game.ad.patch.flag_denied', 'Enter a valid recent flag recovered from your own service.')
+      : success
+        ? t('challenge.verdict.success.description', 'Flag verified. Nicely done.', { challenge: challengeTitle })
+        : t('challenge.verdict.wrong.description', 'That flag did not match. Check your answer and try again.')
   const actionLabel = success
     ? patchUnlock
       ? t('game.ad.patch.continue_to_zip', 'Continue to ZIP patching')
@@ -132,7 +138,7 @@ export const FlagVerdictOverlay: FC<FlagVerdictOverlayProps> = ({ verdict, chall
         <p className={classes.challenge}>{challengeTitle}</p>
         <p className={classes.description}>{description}</p>
 
-        {success && !patchUnlock && formattedScore !== null && (
+        {success && !patchUnlock && !partial && formattedScore !== null && (
           <div className={classes.reward}>
             <span>{t('challenge.verdict.success.value', 'Challenge value')}</span>
             <strong>

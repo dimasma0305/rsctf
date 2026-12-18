@@ -416,11 +416,9 @@ pub async fn challenge_solvers(
     // does not clone every compatibility DTO before applying `skip`/`count`.
     let mut solver_positions = Vec::new();
     for (item_index, item) in board.items.iter().enumerate() {
-        let Some(solve_index) = item
-            .solved_challenges
-            .iter()
-            .position(|solve| solve.id == challenge_id)
-        else {
+        let Some(solve_index) = item.solved_challenges.iter().position(|solve| {
+            solve.id == challenge_id && solve.submission_type != SubmissionType::Partial
+        }) else {
             continue;
         };
         solver_positions.push((
@@ -911,6 +909,7 @@ fn answer_result_str(r: i16) -> &'static str {
         value if value == AnswerResult::NotFound as i16 => "Not Found",
         value if value == AnswerResult::FlagSubmitted as i16 => "Submitted",
         value if value == AnswerResult::Accepted as i16 => "Accepted",
+        value if value == AnswerResult::Partial as i16 => "Partial",
         value if value == AnswerResult::WrongAnswer as i16 => "Wrong Answer",
         value if value == AnswerResult::CheatDetected as i16 => "Cheat Detected",
         _ => "Unknown",

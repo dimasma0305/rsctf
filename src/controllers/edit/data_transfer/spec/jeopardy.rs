@@ -33,6 +33,25 @@ pub(super) const JEOPARDY: &[TableSpec] = &[
         ),
     },
     TableSpec {
+        name: "staticFlagProgress",
+        table: "StaticFlagProgress",
+        from: None,
+        scope: r#"t.participation_id IN (SELECT p.id FROM "Participations" p WHERE p.game_id = $1)"#,
+        order: "t.participation_id, t.challenge_id, t.flag_key",
+        columns: &[
+            "participation_id",
+            "challenge_id",
+            "flag_key",
+            "submission_id",
+            "required_count",
+        ],
+        restore: rows(
+            None,
+            false,
+            &[PARTICIPATION, CHALLENGE, ("submission_id", Map::Submission)],
+        ),
+    },
+    TableSpec {
         name: "firstSolves",
         table: "FirstSolves",
         from: None,

@@ -30,6 +30,7 @@ import { ScrollingText } from '@Components/ScrollingText'
 import { LoadingState } from '@Components/ui/LoadingState'
 import { SearchInput } from '@Components/ui/SearchInput'
 import { StatusAlert } from '@Components/ui/StatusAlert'
+import { flagProgressText } from '@Utils/FlagProgress'
 import { useLanguage } from '@Utils/I18n'
 import type { ScoreboardPaging } from '@Utils/ScoreboardPage'
 import {
@@ -240,7 +241,7 @@ const TableRow: FC<{
         </UnstyledButton>
       </Table.Th>
       <Table.Td className={cx(classes.mono, classes.left)} style={{ left: leftOf(3) }}>
-        {solved?.length}
+        {item.solvedCount}
       </Table.Td>
       <Table.Td className={cx(classes.mono, classes.left)} style={{ left: leftOf(4) }}>
         {totalScore}
@@ -275,6 +276,11 @@ const TableRow: FC<{
                   }
                 >
                   <Center>
+                    {flagProgressText(chal?.flagProgress) && (
+                      <Text size="xs" mr="xs">
+                        {flagProgressText(chal?.flagProgress)}
+                      </Text>
+                    )}
                     <Icon {...icon} />
                   </Center>
                 </Tooltip>

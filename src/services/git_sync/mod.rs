@@ -32,14 +32,7 @@ mod checker_gc;
 pub(crate) use checker_gc::acquire_checker_execution_lease;
 pub use checker_gc::collect_stale_checker_revisions;
 
-/// Keep immutable checker publication and the conservative revision collector
-/// mutually exclusive across replicas. Callers hold this through the database
-/// write that makes the published path reachable.
-pub(crate) async fn acquire_checker_artifact_guard(
-    st: &SharedState,
-) -> AppResult<crate::utils::single_flight::PgAdvisoryLock> {
-    checker_gc::acquire_checker_artifact_guard(st.pg()).await
-}
+pub(crate) use reviewed::acquire_checker_artifact_guard;
 
 mod reviewed;
 pub(crate) use reviewed::prepare_checker as prepare_reviewed_checker;
@@ -327,6 +320,13 @@ pub(super) async fn import_manifest_inner(
             .map_or(ScoreCurve::Standard, |challenge| challenge.score_curve)
     });
     let submission_limit = scoring.submission_limit;
+    let flag_solve_mode = model.flag_solve_mode.unwrap_or_else(|| {
+        existing
+            .as_ref()
+            .map_or(crate::utils::enums::FlagSolveMode::Any, |c| {
+                c.flag_solve_mode
+            })
+    });
 
     // Author is folded into the content body ("Author: **X**\n\n...") exactly as
     // RSCTF's ApplyYamlToChallenge does, so a later re-export round-trips.
@@ -793,6 +793,7 @@ pub(super) async fn import_manifest_inner(
     // enum-rich challenge row to raw SQL would duplicate its field mapping and
     // lose the safe loaded-model merge that preserves fields not owned by YAML.
     let grading_intent = GradingIntent {
+        flag_solve_mode,
         submission_limit,
         disable_blood_bonus,
         original_score: crate::utils::scoring::DEFAULT_JEOPARDY_ORIGINAL_SCORE,
@@ -828,6 +829,12 @@ pub(super) async fn import_manifest_inner(
         )
         .await?;
         if !grading_fence.protected {
+            crate::utils::flag_progress::validate_mode(
+                flag_solve_mode,
+                challenge_type,
+                variant_mode,
+            )?;
+            am.flag_solve_mode = Set(flag_solve_mode);
             am.submission_limit = Set(submission_limit);
             am.disable_blood_bonus = Set(disable_blood_bonus);
             am.original_score = Set(crate::utils::scoring::DEFAULT_JEOPARDY_ORIGINAL_SCORE);

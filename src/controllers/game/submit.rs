@@ -1,6 +1,7 @@
 //! Player flag submission, challenge review, and submission status —
 //! split from play.rs to keep each file under the 1000-line rule.
 use super::*;
+use crate::services::static_flags::{ChallengeId, ParticipationId, SubmissionId};
 
 #[path = "submit_observations.rs"]
 mod observations;
@@ -19,7 +20,7 @@ pub use review::{review_challenge, status};
 
 const LOAD_GRADING_POLICY_SQL: &str = r#"
     SELECT submission_limit, deadline_utc, disable_blood_bonus, "Type",
-           shared_container_id, solve_receipt_mode, variant_mode
+           shared_container_id, solve_receipt_mode, variant_mode, flag_solve_mode
       FROM "GameChallenges"
      WHERE id = $1 AND game_id = $2 AND is_enabled AND review_status = $3
 "#;
@@ -39,6 +40,7 @@ const FINALIZE_SUBMISSION_SQL: &str = r#"
        AND shared_container_id IS NOT DISTINCT FROM $9
        AND solve_receipt_mode = $10
        AND variant_mode = $11
+       AND flag_solve_mode = $12
 "#;
 
 fn normal_flag_submit_type_allowed(
@@ -415,6 +417,7 @@ pub async fn submit(
         Option<Uuid>,
         i16,
         i16,
+        i16,
     )> = sqlx::query_as(LOAD_GRADING_POLICY_SQL)
         .bind(challenge_id)
         .bind(id)
@@ -430,6 +433,7 @@ pub async fn submit(
         shared_container_id,
         solve_receipt_mode,
         variant_mode,
+        flag_solve_mode,
     )) = current
     else {
         return Err(AppError::not_found("Challenge not found"));
@@ -588,6 +592,7 @@ pub async fn submit(
             submit_time,
         )
         .await?;
+    let mut matched_static_flag = None;
     let (mut result, cheat_source_participation_id) =
         if variant_mode == ChallengeVariantMode::PerParticipation as i16 {
             super::submit_flag_policy::grade_variant_answer(
@@ -599,17 +604,13 @@ pub async fn submit(
             )
             .await?
         } else if variant_mode == ChallengeVariantMode::Disabled as i16 && is_static {
-            let flags: Vec<String> = sqlx::query_scalar(
-                r#"SELECT flag
-                 FROM "FlagContexts"
-                WHERE challenge_id = $1
-                FOR SHARE"#,
+            matched_static_flag = crate::services::static_flags::grade(
+                &mut transaction,
+                ChallengeId(challenge_id),
+                &answer,
             )
-            .bind(challenge_id)
-            .fetch_all(&mut *transaction)
-            .await
-            .map_err(|error| AppError::internal(error.to_string()))?;
-            if flags.iter().any(|flag| ct_eq(flag, &answer)) {
+            .await?;
+            if matched_static_flag.is_some() {
                 (AnswerResult::Accepted, None)
             } else {
                 (AnswerResult::WrongAnswer, None)
@@ -658,6 +659,20 @@ pub async fn submit(
         None
     };
 
+    if flag_solve_mode == crate::utils::enums::FlagSolveMode::Required as i16 {
+        if let Some(flag) = matched_static_flag.as_ref() {
+            let progress = crate::services::static_flags::next_progress(
+                &mut transaction,
+                ParticipationId(ctx.participation.id),
+                ChallengeId(challenge_id),
+                flag,
+            )
+            .await?;
+            if !progress.is_complete() {
+                result = AnswerResult::Partial;
+            }
+        }
+    }
     let sub_id: i32 = sqlx::query_scalar(
         r#"INSERT INTO "Submissions"
              (answer, status, submit_time_utc, user_id, team_id,
@@ -688,6 +703,19 @@ pub async fn submit(
     .fetch_one(&mut *transaction)
     .await
     .map_err(|error| AppError::internal(error.to_string()))?;
+    let mut progress_changed = false;
+    if flag_solve_mode == crate::utils::enums::FlagSolveMode::Required as i16 {
+        if let Some(flag) = matched_static_flag.as_ref() {
+            progress_changed = crate::services::static_flags::record(
+                &mut transaction,
+                ParticipationId(ctx.participation.id),
+                ChallengeId(challenge_id),
+                SubmissionId(sub_id),
+                flag,
+            )
+            .await?;
+        }
+    }
     let flag_event_id = crate::services::game_event_feed::insert_flag_submission_on(
         &mut transaction,
         id,
@@ -892,6 +920,7 @@ pub async fn submit(
         .bind(shared_container_id)
         .bind(solve_receipt_mode as i16)
         .bind(variant_mode)
+        .bind(flag_solve_mode)
         .execute(&mut *transaction)
         .await
         .map_err(|error| AppError::internal(error.to_string()))?;
@@ -920,7 +949,7 @@ pub async fn submit(
     let broadcast_now = Utc::now();
     let refresh_is_safe =
         super::scoreboard_refresh_is_publicly_safe(freeze_time, game_end, broadcast_now);
-    if claimed_first_solve {
+    if claimed_first_solve || progress_changed {
         super::invalidate_standard_scoreboard(&st, id).await;
         if refresh_is_safe {
             super::publish_scoreboard_changed(&st, id, "jeopardy");

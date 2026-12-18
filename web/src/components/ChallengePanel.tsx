@@ -324,7 +324,9 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
     ) {
       openerRef.current = document.activeElement
     } else if (
-      !openerRef.current && closed?.gameId === numId && closed.challengeId === challengeId &&
+      !openerRef.current &&
+      closed?.gameId === numId &&
+      closed.challengeId === challengeId &&
       closed.opener === document.activeElement
     ) {
       // Forward can reopen the same challenge without another Toolkit click.
@@ -475,18 +477,20 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
               <ChallengeList
                 challenges={currentChallenges}
                 solvedIds={solvedIds}
+                progressById={
+                  new Map(
+                    (teamInfo?.rank?.solvedChallenges ?? []).flatMap((item) =>
+                      item.flagProgress ? [[item.id, item.flagProgress] as const] : []
+                    )
+                  )
+                }
                 disclosurePendingIds={aiChatPendingIds}
                 selectedId={challenge?.id}
                 challengeHref={challengeHref}
                 sort={sort}
               />
             ) : currentChallenges && currentChallenges.length ? (
-              <Stack
-                gap="sm"
-                p="xs"
-                pt={0}
-                className={singleCardGroups ? classes.singletons : undefined}
-              >
+              <Stack gap="sm" p="xs" pt={0} className={singleCardGroups ? classes.singletons : undefined}>
                 {groupedSections.map((section, idx) => {
                   const sectionHeader = section.kind ? (
                     <Group gap="xs" align="center" wrap="nowrap" mt={idx === 0 || singleCardGroups ? 0 : 'sm'}>
@@ -531,7 +535,10 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
                       <div className={classes.challengeGrid} data-motion="page">
                         {section.items.map((chal) => {
                           const status = teamInfo?.rank?.solvedChallenges?.find((c) => c.id === chal.id)?.type
-                          const solved = status !== SubmissionType.Unaccepted && status !== undefined
+                          const solved =
+                            status !== SubmissionType.Unaccepted &&
+                            status !== SubmissionType.Partial &&
+                            status !== undefined
 
                           return (
                             <ChallengeCard
@@ -543,6 +550,9 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
                               href={challengeHref(chal)}
                               selected={detailOpened && challenge?.id === chal.id}
                               solved={solved}
+                              flagProgress={
+                                teamInfo?.rank?.solvedChallenges?.find((c) => c.id === chal.id)?.flagProgress
+                              }
                               disclosurePending={aiChatPendingIds.has(chal.id)}
                               teamId={teamInfo?.rank?.id}
                             />
@@ -584,7 +594,7 @@ export const ChallengePanel: FC<ChallengePanelProps> = ({ teamState, adStateOwne
         {detailOpened && challenge?.id && (
           <GameChallengeModal
             embedded={inlineDetail}
-            onRevealInList={currentChallenges.some(item => item.id === challenge.id) ? undefined : resetFilters}
+            onRevealInList={currentChallenges.some((item) => item.id === challenge.id) ? undefined : resetFilters}
             drawer={!inlineDetail && !isCompact}
             gameId={numId}
             gameTitle={game?.title ?? ''}

@@ -45,8 +45,8 @@ import {
 import { Icon } from '@mdi/react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { SelectOptionContent } from '@Components/ui/SelectOptionContent'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import {
   ChallengeCategory,
   ChallengeType,
@@ -319,6 +319,7 @@ export const SubmissionTypeColorMap = () => {
     () =>
       new Map([
         [SubmissionType.Unaccepted, undefined],
+        [SubmissionType.Partial, theme.colors[theme.primaryColor][5]],
         [SubmissionType.Normal, theme.colors[theme.primaryColor][colorScheme === 'dark' ? 8 : 6]],
         [SubmissionType.FirstBlood, theme.colors.yellow[5]],
         [
@@ -343,6 +344,7 @@ export const SubmissionTypeIconMap = (size: number) => {
       new Map<SubmissionType, PartialIconProps | undefined>([
         [SubmissionType.Unaccepted, undefined],
         [SubmissionType.Normal, { path: mdiFlag, size: size, color: colorMap.get(SubmissionType.Normal) }],
+        [SubmissionType.Partial, { path: mdiHexagonSlice2, size, color: colorMap.get(SubmissionType.Partial) }],
         [
           SubmissionType.FirstBlood,
           { path: mdiHexagonSlice6, size: size, color: colorMap.get(SubmissionType.FirstBlood) },

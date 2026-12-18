@@ -90,7 +90,7 @@ pub async fn get_challenges(
                 c.min_score_rate,
                 c.difficulty,
                 c.score_curve,
-                solved_count.get(&c.id).copied().unwrap_or(0),
+                solved_count.get(&c.id).copied().unwrap_or(0.0),
             );
             m
         })

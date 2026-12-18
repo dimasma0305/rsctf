@@ -6,8 +6,9 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { DisclosureNeededBadge } from '@Components/DisclosureNeededBadge'
 import { ResultPagination } from '@Components/ui/ResultPagination'
+import { flagProgressText } from '@Utils/FlagProgress'
 import { useChallengeCategoryLabelMap } from '@Utils/Shared'
-import { ChallengeType, type ChallengeInfo } from '@Api'
+import { ChallengeType, type ChallengeInfo, type FlagProgress } from '@Api'
 import classes from './Competition.module.css'
 import { challengePage, isLiveChallenge, type ChallengeSort } from './model'
 
@@ -15,6 +16,7 @@ export const ChallengeList = memo(
   ({
     challenges,
     solvedIds,
+    progressById,
     disclosurePendingIds,
     selectedId,
     challengeHref,
@@ -22,6 +24,7 @@ export const ChallengeList = memo(
   }: {
     challenges: ChallengeInfo[]
     solvedIds: ReadonlySet<number>
+    progressById?: ReadonlyMap<number, FlagProgress>
     /** Solved challenges that still need an AI chat disclosure. */
     disclosurePendingIds?: ReadonlySet<number>
     selectedId?: number
@@ -58,6 +61,7 @@ export const ChallengeList = memo(
             <tbody>
               {result.items.map((challenge) => {
                 const solved = solvedIds.has(challenge.id)
+                const progress = flagProgressText(progressById?.get(challenge.id))
                 const category = categories.get(challenge.category)
                 const mode =
                   challenge.type === ChallengeType.KingOfTheHill
@@ -96,7 +100,11 @@ export const ChallengeList = memo(
                       <span className={classes.status} data-solved={solved || undefined}>
                         <Icon path={solved ? mdiCheckCircleOutline : mdiCircleOutline} size={0.8} aria-hidden="true" />
                         <span>
-                          {solved ? t('common.workspace.solved', 'Solved') : t('game.arena.available', 'Available')}
+                          {progress
+                            ? t('challenge.flags.short', '{{progress}} flags', { progress })
+                            : solved
+                              ? t('common.workspace.solved', 'Solved')
+                              : t('game.arena.available', 'Available')}
                         </span>
                       </span>
                       {disclosurePendingIds?.has(challenge.id) && <DisclosureNeededBadge />}

@@ -197,7 +197,17 @@ async fn archive_round_trips_a_multi_format_event_through_the_real_schema() {
         crate::controllers::game::koth::build_koth_scoreboard_cached(&st, &source_game, true)
             .await
             .unwrap();
-    assert_eq!(source_jeopardy.items[0].score, 500);
+    assert_eq!(source_jeopardy.items[0].score, 750);
+    assert_eq!(source_jeopardy.items[0].solved_count, 1);
+    assert_eq!(
+        source_jeopardy.items[0]
+            .solved_challenges
+            .iter()
+            .find_map(|cell| cell.flag_progress)
+            .unwrap()
+            .completed(),
+        1
+    );
     assert_eq!(source_ad.teams[0].team_name, "Alpha");
     assert_eq!(source_koth.teams[0].team_name, "Alpha");
 
@@ -225,6 +235,7 @@ async fn archive_round_trips_a_multi_format_event_through_the_real_schema() {
         "scoreboards/attack-defense.json",
         "scoreboards/koth.json",
         "data/submissions.jsonl",
+        "data/staticFlagProgress.jsonl",
         "data/adFlags.jsonl",
         "data/kothTokens.jsonl",
     ] {
@@ -251,7 +262,8 @@ async fn archive_round_trips_a_multi_format_event_through_the_real_schema() {
             .unwrap()
     };
     assert_eq!(rows("users"), 3, "members, captain, and the grading admin");
-    assert_eq!(rows("submissions"), 2);
+    assert_eq!(rows("submissions"), 3);
+    assert_eq!(rows("staticFlagProgress"), 1);
     assert_eq!(rows("firstSolves"), 1);
     assert_eq!(rows("adRounds"), 2);
     assert_eq!(rows("adFlags"), 1);
@@ -470,7 +482,7 @@ async fn archive_round_trips_a_multi_format_event_through_the_real_schema() {
         .await
         .unwrap();
     assert_eq!(games_final, games_after, "rejected restores create no game");
-    assert_eq!(seeded.challenge_ids.len(), 3);
+    assert_eq!(seeded.challenge_ids.len(), 4);
 
     pool.close().await;
     sqlx::query(&format!(r#"DROP SCHEMA "{schema}" CASCADE"#))

@@ -94,6 +94,9 @@ pub(super) fn scoring_fields_changed(
         requested != challenge.flag_template.as_deref()
     });
     deadline_changed
+        || model
+            .flag_solve_mode
+            .is_some_and(|value| value != challenge.flag_solve_mode)
         || flag_template_changed
         || model
             .submission_limit

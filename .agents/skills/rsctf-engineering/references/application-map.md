@@ -44,6 +44,17 @@ from the router: browser `/games/:id` usually calls singular `/api/game/{id}`.
 | Posts, About, guide, donations | [web/src/pages/posts/](../../../../web/src/pages/posts/), [web/src/pages/About.tsx](../../../../web/src/pages/About.tsx), [web/src/pages/guide/](../../../../web/src/pages/guide/), [web/src/pages/Donations.tsx](../../../../web/src/pages/Donations.tsx) | [src/controllers/info.rs](../../../../src/controllers/info.rs), [src/controllers/edit/posts.rs](../../../../src/controllers/edit/posts.rs), [src/controllers/donations.rs](../../../../src/controllers/donations.rs) |
 | Assets, attachments, API tokens, image retention | [API client](../../../../web/src/Api.ts) | [src/controllers/assets.rs](../../../../src/controllers/assets.rs), [src/controllers/api_token.rs](../../../../src/controllers/api_token.rs), [src/services/image_storage.rs](../../../../src/services/image_storage.rs), [src/services/blob_refs.rs](../../../../src/services/blob_refs.rs) |
 
+Static Jeopardy multi-flag progress is owned by
+[static flag evidence](../../../../src/services/static_flags.rs), its
+[eligible count query](../../../../src/services/static_flags/counts.sql), and
+[progress arithmetic](../../../../src/utils/flag_progress.rs). The real submission,
+freeze and concurrency regression is
+[multi_flag_regression.rs](../../../../src/services/git_sync/tests/multi_flag_regression.rs).
+Organizer detail projection is in
+[challenge_detail.rs](../../../../src/controllers/edit/challenge_detail.rs), and
+the shared score curves are in
+[scoreboard/math.rs](../../../../src/controllers/game/scoreboard/math.rs).
+
 For every row, continue to [frontend-map.md](frontend-map.md),
 [backend-map.md](backend-map.md), [runtime-map.md](runtime-map.md), or
 [checks-map.md](checks-map.md) for shared dependencies and verification.

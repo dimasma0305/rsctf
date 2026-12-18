@@ -24,6 +24,7 @@ import {
 import { encryptApiData } from '@Utils/Crypto'
 import { downloadEventVpnConfig } from '@Utils/EventVpnDownload'
 import { allowEventVpnReconnectRetry, eventVpnAccessErrorMessage, isEventVpnAccessError } from '@Utils/EventVpnProof'
+import { validFlagProgress } from '@Utils/FlagProgress'
 import { FlagSubmitAttemptOwner } from '@Utils/FlagSubmitAttempt'
 import { flagVerdictReducer } from '@Utils/FlagVerdict'
 import { createFlagVerdictPoller, sameFlagVerdictIdentity, type FlagVerdictIdentity } from '@Utils/FlagVerdictPolling'
@@ -475,10 +476,16 @@ export const GameChallengeModal: FC<GameChallengeModalProps> = (props) => {
             loading: true,
             autoClose: false,
             title: runtimeUnavailable
-              ? t('challenge.notification.instance.runtime_unavailable.title', 'Platform runtime temporarily unavailable')
+              ? t(
+                  'challenge.notification.instance.runtime_unavailable.title',
+                  'Platform runtime temporarily unavailable'
+                )
               : t('challenge.notification.instance.starting.title'),
             message: runtimeUnavailable
-              ? t('challenge.notification.instance.runtime_unavailable.retrying', 'The platform is retrying this container start with the same operation ID.')
+              ? t(
+                  'challenge.notification.instance.runtime_unavailable.retrying',
+                  'The platform is retrying this container start with the same operation ID.'
+                )
               : t('challenge.notification.instance.starting.message'),
           })
         },
@@ -500,10 +507,14 @@ export const GameChallengeModal: FC<GameChallengeModalProps> = (props) => {
       if (isContainerRuntimeUnavailable(e) && operation) {
         showNotification({
           color: 'orange',
-          title: t('challenge.notification.instance.runtime_unavailable.title', 'Platform runtime temporarily unavailable'),
+          title: t(
+            'challenge.notification.instance.runtime_unavailable.title',
+            'Platform runtime temporarily unavailable'
+          ),
           message: t('challenge.notification.instance.runtime_unavailable.retry_later', {
             operationId: operation.id,
-            defaultValue: 'The container could not start yet. Choose Start again to retry operation {{operationId}} safely.',
+            defaultValue:
+              'The container could not start yet. Choose Start again to retry operation {{operationId}} safely.',
           }),
         })
       } else {
@@ -762,7 +773,7 @@ export const GameChallengeModal: FC<GameChallengeModalProps> = (props) => {
   useEffect(() => {
     if (challengeId !== solvedChallengeId) return
 
-    if (status !== SubmissionType.Unaccepted && status !== undefined) {
+    if (status !== SubmissionType.Unaccepted && status !== SubmissionType.Partial && status !== undefined) {
       // status has been updated, reset solved challenge id
       setSolvedChallengeId(null)
     }
@@ -773,6 +784,7 @@ export const GameChallengeModal: FC<GameChallengeModalProps> = (props) => {
 
     if (data === AnswerResult.Accepted) {
       setSolvedChallengeId(identity.challengeId)
+      void mutate()
       void invalidatePlayerReads(mutateCache, [ACCOUNT_STATS_PATH, CHALLENGE_CATALOG_PATH])
       if (aiChatLinksEnabled) void refreshPlayerReads(mutateCache, [aiChatPendingPath(identity.gameId)])
       updateNotification({
@@ -788,6 +800,21 @@ export const GameChallengeModal: FC<GameChallengeModalProps> = (props) => {
       })
       if (isDynamic && challenge.context?.instanceEntry) await requestDestroy()
       // props.onClose()  <-- Disable auto-close to allow user to review
+    } else if (data === AnswerResult.Partial) {
+      void invalidatePlayerReads(mutateCache, [CHALLENGE_CATALOG_PATH])
+      void mutate()
+      updateNotification({
+        id: 'flag-submitted',
+        color: 'teal',
+        title: t('challenge.notification.flag.partial.title', 'Flag recognized'),
+        message: t(
+          'challenge.notification.flag.partial.message',
+          'Your progress is saved. Submit the remaining distinct flags to complete this challenge. Repeated flags give no extra credit.'
+        ),
+        icon: <Icon path={mdiCheck} size={1} />,
+        autoClose: 8000,
+        loading: false,
+      })
     } else if (data === AnswerResult.WrongAnswer) {
       updateNotification({
         id: 'flag-submitted',
@@ -839,6 +866,8 @@ export const GameChallengeModal: FC<GameChallengeModalProps> = (props) => {
     }
   }
 
+  const personalProgress = validFlagProgress(challenge?.flagProgress)
+  const personalComplete = personalProgress !== null && personalProgress.completed === personalProgress.required
   const challengePollError = pollErrorMessage(challengeError, 'challenge')
   const aiChatLinks =
     aiChatLinksEnabled && readEnabled && challenge?.id === challengeId && AI_CHAT_LINK_TYPES.has(challenge.type) ? (
@@ -881,7 +910,11 @@ export const GameChallengeModal: FC<GameChallengeModalProps> = (props) => {
         score: challenge?.score ?? score,
       }}
       cateData={cateData}
-      solved={(status !== SubmissionType.Unaccepted && status !== undefined) || solvedChallengeId === challengeId}
+      solved={
+        personalComplete ||
+        (status !== SubmissionType.Unaccepted && status !== SubmissionType.Partial && status !== undefined) ||
+        solvedChallengeId === challengeId
+      }
       justSolved={solvedChallengeId === challengeId}
       solvers={solvers}
       solverTotal={solverPage?.total}

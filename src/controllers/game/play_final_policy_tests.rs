@@ -8,6 +8,8 @@ use super::*;
 
 fn challenge_model() -> ChallengeDetailModel {
     ChallengeDetailModel {
+        flag_solve_mode: crate::utils::enums::FlagSolveMode::Any,
+        flag_progress: None,
         id: 4,
         title: "challenge".into(),
         content: "content".into(),

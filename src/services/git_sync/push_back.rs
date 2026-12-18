@@ -54,6 +54,8 @@ struct ChallengeYamlOut {
     // Always explicit: omitting Standard would preserve a different curve on re-import.
     #[serde(rename = "scoreCurve")]
     score_curve: ScoreCurve,
+    #[serde(rename = "flagSolveMode")]
+    flag_solve_mode: crate::utils::enums::FlagSolveMode,
     #[serde(rename = "submissionLimit", skip_serializing_if = "Option::is_none")]
     submission_limit: Option<i32>,
     #[serde(rename = "disableBloodBonus", skip_serializing_if = "Option::is_none")]
@@ -171,6 +173,7 @@ pub(crate) struct ChallengePushSnapshot {
     pub(crate) min_score_rate: f64,
     pub(crate) difficulty: f64,
     pub(crate) score_curve: ScoreCurve,
+    pub(crate) flag_solve_mode: crate::utils::enums::FlagSolveMode,
     pub(crate) network_mode: Option<NetworkMode>,
     pub(crate) variant_mode: ChallengeVariantMode,
     pub(crate) variant_generator_image: Option<String>,
@@ -208,6 +211,7 @@ impl From<&game_challenge::Model> for ChallengePushSnapshot {
             min_score_rate: challenge.min_score_rate,
             difficulty: challenge.difficulty,
             score_curve: challenge.score_curve,
+            flag_solve_mode: challenge.flag_solve_mode,
             network_mode: challenge.network_mode,
             variant_mode: challenge.variant_mode,
             variant_generator_image: challenge.variant_generator_image.clone(),
@@ -302,6 +306,7 @@ fn serialize_challenge_inner(
             .then_some(ch.min_score_rate),
         difficulty: (ch.difficulty != DEFAULT_JEOPARDY_DIFFICULTY).then_some(ch.difficulty),
         score_curve: ch.score_curve,
+        flag_solve_mode: ch.flag_solve_mode,
         submission_limit: (ch.submission_limit != DEFAULT_CHALLENGE_SUBMISSION_LIMIT)
             .then_some(ch.submission_limit),
         disable_blood_bonus: ch.disable_blood_bonus.then_some(true),
@@ -608,6 +613,7 @@ mod tests {
             min_score_rate: DEFAULT_JEOPARDY_MIN_SCORE_RATE,
             difficulty: 5.0,
             score_curve: ScoreCurve::Standard,
+            flag_solve_mode: crate::utils::enums::FlagSolveMode::Any,
             shared_container_id: None,
             network_mode: Some(NetworkMode::Open),
             variant_mode: crate::utils::enums::ChallengeVariantMode::Disabled,
@@ -758,6 +764,20 @@ mod tests {
             let yaml = serialize_challenge(&challenge, &[]).unwrap();
             assert!(yaml.contains(&format!("scoreCurve: {curve:?}")));
             assert_eq!(parse(&yaml).score_curve, Some(curve));
+        }
+    }
+
+    #[test]
+    fn flag_solve_mode_round_trips_with_the_manifest_key() {
+        for mode in [
+            crate::utils::enums::FlagSolveMode::Any,
+            crate::utils::enums::FlagSolveMode::Required,
+        ] {
+            let mut challenge = challenge(ChallengeType::StaticAttachment);
+            challenge.flag_solve_mode = mode;
+            let yaml = serialize_challenge(&challenge, &[]).unwrap();
+            assert!(yaml.contains(&format!("flagSolveMode: {mode:?}")));
+            assert_eq!(parse(&yaml).flag_solve_mode, Some(mode));
         }
     }
 

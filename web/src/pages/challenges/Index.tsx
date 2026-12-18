@@ -279,11 +279,7 @@ const ChallengeCatalog: FC = () => {
             />
           </Stack>
           {filtersActive && (
-            <Button
-              variant="subtle"
-              leftSection={<Icon path={mdiClose} size={0.7} />}
-              onClick={clearFilters}
-            >
+            <Button variant="subtle" leftSection={<Icon path={mdiClose} size={0.7} />} onClick={clearFilters}>
               {t('challenge.catalog.clear_filters', 'Clear')}
             </Button>
           )}
@@ -344,6 +340,7 @@ const ChallengeCatalog: FC = () => {
                     iconMap={iconMap}
                     colorMap={colorMap}
                     solved={challenge.solved}
+                    flagProgress={challenge.flagProgress}
                     href={location.pathname + location.search + catalogChallengeHash(location.hash, challenge.id)}
                   />
                 )

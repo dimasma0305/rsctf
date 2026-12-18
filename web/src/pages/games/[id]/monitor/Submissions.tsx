@@ -71,6 +71,7 @@ const AnswerResultIconMap = (size: number) => {
 
   return new Map([
     [AnswerResult.Accepted, { path: mdiCheck, size, color: theme.colors.green[colorIdx] }],
+    [AnswerResult.Partial, { path: mdiCheck, size, color: theme.colors.blue[colorIdx] }],
     [AnswerResult.WrongAnswer, { path: mdiClose, size, color: theme.colors.red[colorIdx] }],
     [AnswerResult.NotFound, { path: mdiCrosshairsQuestion, size, color: theme.colors.gray[colorIdx] }],
     [AnswerResult.CheatDetected, { path: mdiExclamationThick, size, color: theme.colors.orange[colorIdx] }],
@@ -316,6 +317,7 @@ const Submissions: FC = () => {
 
   const resultLabels: Record<AnswerResult, string> = {
     [AnswerResult.Accepted]: t('game.event.answer.accepted'),
+    [AnswerResult.Partial]: t('game.event.answer.partial', 'Partial progress'),
     [AnswerResult.WrongAnswer]: t('game.event.answer.wrong'),
     [AnswerResult.CheatDetected]: t('game.tab.monitor.cheat'),
     [AnswerResult.NotFound]: t('game.event.answer.not_found'),

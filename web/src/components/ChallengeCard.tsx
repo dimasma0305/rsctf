@@ -5,20 +5,22 @@ import dayjs from 'dayjs'
 import { FC, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
+import type { AdStateOwner } from '@Components/AdChallengePanel'
 import { DisclosureNeededBadge } from '@Components/DisclosureNeededBadge'
 import { AdScoringLabel } from '@Components/competition/CompetitionStatus'
-import type { AdStateOwner } from '@Components/AdChallengePanel'
+import { flagProgressText } from '@Utils/FlagProgress'
 import { useLanguage } from '@Utils/I18n'
 import { useServerNow } from '@Utils/ServerClock'
 import { BloodsTypes, PartialIconProps, useChallengeCategoryLabelMap } from '@Utils/Shared'
 import { buildSemanticAccentColors } from '@Utils/ThemeContrast'
-import { ChallengeInfo, ChallengeType, SubmissionType } from '@Api'
+import { ChallengeInfo, ChallengeType, SubmissionType, type FlagProgress } from '@Api'
 import classes from '@Styles/ChallengeCard.module.css'
 
 interface ChallengeCardProps {
   adStateOwner?: AdStateOwner
   challenge: ChallengeInfo
   solved?: boolean
+  flagProgress?: FlagProgress | null
   selected?: boolean
   href: string
   contextLabel?: string
@@ -34,6 +36,7 @@ const ChallengeCardContent: FC<ChallengeCardProps & { deadlinePassed: boolean }>
   challenge,
   adStateOwner,
   solved,
+  flagProgress,
   selected,
   href,
   contextLabel,
@@ -107,12 +110,21 @@ const ChallengeCardContent: FC<ChallengeCardProps & { deadlinePassed: boolean }>
           {contextLabel}
         </Text>
       )}
+      {flagProgressText(flagProgress) && (
+        <Text size="xs" className={classes.context}>
+          {t('challenge.flags.card_progress', '{{progress}} flags completed', {
+            progress: flagProgressText(flagProgress),
+          })}
+        </Text>
+      )}
       {liveScoring ? (
         <div className={classes.liveScore}>
           <Text fw={600}>
-            {isAd && adStateOwner
-              ? <AdScoringLabel state={adStateOwner.data} error={adStateOwner.error} />
-              : t('common.workspace.live_scoring', 'Live scoring')}
+            {isAd && adStateOwner ? (
+              <AdScoringLabel state={adStateOwner.data} error={adStateOwner.error} />
+            ) : (
+              t('common.workspace.live_scoring', 'Live scoring')
+            )}
           </Text>
           <Text size="xs" c="dimmed">
             {isKoth

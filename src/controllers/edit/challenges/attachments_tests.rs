@@ -84,6 +84,7 @@ impl AttachmentHarness {
               participation_id INTEGER NOT NULL,
               challenge_id INTEGER NOT NULL
             );
+            CREATE TABLE "StaticFlagProgress" (participation_id INTEGER NOT NULL);
             CREATE TABLE "Submissions" (
               id INTEGER PRIMARY KEY,
               challenge_id INTEGER NOT NULL

@@ -3,16 +3,14 @@ export type FlagVerdictKind = 'success' | 'wrong'
 export interface FlagVerdictState {
   kind: FlagVerdictKind
   sequence: number
-  context?: 'patch-unlock'
+  context?: 'patch-unlock' | 'partial'
 }
 
 export type FlagVerdictAction =
-  | { type: 'show'; result: string; sequence: number }
-  | { type: 'dismiss'; sequence: number }
-  | { type: 'reset' }
+  { type: 'show'; result: string; sequence: number } | { type: 'dismiss'; sequence: number } | { type: 'reset' }
 
 export function getFlagVerdictKind(result: string): FlagVerdictKind | null {
-  if (result === 'Accepted') return 'success'
+  if (result === 'Accepted' || result === 'Partial') return 'success'
   if (result === 'WrongAnswer') return 'wrong'
   return null
 }
@@ -25,5 +23,7 @@ export function flagVerdictReducer(state: FlagVerdictState | null, action: FlagV
   }
 
   const kind = getFlagVerdictKind(action.result)
-  return kind ? { kind, sequence: action.sequence } : state
+  return kind
+    ? { kind, sequence: action.sequence, ...(action.result === 'Partial' ? { context: 'partial' as const } : {}) }
+    : state
 }

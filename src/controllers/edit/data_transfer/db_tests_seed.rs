@@ -37,10 +37,16 @@ pub(super) async fn seed_event(st: &SharedState, pool: &sqlx::PgPool, admin: Uui
         }))
         .unwrap()
     };
+    let mut partial_challenge = challenge(4, "StaticAttachment", "Two phases");
+    partial_challenge.flag_solve_mode = crate::utils::enums::FlagSolveMode::Required;
+    partial_challenge
+        .flags
+        .push(serde_json::from_value(json!({"flag":"flag{beta}"})).unwrap());
     let export_challenges = vec![
         challenge(1, "StaticAttachment", "Warmup"),
         challenge(2, "AttackDefense", "Service"),
         challenge(3, "KingOfTheHill", "Hill"),
+        partial_challenge,
     ];
     let (definition, ()) = persist_game_import_with(
         st,
@@ -52,7 +58,7 @@ pub(super) async fn seed_event(st: &SharedState, pool: &sqlx::PgPool, admin: Uui
     .await
     .unwrap();
     let game_id = definition.game_id;
-    let challenge_ids = (1..=3)
+    let challenge_ids = (1..=4)
         .map(|old| definition.challenge_ids[&old])
         .collect::<Vec<_>>();
     let division_id = definition.division_ids[0];
@@ -148,6 +154,38 @@ pub(super) async fn seed_event(st: &SharedState, pool: &sqlx::PgPool, admin: Uui
     }
 
     // Jeopardy records.
+    let partial: i32 = sqlx::query_scalar(
+        r#"INSERT INTO "Submissions"
+        (answer,status,submit_time_utc,user_id,team_id,participation_id,game_id,challenge_id)
+        VALUES ('flag{alpha}',4,$1,$2,$3,$4,$5,$6) RETURNING id"#,
+    )
+    .bind(now - chrono::Duration::hours(4))
+    .bind(users[0])
+    .bind(team_id)
+    .bind(participation_id)
+    .bind(game_id)
+    .bind(challenge_ids[3])
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    use sha2::{Digest, Sha256};
+    sqlx::query(
+        r#"INSERT INTO "StaticFlagProgress"
+        (participation_id,challenge_id,flag_key,submission_id,required_count)
+        VALUES ($1,$2,$3,$4,2)"#,
+    )
+    .bind(participation_id)
+    .bind(challenge_ids[3])
+    .bind(Sha256::digest(b"flag{alpha}").as_slice())
+    .bind(partial)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(r#"UPDATE "GameChallenges" SET submission_count=1 WHERE id=$1"#)
+        .bind(challenge_ids[3])
+        .execute(pool)
+        .await
+        .unwrap();
     let accepted: i32 = sqlx::query_scalar(
         r#"INSERT INTO "Submissions"
              (answer, status, submit_time_utc, user_id, team_id, participation_id, game_id, challenge_id)

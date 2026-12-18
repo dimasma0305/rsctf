@@ -3,6 +3,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { sql, PG } from './lib.mjs';
 
 const teams = Number(process.env.TEAMS || 500);
+const multiFlag = process.env.MULTIFLAG_SCOREBOARD === '1';
 if (process.env.SCOREBOARD_DISPOSABLE_SEED !== '1' || !Number.isInteger(teams) || teams < 100 || teams > 1000) {
   throw new Error('SCOREBOARD_DISPOSABLE_SEED=1 and TEAMS=100..1000 are required');
 }
@@ -52,17 +53,36 @@ try { game = sql(`BEGIN;
   SELECT t.captain_id, p.game_id, p.team_id, p.id FROM "Participations" p JOIN "Teams" t ON t.id = p.team_id;
   INSERT INTO "GameChallenges" (game_id, title, content, category, "Type", is_enabled, submission_limit,
     accepted_count, submission_count, review_status, build_status, enable_traffic_capture,
-    enable_shared_container, original_score, min_score_rate, difficulty, score_curve,
+    enable_shared_container, original_score, min_score_rate, difficulty, score_curve, flag_solve_mode,
     ad_allow_egress, ad_allow_self_reset, ad_ssh_requires_flag, ad_self_hosted)
   SELECT g.id, 'Challenge ' || lpad(i::text, 2, '0'), '', i % 5, 0, TRUE, 0, ${teams}, ${teams},
-    0, 4, FALSE, FALSE, 1000, 0.1, 500, 0, FALSE, FALSE, FALSE, FALSE
+    0, 4, FALSE, FALSE, 1000, 0.1, 500, 0, ${multiFlag ? 1 : 0}, FALSE, FALSE, FALSE, FALSE
   FROM "Games" g CROSS JOIN generate_series(1, 20) i;
+  ${multiFlag ? `
+  INSERT INTO "FlagContexts" (flag,is_occupied,challenge_id)
+  SELECT 'fixture{phase_' || phase || '}',FALSE,c.id FROM "GameChallenges" c
+  CROSS JOIN LATERAL generate_series(1,2+c.id%2) phase;
+  INSERT INTO "Submissions" (answer,status,submit_time_utc,user_id,team_id,participation_id,game_id,challenge_id)
+  SELECT 'fixture{phase_' || phase || '}',CASE WHEN phase=2+c.id%2 THEN 1 ELSE 4 END,
+    g.start_time_utc + (p.id*20+c.id)*interval '1 second' + phase*interval '1 millisecond',
+    t.captain_id,t.id,p.id,g.id,c.id
+  FROM "Participations" p JOIN "Games" g ON g.id=p.game_id
+  JOIN "Teams" t ON t.id=p.team_id JOIN "GameChallenges" c ON c.game_id=g.id
+  CROSS JOIN LATERAL generate_series(1,1+p.id%(2+c.id%2)) phase;
+  INSERT INTO "StaticFlagProgress" (participation_id,challenge_id,flag_key,submission_id,required_count)
+  SELECT s.participation_id,s.challenge_id,sha256(convert_to(s.answer,'UTF8')),s.id,2+c.id%2
+  FROM "Submissions" s JOIN "GameChallenges" c ON c.id=s.challenge_id;
+  ` : `
   INSERT INTO "Submissions" (answer, status, submit_time_utc, user_id, team_id, participation_id, game_id, challenge_id)
   SELECT 'flag{benchmark}', 1, g.start_time_utc + (p.id * 20 + c.id) * interval '1 second',
     t.captain_id, t.id, p.id, g.id, c.id FROM "Participations" p JOIN "Games" g ON g.id = p.game_id
     JOIN "Teams" t ON t.id = p.team_id JOIN "GameChallenges" c ON c.game_id = g.id;
+  `}
   INSERT INTO "FirstSolves" (participation_id, challenge_id, submission_id)
-  SELECT participation_id, challenge_id, id FROM "Submissions";
+  SELECT participation_id, challenge_id, id FROM "Submissions" WHERE status=1;
+  UPDATE "GameChallenges" c SET
+    accepted_count=(SELECT COUNT(*) FROM "FirstSolves" f WHERE f.challenge_id=c.id),
+    submission_count=(SELECT COUNT(*) FROM "Submissions" s WHERE s.challenge_id=c.id);
   INSERT INTO "IdentityObservations" (user_id, game_id, team_id, participation_id,
     kind, value_hash, value_hint, source, observed_at_utc)
   SELECT u.user_id, u.game_id, u.team_id, u.participation_id, 'Fingerprint',
@@ -74,4 +94,5 @@ catch (error) {
   // execFileSync's default exception includes the full seed SQL and its keys.
   throw new Error(`disposable seed failed: ${String(error.stderr || 'PostgreSQL failure').trim()}`);
 }
-console.log(JSON.stringify({ game: Number(game), teams, challenges: 20, solves: teams * 20 }));
+console.log(JSON.stringify({ game: Number(game), teams, challenges: 20, multiFlag,
+  solves: Number(sql('SELECT COUNT(*) FROM "FirstSolves"')) }));

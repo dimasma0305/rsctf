@@ -13,6 +13,7 @@ pub(super) struct GradingIntent<'a> {
     pub min_score_rate: f64,
     pub difficulty: f64,
     pub score_curve: ScoreCurve,
+    pub flag_solve_mode: crate::utils::enums::FlagSolveMode,
     pub flag_template: Option<&'a str>,
     pub static_flags: &'a [String],
 }
@@ -36,6 +37,11 @@ pub(super) async fn competition_scoring_started_locked(
             r#"SELECT clock_timestamp() >= game.start_time_utc
                       OR game.ad_scoring_start_round IS NOT NULL
                       OR game.koth_scoring_start_round IS NOT NULL
+                      OR EXISTS (
+                           SELECT 1 FROM "StaticFlagProgress" progress
+                           JOIN "Participations" participation ON participation.id=progress.participation_id
+                           WHERE participation.game_id=game.id
+                      )
                       OR EXISTS (
                            SELECT 1
                              FROM "FirstSolves" first_solve
@@ -147,6 +153,7 @@ pub(super) async fn grading_fence_locked(
         || challenge.min_score_rate != intent.min_score_rate
         || challenge.difficulty != intent.difficulty
         || challenge.score_curve != intent.score_curve
+        || challenge.flag_solve_mode != intent.flag_solve_mode
         || challenge.flag_template.as_deref() != intent.flag_template
         || stored_flags != intent.static_flags;
     Ok(GradingFence {

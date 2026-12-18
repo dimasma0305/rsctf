@@ -152,6 +152,7 @@ impl DivisionPolicyFixture {
             CREATE TABLE "FirstSolves" (
               participation_id INTEGER NOT NULL REFERENCES "Participations"(id)
             );
+            CREATE TABLE "StaticFlagProgress" (participation_id INTEGER NOT NULL);
             CREATE TABLE "Divisions" (
               id INTEGER PRIMARY KEY,
               game_id INTEGER NOT NULL REFERENCES "Games"(id),
@@ -218,37 +219,39 @@ impl DivisionPolicyFixture {
 
 #[tokio::test]
 #[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
-async fn jeopardy_first_solve_locks_division_scoring_policy() {
-    let fixture = DivisionPolicyFixture::create().await;
-    let participation_id: i32 =
-        sqlx::query_scalar(r#"SELECT id FROM "Participations" WHERE game_id = $1"#)
-            .bind(fixture.game_id)
-            .fetch_one(&fixture.pool)
+async fn jeopardy_full_and_partial_progress_lock_division_scoring_policy() {
+    for evidence in ["FirstSolves", "StaticFlagProgress"] {
+        let fixture = DivisionPolicyFixture::create().await;
+        let participation_id: i32 =
+            sqlx::query_scalar(r#"SELECT id FROM "Participations" WHERE game_id = $1"#)
+                .bind(fixture.game_id)
+                .fetch_one(&fixture.pool)
+                .await
+                .unwrap();
+        sqlx::query(&format!(r#"INSERT INTO "{evidence}" VALUES ($1)"#))
+            .bind(participation_id)
+            .execute(&fixture.pool)
             .await
             .unwrap();
-    sqlx::query(r#"INSERT INTO "FirstSolves" VALUES ($1)"#)
-        .bind(participation_id)
-        .execute(&fixture.pool)
+        let mut control = crate::services::ad_engine::acquire_ad_game_lock(
+            &sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(fixture.pool.clone()),
+            fixture.game_id,
+        )
         .await
         .unwrap();
-    let mut control = crate::services::ad_engine::acquire_ad_game_lock(
-        &sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(fixture.pool.clone()),
-        fixture.game_id,
-    )
-    .await
-    .unwrap();
-    let error = guard_division_policy_update(
-        control.transaction_mut(),
-        fixture.game_id,
-        fixture.division_id,
-        Some(8),
-        None,
-    )
-    .await
-    .expect_err("division policy changed after durable Jeopardy evidence");
-    assert_eq!(error.status(), axum::http::StatusCode::BAD_REQUEST);
-    control.release().await.unwrap();
-    fixture.destroy().await;
+        let error = guard_division_policy_update(
+            control.transaction_mut(),
+            fixture.game_id,
+            fixture.division_id,
+            Some(8),
+            None,
+        )
+        .await
+        .expect_err("division policy changed after durable Jeopardy evidence");
+        assert_eq!(error.status(), axum::http::StatusCode::BAD_REQUEST);
+        control.release().await.unwrap();
+        fixture.destroy().await;
+    }
 }
 
 /// The first official round and a division edit can arrive on different

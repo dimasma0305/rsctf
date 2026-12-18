@@ -1801,6 +1801,8 @@ GAME=1 TEAMS=500 RATE=10 VUS=8 DURATION=30s \
 ```
 
 Repeat with `SCOREBOARD_CASE=page`, and then both with `CONDITIONAL=1`.
+Set `MULTIFLAG_SCOREBOARD=1` when seeding to exercise Required challenges with
+two and three flags and a mixture of partial and complete team progress.
 Start at a rate the load generator can sustain: k6 parses each complete JSON
 body, which can consume more CPU than the cached API. A dropped-arrival run
 fails acceptance and must be kept separate from matched successful trials.

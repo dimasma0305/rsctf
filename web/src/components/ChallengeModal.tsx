@@ -55,10 +55,7 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AdChallengePanel } from '@Components/AdChallengePanel'
-import { AdScoringLabel } from '@Components/competition/CompetitionStatus'
 import type { AdStateOwner } from '@Components/AdChallengePanel'
-import { SourceHistoryOpenContext } from '@Components/competition/ByocSourceHistory'
-import { ZipDirectory, ZipDirectoryContext, type DirectoryProps } from '@Components/competition/AdPatchActivity'
 import { ChallengeDeadlineNotice } from '@Components/ChallengeDeadlineNotice'
 import { FlagInput } from '@Components/FlagInput'
 import { FlagVerdictDialog } from '@Components/FlagVerdictOverlay'
@@ -68,12 +65,16 @@ import { ContentPlaceholder, InlineMarkdown, Markdown } from '@Components/Markdo
 import { ReportProblem } from '@Components/ReportProblem'
 import { ScrollingText } from '@Components/ScrollingText'
 import { VpnAvailability } from '@Components/VpnAvailability'
+import { ZipDirectory, ZipDirectoryContext, type DirectoryProps } from '@Components/competition/AdPatchActivity'
 import type { PatchUnlockResult } from '@Components/competition/AdPatchPreviewPanel'
+import { SourceHistoryOpenContext } from '@Components/competition/ByocSourceHistory'
+import { AdScoringLabel } from '@Components/competition/CompetitionStatus'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { abbreviatedSha256, attachmentDownloadInfo, attachmentDownloadMode } from '@Utils/AttachmentDownload'
 import { attachmentGrantErrorMessage, downloadGrantedAttachment } from '@Utils/AttachmentGrant'
 import { challengeCloseBlock } from '@Utils/ChallengeCloseGate'
+import { flagProgressText } from '@Utils/FlagProgress'
 import { FlagVerdictKind, FlagVerdictState } from '@Utils/FlagVerdict'
 import { useLanguage } from '@Utils/I18n'
 import { getServerNowMilliseconds, useServerClockTimeout } from '@Utils/ServerClock'
@@ -239,7 +240,9 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
   const reviewCommentRef = useRef<HTMLTextAreaElement>(null)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
   const panelHeadingRef = useRef<HTMLHeadingElement>(null)
-  const [patchResult, setPatchResult] = useState<(PatchUnlockResult & FlagVerdictState & { challengeId?: number }) | null>(null)
+  const [patchResult, setPatchResult] = useState<
+    (PatchUnlockResult & FlagVerdictState & { challengeId?: number }) | null
+  >(null)
   const patchSequence = useRef(0)
   const patchVerdict = patchResult?.challengeId === challenge?.id && modalProps.opened ? patchResult : null
   const flagVerdict = patchVerdict ?? submissionVerdict
@@ -251,9 +254,14 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
   const directoryButton = useRef<HTMLButtonElement>(null)
   const restoreChildFocus = useRef<'directory' | 'report' | null>(null)
   const directoryControl = useMemo(() => ({ trigger: directoryButton, open: setDirectory }), [])
-  const directoryOpen = !!directory && modalProps.opened && directory.gameId === gameId &&
-    directory.challengeId === challenge?.id && adStateOwner?.data?.services.some(service =>
-      service.adTeamServiceId === directory.serviceId && service.challengeId === challenge?.id)
+  const directoryOpen =
+    !!directory &&
+    modalProps.opened &&
+    directory.gameId === gameId &&
+    directory.challengeId === challenge?.id &&
+    adStateOwner?.data?.services.some(
+      (service) => service.adTeamServiceId === directory.serviceId && service.challengeId === challenge?.id
+    )
   useEffect(() => {
     if (directory && !directoryOpen) setDirectory(undefined)
     if (directory || reportOpen || !restoreChildFocus.current) return
@@ -286,7 +294,12 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
   }, [embedded, modalProps.opened, challenge?.id])
 
   const showPatchUnlockResult = (result: PatchUnlockResult) => {
-    setPatchResult({ ...result, context: 'patch-unlock', sequence: ++patchSequence.current, challengeId: challenge?.id })
+    setPatchResult({
+      ...result,
+      context: 'patch-unlock',
+      sequence: ++patchSequence.current,
+      challengeId: challenge?.id,
+    })
   }
 
   const dismissFlagVerdict = () => {
@@ -307,10 +320,16 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
     // The underlying dialog reactivates its focus trap after the result closes.
     // Its autofocus target and explicit focus restoration must agree.
     const frame = window.requestAnimationFrame(() => {
-      const preferredTarget = typeof focusAfterVerdict === 'object'
-        ? focusAfterVerdict.focusTarget()
-        : focusAfterVerdict === 'success' ? reviewStartRef.current : flagInputRef.current
-      const target = preferredTarget && !preferredTarget.disabled ? preferredTarget : (closeButtonRef.current ?? panelHeadingRef.current)
+      const preferredTarget =
+        typeof focusAfterVerdict === 'object'
+          ? focusAfterVerdict.focusTarget()
+          : focusAfterVerdict === 'success'
+            ? reviewStartRef.current
+            : flagInputRef.current
+      const target =
+        preferredTarget && !preferredTarget.disabled
+          ? preferredTarget
+          : (closeButtonRef.current ?? panelHeadingRef.current)
       target?.focus({ preventScroll: true })
     })
 
@@ -392,22 +411,28 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
     <span className={classes.competitionTitle}>
       <span className={classes.competitionMeta}>
         {cateData && <Icon path={cateData.icon} size={0.85} aria-hidden="true" />}
-        <span>{cateData?.name ?? challenge?.category} · {isKoth ? 'KoTH' : 'A&D'}</span>
+        <span>
+          {cateData?.name ?? challenge?.category} · {isKoth ? 'KoTH' : 'A&D'}
+        </span>
         <span className={classes.scoringLabel}>
-          {readOnlyArchive
-            ? t('challenge.content.archived', 'ARCHIVED')
-            : isPracticeContainer
-              ? t('game.arena.practice', 'Practice')
-              : !isKoth && adStateOwner
-                ? <AdScoringLabel state={adStateOwner.data} error={adStateOwner.error} />
-                : t('common.workspace.live_scoring', 'Live scoring')}
+          {readOnlyArchive ? (
+            t('challenge.content.archived', 'ARCHIVED')
+          ) : isPracticeContainer ? (
+            t('game.arena.practice', 'Practice')
+          ) : !isKoth && adStateOwner ? (
+            <AdScoringLabel state={adStateOwner.data} error={adStateOwner.error} />
+          ) : (
+            t('common.workspace.live_scoring', 'Live scoring')
+          )}
         </span>
       </span>
       <span>{challenge?.title}</span>
     </span>
   )
 
-  const title = isAd ? competitionTitle : (
+  const title = isAd ? (
+    competitionTitle
+  ) : (
     <Stack gap="xs">
       <Group wrap="nowrap" w="100%" justify="space-between" gap="sm">
         <Group wrap="nowrap" gap="sm" w="calc(100% - 6.75rem)">
@@ -427,6 +452,15 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
         )}
       </Group>
       <Divider size="md" color={cateData?.color} />
+      {flagProgressText(challenge?.flagProgress) && (
+        <Text size="sm" role="status">
+          {t(
+            'challenge.flags.progress',
+            '{{progress}} flags completed. Each distinct flag earns a share of the current challenge value.',
+            { progress: flagProgressText(challenge?.flagProgress) }
+          )}
+        </Text>
+      )}
     </Stack>
   )
 
@@ -447,15 +481,24 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
       data-guide="challenge-material"
     >
       {onRevealInList && (
-        <StatusAlert tone="neutral" mb="xs" p="xs" action={
-          <Button size="xs" variant="default" onClick={() => {
-            onRevealInList()
-            const target = panelHeadingRef.current ?? closeButtonRef.current
-            target?.focus()
-          }}>
-            {t('challenge.reveal_in_list', 'Clear filters to show in list')}
-          </Button>
-        }>
+        <StatusAlert
+          tone="neutral"
+          mb="xs"
+          p="xs"
+          action={
+            <Button
+              size="xs"
+              variant="default"
+              onClick={() => {
+                onRevealInList()
+                const target = panelHeadingRef.current ?? closeButtonRef.current
+                target?.focus()
+              }}
+            >
+              {t('challenge.reveal_in_list', 'Clear filters to show in list')}
+            </Button>
+          }
+        >
           {t('challenge.filtered_out', 'Your filters hide this challenge from the list.')}
         </StatusAlert>
       )}
@@ -541,9 +584,15 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
 
           {gameId && challenge.id && !testInstance && !readOnlyArchive && modalProps.opened && (
             <Group p={isAd ? 0 : 'xs'} justify="flex-end">
-              <Button ref={reportButton} variant="subtle" size="xs" aria-haspopup="dialog" aria-expanded={reportOpen}
+              <Button
+                ref={reportButton}
+                variant="subtle"
+                size="xs"
+                aria-haspopup="dialog"
+                aria-expanded={reportOpen}
                 leftSection={<Icon path={mdiAlertCircleOutline} size={0.75} aria-hidden />}
-                onClick={() => setReportFor(challenge.id)}>
+                onClick={() => setReportFor(challenge.id)}
+              >
                 {t('challenge.report.title', 'Report challenge')}
               </Button>
             </Group>
@@ -1115,9 +1164,7 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
             <Group justify="space-between" wrap="nowrap" pos="relative">
               <Group gap="xs" wrap="nowrap">
                 {cateData && <Icon path={cateData.icon} size={1.1} aria-hidden="true" />}
-                <Text size="sm">
-                  {cateData?.name} · Jeopardy
-                </Text>
+                <Text size="sm">{cateData?.name} · Jeopardy</Text>
               </Group>
               <ActionIcon onClick={handleClose} ref={closeButtonRef} aria-label={t('common.button.close', 'Close')}>
                 <Icon path={mdiClose} size={1} />
@@ -1194,17 +1241,27 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
         <ZipDirectoryContext.Provider value={directoryControl}>{presentation}</ZipDirectoryContext.Provider>
       </SourceHistoryOpenContext.Provider>
       {/* The drawer, inline panel and phone dialog can replace each other during rotation. */}
-      {directoryOpen && <ZipDirectory {...directory} close={() => {
-        restoreChildFocus.current = 'directory'
-        setDirectory(undefined)
-      }} />}
+      {directoryOpen && (
+        <ZipDirectory
+          {...directory}
+          close={() => {
+            restoreChildFocus.current = 'directory'
+            setDirectory(undefined)
+          }}
+        />
+      )}
       {reportOpen && gameId && challenge?.id && !testInstance && !readOnlyArchive && (
         <ReportProblem
           key={`${gameId}:${challenge.id}`}
-          challenge={{ gameId, challengeId: challenge.id, title: challenge.title ?? '', onClose: () => {
-            restoreChildFocus.current = 'report'
-            setReportFor(undefined)
-          } }}
+          challenge={{
+            gameId,
+            challengeId: challenge.id,
+            title: challenge.title ?? '',
+            onClose: () => {
+              restoreChildFocus.current = 'report'
+              setReportFor(undefined)
+            },
+          }}
         />
       )}
       <FlagVerdictDialog

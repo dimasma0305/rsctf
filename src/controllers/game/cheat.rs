@@ -63,6 +63,7 @@ pub(crate) fn cheat_answer_result(value: i16) -> AppResult<AnswerResult> {
         value if value == AnswerResult::NotFound as i16 => Ok(AnswerResult::NotFound),
         value if value == AnswerResult::FlagSubmitted as i16 => Ok(AnswerResult::FlagSubmitted),
         value if value == AnswerResult::Accepted as i16 => Ok(AnswerResult::Accepted),
+        value if value == AnswerResult::Partial as i16 => Ok(AnswerResult::Partial),
         value if value == AnswerResult::WrongAnswer as i16 => Ok(AnswerResult::WrongAnswer),
         value if value == AnswerResult::CheatDetected as i16 => Ok(AnswerResult::CheatDetected),
         _ => Err(AppError::internal(

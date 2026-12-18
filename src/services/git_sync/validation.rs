@@ -583,6 +583,13 @@ async fn validate_challenge(
     if let Err(error) = resolve_challenge_scoring(model) {
         report.error(root, manifest, error.to_string());
     }
+    if let Err(error) = crate::utils::flag_progress::validate_mode(
+        model.flag_solve_mode.unwrap_or_default(),
+        challenge_type,
+        model.variant_mode.unwrap_or(ChallengeVariantMode::Disabled),
+    ) {
+        report.error(root, manifest, error.to_string());
+    }
     if let Err(error) = super::policy::validate_pending_manifest(model) {
         report.error(root, manifest, error.to_string());
     }

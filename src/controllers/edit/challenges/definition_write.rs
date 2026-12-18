@@ -150,6 +150,15 @@ pub(super) async fn update(
         updated.score_curve = value;
         assign!("score_curve", value as i16);
     }
+    crate::utils::flag_progress::validate_mode(
+        model.flag_solve_mode.unwrap_or(base.flag_solve_mode),
+        base.challenge_type,
+        model.variant_mode.unwrap_or(base.variant_mode),
+    )?;
+    if let Some(value) = model.flag_solve_mode {
+        updated.flag_solve_mode = value;
+        assign!("flag_solve_mode", value as i16);
+    }
     if let Some(value) = model.enable_traffic_capture {
         updated.enable_traffic_capture = value;
         assign!("enable_traffic_capture", value);

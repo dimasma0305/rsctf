@@ -332,6 +332,7 @@ fn imported_challenge_model(
         min_score_rate: Set(source.min_score_rate),
         difficulty: Set(source.difficulty),
         score_curve: Set(source.score_curve),
+        flag_solve_mode: Set(source.flag_solve_mode),
         submission_limit: Set(source.submission_limit),
         is_enabled: Set(false),
         accepted_count: Set(0),

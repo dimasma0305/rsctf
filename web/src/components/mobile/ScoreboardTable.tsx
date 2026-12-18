@@ -79,7 +79,7 @@ const TableRow: FC<{
           </Group>
         </UnstyledButton>
       </Table.Th>
-      <Table.Td className={cx(classes.mono, classes.left)}>{solved?.length ?? 0}</Table.Td>
+      <Table.Td className={cx(classes.mono, classes.left)}>{item.solvedCount ?? 0}</Table.Td>
       <Table.Td className={cx(classes.mono, classes.left)}>{totalScore}</Table.Td>
     </Table.Tr>
   )

@@ -68,6 +68,7 @@ impl Harness {
               challenge_id INTEGER NOT NULL,
               submission_id INTEGER NOT NULL
             );
+            CREATE TABLE "StaticFlagProgress" (participation_id INTEGER NOT NULL);
             CREATE TABLE "Participations" (
               id INTEGER PRIMARY KEY,
               game_id INTEGER NOT NULL,

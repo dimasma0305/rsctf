@@ -311,6 +311,7 @@ fn answer_result_from_db(value: i16) -> AppResult<AnswerResult> {
         1 => Ok(AnswerResult::Accepted),
         2 => Ok(AnswerResult::WrongAnswer),
         3 => Ok(AnswerResult::CheatDetected),
+        4 => Ok(AnswerResult::Partial),
         _ => Err(AppError::internal("invalid submission result in database")),
     }
 }

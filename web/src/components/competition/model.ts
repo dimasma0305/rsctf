@@ -23,7 +23,7 @@ export const isLiveChallenge = (challenge: Pick<ChallengeInfo, 'type'>) =>
   challenge.type === ChallengeType.AttackDefense || challenge.type === ChallengeType.KingOfTheHill
 
 export const isAcceptedSolve = (solve: Pick<ChallengeItem, 'type'> | undefined) =>
-  solve !== undefined && solve.type !== SubmissionType.Unaccepted
+  solve !== undefined && solve.type !== SubmissionType.Unaccepted && solve.type !== SubmissionType.Partial
 
 export const sortChallenges = (challenges: readonly ChallengeInfo[], sort: ChallengeSort) =>
   [...challenges].sort((a, b) => {

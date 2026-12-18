@@ -76,6 +76,7 @@ import api, {
   ChallengeUpdateModel,
   NetworkMode,
   ScoreCurve,
+  FlagSolveMode,
   SolveReceiptMode,
 } from '@Api'
 import editorStyles from '@Styles/AdminGameInfo.module.css'
@@ -266,7 +267,7 @@ const GameChallengeEdit: FC = () => {
       setCategory(challenge.category)
       setType(challenge.type)
       setRateInput(savedRate)
-      setCurrentAcceptCount(challenge.acceptedCount)
+      setCurrentAcceptCount(challenge.effectiveSolveCount ?? challenge.acceptedCount)
       setDeadline(dl)
       setNetworkMode(challenge.networkMode ?? NetworkMode.Open)
       setWorkloadEditorEnabled(workloadEnabled)
@@ -1045,6 +1046,38 @@ const GameChallengeEdit: FC = () => {
                         setChallengeInfo({ ...challengeInfo, scoreCurve: (e as ScoreCurve) ?? ScoreCurve.Standard })
                       }
                     />
+                    {(type === ChallengeType.StaticAttachment || type === ChallengeType.StaticContainer) && (
+                      <Select
+                        label={t('admin.challenge.flags.mode', 'Flag completion')}
+                        description={t(
+                          'admin.challenge.flags.description',
+                          'Any flag gives full credit. Required flags give proportional credit until every distinct flag is submitted.'
+                        )}
+                        disabled={
+                          disabled ||
+                          eventSecurityFrozen ||
+                          game?.adScoringStartRound != null ||
+                          game?.kothScoringStartRound != null ||
+                          challengeInfo.variantMode === ChallengeVariantMode.PerParticipation
+                        }
+                        allowDeselect={false}
+                        value={challengeInfo.flagSolveMode ?? FlagSolveMode.Any}
+                        data={[
+                          { value: FlagSolveMode.Any, label: t('admin.challenge.flags.any', 'Any flag — full credit') },
+                          {
+                            value: FlagSolveMode.Required,
+                            label: t('admin.challenge.flags.required', 'All flags — partial credit per flag'),
+                          },
+                        ]}
+                        onChange={(value) =>
+                          setChallengeInfo({
+                            ...challengeInfo,
+                            flagSolveMode:
+                              value === FlagSolveMode.Required ? FlagSolveMode.Required : FlagSolveMode.Any,
+                          })
+                        }
+                      />
+                    )}
                     <PercentageField
                       label={t('admin.content.games.challenges.min_score_radio.label')}
                       value={rateInput}

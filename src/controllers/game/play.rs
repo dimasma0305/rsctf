@@ -447,7 +447,11 @@ fn visible_challenge_ids(challenges: &BTreeMap<String, Vec<ChallengeInfo>>) -> V
 fn retain_visible_solves(rank: &mut ScoreboardItem, visible_challenges: &HashSet<i32>) {
     rank.solved_challenges
         .retain(|solve| visible_challenges.contains(&solve.id));
-    rank.solved_count = rank.solved_challenges.len();
+    rank.solved_count = rank
+        .solved_challenges
+        .iter()
+        .filter(|c| c.submission_type != SubmissionType::Partial)
+        .count();
 }
 
 // ---------------------------------------------------------------------------
