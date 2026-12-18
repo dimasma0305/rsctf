@@ -1,0 +1,22 @@
+{
+  "sourceRevision": "a0e96a8596e03f7222d24fc190445d1f5ecc0858",
+  "checkedFiles": 2269,
+  "sourceSha256": "83e0352e2b001136c6f35a521dfea3614f26045e876039f6b7836a833eedca37",
+  "differences": [],
+  "recordedAt": "2026-12-18T23:42:48.260892+00:00",
+  "binarySha256": "566bb5b2adf9f88fbcee0676b31f591b8749b5afe74d34db40454ea2cc31ad2b",
+  "profile": "Cargo release defaults, all features, two compile jobs",
+  "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "runtime": "loopback development role; PostgreSQL 18; in-memory cache; no challenge workloads",
+  "fixture": {
+    "admins": 1,
+    "enrolledOfflineWorkers": 1,
+    "pausedLiveContentRepositories": 1,
+    "approvedNetworkIps": 2,
+    "selectedNetworkIps": 1,
+    "games": 0
+  },
+  "rate": "one iteration per second; four requests per iteration; 30 seconds",
+  "measurementScope": "correctness acceptance, not a production capacity or optimization comparison",
+  "postgresResourceScope": "PostgreSQL parent process only; not aggregate backend CPU or memory"
+}

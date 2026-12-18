@@ -15,7 +15,9 @@ for (const pid of [serverPid, pgPid]) assert.ok(Number.isSafeInteger(pid) && pid
 assert.match(execFileSync('ps', ['-p', String(serverPid), '-o', 'comm='], { encoding: 'utf8' }), /rsctf/);
 assert.match(execFileSync('ps', ['-p', String(pgPid), '-o', 'comm='], { encoding: 'utf8' }), /postgres/);
 const admin = randomUUID(), worker = randomUUID(), stamp = randomUUID();
-sql(`INSERT INTO "AspNetUsers"
+sql(`BEGIN;
+  SET LOCAL rsctf.identity_neutral_insert = '1';
+  INSERT INTO "AspNetUsers"
   (id,user_name,normalized_user_name,email_confirmed,security_stamp,
    phone_number_confirmed,two_factor_enabled,lockout_enabled,access_failed_count,
    role,ip,last_signed_in_utc,last_visited_utc,register_time_utc,bio,real_name,std_number,exercise_visible)
@@ -23,7 +25,8 @@ sql(`INSERT INTO "AspNetUsers"
   INSERT INTO "WorkerNodes" (id,name,certificate_fingerprint_sha256,certificate_serial,certificate_expires_at)
     VALUES ('${worker}','network-load',decode(repeat('a',64),'hex'),'load-fixture',now()+interval '1 day');
   INSERT INTO "Configs" (config_key,value) VALUES ('GlobalConfig:NetworkIps','10.77.0.2')
-    ON CONFLICT(config_key) DO UPDATE SET value=excluded.value;`);
+    ON CONFLICT(config_key) DO UPDATE SET value=excluded.value;
+  COMMIT;`);
 const binding = Number(sql(`INSERT INTO "RepoBindings" (repo_url,interval_seconds,status,created_at_utc,push_on_edit,scan_outcome)
   VALUES ('https://github.com/example/network-load',60,1,now(),false,'LiveContent') RETURNING id`));
 assert.ok(Number.isSafeInteger(binding));

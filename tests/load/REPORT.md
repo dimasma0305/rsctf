@@ -1,5 +1,34 @@
 # RSCTF load-test report
 
+## Admin network and content inventory — v0.1.227 candidate
+
+Source `a0e96a8596e03f7222d24fc190445d1f5ecc0858` passed the
+`admin-network` fixed-rate acceptance fixture on a loopback release server.
+One Admin polled settings, workers and repository bindings, plus health, at
+one iteration per second for 30 seconds. The fixture contained two approved
+network addresses with one selected, one enrolled offline worker awaiting its
+platform report, and one paused repository reporting `LiveContent`.
+
+All 120 requests passed their response contracts, with zero 5xx responses or
+dropped iterations. Every health body was exactly `ok`. Worker, repository,
+network selection and competition records were unchanged afterward.
+
+| Read | Average | p50 | p90 | p95 | p99 | Maximum |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Admin views | 2.51 ms | 2.34 ms | 4.74 ms | 5.29 ms | 5.90 ms | 6.09 ms |
+| Health | 0.95 ms | 0.91 ms | 1.56 ms | 1.74 ms | 1.99 ms | 2.09 ms |
+
+Application RSS peaked at 71.66 MiB. The retained `ps` samples include process
+lifetime CPU percentages and PostgreSQL's parent process only. They do not
+measure aggregate database resource use. This is correctness acceptance with
+PostgreSQL 18, in-memory caching and no challenge workloads, not a production
+capacity measurement or an optimization comparison. No optimization-ledger
+claim is added. It does not verify VPN handshakes or worker mTLS connectivity.
+
+Evidence: [latency distributions](results/admin-network.json),
+[integrity and resource samples](results/admin-network-integrity.json), and
+[source, binary and environment identity](results/admin-network-metadata.json).
+
 ## Static multi-flag scoring — 18 December 2026
 
 The optimized candidate at `31668980ae3ac9796ba52d6f2720dcc0bfd7a9a0`
