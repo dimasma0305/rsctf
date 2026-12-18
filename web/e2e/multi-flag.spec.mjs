@@ -114,7 +114,17 @@ test('organizer saves Required with keyboard selection and the setting locks whe
       return route.fulfill({ json: detail })
     }
     const result = adminFixture(url.href, request.method())
-    if (url.pathname === '/api/edit/games/19' && started) result.body = { ...result.body, start: Date.now() - 60000 }
+    if (url.pathname === '/api/edit/games/19') {
+      // Keep event boundaries on the server clock. Deliberate skew catches
+      // accidental wall-clock comparisons without waiting through a long suite.
+      const serverTime = Date.now() - 7200000
+      result.body = {
+        ...result.body,
+        serverTime,
+        start: serverTime + (started ? -60000 : 3600000),
+        end: serverTime + 7200000,
+      }
+    }
     return route.fulfill({ status: result.status ?? 200, json: result.body ?? null })
   })
   await page.goto(server.origin + '/admin/games/19/challenges/74#challenge-scoring')
