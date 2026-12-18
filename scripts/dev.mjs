@@ -198,17 +198,26 @@ function canonicalDevelopmentOrigin(value, frontendPort) {
 
 export function developmentWorkers(environment, publicUrl, interfaces = networkInterfaces()) {
   const enabled = environment.RSCTF_WORKER_ALLOW_HTTP;
-  if (enabled === undefined || enabled === "false") return {};
+  const url = new URL(publicUrl);
+  const aliases = environment.RSCTF_NETWORK_IPS?.trim() ? environment.RSCTF_NETWORK_IPS.split(",").map(ip => ip.trim()) : [];
+  const local = ip => Object.values(interfaces).some(addresses => addresses?.some(entry => entry.address === ip));
+  if (aliases.length > 16 || new Set(aliases).size !== aliases.length || aliases.some(ip =>
+    environment.RSCTF_DEV_RUNTIME !== "docker" || !local(ip) || ip === url.hostname ||
+    !trustedWorkerOrigin(`http://${ip}`, "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10")
+  )) {
+    fail("RSCTF_NETWORK_IPS requires up to 16 distinct additional private interfaces in Docker mode");
+  }
+  const network = aliases.length ? { RSCTF_NETWORK_IPS: aliases.join(",") } : {};
+  if (enabled === undefined || enabled === "false") return network;
   if (enabled !== "true") throw new Error("RSCTF_WORKER_ALLOW_HTTP must be true or false");
   const cidrs = environment.RSCTF_WORKER_TRUSTED_CIDRS?.split(",")
     .map((block) => block.trim()).join(",");
-  const url = new URL(publicUrl);
   const ip = url.hostname;
   const endpoint = environment.RSCTF_WORKER_PUBLIC_ENDPOINT;
   const port = Number(endpoint?.split(":")[1]);
   if (
     !trustedWorkerOrigin(publicUrl, cidrs) ||
-    !Object.values(interfaces).some((addresses) => addresses?.some(({ address }) => address === ip)) ||
+    !local(ip) || aliases.some(address => !trustedWorkerOrigin(`http://${address}`, cidrs)) ||
     !Number.isInteger(port) || port < 1 || port > 65535 ||
     port === Number(url.port || 80) || endpoint !== `${ip}:${port}`
   ) {
@@ -218,6 +227,7 @@ export function developmentWorkers(environment, publicUrl, interfaces = networkI
   }
   const pki = join(homedir(), ".config", "rsctf-dev", "worker-pki");
   return {
+    ...network,
     RSCTF_WORKER_ALLOW_HTTP: "true",
     RSCTF_WORKER_TRUSTED_CIDRS: cidrs,
     RSCTF_WORKER_LISTEN: endpoint,
@@ -283,6 +293,9 @@ export function developmentBackendEnvironment({
     RUST_BACKTRACE: "1",
     RUST_LOG: environment.RSCTF_DEV_RUST_LOG || "rsctf=debug,tower_http=debug",
     RSCTF_ROLE: runtime === "docker" ? "all" : "development",
+    ...(environment.RSCTF_DEV_ALLOW_COMPETITION_HISTORY_PURGE === "true"
+      ? { RSCTF_ALLOW_COMPETITION_HISTORY_PURGE: "true" }
+      : {}),
     ...(runtime === "docker"
       ? Object.fromEntries(Object.keys(devGitFiles).filter(key => environment[key]).map(key => [key, environment[key]]))
       : {}),
@@ -358,6 +371,12 @@ export function developmentManifest(environment, ports, host, publicUrl, workers
     const [address, port] = workers.RSCTF_WORKER_LISTEN.split(":");
     services.worker = { provider: "listener", host: address, port: Number(port) };
   }
+  workers.RSCTF_NETWORK_IPS?.split(",").forEach((ip, index) => {
+    if (url.protocol === "http:") {
+      services[`http-${index + 1}`] = { provider: "health", host: ip, port: Number(url.port || 80) };
+    }
+    if (services.worker) services[`worker-${index + 1}`] = { ...services.worker, host: ip };
+  });
   return {
     schemaVersion: 1,
     name: "source-development",
@@ -519,7 +538,7 @@ function developmentDockerSocket(environment) {
   return socket.slice("unix://".length);
 }
 
-export function developmentDockerCommand(environment, binaryDirectory) {
+export function developmentDockerCommand(environment, binaryDirectory, rootless = false) {
   const socket = developmentDockerSocket(environment);
   const files = environment.RSCTF_STORAGE_ROOT;
   const args = [
@@ -558,6 +577,16 @@ export function developmentDockerCommand(environment, binaryDirectory) {
       "--mount", `type=bind,src=${pki},dst=${pki},readonly`);
     env.RSCTF_WORKER_LISTEN = `0.0.0.0:${port}`;
   }
+  const forwards = [];
+  for (const host of environment.RSCTF_NETWORK_IPS?.split(",") ?? []) {
+    for (const [primary, proto] of [[environment.RSCTF_WORKER_LISTEN, "tcp"], [environment.RSCTF_AD_VPN_SERVER_ENDPOINT, "udp"]]) {
+      if (!primary) continue;
+      const [address, port] = primary.split(":");
+      if (address === host) continue;
+      if (rootless) forwards.push({ address, host, port: Number(port), proto: proto + "4" });
+      else args.push("--publish", `${host}:${port}:${port}${proto === "udp" ? "/udp" : ""}`);
+    }
+  }
   // Docker reads values from the sanitized child environment, never argv.
   for (const key of Object.keys(env)) {
     if (key.startsWith("RSCTF_") || key === "RUST_LOG" || key === "RUST_BACKTRACE") {
@@ -568,7 +597,45 @@ export function developmentDockerCommand(environment, binaryDirectory) {
   // probe re-executes it as a checker UID, so install a container-local copy.
   args.push("--entrypoint", "/bin/sh", runtimeImage, "-ec",
     "install -m 0555 /opt/rsctf-debug/rsctf /usr/local/bin/rsctf && exec /usr/local/bin/rsctf");
-  return { args, env };
+  return { args, env, forwards };
+}
+
+// Rootless Docker binds a single internal loopback port even for distinct
+// parent IPs. Share that binding only after the app owns the primary mapping.
+export function publishRootlessAliases(environment, forwards, run = spawnSync) {
+  const socket = join(environment.XDG_RUNTIME_DIR, "dockerd-rootless", "api.sock");
+  const control = (...args) => {
+    const result = run("rootlessctl", [`--socket=${socket}`, ...args], {
+      env: environment, encoding: "utf8", timeout: 5000,
+    });
+    if (result.status !== 0) fail(`RootlessKit ${args[0]} failed. Check ${socket} and port availability`);
+    return result.stdout.trim();
+  };
+  const list = () => control("list-ports", "--json").split("\n").filter(Boolean).map(line => JSON.parse(line));
+  const existing = list();
+  const owned = [];
+  const close = () => {
+    if (!owned.length) return;
+    const current = list();
+    for (const { id, spec } of owned.splice(0)) {
+      if (current.some(entry => entry.id === id && JSON.stringify(entry.spec) === JSON.stringify(spec))) {
+        control("remove-ports", String(id));
+      }
+    }
+  };
+  try {
+    for (const { address, host, port, proto } of forwards) {
+      if (!existing.some(({ spec }) => spec.parentIP === address && spec.parentPort === port &&
+          spec.childIP === "127.0.0.1" && spec.childPort === port && spec.proto === proto)) {
+        fail(`Missing primary RootlessKit mapping for ${address}:${port}/${proto}`);
+      }
+      owned.push(JSON.parse(control("add-ports", "--json", `${host}:${port}:${port}/${proto}`)));
+    }
+    return close;
+  } catch (error) {
+    close();
+    throw error;
+  }
 }
 
 // A preview started with umask 0077 leaves owner-only ancestors above the
@@ -642,15 +709,31 @@ function spawnBackend(environment, targetDirectory) {
   if (!existsSync(executable)) {
     fail(`bounded backend build did not produce ${executable}`);
   }
+  const rootless = environment.RSCTF_NETWORK_IPS && spawnSync("docker", ["info", "--format", "{{json .SecurityOptions}}"], {
+    env: environment, encoding: "utf8", timeout: 10000,
+  }).stdout?.includes("name=rootless");
   const docker = environment.RSCTF_CONTAINER_BACKEND === "docker"
-    ? developmentDockerCommand(environment, dirname(executable))
+    ? developmentDockerCommand(environment, dirname(executable), rootless)
     : undefined;
-  return spawn(docker ? "docker" : executable, docker?.args ?? [], {
+  const child = spawn(docker ? "docker" : executable, docker?.args ?? [], {
     cwd: repositoryRoot,
     env: docker?.env ?? environment,
     stdio: "inherit",
     detached: process.platform !== "win32",
   });
+  if (docker?.forwards.length) {
+    void waitForExactResponse(`http://${environment.RSCTF_BIND}/healthz`, "ok", 120000, () => !childIsRunning(child))
+      .then(ready => {
+        if (!childIsRunning(child)) return;
+        if (!ready) fail("Timed out waiting for the backend before publishing additional ports");
+        const close = publishRootlessAliases(environment, docker.forwards);
+        child.once("close", () => {
+          try { close(); } catch (error) { log(error.message); }
+        });
+        log("additional RootlessKit ports are ready");
+      }).catch(error => log(`additional ports unavailable: ${error.message}`));
+  }
+  return child;
 }
 
 function spawnFrontend(environment, ports, frontendHost) {
@@ -675,6 +758,11 @@ function spawnFrontend(environment, ports, frontendHost) {
         ...sanitizedBaseEnvironment(environment),
         ...(environment.RSCTF_WORKER_ALLOW_HTTP === "true" && {
           VITE_DEV_WORKER_ORIGIN: environment.RSCTF_PUBLIC_URL,
+          VITE_DEV_WORKER_ORIGINS: (environment.RSCTF_NETWORK_IPS?.split(",") ?? []).map(ip => {
+            const url = new URL(environment.RSCTF_PUBLIC_URL);
+            url.hostname = ip;
+            return url.origin;
+          }).join(","),
           VITE_DEV_WORKER_CIDRS: environment.RSCTF_WORKER_TRUSTED_CIDRS,
           VITE_DEV_WORKER_ENDPOINT: environment.RSCTF_WORKER_PUBLIC_ENDPOINT,
           VITE_DEV_WORKER_LINUX_SHA256: digest("sh"),

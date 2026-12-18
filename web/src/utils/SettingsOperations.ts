@@ -6,6 +6,7 @@ const SETTINGS_OPERATION_STORAGE_KEY = 'rsctf:settings-operation:v1'
 
 const EDITABLE_SECTIONS = [
   'globalConfig',
+  'networkIps',
   'accountPolicy',
   'containerPolicy',
   'containerProvider',

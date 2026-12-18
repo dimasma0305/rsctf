@@ -133,7 +133,9 @@ const RepoBindings: FC = () => {
     setLastResult(r)
     showNotification({
       color: r.failures === 0 && r.outcome !== 'PolicyBlocked' && r.outcome !== 'PermanentFailure' ? 'teal' : 'orange',
-      title: t('admin.notification.repo_binding.scanned'),
+      title: r.outcome === 'LiveContent'
+        ? t('admin.notification.repo_binding.live_content', 'Live content synced')
+        : t('admin.notification.repo_binding.scanned'),
       message: t('admin.notification.repo_binding.summary', {
         games: r.gamesCreated + r.gamesUpdated,
         challenges: r.challengesImported + r.challengesUpdated,
@@ -643,12 +645,20 @@ const RepoBindings: FC = () => {
                       </Group>
                     )}
 
+                    {b.scanOutcome === 'LiveContent' && (
+                      <Text size="sm" role="status">
+                        {t(
+                          'admin.content.repo_binding.live_content',
+                          'Live events sync text, hints and attachments for existing challenges. Scoring, services and team patches stay unchanged.'
+                        )}
+                      </Text>
+                    )}
                     {(b.scanOutcome === 'PolicyBlocked' || b.scanOutcome === 'PermanentFailure') && (
                       <Text size="sm" className={classes.warningText} role="status">
                         {b.scanOutcome === 'PolicyBlocked'
                           ? t(
                               'admin.content.repo_binding.policy_blocked',
-                              'Import paused by competition rules. An unchanged commit will not be imported again; review the reason below.'
+                              'The previous scan was blocked. Run Scan to retry the current commit.'
                             )
                           : t(
                               'admin.content.repo_binding.permanent_failure',

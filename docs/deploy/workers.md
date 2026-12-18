@@ -361,6 +361,11 @@ identity.
 
 ## Install and enroll a worker
 
+In **Admin → Workers**, **Awaiting enrollment** means no certificate has been
+issued. **Enrolled · awaiting platform report** means enrollment succeeded and
+the agent has not reported its operating system yet. Start the agent and check
+its control connection. The separate Online/Offline status shows connectivity.
+
 The simplest supported path is the command shown after creating a worker at
 `/admin/workers`:
 

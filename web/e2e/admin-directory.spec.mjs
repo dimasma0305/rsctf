@@ -10,6 +10,44 @@ const axePath = createRequire(import.meta.url).resolve('axe-core/axe.min.js')
 test.beforeAll(async () => { server = await serveAccountBuild(repositoryRoot + '/web/build') })
 test.afterAll(async () => { await server?.close() })
 
+test('network addresses save only the selected approved IPs in platform settings', async ({ page }) => {
+  const approved = ['192.168.70.5', '10.1.0.2']
+  let selected = [approved[0]]
+  const writes = []
+  await page.route('**/api/**', async route => {
+    const { pathname } = new URL(route.request().url())
+    if (pathname === '/api/admin/config' && route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON()
+      writes.push(body)
+      selected = body.networkIps
+      return route.fulfill({ json: { revision: 2, operationId: body.operationId } })
+    }
+    const result = gameFixture(pathname, route.request().method())
+    const json = pathname === '/api/admin/config'
+      ? { ...result.body, revision: 1 + writes.length, approvedNetworkIps: approved, networkIps: selected }
+      : result.body ?? {}
+    return route.fulfill({ status: result.status ?? 200, json })
+  })
+  await page.goto(server.origin + '/admin/settings?section=platform')
+  const first = page.getByLabel(approved[0], { exact: true })
+  const second = page.getByLabel(approved[1], { exact: true })
+  await expect(first).toBeChecked()
+  await first.press('Space')
+  await second.press('Space')
+  await page.getByRole('button', { name: /^Save/i }).click()
+  await expect.poll(() => writes.length).toBe(1)
+  expect(writes[0].networkIps).toEqual([approved[1]])
+  expect(writes[0]).not.toHaveProperty('approvedNetworkIps')
+  await page.reload()
+  await expect(first).not.toBeChecked()
+  await expect(second).toBeChecked()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.addScriptTag({ path: axePath })
+  const violations = await page.evaluate(async () =>
+    (await window.axe.run('#settings-panel', { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa'] })).violations.map(v => v.id))
+  expect(violations).toEqual([])
+})
+
 test('Private HTTP development offers verified enrollment on its configured origin', async ({ page, request }) => {
   const origin = process.env.RSCTF_DEV_WORKER_TEST_ORIGIN
   test.skip(!origin, 'requires a running Private HTTP development server')
@@ -18,6 +56,9 @@ test('Private HTTP development offers verified enrollment on its configured orig
   await page.route('**/api/**', async route => {
     const { pathname } = new URL(route.request().url())
     const method = route.request().method()
+    if (pathname === '/api/admin/config') {
+      return route.fulfill({ json: { networkIps: [new URL(origin).hostname] } })
+    }
     if (pathname === '/api/admin/workers') {
       return route.fulfill({ json: method === 'GET' ? [] : {
         worker: { id: uid },
@@ -28,7 +69,9 @@ test('Private HTTP development offers verified enrollment on its configured orig
     return route.fulfill({ status: result.status ?? 200, json: result.body ?? {} })
   })
   await page.goto(origin + '/admin/workers')
-  await expect(page.getByText(/Use a trusted private network for HTTP enrollment/)).toBeVisible()
+  const banner = page.getByText(/Use a trusted private network for HTTP enrollment/)
+  await expect(banner).toBeVisible()
+  await expect(banner).toContainText(`${new URL(origin).hostname}:`)
   await page.getByRole('button', { name: 'Add worker' }).click()
   await page.getByLabel('Worker name').fill('fixture')
   await page.getByRole('button', { name: 'Create worker' }).click()
@@ -41,9 +84,44 @@ test('Private HTTP development offers verified enrollment on its configured orig
     expect(script.ok()).toBe(true)
     await expect(command).toContainText(createHash('sha256').update(await script.body()).digest('hex'))
     await expect(command).toContainText(flag)
+    await expect(command).toContainText(origin)
     await expect(command).not.toContainText(token)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }
+})
+
+test('worker enrollment and connection status remain distinct before the first platform report', async ({ page }) => {
+  let enrolled = false
+  let reported = false
+  await page.route('**/api/**', async route => {
+    const { pathname } = new URL(route.request().url())
+    if (pathname === '/api/admin/workers') {
+      return route.fulfill({ json: [{
+        id: uid, name: 'Enrollment QA', administrativeState: 'Enabled', online: reported,
+        certificateSerial: enrolled ? 'fixture-certificate' : null,
+        platformOs: reported ? 'linux' : null, architecture: reported ? 'amd64' : null,
+        runtimeKind: reported ? 'docker' : null,
+        capacity: { slots: 2, cpuMillis: 2000, memoryBytes: 2147483648 },
+      }] })
+    }
+    const result = fixture(pathname, route.request().method())
+    return route.fulfill({ status: result.status ?? 200, json: result.body ?? {} })
+  })
+  await page.goto(server.origin + '/admin/workers')
+  const inventory = page.getByRole('region', { name: 'Worker inventory' })
+  const visible = text => inventory.getByText(text, { exact: true }).filter({ visible: true })
+  await expect(visible('Awaiting enrollment')).toBeVisible()
+  await expect(visible('Offline')).toBeVisible()
+  enrolled = true
+  await page.reload()
+  await expect(visible('Enrolled · awaiting platform report')).toBeVisible()
+  await expect(visible('Awaiting enrollment')).toHaveCount(0)
+  await expect(visible('Offline')).toBeVisible()
+  reported = true
+  await page.reload()
+  await expect(visible('linux/amd64')).toBeVisible()
+  await expect(visible('Online')).toBeVisible()
+  await expect(visible('Enrolled · awaiting platform report')).toHaveCount(0)
 })
 
 test('remote HTTP keeps worker inventory usable without offering enrollment commands', async ({ page }) => {

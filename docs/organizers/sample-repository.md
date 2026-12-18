@@ -148,6 +148,17 @@ action.
 
 ## Understand rescans
 
+After kickoff, scheduled scans and **Scan** in **Repository Bindings** sync the
+title, author, description, hints and handout of each existing challenge.
+Keep its manifest at the same path. Live sync skips new or ignored manifests
+and leaves missing challenges in place. It does not change scores, flags,
+service images, checkers, starter ZIPs or team patches.
+
+New hints are drafts. Changing a released hint returns it and later hints to
+draft, so review and release them again. If a handout fails to load, the
+previous content of that challenge stays available. Fix the file and rescan.
+To apply other changes, use **Scan** during an open maintenance editing window.
+
 Event settings from `.gzevent` seed only a new game; later Admin edits to that game are preserved. Challenges keep a stable identity based on the binding and their path relative to the event manifest. A rescan updates mutable repository-owned fields in place, so challenge IDs, solves, submissions, first-solve records, counters, and scoring history remain intact.
 
 Removing a manifest does not silently erase played history. rsctf retains the challenge as a disabled tombstone, and rejects unsafe removal while a scored event or an unfinished A&D/KotH round still depends on it. Rehearse structural changes on staging and end/finalize the event before removing a played challenge.

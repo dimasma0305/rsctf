@@ -1,5 +1,29 @@
 use super::*;
 
+/// Initial import seeds disabled challenges even if the supplied schedule is
+/// already in the past. Only an explicit maintenance scan may change runtime
+/// definitions once scoring has started.
+pub(super) async fn content_only(
+    connection: &mut sqlx::PgConnection,
+    game_id: i32,
+    created: bool,
+    manual: bool,
+) -> AppResult<bool> {
+    let started = sqlx::query_scalar::<_, bool>(
+        r#"SELECT ad_scoring_start_round IS NOT NULL OR koth_scoring_start_round IS NOT NULL
+                  OR (NOT $2 AND start_time_utc <= clock_timestamp())
+             FROM "Games" WHERE id = $1 AND NOT deletion_pending"#,
+    )
+    .bind(game_id)
+    .bind(created)
+    .fetch_optional(&mut *connection)
+    .await?
+    .ok_or_else(|| AppError::conflict("Event unavailable during repository scan"))?;
+    Ok(started
+        && !(manual
+            && crate::services::ad::maintenance::editing_allowed(connection, game_id).await?))
+}
+
 async fn policy_still_blocked(
     pool: &sqlx::PgPool,
     binding_id: i32,
@@ -10,7 +34,8 @@ async fn policy_still_blocked(
              SELECT id FROM unnest($2::integer[]) blocked(id)
               WHERE NOT EXISTS (SELECT 1 FROM "Games" game
                 WHERE game.id = blocked.id AND game.repo_binding_id = $1
-                  AND (game.ad_scoring_start_round IS NOT NULL
+                  AND (game.start_time_utc <= clock_timestamp()
+                       OR game.ad_scoring_start_round IS NOT NULL
                        OR game.koth_scoring_start_round IS NOT NULL)))"#,
     )
     .bind(binding_id)
@@ -20,9 +45,8 @@ async fn policy_still_blocked(
     .map_err(|error| AppError::internal(error.to_string()))
 }
 
-/// A metadata-only ref probe avoids downloading the same known-blocked tree.
-/// A manual scan or binding edit explicitly clears this state. Policy changes
-/// also reopen the same commit, without claiming a blocked import succeeded.
+/// Probe unchanged live scans without restaging packages. A legacy PolicyBlocked
+/// revision has never had its content applied and must be tried once.
 pub(super) async fn unchanged_block(
     st: &SharedState,
     binding: &repo_binding::Model,
@@ -30,14 +54,14 @@ pub(super) async fn unchanged_block(
     git_ref: Option<&str>,
 ) -> AppResult<Option<RepoBindingScanExecution>> {
     let outcome = match binding.scan_outcome.as_str() {
-        "PolicyBlocked" => RepoScanOutcome::PolicyBlocked,
+        "LiveContent" => RepoScanOutcome::LiveContent,
         "PermanentFailure" => RepoScanOutcome::PermanentFailure,
         _ => return Ok(None),
     };
     let Some(blocked_sha) = binding.blocked_commit_sha.as_deref() else {
         return Ok(None);
     };
-    if outcome == RepoScanOutcome::PolicyBlocked {
+    if outcome == RepoScanOutcome::LiveContent {
         let still_blocked =
             policy_still_blocked(st.pg(), binding.id, &binding.scan_blocked_game_ids).await?;
         if !still_blocked {
@@ -82,7 +106,8 @@ mod tests {
             .connect(&std::env::var("RSCTF_TEST_DATABASE_URL").unwrap())
             .await
             .unwrap();
-        sqlx::raw_sql(r#"CREATE TEMP TABLE "Games" (id INTEGER, repo_binding_id INTEGER, ad_scoring_start_round INTEGER, koth_scoring_start_round INTEGER);
+        sqlx::raw_sql(r#"CREATE TEMP TABLE "Games" (id INTEGER, repo_binding_id INTEGER, ad_scoring_start_round INTEGER, koth_scoring_start_round INTEGER,
+            start_time_utc TIMESTAMPTZ DEFAULT clock_timestamp() + interval '1 hour', deletion_pending BOOLEAN DEFAULT FALSE);
             INSERT INTO "Games" VALUES (45,24,1,NULL), (46,24,NULL,1), (47,25,NULL,1);"#)
             .execute(&pool).await.unwrap();
         assert!(policy_still_blocked(&pool, 24, &[45, 46]).await.unwrap());
@@ -94,6 +119,21 @@ mod tests {
             .await
             .unwrap();
         assert!(!policy_still_blocked(&pool, 24, &[45, 46]).await.unwrap());
+        sqlx::query(r#"UPDATE "Games" SET start_time_utc = clock_timestamp() - interval '1 minute' WHERE id=45"#)
+            .execute(&pool).await.unwrap();
+        assert!(policy_still_blocked(&pool, 24, &[45, 46]).await.unwrap());
+        {
+            let mut connection = pool.acquire().await.unwrap();
+            assert!(content_only(&mut connection, 45, false, false)
+                .await
+                .unwrap());
+            assert!(!content_only(&mut connection, 45, true, false)
+                .await
+                .unwrap());
+            assert!(content_only(&mut connection, 46, true, false)
+                .await
+                .unwrap());
+        }
         pool.close().await;
     }
 }

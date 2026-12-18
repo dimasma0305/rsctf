@@ -62,7 +62,7 @@ export default defineConfig(({ mode }) => {
         '/assets': TARGET,
         '/hub': {
           target: TARGET,
-          changeOrigin: true,
+          changeOrigin: false,
           ws: true,
         },
         '/install': TARGET,

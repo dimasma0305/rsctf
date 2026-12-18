@@ -339,6 +339,7 @@
       "required": ["publicUrl", "kothReporterBaseUrl", "cookieSecure", "trustedProxyCidrs", "jwtTtlSeconds", "allowRegister", "allowPasswordRegistration", "emailConfirm", "adminConfirm", "activeOnRegister", "useCaptcha", "allowCompetitionHistoryPurge", "migrate", "logLevel", "provisioningConcurrency", "repoScanConcurrency", "dbMaxConnections", "checkerUidBase", "checkerProcessBudget", "adSubmitBurstFlags", "kothCapabilityIpAdmissionPerMinute", "suspicionReconcileSeconds", "suspicionFinalizeGraceSeconds", "containerMaxMemoryMb", "containerMaxCpuCount"],
       "properties": {
         "publicUrl": {"type": "string", "pattern": "^(|https?://[^[:space:]]+)$"},
+        "networkIps": {"type": "array", "maxItems": 16, "uniqueItems": true, "items": {"type": "string", "pattern": "^([0-9]{1,3}\\.){3}[0-9]{1,3}$"}},
         "kothReporterBaseUrl": {"type": "string", "pattern": "^(|https?://[^[:space:]/?#@]+/?)$"},
         "cookieSecure": {"type": "boolean"},
         "trustedProxyCidrs": {"type": "string"},

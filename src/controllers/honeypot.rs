@@ -109,7 +109,10 @@ async fn bait(
     // requests without same-origin browser provenance remain anonymous signals.
     let same_origin = crate::middlewares::request_security::same_origin(
         &headers,
-        st.config.public_url.as_deref(),
+        st.config
+            .network
+            .origin(&headers)
+            .or(st.config.public_url.as_deref()),
         st.config.cookie_secure,
     );
     let mut admission = admission;

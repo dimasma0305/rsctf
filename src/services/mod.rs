@@ -58,6 +58,7 @@ pub mod managed_api_token;
 pub(crate) mod monitor_export;
 pub(crate) mod mutation_operations;
 pub mod mutation_retention;
+pub(crate) mod network_endpoints;
 pub mod notice_delivery;
 pub(crate) mod oauth_config;
 pub(crate) mod observability;

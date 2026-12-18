@@ -45,6 +45,13 @@ jwt=(
 
 helm lint charts/rsctf --strict "${jwt[@]}"
 
+network_rendered="$(helm template rsctf charts/rsctf "${jwt[@]}" \
+  --set config.publicUrl=https://ctf.example \
+  --set-json 'config.networkIps=["10.20.0.2","192.168.50.2"]' \
+  --show-only templates/configmap.yaml)"
+assert_contains "$network_rendered" 'RSCTF_NETWORK_IPS: "10.20.0.2,192.168.50.2"' \
+  'network addresses must reach the runtime as one ordered CSV value'
+
 profiles='[{"id":"docker","name":"Docker","backend":"docker","isolation":"container"},{"id":"kube","name":"Cluster","backend":"kubernetes","isolation":"container"},{"id":"vm","name":"MicroVM","backend":"kubernetes","isolation":"microvm","runtimeClass":"kata-qemu-runtime-rs"}]'
 profile_args=("${jwt[@]}" --set containerBackend=docker --set docker.socket.enabled=true
   --set kubernetes.networkPolicyEnforced=true --set kubernetes.adServiceCidr=10.96.0.0/12)

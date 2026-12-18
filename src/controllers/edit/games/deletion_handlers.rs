@@ -3,6 +3,7 @@ use super::deletion::{
     fence_game_for_deletion, fence_game_for_purge,
 };
 use super::*;
+use crate::utils::enums::Role;
 
 /// `DELETE /api/edit/games/{id}` — returns the deleted game (contract:
 /// `GameInfoModel`, not void).
@@ -191,19 +192,23 @@ async fn cleanup_completed_purge_operations(st: &SharedState) {
     }
 }
 
-/// `POST /api/edit/games/{id}/purge` — irreversibly removes a hidden,
-/// administratively disabled event and all of its competition history. The
-/// capability is deployment-gated and platform-admin-only; ordinary deletion
-/// continues to preserve any event that started or recorded evidence.
+pub(super) fn authorize_purge(role: Role, enabled: bool) -> AppResult<()> {
+    if enabled && role == Role::SuperAdmin {
+        Ok(())
+    } else {
+        Err(AppError::Forbidden)
+    }
+}
+
+/// `POST /api/edit/games/{id}/purge` — irreversibly removes an event in
+/// any state. Authorize before reading even a completed operation.
 pub async fn purge_game(
     State(st): State<SharedState>,
     admin: AdminUser,
     Path(id): Path<i32>,
     Json(model): Json<GamePurgeModel>,
 ) -> AppResult<RequestResponse<GameInfoModel>> {
-    if !st.config.allow_competition_history_purge {
-        return Err(AppError::Forbidden);
-    }
+    authorize_purge(admin.0.role, st.config.allow_competition_history_purge)?;
     validate_purge_request(&model)?;
     let request_digest = purge_request_digest(id, &model)?;
     let intent = PurgeIntent {
@@ -273,26 +278,6 @@ async fn delete_game_with_policy(
         if g.title != intent.confirmation_title {
             return Err(AppError::bad_request(
                 "confirmationTitle must exactly match the current event title",
-            ));
-        }
-        if !g.hidden {
-            return Err(AppError::bad_request(
-                "Hide the event before permanently purging its competition history",
-            ));
-        }
-        let enabled_challenges = sqlx::query_scalar::<_, bool>(
-            r#"SELECT EXISTS (
-                   SELECT 1 FROM "GameChallenges"
-                    WHERE game_id = $1 AND is_enabled = TRUE
-               )"#,
-        )
-        .bind(id)
-        .fetch_one(&mut **control.transaction_mut())
-        .await
-        .map_err(|error| AppError::internal(error.to_string()))?;
-        if enabled_challenges {
-            return Err(AppError::bad_request(
-                "Disable every challenge before permanently purging the event",
             ));
         }
         if let PurgeReplay::Complete(result) =

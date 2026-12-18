@@ -740,6 +740,7 @@ write_new_environment() {
     printf 'RSCTF_BOOTSTRAP_AUTO=true\nRSCTF_BOOTSTRAP_TOKEN=\n'
     printf 'RSCTF_DOCKER_SCOPE=%s\n' "$(random_hex 16)"
     printf '\nRSCTF_PUBLIC_URL=%s\n' "$PUBLIC_URL"
+    printf 'RSCTF_NETWORK_IPS=\n'
     printf 'RSCTF_COOKIE_SECURE=%s\n' "$(cookie_secure_value)"
     printf 'RSCTF_USE_CAPTCHA=false\n'
     printf 'RSCTF_ALLOW_COMPETITION_HISTORY_PURGE=false\n'
@@ -818,6 +819,7 @@ complete_existing_environment() {
   append_env_if_missing RSCTF_BOOTSTRAP_TOKEN ""
   append_env_if_missing RSCTF_DOCKER_SCOPE "$(random_hex 16)"
   append_env_if_missing RSCTF_PUBLIC_URL "$PUBLIC_URL"
+  append_env_if_missing RSCTF_NETWORK_IPS ""
   append_env_if_missing RSCTF_COOKIE_SECURE "$(cookie_secure_value)"
   append_env_if_missing RSCTF_USE_CAPTCHA false
   append_env_if_missing RSCTF_HTTP_BIND_IP "$HTTP_BIND_IP"

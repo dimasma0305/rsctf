@@ -311,6 +311,10 @@ pub struct ConfigEditModel {
     /// ignored so older clients can still round-trip the full settings model.
     #[serde(default, skip_deserializing)]
     pub proxy_trust: Option<ProxyTrustConfig>,
+    #[serde(default, skip_deserializing)]
+    pub approved_network_ips: Vec<std::net::Ipv4Addr>,
+    #[serde(default)]
+    pub network_ips: Option<Vec<std::net::Ipv4Addr>>,
     #[serde(default)]
     pub container_provider: Option<ContainerProviderInfoModel>,
 }
@@ -581,7 +585,14 @@ pub async fn get_config(
     .await
     .map_err(|error| AppError::internal(error.to_string()))?;
 
+    let approved_network_ips = st.config.network.ips();
+    let selected = crate::services::network_endpoints::selection(
+        &approved_network_ips,
+        get(crate::services::network_endpoints::KEY).as_deref(),
+    );
     Ok(RequestResponse::ok(ConfigEditModel {
+        approved_network_ips,
+        network_ips: Some(selected),
         revision,
         operation_id: None,
         expected_revision: None,

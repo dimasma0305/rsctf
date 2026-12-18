@@ -58,6 +58,7 @@ use package::{find_dockerfile_context, image_tag, parse_enum, resolve_category, 
 mod archive;
 use archive::{discard_archive, finish_archive_post_commit, publish_archive, stage_archive};
 mod fence;
+pub(crate) mod live_content;
 use fence::{reacquire_import, snapshot_import};
 mod generator;
 pub(crate) use generator::GENERATOR_CONTEXT_SUBDIR;
@@ -199,7 +200,7 @@ pub(super) async fn import_manifest_inner(
         manifest,
         import_source_identity,
         source_yaml_path_override,
-        policy,
+        fence::ImportScope::Full(policy),
     )
     .await?;
     let game = import_snapshot.game.clone();
@@ -328,34 +329,8 @@ pub(super) async fn import_manifest_inner(
             })
     });
 
-    // Author is folded into the content body ("Author: **X**\n\n...") exactly as
-    // RSCTF's ApplyYamlToChallenge does, so a later re-export round-trips.
-    let description = model.description.unwrap_or_default();
-    let content = match model
-        .author
-        .as_deref()
-        .map(str::trim)
-        .filter(|a| !a.is_empty())
-    {
-        Some(author) => format!("Author: **{author}**\n\n{description}"),
-        None => description,
-    };
-
-    let hints = match &model.hints {
-        Some(list) if !list.is_empty() => Some(
-            serde_json::to_value(list)
-                .map_err(|e| AppError::internal(format!("git_sync: encode hints: {e}")))?,
-        ),
-        _ => None,
-    };
-    let released_hint_count = existing.as_ref().map_or(0, |challenge| {
-        let next = model.hints.as_deref().unwrap_or_default();
-        crate::utils::challenge_hints::retained_release_count(
-            challenge.hints.as_ref(),
-            next,
-            challenge.released_hint_count,
-        )
-    });
+    let (content, hints, released_hint_count) =
+        live_content::challenge_text(&model, existing.as_ref())?;
 
     let container = model.container.as_ref();
     let flag_template = container
@@ -677,28 +652,21 @@ pub(super) async fn import_manifest_inner(
     };
 
     let now = Utc::now();
-    let mut mutation_fence = match reacquire_import(
-        st,
-        game_id,
-        &import_snapshot,
-        import_source_identity,
-        policy,
-    )
-    .await
-    {
-        Ok(fence) => fence,
-        Err(error) => {
-            cleanup_unpublished_checker(
-                checker_prepared,
-                checker_prep.as_ref(),
-                &mut checker_artifact_guard,
-            )
-            .await;
-            discard_archive(st, &archive_intent).await;
-            discard_attachment(st, &attachment_intent).await;
-            return Err(error);
-        }
-    };
+    let mut mutation_fence =
+        match reacquire_import(st, game_id, &import_snapshot, import_source_identity).await {
+            Ok(fence) => fence,
+            Err(error) => {
+                cleanup_unpublished_checker(
+                    checker_prepared,
+                    checker_prep.as_ref(),
+                    &mut checker_artifact_guard,
+                )
+                .await;
+                discard_archive(st, &archive_intent).await;
+                discard_attachment(st, &attachment_intent).await;
+                return Err(error);
+            }
+        };
     let reserved_challenge_id = if is_update {
         None
     } else {
@@ -993,3 +961,6 @@ pub(crate) use push_back::{serialize_challenge_snapshot_preserving_source, Chall
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(crate) use tests::repository_fixture::repository_fixture;

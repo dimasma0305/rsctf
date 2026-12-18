@@ -91,6 +91,11 @@ route matching, follow Vite's configuration and React Router.
 
 ## Shared concerns
 
+Worker inventory distinguishes certificate enrollment from platform reports and
+connectivity in [workers.tsx](../../../../web/src/pages/admin/workers.tsx).
+[The directory browser tests](../../../../web/e2e/admin-directory.spec.mjs) cover
+the unenrolled, enrolled-before-first-report and connected states.
+
 The event [monitor toolbar](../../../../web/src/components/monitor/MonitorFeedToolbar.tsx)
 is shared by Events and Submissions. [CheatCheck](../../../../web/src/pages/games/%5Bid%5D/monitor/CheatCheck.tsx)
 owns the event's in-memory review filters and the handoff from

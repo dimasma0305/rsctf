@@ -126,6 +126,15 @@ export RSCTF_WORKER_PUBLIC_ENDPOINT=192.168.70.5:12000
 node scripts/dev.mjs
 ```
 
+In Docker mode, set [`RSCTF_NETWORK_IPS`](configuration.md#player-vpn-and-worker-addresses)
+to list additional local private IPs. The runner publishes the VPN port on
+each address. With private worker enrollment enabled it also publishes the
+worker port and requires every address to be in `RSCTF_WORKER_TRUSTED_CIDRS`.
+Configure a web listener and a worker certificate with matching IP entries
+before starting the runner. Rootless Docker needs `rootlessctl` and the
+RootlessKit socket at `$XDG_RUNTIME_DIR/dockerd-rootless/api.sock`. Check
+`./rsctf status` for each HTTP and worker listener after startup.
+
 - Bind the private proxy to the local IPv4 address in the public URL and
   forward to Vite. Restrict ingress at the proxy or firewall to trusted peers.
   The proxy can hide client addresses from the application.

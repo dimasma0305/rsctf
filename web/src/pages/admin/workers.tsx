@@ -52,6 +52,7 @@ import { requireApiCollection } from '@Utils/ApiCollection'
 import { showErrorMsg } from '@Utils/Shared'
 import { workerInstallCommands } from '@Utils/WorkerInstall'
 import { CompletionPollSWRConfig, useCompletionPolling } from '@Hooks/useCompletionPolling'
+import { OnceSWRConfig } from '@Hooks/useConfig'
 import api, { ContentType } from '@Api'
 import classes from '@Styles/AdminWorkers.module.css'
 
@@ -121,20 +122,29 @@ const Workers: FC = () => {
     successDelay: () => 10_000,
   })
 
+  const alternate = Boolean(
+    import.meta.env.DEV && import.meta.env.VITE_DEV_WORKER_ORIGINS?.split(',').includes(window.location.origin)
+  )
+  const { data: settings } = api.admin.useAdminGetConfigs(OnceSWRConfig, alternate)
+  const workerOrigin = alternate ? window.location.origin : import.meta.env.VITE_DEV_WORKER_ORIGIN
+  const workerEndpoint =
+    alternate && Array.isArray(settings?.networkIps) && settings.networkIps.includes(window.location.hostname)
+      ? `${window.location.hostname}:${import.meta.env.VITE_DEV_WORKER_ENDPOINT?.split(':')[1]}`
+      : import.meta.env.VITE_DEV_WORKER_ENDPOINT
   const installCommands = useMemo<WorkerInstallCommands | null>(() => {
     const origin = window.location.origin
     return workerInstallCommands(
       origin,
       import.meta.env.DEV
         ? {
-            origin: import.meta.env.VITE_DEV_WORKER_ORIGIN,
+            origin: workerOrigin,
             trustedCidrs: import.meta.env.VITE_DEV_WORKER_CIDRS,
             linuxDigest: import.meta.env.VITE_DEV_WORKER_LINUX_SHA256,
             windowsDigest: import.meta.env.VITE_DEV_WORKER_WINDOWS_SHA256,
           }
         : undefined
     )
-  }, [])
+  }, [workerOrigin])
 
   const summary = useMemo(() => {
     const online = workers.filter((worker) => worker.online).length
@@ -278,7 +288,9 @@ const Workers: FC = () => {
     if (!worker.platformOs) {
       return (
         <Text size="sm" c="dimmed">
-          {t('admin.workers.not_enrolled', 'Awaiting enrollment')}
+          {worker.certificateSerial
+            ? t('admin.workers.awaiting_report', 'Enrolled · awaiting platform report')
+            : t('admin.workers.not_enrolled', 'Awaiting enrollment')}
         </Text>
       )
     }
@@ -426,12 +438,12 @@ const Workers: FC = () => {
       }
     >
       <Stack gap="lg">
-        {import.meta.env.DEV && installCommands && window.location.origin === import.meta.env.VITE_DEV_WORKER_ORIGIN && (
+        {import.meta.env.DEV && installCommands && window.location.origin === workerOrigin && (!alternate || settings) && (
           <StatusAlert tone="info">
             {t(
               'admin.workers.private_network_required',
               'Use a trusted private network for HTTP enrollment. The worker must reach {{origin}} and {{endpoint}}.',
-              { origin: window.location.origin, endpoint: import.meta.env.VITE_DEV_WORKER_ENDPOINT }
+              { origin: window.location.origin, endpoint: workerEndpoint }
             )}
           </StatusAlert>
         )}

@@ -24,6 +24,7 @@ Restart rsctf after changing a startup value. Settings changed in **Admin → Se
 | `RSCTF_IDENTITY_HASH_KEY` | Required | Dedicated 32+ byte HMAC key for pseudonymous identity evidence; keep stable across replicas, restarts, and JWT rotations |
 | `RSCTF_JWT_TTL_SECS` | `604800` | Session lifetime in seconds; must be positive |
 | `RSCTF_PUBLIC_URL` | Derived from request | Canonical browser-facing `http://` or `https://` origin |
+| `RSCTF_NETWORK_IPS` | Empty | Up to 16 additional IPv4 addresses for [player VPN and worker enrollment](#player-vpn-and-worker-addresses) |
 | `RSCTF_COOKIE_SECURE` | `true` | Send session cookies only over HTTPS; set `false` only for local HTTP |
 | `RSCTF_TRUSTED_PROXY_CIDRS` | Empty | Immediate proxies allowed to set forwarded client addresses |
 | `RSCTF_STORAGE_ROOT` | `./files` | Persistent local blob directory |
@@ -46,6 +47,39 @@ topologies must prebuild and push challenge images, then configure a concrete
 builds to a registry. A successful build/pull stores its immutable runtime
 reference in PostgreSQL; changing `containerImage` clears that pin and queues a
 new resolution.
+
+## Player VPN and worker addresses
+
+Set the primary website and public service endpoints as usual. List each
+additional website IP once. Use the same settings on all replicas.
+
+```dotenv
+RSCTF_PUBLIC_URL=https://ctf.example.org
+RSCTF_NETWORK_IPS=192.168.50.2,10.20.0.2
+RSCTF_AD_VPN_SERVER_ENDPOINT=vpn.example.org:51821
+RSCTF_WORKER_PUBLIC_ENDPOINT=workers.example.org:9443
+```
+
+Compose reads the list from `deploy/.env`. Helm uses
+`config.networkIps: ["192.168.50.2", "10.20.0.2"]`. Restart rsctf after changing
+the list. Leave it empty to use only the primary endpoints.
+
+Serve each IP on the same scheme and web port as the primary site. Preserve
+the browser's Host, Origin and Referer through the reverse proxy, including
+WebSocket upgrades. The web and worker TLS certificates must cover their
+respective IP addresses. Publish the VPN UDP and worker TCP ports on the
+selected interfaces and restrict them to the intended networks. HTTP aliases
+require private IPv4 or shared address space. This setting does not enable
+HTTP enrollment or change trusted networks.
+
+In **Admin → Settings → Platform → Player VPN and worker addresses**, select
+the addresses to advertise and save. All listed addresses are selected until
+you save a selection. After that, explicitly select newly added addresses.
+Opening `https://10.20.0.2` with that IP selected gives a new player profile
+with endpoint `10.20.0.2:51821` and enrolls workers at `10.20.0.2:9443`.
+Each profile has one endpoint. Other visits use the primary endpoints.
+Disabling an address here leaves web access, open ports, existing profiles
+and enrolled workers unchanged. Download a new profile to switch networks.
 
 ## ZIP patch build budgets
 
@@ -156,7 +190,17 @@ validation and must retain the same short authorization window.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `RSCTF_ALLOW_COMPETITION_HISTORY_PURGE` | `false` | Allow a platform administrator to call `POST /api/edit/games/{id}/purge`. The request must carry a stable `operationId`, the current `expectedConfigurationRevision`, and the exact current event title in `confirmationTitle`; the event must already be hidden and every challenge disabled. This permanently erases competition evidence and cannot be undone. |
+| `RSCTF_ALLOW_COMPETITION_HISTORY_PURGE` | `false` | Allow only Super Admins to permanently delete a competition in any state, including live or finished events. |
+| `RSCTF_DEV_ALLOW_COMPETITION_HISTORY_PURGE` | `false` | Set to `true` before starting the source development launcher to enable the same Super Admin action on dev. |
+
+Open the competition settings and choose **Event actions → Delete competition**.
+Type the exact saved title and choose **Permanently delete**. This immediately
+ends play, hides the competition, disables its challenges, and removes its
+services, scores, submissions, and history. This cannot be undone.
+
+The API requires a stable `operationId`, the current `expectedConfigurationRevision`,
+and the exact saved title in `confirmationTitle` on `POST /api/edit/games/{id}/purge`.
+If teardown is interrupted, retry with the same operation ID and request.
 
 Keep this disabled on ordinary and production deployments. The regular
 `DELETE /api/edit/games/{id}` endpoint continues refusing to erase an event

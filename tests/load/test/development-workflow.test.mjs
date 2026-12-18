@@ -14,6 +14,7 @@ import {
   loadOrCreateDevelopmentSecrets,
   parseDevelopmentPort,
   prepareCheckerDirectories,
+  publishRootlessAliases,
   sanitizedBaseEnvironment,
   waitForBackendRemoval,
 } from "../../../scripts/dev.mjs";
@@ -63,6 +64,75 @@ test("full-runtime development mounts one local binary cache without publishing 
   assert.match(developmentRuntimeImage, /^FROM \$\{DEV_BASE\}$/m);
   assert.doesNotMatch(developmentRuntimeImage, /cargo|rustc/);
   assert.match(developmentRuntimeImage, /ENTRYPOINT \["\/opt\/rsctf-debug\/rsctf"\]/);
+});
+
+test("multiple network IPs are supported by the standard installer, Compose and Helm", () => {
+  for (const path of [".env.example", "deploy/.env.example", "scripts/install.sh", "deploy/compose.yml", "deploy/compose.roles.yml", "charts/rsctf/templates/configmap.yaml"]) {
+    assert.match(readFileSync(join(root, path), "utf8"), /RSCTF_NETWORK_IPS/, path);
+  }
+  const schema = JSON.parse(readFileSync(join(root, "charts/rsctf/values.schema.json"), "utf8"));
+  assert.equal(schema.properties.config.properties.networkIps.maxItems, 16);
+});
+
+test("private LAN alias publishes both ports on the same development backend", () => {
+  const primary = "http://100.85.0.2";
+  const aliases = ["192.168.70.5", "192.168.70.7"];
+  const interfaces = { vpn: [{ address: "100.85.0.2" }], lan: aliases.map(address => ({ address })) };
+  const options = {
+    RSCTF_WORKER_ALLOW_HTTP: "true",
+    RSCTF_DEV_RUNTIME: "docker",
+    RSCTF_WORKER_PUBLIC_ENDPOINT: "100.85.0.2:9443",
+    RSCTF_WORKER_TRUSTED_CIDRS: "100.85.0.0/16,192.168.70.0/24",
+    RSCTF_NETWORK_IPS: aliases.join(", "),
+  };
+  const workers = developmentWorkers(options, primary, interfaces);
+  const { args } = developmentDockerCommand({
+    ...workers, RSCTF_STORAGE_ROOT: "/tmp/files", RSCTF_AD_VPN_LISTEN_PORT: "51821",
+    RSCTF_AD_VPN_SERVER_ENDPOINT: "100.85.0.2:51821",
+  }, "/tmp/debug");
+  for (const host of ["100.85.0.2", ...aliases]) {
+    assert.ok(args.includes(`${host}:9443:9443`));
+    assert.ok(args.includes(`${host}:51821:51821/udp`));
+  }
+  for (const invalid of ["100.85.0.2", "192.168.70.6", aliases[0] + ":9443", "0.0.0.0", aliases[0] + "/path", "192.168.70.5,192.168.70.5"]) {
+    assert.throws(() => developmentWorkers({ ...options, RSCTF_NETWORK_IPS: invalid }, primary, interfaces));
+  }
+  assert.throws(() => developmentWorkers({ ...options, RSCTF_WORKER_TRUSTED_CIDRS: "100.85.0.0/16" }, primary, interfaces));
+  const vpnOnly = developmentWorkers({ ...options, RSCTF_WORKER_ALLOW_HTTP: "false" }, primary, interfaces);
+  assert.equal(vpnOnly.RSCTF_NETWORK_IPS, aliases.join(","));
+  assert.equal(vpnOnly.RSCTF_WORKER_LISTEN, undefined);
+});
+
+test("rootless aliases share the primary loopback port and release only their own mappings", () => {
+  const { args, forwards } = developmentDockerCommand({
+    RSCTF_STORAGE_ROOT: "/tmp/files", RSCTF_AD_VPN_LISTEN_PORT: "51821",
+    RSCTF_AD_VPN_SERVER_ENDPOINT: "100.85.0.2:51821", RSCTF_NETWORK_IPS: "192.168.70.5,192.168.70.6",
+  }, "/tmp/debug", true);
+  assert.ok(!args.includes("192.168.70.5:51821:51821/udp"));
+  assert.equal(forwards.length, 2);
+  const ports = [{ id: 5, spec: { proto: "udp4", parentIP: "100.85.0.2", parentPort: 51821, childIP: "127.0.0.1", childPort: 51821 } }];
+  let rejectSecond = false;
+  const run = (binary, [, operation, option, mapping]) => {
+    assert.equal(binary, "rootlessctl");
+    if (operation === "list-ports") return { status: 0, stdout: ports.map(p => JSON.stringify(p)).join("\n") };
+    if (operation === "remove-ports") {
+      ports.splice(ports.findIndex(p => p.id === Number(option)), 1);
+      return { status: 0, stdout: "" };
+    }
+    assert.match(mapping, /^192\.168\.70\.[56]:51821:51821\/udp4$/);
+    if (rejectSecond && ports.length === 2) return { status: 1 };
+    const port = { id: 5 + ports.length, spec: { parentIP: mapping.split(":")[0] } };
+    ports.push(port);
+    return { status: 0, stdout: JSON.stringify(port) };
+  };
+  const env = { XDG_RUNTIME_DIR: "/tmp" };
+  const close = publishRootlessAliases(env, forwards, run);
+  assert.equal(ports.length, 3);
+  close();
+  assert.deepEqual(ports.map(p => p.id), [5]);
+  rejectSecond = true;
+  assert.throws(() => publishRootlessAliases(env, forwards, run), /add-ports failed/);
+  assert.deepEqual(ports.map(p => p.id), [5]);
 });
 
 test("private workers require opt-in, trusted local IP and a matching endpoint", () => {
@@ -166,7 +236,7 @@ test("public development gateway preserves Traefik's authenticated client addres
 });
 
 test("development hub proxy preserves the browser origin for CSRF validation", () => {
-  assert.match(viteConfig, /'\/hub':\s*\{[\s\S]*?changeOrigin: true,[\s\S]*?ws: true/);
+  assert.match(viteConfig, /'\/hub':\s*\{[\s\S]*?changeOrigin: false,[\s\S]*?ws: true/);
   assert.doesNotMatch(viteConfig, /headers:\s*\{\s*origin:/);
   assert.doesNotMatch(viteConfig, /rewriteWsOrigin:\s*true/);
 });
@@ -286,6 +356,11 @@ test("live development starts the scheduler and Docker together only by explicit
     const live = developmentBackendEnvironment({ directory, environment });
     assert.equal(live.RSCTF_ROLE, "all");
     assert.equal(live.RSCTF_DEV_PLAYTEST_SCOPE, undefined);
+    assert.equal(live.RSCTF_ALLOW_COMPETITION_HISTORY_PURGE, undefined);
+    const purge = developmentBackendEnvironment({
+      directory, environment: { ...environment, RSCTF_DEV_ALLOW_COMPETITION_HISTORY_PURGE: "true" },
+    });
+    assert.equal(developmentDockerCommand(purge, "/build/debug").env.RSCTF_ALLOW_COMPETITION_HISTORY_PURGE, "true");
     const scope = "7:9:playtest-admin:2,4,6";
     const optIn = { ...environment, RSCTF_DEV_PLAYTEST_SCOPE: scope };
     const opted = developmentBackendEnvironment({ directory, environment: optIn });

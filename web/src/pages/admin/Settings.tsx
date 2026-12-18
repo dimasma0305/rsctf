@@ -109,6 +109,7 @@ const Configs: FC = () => {
   const { mutate: mutateConfig } = useConfig()
   const [disabled, setDisabled] = useState(false)
   const [globalConfig, setGlobalConfig] = useState<GlobalConfig | null>()
+  const [networkIps, setNetworkIps] = useState<string[]>()
   const [accountPolicy, setAccountPolicy] = useState<AccountPolicy | null>()
   const [containerPolicy, setContainerPolicy] = useState<ContainerPolicy | null>()
   const [containerProvider, setContainerProvider] = useState<ContainerProviderInfoModel | null>()
@@ -164,6 +165,7 @@ const Configs: FC = () => {
     setContainerPolicy(next.containerPolicy)
     setContainerProvider(next.containerProvider)
     setGlobalConfig(next.globalConfig)
+    setNetworkIps(next.networkIps)
     setAccountPolicy(next.accountPolicy)
     setBuildRegistry(next.buildRegistry)
     setEmail(next.email)
@@ -180,6 +182,7 @@ const Configs: FC = () => {
     initialSnapshotRef.current = {
       expectedRevision: next.revision ?? 0,
       globalConfig: next.globalConfig,
+      networkIps: next.networkIps,
       accountPolicy: next.accountPolicy,
       containerPolicy: next.containerPolicy,
       containerProvider: next.containerProvider,
@@ -206,6 +209,7 @@ const Configs: FC = () => {
   // objects) and gets us a fresh dirty flag without per-field plumbing.
   const currentSnapshot: ConfigEditModel = {
     globalConfig: { ...globalConfig, customTheme: color ?? globalConfig?.customTheme },
+    networkIps,
     accountPolicy,
     containerPolicy,
     containerProvider,
@@ -489,6 +493,9 @@ const Configs: FC = () => {
     />
   ) : null
   if (!configs) return <AdminPage isLoading={configLoading}>{configFailure}</AdminPage>
+  const approvedIps = Array.isArray(configs.approvedNetworkIps)
+    ? configs.approvedNetworkIps.filter((ip) => typeof ip === 'string' && /^(?:\d{1,3}\.){3}\d{1,3}$/.test(ip))
+    : []
 
   return (
     <AdminPage
@@ -770,6 +777,33 @@ const Configs: FC = () => {
                   />
                 </Grid.Col>
               </Grid>
+              <Divider mt="sm" />
+              <Title order={3}>{t('admin.content.settings.network.title', 'Player VPN and worker addresses')}</Title>
+              {approvedIps.length > 0 && Array.isArray(networkIps) ? (
+                <>
+                  <Text size="sm" c="dimmed">
+                    {t('admin.content.settings.network.help', 'New VPN profiles and worker enrollments use the selected IP when someone opens the site there. Other addresses use the default endpoints.')}
+                  </Text>
+                  <SimpleGrid type="container" cols={{ base: 1, '32em': 2, '52em': 3 }}>
+                    {approvedIps.map((ip) => (
+                      <Switch
+                        key={ip}
+                        label={ip}
+                        checked={networkIps.includes(ip)}
+                        disabled={disabled}
+                        onChange={(event) => {
+                          const checked = event.currentTarget.checked
+                          setNetworkIps(approvedIps.filter((address) => address === ip ? checked : networkIps.includes(address)))
+                        }}
+                      />
+                    ))}
+                  </SimpleGrid>
+                </>
+              ) : (
+                <StatusAlert tone="info">
+                  {t('admin.content.settings.network.empty', 'Using the default endpoints. To add addresses, set RSCTF_NETWORK_IPS on the server and restart rsctf.')}
+                </StatusAlert>
+              )}
             </Stack>
           )}
           {activeSection === 'account' && (

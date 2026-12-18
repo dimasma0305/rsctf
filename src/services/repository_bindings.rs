@@ -318,22 +318,13 @@ pub(crate) async fn execute_repo_binding_scan(
                                 let mut configuration_lock =
                                     crate::services::ad_engine::acquire_ad_game_lock(&st.db, gid)
                                         .await?;
-                                if crate::services::challenge_mutations::ad_epoch_definition_locked(
+                                let content_only = scan_policy::content_only(
                                     configuration_lock.transaction_mut(),
                                     gid,
+                                    created,
+                                    claim.manual,
                                 )
-                                .await?
-                                {
-                                    blocked_games.push(gid);
-                                    messages.push(format!(
-                                "{rel}: repository sync is locked after A&D/KotH epoch scoring has started"
-                            ));
-                                    configuration_lock
-                                        .release()
-                                        .await
-                                        .map_err(|error| AppError::internal(error.to_string()))?;
-                                    continue;
-                                }
+                                .await?;
                                 // This is only a batch preflight. Each manifest
                                 // takes its own short two-phase game/definition
                                 // fence after staging immutable artifacts.
@@ -341,6 +332,34 @@ pub(crate) async fn execute_repo_binding_scan(
                                     .release()
                                     .await
                                     .map_err(|error| AppError::internal(error.to_string()))?;
+                                if content_only {
+                                    use crate::services::git_sync::live_content::{
+                                        sync_existing, LiveUpdate,
+                                    };
+                                    blocked_games.push(gid);
+                                    let mut updated = 0;
+                                    let mut skipped = 0;
+                                    for manifest in &chal_manifests {
+                                        let source = snapshot.manifest_identity(manifest).await?;
+                                        match sync_existing(st, gid, manifest, &source).await {
+                                            Ok(LiveUpdate::Updated) => updated += 1,
+                                            Ok(LiveUpdate::Unchanged) => {}
+                                            Ok(LiveUpdate::Skipped) => skipped += 1,
+                                            Err(error) => {
+                                                failures += 1;
+                                                messages.push(format!("{source}: {error}"));
+                                            }
+                                        }
+                                    }
+                                    challenge_counts.updated += updated;
+                                    if updated > 0 {
+                                        crate::services::scoreboard_invalidation::flush_game_scoreboards(st, gid).await;
+                                    }
+                                    messages.push(format!(
+                                        "{rel} (#{gid}): live content sync updated {updated} challenge(s), skipped {skipped} new or ignored manifest(s). Scoring, services and patches unchanged."
+                                    ));
+                                    continue;
+                                }
                                 let mut event_counts = ChallengeSyncCounts::default();
                                 let mut seen_challenge_ids =
                                     Vec::with_capacity(chal_manifests.len());
@@ -484,11 +503,21 @@ pub(crate) async fn execute_repo_binding_scan(
                                 // import error leaves the seen-ID set incomplete and must block
                                 // removal reconciliation for this event.
                                 if missing_challenge_reconciliation_is_safe(unresolved_manifests) {
-                                    let configuration_lock =
+                                    let mut configuration_lock =
                                         crate::services::ad_engine::acquire_ad_game_lock(
                                             &st.db, gid,
                                         )
                                         .await?;
+                                    if scan_policy::content_only(
+                                        configuration_lock.transaction_mut(),
+                                        gid,
+                                        created,
+                                        claim.manual,
+                                    )
+                                    .await?
+                                    {
+                                        return Err(AppError::conflict("Scoring started during repository sync. Retry for live content only."));
+                                    }
                                     let result =
                                         crate::services::git_sync::tombstone_missing_challenges(
                                             st,
@@ -649,7 +678,7 @@ pub(crate) async fn execute_repo_binding_scan(
     if failures > 0 && outcome != RepoScanOutcome::PermanentFailure {
         outcome = RepoScanOutcome::RetryableFailure;
     } else if failures == 0 && !blocked_games.is_empty() {
-        outcome = RepoScanOutcome::PolicyBlocked;
+        outcome = RepoScanOutcome::LiveContent;
     }
     let messages = bound_scan_messages(messages);
     let history_message = bounded_chars(&messages.join("\n"), MAX_SCAN_HISTORY_CHARS);

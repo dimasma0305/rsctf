@@ -23,7 +23,10 @@ const CSP_VALUE: &str = "base-uri 'self'; frame-ancestors 'none'; object-src 'no
 pub async fn csrf_middleware(State(st): State<SharedState>, req: Request, next: Next) -> Response {
     if csrf_violation(
         &req,
-        st.config.public_url.as_deref(),
+        st.config
+            .network
+            .origin(req.headers())
+            .or(st.config.public_url.as_deref()),
         st.config.cookie_secure,
     ) {
         return AppError::Forbidden.into_response();
@@ -252,6 +255,27 @@ mod tests {
             headers.insert(ORIGIN, origin.parse().unwrap());
         }
         headers
+    }
+
+    #[test]
+    fn network_ips_keep_browser_mutations_bound_to_one_origin() {
+        let aliases = crate::models::internal::network::Network::parse(
+            "10.1.0.2,10.1.0.3",
+            Some("https://ctf.example"),
+        )
+        .unwrap();
+        for (origin, expected) in [
+            ("https://10.1.0.2", true),
+            ("https://10.1.0.3", false),
+            ("http://10.1.0.2", false),
+            ("https://ctf.example", false),
+        ] {
+            let request = headers("10.1.0.2", Some(origin));
+            assert_eq!(
+                same_origin(&request, aliases.origin(&request), true),
+                expected
+            );
+        }
     }
 
     #[test]

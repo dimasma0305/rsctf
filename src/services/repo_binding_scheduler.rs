@@ -218,12 +218,14 @@ async fn finish_success(
     let failed = outcome == RepoScanOutcome::RetryableFailure;
     let blocked = matches!(
         outcome,
-        RepoScanOutcome::PolicyBlocked | RepoScanOutcome::PermanentFailure
+        RepoScanOutcome::LiveContent
+            | RepoScanOutcome::PolicyBlocked
+            | RepoScanOutcome::PermanentFailure
     );
     let affected = sqlx::query(
         r#"UPDATE "RepoBindings"
               SET last_scan_utc = $4,
-                  last_commit_sha = CASE WHEN $8 IN ('Success', 'NoChange')
+                  last_commit_sha = CASE WHEN $8 IN ('Success', 'NoChange', 'LiveContent')
                     THEN COALESCE($5, last_commit_sha) ELSE last_commit_sha END,
                   scan_outcome = $8,
                   blocked_commit_sha = CASE WHEN $9 THEN $5 ELSE NULL END,
@@ -561,6 +563,29 @@ pub fn start(
     })
 }
 
+/// Stay in the task that owns the local Git transport fixture.
+#[cfg(test)]
+pub(crate) async fn run_fixture_scan(
+    st: SharedState,
+    id: i32,
+    manual: bool,
+) -> AppResult<RepoBindingScanResultModel> {
+    let claim = if manual {
+        claim_manual(st.pg(), id).await?
+    } else {
+        sqlx::query(r#"UPDATE "RepoBindings" SET next_scan_utc=clock_timestamp() WHERE id=$1"#)
+            .bind(id)
+            .execute(st.pg())
+            .await?;
+        claim_due(st.pg(), 1)
+            .await?
+            .pop()
+            .ok_or_else(|| AppError::internal("no due binding"))?
+    };
+    assert_eq!(claim.id, id);
+    run_claimed(st, claim).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -729,6 +754,19 @@ mod tests {
         let cleared: bool = sqlx::query_scalar(r#"SELECT blocked_commit_sha IS NULL AND scan_outcome = 'NoChange' FROM "RepoBindings" WHERE id = 4"#)
             .fetch_one(&pool).await.unwrap();
         assert!(cleared, "manual retry must reopen an unchanged revision");
+        execution.result.outcome = RepoScanOutcome::LiveContent;
+        execution.commit_sha = Some("live-revision".into());
+        assert!(finish_success(&pool, &retry, &execution).await.unwrap());
+        let applied: bool = sqlx::query_scalar(
+            r#"SELECT last_commit_sha = 'live-revision'
+            AND blocked_commit_sha = 'live-revision' AND scan_outcome = 'LiveContent'
+            AND scan_failures = 0 FROM "RepoBindings" WHERE id = 4"#,
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(applied);
+        let retry = claim_manual(&pool, 4).await.unwrap();
         execution.result.outcome = RepoScanOutcome::PermanentFailure;
         execution.result.failures = 1;
         assert!(finish_success(&pool, &retry, &execution).await.unwrap());

@@ -122,6 +122,68 @@ async fn board(f: &RepositoryFixture, monitor: bool) -> crate::controllers::game
 
 #[tokio::test]
 #[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn live_content_keeps_required_flags_partial_credit_and_completion() {
+    use super::super::live_content::{sync_existing, LiveUpdate};
+    let f = repository_fixture().await;
+    let cid = challenge(&f, "live_halves", FlagSolveMode::Required, 2).await;
+    let (user, team, part) = actor(&f, "live_team").await;
+    sqlx::query(r#"UPDATE "Games" SET start_time_utc=now()-interval '1 hour' WHERE id=$1"#)
+        .bind(f.game.id)
+        .execute(f.state.pg())
+        .await
+        .unwrap();
+    crate::controllers::game::invalidate_game_row_cache(f.game.id);
+    let first = attempt(&f, &user, cid, "fixture{live_halves_1}")
+        .await
+        .unwrap();
+    assert_eq!(verdict(&f, first).await, AnswerResult::Partial as i16);
+    let package = f
+        .root
+        .join("repos")
+        .join(f.binding.id.to_string())
+        .join("event/live_halves");
+    let manifest = package.join("challenge.yml");
+    tokio::fs::write(&manifest,
+        "name: Corrected title\ntype: StaticAttachment\nflagSolveMode: Any\nflags: [replacement]\ndescription: Updated instructions\nhints: [new hint]\n")
+        .await.unwrap();
+    tokio::fs::write(package.join("dist/README.txt"), "Updated handout")
+        .await
+        .unwrap();
+    let source = format!("binding/{}/event/live_halves/challenge.yml", f.binding.id);
+    assert_eq!(
+        sync_existing(&f.state, f.game.id, &manifest, &source)
+            .await
+            .unwrap(),
+        LiveUpdate::Updated
+    );
+    let partial = board(&f, true).await;
+    let item = partial.items.iter().find(|item| item.id == team).unwrap();
+    assert_eq!((item.score, item.solved_count), (500, 0));
+    assert_eq!(
+        crate::services::static_flags::player_progress(
+            f.state.pg(),
+            ParticipationId(part),
+            ChallengeId(cid)
+        )
+        .await
+        .unwrap()
+        .completed(),
+        1
+    );
+    let full = attempt(&f, &user, cid, "fixture{live_halves_2}")
+        .await
+        .unwrap();
+    assert_eq!(verdict(&f, full).await, AnswerResult::Accepted as i16);
+    let completed = board(&f, true).await;
+    let item = completed.items.iter().find(|item| item.id == team).unwrap();
+    assert_eq!((item.score, item.solved_count), (1000, 1));
+    drop(f.state);
+    f.test_db.close().await;
+    tokio::fs::remove_dir_all(f.root).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
 async fn multi_flag_submissions_scores_duplicates_and_freeze() {
     let f = repository_fixture().await;
     // Reapplying the registered migration must preserve all existing rows.

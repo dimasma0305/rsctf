@@ -298,7 +298,7 @@ async fn validate_attachment(
                 format!("provide target {value:?} must be a regular file or directory"),
             );
         }
-    } else if challenge_type.is_attachment() && !package.join("dist").is_dir() {
+    } else if challenge_type == ChallengeType::DynamicAttachment && !package.join("dist").is_dir() {
         report.warning(
             root,
             manifest,

@@ -110,11 +110,23 @@ async fn fence_game_for_deletion_with_policy(
     .map_err(|error| AppError::internal(error.to_string()))?;
 
     if evidence_policy == DeletionEvidencePolicy::Purge {
+        // Stop challenge work in the same commit that hides and ends the event.
+        sqlx::query(
+            r#"UPDATE "GameChallenges" SET is_enabled = FALSE WHERE game_id = $1 AND is_enabled"#,
+        )
+        .bind(game_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|error| AppError::internal(error.to_string()))?;
         return Ok(());
     }
 
     let mut protected = sqlx::query_scalar::<_, bool>(
         r#"SELECT (NOT $2 AND $3 <= clock_timestamp())
+                  OR ($2 AND EXISTS (
+                        SELECT 1 FROM "GamePurgeOperations"
+                         WHERE game_id = game.id AND status = 0
+                  ))
                   OR game.ad_scoring_start_round IS NOT NULL
                   OR game.koth_scoring_start_round IS NOT NULL
                   OR EXISTS (
@@ -178,7 +190,7 @@ async fn fence_game_for_deletion_with_policy(
     }
     if protected {
         return Err(AppError::bad_request(
-            "A game cannot be permanently deleted after it has started or recorded competition evidence. Hide it to retain event history.",
+            "This competition has started or has recorded history. Hide it to keep its history, or ask a Super Admin about permanent deletion.",
         ));
     }
     Ok(())

@@ -15,11 +15,19 @@ use super::{
 use crate::app_state::SharedState;
 use crate::utils::error::{AppError, AppResult};
 
+#[derive(Clone, Copy)]
+pub(super) enum ImportScope {
+    Full(ImportPolicy),
+    LiveContent,
+}
+
 #[derive(Clone)]
 pub(super) struct ImportSnapshot {
+    scope: ImportScope,
     pub(super) game: game::Model,
     pub(super) existing: Option<game_challenge::Model>,
     pub(super) source_yaml_path: Option<String>,
+    started_before_staging: bool,
     game_revision: String,
     challenge_revision: Option<String>,
 }
@@ -29,6 +37,10 @@ pub(super) struct ImportMutationFence {
 }
 
 impl ImportMutationFence {
+    pub(super) fn transaction_mut(&mut self) -> &mut sqlx::Transaction<'static, sqlx::Postgres> {
+        self.game.transaction_mut()
+    }
+
     /// Reserve the database-generated ID while the game fence is held, then
     /// acquire its definition fence before the row can become visible. Sequence
     /// gaps on a failed import are harmless; a post-commit lock would leave a
@@ -187,9 +199,9 @@ async fn challenge_revision(
 async fn game_revision(
     connection: &mut sqlx::PgConnection,
     game_id: i32,
-) -> AppResult<(String, bool)> {
-    sqlx::query_as::<_, (String, bool)>(
-        r#"SELECT xmin::text, deletion_pending FROM "Games" WHERE id = $1"#,
+) -> AppResult<(String, bool, bool)> {
+    sqlx::query_as::<_, (String, bool, bool)>(
+        r#"SELECT xmin::text, deletion_pending, start_time_utc <= clock_timestamp() FROM "Games" WHERE id = $1"#,
     )
     .bind(game_id)
     .fetch_optional(connection)
@@ -300,7 +312,7 @@ pub(super) async fn snapshot_import(
     manifest: &Path,
     import_source_identity: Option<&str>,
     source_yaml_path_override: Option<&str>,
-    policy: ImportPolicy,
+    scope: ImportScope,
 ) -> AppResult<ImportSnapshot> {
     // Canonicalizing the repository path may hit a slow filesystem. Use only a
     // binding hint here, then prove it still matches the locked game row.
@@ -336,8 +348,16 @@ pub(super) async fn snapshot_import(
         }
     });
     let mut game_lock = crate::services::ad_engine::acquire_ad_game_lock(&st.db, game_id).await?;
-    ensure_epoch_is_open(game_lock.transaction_mut(), game_id).await?;
-    let (game_revision, game_deletion_pending) =
+    match scope {
+        ImportScope::Full(_) => ensure_epoch_is_open(game_lock.transaction_mut(), game_id).await?,
+        ImportScope::LiveContent if source_yaml_path_override.is_none() => {
+            return Err(AppError::internal(
+                "Live content requires a bound repository snapshot",
+            ));
+        }
+        ImportScope::LiveContent => {}
+    }
+    let (game_revision, game_deletion_pending, started_before_staging) =
         game_revision(game_lock.transaction_mut(), game_id).await?;
     if game_deletion_pending {
         return Err(AppError::conflict("Game is being deleted"));
@@ -390,18 +410,22 @@ pub(super) async fn snapshot_import(
     };
     // Reject known-full pending queues before packaging/staging large content;
     // the same predicate is repeated authoritatively after reacquisition.
-    ensure_pending_capacity(
-        game_lock.transaction_mut(),
-        game_id,
-        policy,
-        existing.is_none(),
-    )
-    .await?;
+    if let ImportScope::Full(policy) = scope {
+        ensure_pending_capacity(
+            game_lock.transaction_mut(),
+            game_id,
+            policy,
+            existing.is_none(),
+        )
+        .await?;
+    }
     game_lock
         .release()
         .await
         .map_err(|error| AppError::internal(error.to_string()))?;
     Ok(ImportSnapshot {
+        scope,
+        started_before_staging,
         game,
         existing,
         source_yaml_path,
@@ -449,12 +473,19 @@ pub(super) async fn reacquire_import(
     game_id: i32,
     snapshot: &ImportSnapshot,
     import_source_identity: Option<&str>,
-    policy: ImportPolicy,
 ) -> AppResult<ImportMutationFence> {
     let mut game_lock = crate::services::ad_engine::acquire_ad_game_lock(&st.db, game_id).await?;
-    ensure_epoch_is_open(game_lock.transaction_mut(), game_id).await?;
-    let (current_game_revision, deletion_pending) =
+    if matches!(snapshot.scope, ImportScope::Full(_)) {
+        ensure_epoch_is_open(game_lock.transaction_mut(), game_id).await?;
+    }
+    let (current_game_revision, deletion_pending, started) =
         game_revision(game_lock.transaction_mut(), game_id).await?;
+    if !snapshot.started_before_staging && started && matches!(snapshot.scope, ImportScope::Full(_))
+    {
+        return Err(AppError::conflict(
+            "The competition started while content was staged. Retry the scan.",
+        ));
+    }
     if deletion_pending {
         return Err(AppError::conflict("Game is being deleted"));
     }
@@ -494,13 +525,15 @@ pub(super) async fn reacquire_import(
             ));
         }
     }
-    ensure_pending_capacity(
-        game_lock.transaction_mut(),
-        game_id,
-        policy,
-        expected_id.is_none(),
-    )
-    .await?;
+    if let ImportScope::Full(policy) = snapshot.scope {
+        ensure_pending_capacity(
+            game_lock.transaction_mut(),
+            game_id,
+            policy,
+            expected_id.is_none(),
+        )
+        .await?;
+    }
     if let Some(challenge_id) = expected_id {
         let (current_revision, challenge_deletion_pending) =
             challenge_revision(game_lock.transaction_mut(), game_id, challenge_id).await?;

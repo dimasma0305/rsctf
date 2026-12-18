@@ -489,6 +489,7 @@ pub async fn render_user_config(
     st: &SharedState,
     user: &CurrentUser,
     part: &participation::Model,
+    alternate: Option<std::net::Ipv4Addr>,
 ) -> AppResult<String> {
     let policy = super::load_policy(st, part.game_id).await?;
     let proof_hint = if policy.access_required {
@@ -500,6 +501,10 @@ pub async fn render_user_config(
         .ok()
         .filter(|value| !value.trim().is_empty())
         .ok_or_else(|| AppError::unavailable("RSCTF_AD_VPN_SERVER_ENDPOINT is required"))?;
+    let endpoint = match alternate {
+        Some(ip) => crate::services::network_endpoints::endpoint(&endpoint, ip)?,
+        None => endpoint,
+    };
     // The Toolkit profile also reaches managed BYOC peers in the client
     // network. Kernel policy still limits each event's peers to its exact live
     // targets, so adding the route does not grant cross-event access.

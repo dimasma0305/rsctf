@@ -5,6 +5,27 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use super::*;
 
 #[test]
+fn network_ips_cannot_expand_host_policy_or_replay_a_different_selection() {
+    let model: ConfigEditModel = serde_json::from_value(serde_json::json!({
+        "approvedNetworkIps": ["10.1.2.3"], "networkIps": ["10.1.2.3"]
+    }))
+    .unwrap();
+    assert!(model.approved_network_ips.is_empty());
+    let empty = ConfigEditModel {
+        network_ips: Some(vec![]),
+        ..Default::default()
+    };
+    assert_ne!(
+        settings_request_digest(1, &model).unwrap(),
+        settings_request_digest(1, &empty).unwrap()
+    );
+    assert_ne!(
+        settings_request_digest(1, &empty).unwrap(),
+        settings_request_digest(1, &ConfigEditModel::default()).unwrap()
+    );
+}
+
+#[test]
 fn byte_budgets_count_utf8_not_characters() {
     assert!(validate_text(&"é".repeat(64), "title", 128, false).is_ok());
     assert_eq!(

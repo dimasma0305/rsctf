@@ -367,6 +367,7 @@ pub async fn delete_worker(
 /// exact certificate fingerprint.
 pub async fn enroll_worker(
     State(st): State<SharedState>,
+    headers: axum::http::HeaderMap,
     Json(request): Json<EnrollmentRequest>,
 ) -> AppResult<Response> {
     validate_enrollment_request(&request)?;
@@ -393,7 +394,7 @@ pub async fn enroll_worker(
                     "worker enrollment replay identity mismatch",
                 ));
             }
-            return Ok(worker_secret_response(Json(response)));
+            return enrollment_response(response, &st, &headers).await;
         }
         EnrollmentClaim::InProgress => {
             return Ok(retry_response(
@@ -435,7 +436,7 @@ pub async fn enroll_worker(
         result
     });
     match tokio::time::timeout(ENROLLMENT_SIGN_TIMEOUT, &mut operation).await {
-        Ok(Ok(Ok(response))) => Ok(worker_secret_response(Json(response))),
+        Ok(Ok(Ok(response))) => enrollment_response(response, &st, &headers).await,
         Ok(Ok(Err(error))) => Err(error),
         Ok(Err(error)) => {
             st.worker_store
@@ -458,6 +459,21 @@ pub async fn enroll_worker(
             ))
         }
     }
+}
+
+// Adapt both fresh and replayed receipts without reissuing the certificate.
+async fn enrollment_response(
+    mut response: EnrollmentResponse,
+    st: &SharedState,
+    headers: &axum::http::HeaderMap,
+) -> AppResult<Response> {
+    use crate::services::network_endpoints::{alternate_host, endpoint};
+    if let Some(ip) = alternate_host(st, headers).await? {
+        response.control_address = endpoint(&response.control_address, ip)?;
+        response.data_address = endpoint(&response.data_address, ip)?;
+        response.server_name = ip.to_string();
+    }
+    Ok(worker_secret_response(Json(response)))
 }
 
 async fn finish_enrollment_operation(
@@ -633,6 +649,93 @@ fn store_error(error: WorkerStoreError) -> AppError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    #[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+    async fn worker_enrollment_advertises_only_selected_network_addresses() {
+        let mut fixture = crate::services::git_sync::repository_fixture().await;
+        tokio::fs::create_dir_all(&fixture.root).await.unwrap();
+        let state = Arc::get_mut(&mut fixture.state).unwrap();
+        Arc::make_mut(&mut state.config).network =
+            crate::models::internal::network::Network::parse(
+                "10.77.0.2,10.77.0.3",
+                Some("https://ctf.example"),
+            )
+            .unwrap();
+        let original = EnrollmentResponse {
+            worker_id: Uuid::new_v4(),
+            control_address: "workers.example:9443".into(),
+            data_address: "workers.example:9444".into(),
+            server_name: "workers.example".into(),
+            certificate_pem: "fixture certificate".into(),
+            ca_pem: "fixture CA".into(),
+        };
+        for (host, alternate) in [
+            ("10.77.0.2", true),
+            ("10.77.0.3", true),
+            ("10.77.0.4", false),
+            ("10.77.0.2:8443", false),
+        ] {
+            let mut headers = axum::http::HeaderMap::new();
+            headers.insert(axum::http::header::HOST, host.parse().unwrap());
+            let response = enrollment_response(original.clone(), &fixture.state, &headers)
+                .await
+                .unwrap();
+            assert_eq!(
+                response.headers()[CACHE_CONTROL],
+                WORKER_SECRET_CACHE_CONTROL
+            );
+            let body: serde_json::Value = serde_json::from_slice(
+                &axum::body::to_bytes(response.into_body(), 8192)
+                    .await
+                    .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(
+                body["controlAddress"],
+                if alternate {
+                    format!("{host}:9443")
+                } else {
+                    original.control_address.clone()
+                }
+            );
+            assert_eq!(
+                body["dataAddress"],
+                if alternate {
+                    format!("{host}:9444")
+                } else {
+                    original.data_address.clone()
+                }
+            );
+            assert_eq!(
+                body["serverName"],
+                if alternate {
+                    host
+                } else {
+                    &original.server_name
+                }
+            );
+            assert_eq!(body["certificatePem"], original.certificate_pem);
+        }
+        sqlx::query(r#"INSERT INTO "Configs" (config_key,value) VALUES ($1,'') ON CONFLICT(config_key) DO UPDATE SET value=excluded.value"#)
+            .bind(crate::services::network_endpoints::KEY).execute(fixture.state.pg()).await.unwrap();
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(axum::http::header::HOST, "10.77.0.2".parse().unwrap());
+        let response = enrollment_response(original.clone(), &fixture.state, &headers)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(
+            &axum::body::to_bytes(response.into_body(), 8192)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(body["controlAddress"], original.control_address);
+        assert_eq!(body["serverName"], original.server_name);
+        drop(fixture.state);
+        fixture.test_db.close().await;
+        tokio::fs::remove_dir_all(fixture.root).await.unwrap();
+    }
 
     #[test]
     fn enrollment_tokens_have_expected_entropy_and_hash_shape() {

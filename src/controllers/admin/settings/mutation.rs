@@ -210,6 +210,13 @@ pub async fn update_config(
     // revision changed the value that an empty secret intentionally preserves.
     let request_digest = settings_request_digest(expected_revision, &model)?;
     let mut updates = collect_relational_updates(&mut model)?;
+    if let Some(selected) = &model.network_ips {
+        use crate::services::network_endpoints::{encode, KEY};
+        updates.insert(
+            KEY.to_owned(),
+            Some(encode(&st.config.network.ips(), selected)?),
+        );
+    }
     let has_security_update =
         model.account_policy.is_some() || model.captcha.is_some() || model.o_auth.is_some();
     let donations_enabled = model.donations.as_ref().map(|donations| donations.enabled);
@@ -838,7 +845,16 @@ fn settings_request_digest(expected_revision: i64, model: &ConfigEditModel) -> A
             .and_then(|provider| provider.port_mapping_type.as_deref()),
     ))
     .map_err(|error| AppError::internal(error.to_string()))?;
-    Ok(Sha256::digest(canonical).to_vec())
+    let mut digest = Sha256::new();
+    digest.update(canonical);
+    // Preserve prior operation digests when the network section is omitted.
+    if let Some(ips) = &model.network_ips {
+        digest.update(b":network-ips:");
+        for ip in ips {
+            digest.update(ip.octets());
+        }
+    }
+    Ok(digest.finalize().to_vec())
 }
 
 async fn lock_settings_revision(transaction: &mut Transaction<'_, Postgres>) -> AppResult<i64> {

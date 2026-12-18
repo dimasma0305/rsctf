@@ -177,6 +177,7 @@ pub async fn download_vpn_config(
     State(st): State<SharedState>,
     user: CurrentUser,
     Path(id): Path<i32>,
+    headers: HeaderMap,
 ) -> AppResult<Response> {
     let part = resolve_participation(&st, &user, id).await?;
 
@@ -199,7 +200,9 @@ pub async fn download_vpn_config(
     // Sharing one WireGuard key makes teammates roam the same kernel endpoint,
     // interrupting each other's TCP/UDP traffic. API access policy must not
     // choose a shared transport identity. BYOC keeps its separate hosting peer.
-    let conf = crate::services::event_security::render_user_config(&st, &user, &part).await?;
+    let alternate = crate::services::network_endpoints::alternate_host(&st, &headers).await?;
+    let conf =
+        crate::services::event_security::render_user_config(&st, &user, &part, alternate).await?;
     Ok(crate::controllers::game::event_vpn_config_response(
         id, conf,
     ))

@@ -431,6 +431,7 @@ pub async fn vpn_config(
     State(st): State<SharedState>,
     user: CurrentUser,
     Path(game_id): Path<i32>,
+    headers: HeaderMap,
 ) -> AppResult<Response> {
     let policy = crate::services::event_security::load_policy(&st, game_id).await?;
     if !policy.access_required {
@@ -439,7 +440,9 @@ pub async fn vpn_config(
         ));
     }
     let part = accepted_participation(&st, &user, game_id).await?;
-    let config = crate::services::event_security::render_user_config(&st, &user, &part).await?;
+    let alternate = crate::services::network_endpoints::alternate_host(&st, &headers).await?;
+    let config =
+        crate::services::event_security::render_user_config(&st, &user, &part, alternate).await?;
     Ok(event_vpn_config_response(game_id, config))
 }
 

@@ -13,16 +13,21 @@ import {
 test('settings mutation sends only changed sections and excludes read-only projection', () => {
   const baseline: ConfigEditModel = {
     revision: 7,
+    approvedNetworkIps: ['10.0.1.3'],
+    networkIps: ['10.0.1.3'],
     globalConfig: { title: 'RSCTF' },
     accountPolicy: { allowRegister: true },
     proxyTrust: { enabled: true },
   }
   const current: ConfigEditModel = {
     ...baseline,
+    approvedNetworkIps: ['10.0.1.4'],
+    networkIps: [],
     globalConfig: { title: 'TCP1P' },
     proxyTrust: { enabled: false },
   }
   assert.deepEqual(dirtySettingsSections(baseline, current), {
+    networkIps: [],
     globalConfig: { title: 'TCP1P' },
   })
 })

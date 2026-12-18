@@ -499,6 +499,10 @@ export interface ConfigEditModel {
   donations?: DonationConfig | null;
   /** Read-only view of RSCTF_TRUSTED_PROXY_CIDRS. Ignored on update. */
   proxyTrust?: ProxyTrustConfig | null;
+  /** Read-only additional addresses from RSCTF_NETWORK_IPS. */
+  approvedNetworkIps?: string[];
+  /** Enabled addresses for new VPN profiles and worker enrollments. */
+  networkIps?: string[];
   /** Active container backend summary. The backend type is read-only; the
    *  Jeopardy port-mapping preference is editable. */
   containerProvider?: ContainerProviderInfoModel | null;
@@ -4530,7 +4534,7 @@ export interface RepoBindingGameSummary {
 
 /** Row returned by GET /api/Admin/RepoBindings */
 export interface RepoBindingInfoModel {
-  scanOutcome?: 'Success' | 'NoChange' | 'PolicyBlocked' | 'RetryableFailure' | 'PermanentFailure'
+  scanOutcome?: 'Success' | 'NoChange' | 'LiveContent' | 'PolicyBlocked' | 'RetryableFailure' | 'PermanentFailure'
   id: number
   repoUrl: string
   ref?: string | null
@@ -5273,7 +5277,7 @@ export interface ClientConfig {
   allowTeamCreation?: boolean;
   /** Whether newly registered accounts must confirm their email */
   emailConfirmationRequired?: boolean;
-  /** Whether platform administrators may explicitly purge competition history. */
+  /** Whether Super Admins may explicitly purge competition history. */
   allowCompetitionHistoryPurge?: boolean;
   /** Whether Google OAuth sign-in is configured and available */
   enableGoogleAuth?: boolean;
@@ -8319,7 +8323,7 @@ export class Api<
       }),
 
     /**
-     * @description Permanently erase a hidden, disabled event and its competition history; requires platform administrator privileges and an explicitly enabled deployment.
+     * @description Permanently erase an event in any state and its history. Requires Super Admin access and an explicitly enabled deployment.
      *
      * @tags Edit
      * @name EditPurgeGame

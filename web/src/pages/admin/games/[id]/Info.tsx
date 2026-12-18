@@ -48,6 +48,7 @@ import localizedFormat from 'dayjs/plugin/localizedFormat'
 import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router'
+import { AccessibleModal } from '@Components/AccessibleModal'
 import { IconTabs } from '@Components/IconTabs'
 import { RequestError } from '@Components/RequestError'
 import { AdPatchActivitySetting } from '@Components/admin/AdPatchActivitySetting'
@@ -79,7 +80,7 @@ import { useAdminGame } from '@Hooks/useGame'
 import { useUrlTab } from '@Hooks/useUrlTab'
 import { useUser } from '@Hooks/useUser'
 import { isPlatformAdmin } from '@Utils/AccountRoles'
-import api, { EventVpnOverrideModel } from '@Api'
+import api, { EventVpnOverrideModel, Role } from '@Api'
 import classes from '@Styles/AdminGameInfo.module.css'
 import misc from '@Styles/Misc.module.css'
 import {
@@ -130,7 +131,9 @@ const GameInfoEdit: FC = () => {
   const [overrideReason, setOverrideReason] = useState('')
   const [overrideMinutes, setOverrideMinutes] = useState<number | string>(15)
   const [purgeReason, setPurgeReason] = useState('')
+  const [purgeTarget, setPurgeTarget] = useState<{ id: number; title: string; revision: number } | null>(null)
   const [purgeConfirmation, setPurgeConfirmation] = useState('')
+  const deleting = useRef(false)
   const purgeOperation = useRef<{
     signature: string
     owner: RetryableOperationKey
@@ -153,6 +156,11 @@ const GameInfoEdit: FC = () => {
   const kothScoringStarted = game?.kothScoringStartRound != null
   const engineScoringStarted = adScoringStarted || kothScoringStarted
   const overallStarted = engineScoringStarted || (!!gameSource && Date.now() >= gameSource.start)
+  const canPurge = user?.role === Role.SuperAdmin && config.allowCompetitionHistoryPurge === true
+  const purgeCurrent = canPurge && purgeTarget !== null && purgeTarget.id === numId &&
+    gameSource?.id === numId && purgeTarget.title === gameSource.title &&
+    purgeTarget.revision === gameSource.configurationRevision
+  const purgeConfirmed = purgeCurrent && purgeConfirmation !== '' && purgeConfirmation === purgeTarget?.title
   const invalidWeights = game?.overallWeights != null && weightTotal(game.overallWeights) !== 100
   const kothEpochTicks = game?.kothEpochTicks ?? 12
   const kothCycleTicks = game?.kothCycleTicks ?? 3
@@ -436,10 +444,12 @@ const GameInfoEdit: FC = () => {
   }
 
   const onConfirmDelete = async () => {
-    if (!game) return
+    if (deleting.current || !isAdmin || overallStarted || gameSource?.id !== numId) return
 
+    deleting.current = true
+    setDisabled(true)
     try {
-      await api.edit.editDeleteGame(game.id!)
+      await api.edit.editDeleteGame(numId)
       showNotification({
         color: 'teal',
         message: t('admin.notification.games.info.deleted'),
@@ -448,12 +458,15 @@ const GameInfoEdit: FC = () => {
       navigate('/admin/games')
     } catch (e) {
       showErrorMsg(e, t)
+    } finally {
+      deleting.current = false
+      setDisabled(false)
     }
   }
 
   const onConfirmPurge = async () => {
-    if (!gameSource?.id || purgeConfirmation !== gameSource.title) return
-    const expectedConfigurationRevision = gameSource.configurationRevision ?? 0
+    if (deleting.current || disabled || !purgeConfirmed || !gameSource?.id || !purgeTarget) return
+    const expectedConfigurationRevision = purgeTarget.revision
     const signature = JSON.stringify({
       gameId: gameSource.id,
       expectedConfigurationRevision,
@@ -471,9 +484,10 @@ const GameInfoEdit: FC = () => {
             ),
           }
     purgeOperation.current = operationOwner
-    const operationId = operationOwner.owner.claim()
+    deleting.current = true
     setDisabled(true)
     try {
+      const operationId = operationOwner.owner.claim()
       await api.edit.editPurgeGame(gameSource.id, {
         operationId,
         expectedConfigurationRevision,
@@ -490,7 +504,9 @@ const GameInfoEdit: FC = () => {
     } catch (error) {
       operationOwner.owner.release()
       showErrorMsg(error, t)
+      if (axios.isAxiosError(error) && error.response?.status === 409) void mutate()
     } finally {
+      deleting.current = false
       setDisabled(false)
     }
   }
@@ -858,25 +874,85 @@ const GameInfoEdit: FC = () => {
             >
               {t('admin.button.games.copy_public_key')}
             </Menu.Item>
-            <Menu.Divider />
-            <Menu.Item
-              color="var(--app-danger-text)"
-              leftSection={<Icon path={mdiDeleteOutline} size={0.8} aria-hidden="true" />}
-              onClick={() =>
-                modals.openConfirmModal({
-                  ...confirmationProps(t, t('admin.button.games.delete')),
-                  children: <Text size="sm">{t('admin.content.games.info.delete', { name: gameSource?.title })}</Text>,
-                  onConfirm: () => onConfirmDelete(),
-                  confirmProps: { color: ACTION_COLORS.destructive },
-                })
-              }
-            >
-              {t('admin.button.games.delete')}
-            </Menu.Item>
+            {isAdmin && (
+              <>
+                <Menu.Divider />
+                {overallStarted && !canPurge ? (
+                  <Menu.Label>
+                    {user?.role === Role.SuperAdmin
+                      ? t('admin.content.games.info.purge.off', 'Permanent deletion is disabled on this server.')
+                      : t('admin.content.games.info.purge.restricted', 'Only a Super Admin can delete a started competition.')}
+                  </Menu.Label>
+                ) : (
+                  <Menu.Item
+                    color="var(--app-danger-text)"
+                    leftSection={<Icon path={mdiDeleteOutline} size={0.8} aria-hidden="true" />}
+                    disabled={gameSource?.id !== numId || (canPurge && gameSource?.configurationRevision == null)}
+                    onClick={() => {
+                      if (gameSource?.id !== numId || !gameSource.title) return
+                      if (canPurge) {
+                        if (gameSource.configurationRevision == null) return
+                        setPurgeConfirmation('')
+                        setPurgeTarget({ id: numId, title: gameSource.title, revision: gameSource.configurationRevision })
+                        return
+                      }
+                      modals.openConfirmModal({
+                        ...confirmationProps(t, t('admin.button.games.delete')),
+                        children: <Text size="sm">{t('admin.content.games.info.delete', { name: gameSource.title })}</Text>,
+                        onConfirm: onConfirmDelete,
+                        confirmProps: { color: ACTION_COLORS.destructive },
+                      })
+                    }}
+                  >
+                    {t('admin.content.games.info.purge.action', 'Delete competition')}
+                  </Menu.Item>
+                )}
+              </>
+            )}
           </Menu.Dropdown>
         </Menu>
       }
     >
+      <AccessibleModal
+        opened={purgeTarget !== null && purgeTarget.id === numId && canPurge}
+        onClose={() => { if (!deleting.current) setPurgeTarget(null) }}
+        title={t('admin.content.games.info.purge.dialog', 'Delete competition permanently?')}
+        withCloseButton={!disabled}
+        closeOnEscape={!disabled}
+        closeOnClickOutside={!disabled}
+      >
+        <Stack gap="md">
+          <Text size="sm">
+            {t('admin.content.games.info.purge.warning',
+              'This stops play immediately and permanently deletes the competition, its services, submissions, scores and history. You cannot undo this.')}
+          </Text>
+          <Text fw={600} style={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{purgeTarget?.title}</Text>
+          <TextInput
+            label={t('admin.content.games.info.purge.confirmation', 'Type the exact competition title to confirm')}
+            value={purgeConfirmation}
+            disabled={disabled || !purgeCurrent}
+            error={purgeTarget && !purgeCurrent
+              ? t('admin.content.games.info.purge.changed', 'The competition changed. Close this dialog and review the latest settings.')
+              : undefined}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) => setPurgeConfirmation(event.currentTarget.value)}
+          />
+          <Group justify="flex-end">
+            <Button data-autofocus variant="default" disabled={disabled} onClick={() => setPurgeTarget(null)}>
+              {t('common.cancel', 'Cancel')}
+            </Button>
+            <Button
+              color={ACTION_COLORS.destructive}
+              disabled={!purgeConfirmed || disabled}
+              loading={disabled}
+              onClick={onConfirmPurge}
+            >
+              {t('admin.content.games.info.purge.confirm_button', 'Permanently delete')}
+            </Button>
+          </Group>
+        </Stack>
+      </AccessibleModal>
       <Stack gap="md" w="100%" pb={dirty ? 120 : 0} className={classes.formContent}>
         <IconTabs
           ariaLabel={t('admin.organizer.settings')}
@@ -1095,54 +1171,6 @@ const GameInfoEdit: FC = () => {
                   onChange={(e) => game && setGame({ ...game, solverUploadsEnabled: e.target.checked })}
                 />
               </SimpleGrid>
-              {isAdmin && config.allowCompetitionHistoryPurge && (
-                <Paper withBorder p="md" radius="md">
-                  <Stack gap="sm">
-                    <Text fw={600} c="red">
-                      {t('admin.content.games.info.purge.title', 'Permanently delete competition history')}
-                    </Text>
-                    <Text size="sm" c="dimmed">
-                      {t(
-                        'admin.content.games.info.purge.description',
-                        'This cannot be undone. Hide the event, disable every challenge, then type the exact current event title.'
-                      )}
-                    </Text>
-                    <TextInput
-                      label={t('admin.content.games.info.purge.confirmation', 'Exact event title')}
-                      value={purgeConfirmation}
-                      disabled={disabled}
-                      autoComplete="off"
-                      onChange={(event) => setPurgeConfirmation(event.currentTarget.value)}
-                    />
-                    <Button
-                      variant="subtle"
-                      color={ACTION_COLORS.destructive}
-                      disabled={disabled || !gameSource?.hidden || purgeConfirmation !== gameSource?.title}
-                      onClick={() =>
-                        modals.openConfirmModal({
-                          title: t('admin.content.games.info.purge.confirm_title', 'Delete all event history?'),
-                          children: (
-                            <Text size="sm">
-                              {t(
-                                'admin.content.games.info.purge.confirm_description',
-                                'All scores, submissions, teams, audit evidence, and challenge resources owned by this event will be permanently erased.'
-                              )}
-                            </Text>
-                          ),
-                          labels: {
-                            confirm: t('admin.content.games.info.purge.confirm_button', 'Permanently delete'),
-                            cancel: t('common.cancel', 'Cancel'),
-                          },
-                          confirmProps: { color: 'red' },
-                          onConfirm: onConfirmPurge,
-                        })
-                      }
-                    >
-                      {t('admin.content.games.info.purge.button', 'Permanently delete event')}
-                    </Button>
-                  </Stack>
-                </Paper>
-              )}
             </Stack>
           )}
           {activeSection === 'writeups' && (

@@ -56,6 +56,13 @@ const subtleText = new Map<string, string>([
 
 // Use the same palette for buttons and icon buttons in both color schemes.
 const actionColors = (variant: string, color?: string) => {
+  if (variant === 'filled' && color === ACTION_COLORS.destructive) {
+    return {
+      background: 'var(--app-danger-text)',
+      text: 'var(--app-action-ink)',
+      hover: 'color-mix(in srgb, var(--app-danger-text) 89%, var(--app-text-primary))',
+    }
+  }
   if (variant === 'filled' && color === ACTION_COLORS.positive) {
     return { background: 'var(--app-positive-fill)', text: 'var(--app-action-ink)', hover: 'var(--app-positive-hover)' }
   }

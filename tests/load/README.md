@@ -1,5 +1,19 @@
 # Load / stress tests
 
+`npm run admin-network` exercises Admin Settings, worker inventory and live-content
+repository status at one fixed iteration/second for 30 seconds, with health on
+every iteration. Use a fresh disposable native PostgreSQL database whose name
+contains `test`, `acceptance` or `load`, a loopback release server configured with
+`RSCTF_NETWORK_IPS=10.77.0.2,10.77.0.3`, and `ADMIN_NETWORK_DISPOSABLE=1`.
+Set `RSCTF_LOAD_DATABASE_URL`, `RSCTF_JWT_SECRET`, `TARGET`,
+`ADMIN_NETWORK_SERVER_PID`, `ADMIN_NETWORK_POSTGRES_PID` and `SUMMARY_JSON`.
+The runner seeds an Admin, an enrolled worker awaiting its first report and a
+paused repository. It requires no invalid responses, 5xx or dropped iterations,
+p95 below 200 ms and unchanged inventory/settings/competition records. It records
+server and PostgreSQL parent CPU/RSS samples. This checks polled reads; it does
+not establish VPN UDP reachability, worker mTLS connectivity or production capacity.
+Remove the disposable database and its files after verification.
+
 `npm run operational-readiness` exercises the organizer KoTH state and repository
 binding list at one fixed iteration/second for 30 seconds, plus `healthz` on every
 iteration. Use a disposable loopback release server, a game titled `READINESS-LOAD-*`

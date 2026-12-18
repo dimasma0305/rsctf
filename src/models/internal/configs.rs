@@ -186,6 +186,8 @@ pub struct AppConfig {
     /// Canonical browser-facing base URL. When absent, request security derives
     /// the expected scheme from `cookie_secure` and the request Host header.
     pub public_url: Option<String>,
+    pub(crate) network: super::network::Network,
+    network_error: Option<String>,
     /// Internal rsctf origin injected into managed Leaderboard KotH targets.
     /// It is deliberately separate from the browser origin so an isolated
     /// challenge network never needs public Internet egress.
@@ -257,6 +259,16 @@ fn env_bool(key: &str, default: bool) -> bool {
 
 impl AppConfig {
     pub fn from_env() -> Self {
+        let public_url = env::var("RSCTF_PUBLIC_URL")
+            .ok()
+            .filter(|value| !value.trim().is_empty());
+        let (network, network_error) = match super::network::Network::parse(
+            &env_or("RSCTF_NETWORK_IPS", ""),
+            public_url.as_deref(),
+        ) {
+            Ok(value) => (value, None),
+            Err(error) => (Default::default(), Some(error.to_string())),
+        };
         let (runtime_role, runtime_role_error) = match env::var("RSCTF_ROLE") {
             Ok(value) => match value.parse::<RuntimeRole>() {
                 Ok(role) => (role, None),
@@ -290,9 +302,9 @@ impl AppConfig {
             jwt_ttl_secs,
             jwt_ttl_error,
             cookie_secure: env_bool("RSCTF_COOKIE_SECURE", true),
-            public_url: env::var("RSCTF_PUBLIC_URL")
-                .ok()
-                .filter(|value| !value.trim().is_empty()),
+            public_url,
+            network,
+            network_error,
             koth_reporter_base_url: env::var("RSCTF_KOTH_REPORTER_BASE_URL")
                 .ok()
                 .filter(|value| !value.trim().is_empty()),
@@ -316,6 +328,9 @@ impl AppConfig {
     /// run with a repository-known signing key.
     pub fn validate(&self) -> anyhow::Result<()> {
         self.validate_runtime_role()?;
+        if let Some(error) = &self.network_error {
+            anyhow::bail!("{error}");
+        }
         validate_development_bind(self.runtime_role, &self.bind_addr)?;
         validate_jwt_secret(&self.jwt_secret)?;
         self.validate_identity_hash_key()?;

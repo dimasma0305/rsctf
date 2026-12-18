@@ -12,6 +12,7 @@ export interface Worker {
   name: string
   administrativeState: WorkerState
   platformOs?: string | null
+  certificateSerial?: string | null
   architecture?: string | null
   runtimeKind?: string | null
   runtimeVersion?: string | null

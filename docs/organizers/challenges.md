@@ -310,7 +310,8 @@ challenge after scoring starts. This operation requires the retained repository
 package and an exact match between repository `src/` and the registered starter,
 including executable permissions. Only `ad.zip` patch policy, build recipe, and
 starter download access may change. Other package changes, including runtime,
-scoring, checker, and attachment changes, require a normal maintenance window.
+scoring, and checker changes, require a normal maintenance window. Repository
+scans can update challenge text, hints and attachments while scoring continues.
 The recipe must pass the offline approved-base validation. Omitted policy or
 recipe fields retain the existing setting; download access defaults to disabled.
 

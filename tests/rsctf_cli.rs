@@ -69,6 +69,75 @@ fn challenge_check_uses_the_main_binary_without_runtime_configuration() {
 }
 
 #[test]
+fn challenge_check_accepts_attachmentless_static_challenges_with_deny_warnings() {
+    let root = test_root();
+    write(&root.join(".gzevent"), "title: Attachmentless fixture\n");
+    write(
+        &root.join("challenge.yaml"),
+        "name: Welcome\ntype: StaticAttachment\ncategory: Misc\nflags: ['rsctf{fixture}']\n",
+    );
+
+    let output = rsctf()
+        .args(["challenge", "check", "--deny-warnings"])
+        .arg(&root)
+        .env_clear()
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    assert!(
+        output.status.success(),
+        "stdout={}\nstderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout)
+        .contains("checked 1 event(s) and 1 challenge(s): 0 error(s), 0 warning(s)"));
+}
+
+#[test]
+fn challenge_check_still_validates_explicit_static_attachments() {
+    let root = test_root();
+    write(
+        &root.join(".gzevent"),
+        "title: Explicit attachment fixture\n",
+    );
+    let package = root.join("challenge");
+    write(&package.join("handout.txt"), "fixture\n");
+    write(
+        &package.join("dist/readme.txt"),
+        "fallback must not hide a broken provide\n",
+    );
+
+    for (provide, diagnostic) in [
+        ("handout.txt", None),
+        ("dist", None),
+        ("missing.txt", Some("is unavailable")),
+        ("../.gzevent", Some("without parent traversal")),
+    ] {
+        write(
+            &package.join("challenge.yaml"),
+            &format!("name: Example\ntype: StaticAttachment\ncategory: Misc\nflags: ['rsctf{{fixture}}']\nprovide: {provide}\n"),
+        );
+        let output = rsctf()
+            .args(["challenge", "check", "--deny-warnings"])
+            .arg(&root)
+            .env_clear()
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(
+            output.status.success(),
+            diagnostic.is_none(),
+            "{provide}: {stdout}"
+        );
+        if let Some(message) = diagnostic {
+            assert!(stdout.contains(message), "{provide}: {stdout}");
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn challenge_check_returns_usage_status_for_unknown_options() {
     let status = rsctf()
         .args(["challenge", "check", "--unknown"])

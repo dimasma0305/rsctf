@@ -13,9 +13,9 @@ pub(crate) async fn commit_already_applied(
         return Ok(false);
     }
     let clean = sqlx::query_scalar::<_, bool>(
-        r#"SELECT failures = 0 AND outcome IN ('Success', 'NoChange')
+        r#"SELECT commit_sha IS NOT DISTINCT FROM $2 AND failures = 0 AND outcome IN ('Success', 'NoChange')
              FROM "RepoBindingScans"
-            WHERE binding_id = $1 AND commit_sha = $2
+            WHERE binding_id = $1
             ORDER BY id DESC
             LIMIT 1"#,
     )

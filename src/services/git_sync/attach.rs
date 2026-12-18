@@ -150,120 +150,13 @@ pub(super) async fn publish_attachment(
         AttachmentIntent::Failed => return Ok((false, AttachmentPostCommit::default())),
         AttachmentIntent::Clear | AttachmentIntent::Staged(_) => {}
     }
-    let expected_hash = match intent {
-        AttachmentIntent::Staged(stage) => Some(stage.blob.hash.as_str()),
-        _ => None,
-    };
-    let owner_scope = format!("challenge-attachment:{challenge_id}");
     let mut transaction = crate::utils::database::begin_sqlx_transaction(st.pg())
         .await
         .map_err(|error| {
             AttachmentPublishFailure::before_commit(AppError::internal(error.to_string()))
         })?;
-    let operation: AppResult<AttachmentPostCommit> = async {
-        let (old_attachment_id, old_hash) = sqlx::query_as::<_, (Option<i32>, Option<String>)>(
-            r#"SELECT challenge.attachment_id, file.hash
-                  FROM "GameChallenges" challenge
-                  LEFT JOIN "Attachments" attachment
-                    ON attachment.id = challenge.attachment_id
-                  LEFT JOIN "Files" file ON file.id = attachment.local_file_id
-                 WHERE challenge.id = $1
-                 FOR UPDATE OF challenge"#,
-        )
-        .bind(challenge_id)
-        .fetch_optional(&mut *transaction)
-        .await
-        .map_err(|error| AppError::internal(error.to_string()))?
-        .ok_or_else(|| AppError::not_found("Challenge not found"))?;
-
-        crate::services::blob_refs::lock_direct_hashes_locked(
-            &mut transaction,
-            old_hash.iter().map(String::as_str).chain(expected_hash),
-        )
-        .await?;
-        let mut invalidate_hashes = old_hash.iter().cloned().collect::<Vec<_>>();
-        if let Some(hash) = expected_hash {
-            if !invalidate_hashes.iter().any(|value| value == hash) {
-                invalidate_hashes.push(hash.to_string());
-            }
-        }
-        let already_applied = attachment_already_applied(
-            intent,
-            old_attachment_id,
-            old_hash.as_deref(),
-            expected_hash,
-        );
-        if already_applied {
-            if let AttachmentIntent::Staged(stage) = intent {
-                stage
-                    .consume_with_existing_reference_as(&mut transaction, &owner_scope)
-                    .await?;
-            }
-            return Ok(AttachmentPostCommit {
-                purge_hash: None,
-                invalidate_hashes,
-                receipt: match intent {
-                    AttachmentIntent::Staged(stage) => {
-                        Some((stage.operation_id, owner_scope.clone()))
-                    }
-                    _ => None,
-                },
-            });
-        }
-        if old_attachment_id.is_some() && !replace_existing {
-            return Err(AppError::conflict(
-                "challenge attachment was populated concurrently",
-            ));
-        }
-
-        let new_attachment_id = if let AttachmentIntent::Staged(stage) = intent {
-            let file_id = crate::services::blob_refs::publish_staged_blob_for_owner(
-                &mut transaction,
-                stage,
-                &owner_scope,
-            )
-            .await?;
-            Some(
-                sqlx::query_scalar::<_, i32>(
-                    r#"INSERT INTO "Attachments" ("Type", remote_url, local_file_id)
-                       VALUES ($1, NULL, $2)
-                       RETURNING id"#,
-                )
-                .bind(FileType::Local as i16)
-                .bind(file_id)
-                .fetch_one(&mut *transaction)
-                .await
-                .map_err(|error| AppError::internal(error.to_string()))?,
-            )
-        } else {
-            None
-        };
-        sqlx::query(r#"UPDATE "GameChallenges" SET attachment_id = $2 WHERE id = $1"#)
-            .bind(challenge_id)
-            .bind(new_attachment_id)
-            .execute(&mut *transaction)
-            .await
-            .map_err(|error| AppError::internal(error.to_string()))?;
-        let purge_hash = match old_attachment_id {
-            Some(attachment_id) => {
-                crate::services::blob_refs::delete_attachment_locked(
-                    &mut transaction,
-                    attachment_id,
-                )
-                .await?
-            }
-            None => None,
-        };
-        Ok(AttachmentPostCommit {
-            purge_hash,
-            invalidate_hashes,
-            receipt: match intent {
-                AttachmentIntent::Staged(stage) => Some((stage.operation_id, owner_scope.clone())),
-                _ => None,
-            },
-        })
-    }
-    .await;
+    let operation =
+        publish_attachment_locked(&mut transaction, challenge_id, intent, replace_existing).await;
     let post_commit = match operation {
         Ok(post_commit) => post_commit,
         Err(error) => {
@@ -282,6 +175,123 @@ pub(super) async fn publish_attachment(
         });
     }
     Ok((true, post_commit))
+}
+
+pub(super) async fn publish_attachment_locked(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    challenge_id: i32,
+    intent: &AttachmentIntent,
+    replace_existing: bool,
+) -> AppResult<AttachmentPostCommit> {
+    match intent {
+        AttachmentIntent::Keep => return Ok(AttachmentPostCommit::default()),
+        AttachmentIntent::Failed => {
+            return Err(AppError::bad_request(
+                "Could not stage the challenge attachment",
+            ))
+        }
+        AttachmentIntent::Clear | AttachmentIntent::Staged(_) => {}
+    }
+    let expected_hash = match intent {
+        AttachmentIntent::Staged(stage) => Some(stage.blob.hash.as_str()),
+        _ => None,
+    };
+    let owner_scope = format!("challenge-attachment:{challenge_id}");
+    let (old_attachment_id, old_hash) = sqlx::query_as::<_, (Option<i32>, Option<String>)>(
+        r#"SELECT challenge.attachment_id, file.hash
+                  FROM "GameChallenges" challenge
+                  LEFT JOIN "Attachments" attachment
+                    ON attachment.id = challenge.attachment_id
+                  LEFT JOIN "Files" file ON file.id = attachment.local_file_id
+                 WHERE challenge.id = $1
+                 FOR UPDATE OF challenge"#,
+    )
+    .bind(challenge_id)
+    .fetch_optional(&mut **transaction)
+    .await
+    .map_err(|error| AppError::internal(error.to_string()))?
+    .ok_or_else(|| AppError::not_found("Challenge not found"))?;
+
+    crate::services::blob_refs::lock_direct_hashes_locked(
+        transaction,
+        old_hash.iter().map(String::as_str).chain(expected_hash),
+    )
+    .await?;
+    let mut invalidate_hashes = old_hash.iter().cloned().collect::<Vec<_>>();
+    if let Some(hash) = expected_hash {
+        if !invalidate_hashes.iter().any(|value| value == hash) {
+            invalidate_hashes.push(hash.to_string());
+        }
+    }
+    let already_applied = attachment_already_applied(
+        intent,
+        old_attachment_id,
+        old_hash.as_deref(),
+        expected_hash,
+    );
+    if already_applied {
+        if let AttachmentIntent::Staged(stage) = intent {
+            stage
+                .consume_with_existing_reference_as(transaction, &owner_scope)
+                .await?;
+        }
+        return Ok(AttachmentPostCommit {
+            purge_hash: None,
+            invalidate_hashes,
+            receipt: match intent {
+                AttachmentIntent::Staged(stage) => Some((stage.operation_id, owner_scope.clone())),
+                _ => None,
+            },
+        });
+    }
+    if old_attachment_id.is_some() && !replace_existing {
+        return Err(AppError::conflict(
+            "challenge attachment was populated concurrently",
+        ));
+    }
+
+    let new_attachment_id = if let AttachmentIntent::Staged(stage) = intent {
+        let file_id = crate::services::blob_refs::publish_staged_blob_for_owner(
+            transaction,
+            stage,
+            &owner_scope,
+        )
+        .await?;
+        Some(
+            sqlx::query_scalar::<_, i32>(
+                r#"INSERT INTO "Attachments" ("Type", remote_url, local_file_id)
+                       VALUES ($1, NULL, $2)
+                       RETURNING id"#,
+            )
+            .bind(FileType::Local as i16)
+            .bind(file_id)
+            .fetch_one(&mut **transaction)
+            .await
+            .map_err(|error| AppError::internal(error.to_string()))?,
+        )
+    } else {
+        None
+    };
+    sqlx::query(r#"UPDATE "GameChallenges" SET attachment_id = $2 WHERE id = $1"#)
+        .bind(challenge_id)
+        .bind(new_attachment_id)
+        .execute(&mut **transaction)
+        .await
+        .map_err(|error| AppError::internal(error.to_string()))?;
+    let purge_hash = match old_attachment_id {
+        Some(attachment_id) => {
+            crate::services::blob_refs::delete_attachment_locked(transaction, attachment_id).await?
+        }
+        None => None,
+    };
+    Ok(AttachmentPostCommit {
+        purge_hash,
+        invalidate_hashes,
+        receipt: match intent {
+            AttachmentIntent::Staged(stage) => Some((stage.operation_id, owner_scope.clone())),
+            _ => None,
+        },
+    })
 }
 
 pub(super) async fn discard_attachment(st: &SharedState, intent: &AttachmentIntent) {

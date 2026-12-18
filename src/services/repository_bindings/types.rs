@@ -4,6 +4,7 @@ use super::*;
 pub enum RepoScanOutcome {
     Success,
     NoChange,
+    LiveContent,
     PolicyBlocked,
     RetryableFailure,
     PermanentFailure,
@@ -14,6 +15,7 @@ impl RepoScanOutcome {
         match self {
             Self::Success => "Success",
             Self::NoChange => "NoChange",
+            Self::LiveContent => "LiveContent",
             Self::PolicyBlocked => "PolicyBlocked",
             Self::RetryableFailure => "RetryableFailure",
             Self::PermanentFailure => "PermanentFailure",

@@ -66,6 +66,15 @@ starting a task.
   cancellation, commit failure, and concurrent event reads with a small
   PostgreSQL pool. [Game-control admission](src/services/ad/engine/koth_auth.rs)
 
+## Admin worker inventory
+
+- [x] Fix “Awaiting enrollment” after successful worker enrollment. Run
+  `rsctf-worker-agent enroll` without starting the agent, then reload
+  **Admin → Workers**. Use certificate issuance to distinguish an enrolled
+  worker awaiting its first connection from one that still needs enrollment.
+  Keep connectivity status separate. Add a browser regression test for both
+  states and the first platform report. [Worker inventory](web/src/pages/admin/workers.tsx)
+
 ## Verification for changes above
 
 - [ ] Cover each changed failure boundary using real PostgreSQL, runtime, or
