@@ -431,6 +431,7 @@ pub(crate) async fn create_test_evidence_tables(pool: &sqlx::PgPool) -> Result<(
           participation_id INTEGER NOT NULL
         );
         CREATE TABLE IF NOT EXISTS "FirstSolves" (participation_id INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS "StaticFlagProgress" (participation_id INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS "SuspicionEvents" (participation_id INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS "IdentityObservations" (participation_id INTEGER);
         CREATE TABLE IF NOT EXISTS "HoneypotHits" (participation_id INTEGER);
