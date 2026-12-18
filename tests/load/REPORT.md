@@ -1,5 +1,44 @@
 # RSCTF load-test report
 
+## Static multi-flag scoring — 18 December 2026
+
+The optimized candidate at `31668980ae3ac9796ba52d6f2720dcc0bfd7a9a0`
+passed the scoreboard fixed-rate acceptance fixture with 100 teams and 20
+Required challenges. Ten challenges require two flags and ten require three.
+The 2,000 team/challenge cells contain 830 full solves and 1,170 partials.
+Independent evidence checks verified every fraction, current challenge value,
+integer-floor contribution, full-solve count and team total before and after
+the HTTP runs. Full boards, bounded pages and CTFtime exports agree; there are
+no duplicate first solves or distinct-flag records.
+
+Each case ran at 10 requests/second for 30 seconds with eight preallocated VUs.
+
+| Case | Requests | Average | p50 | p90 | p95 | p99 | Maximum |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full board | 300 | 3.29 ms | 2.65 ms | 3.93 ms | 4.50 ms | 26.52 ms | 33.22 ms |
+| 30-team page | 301 | 2.59 ms | 1.98 ms | 2.73 ms | 3.20 ms | 31.71 ms | 35.63 ms |
+
+Both cases had zero 5xx responses, contract violations or dropped iterations.
+All health responses were exactly `ok`; sampled health latency stayed below
+3 ms. Application CPU averaged 5.45% in both runs, with maximum process RSS
+132.78 MiB and 156.02 MiB respectively. PostgreSQL CPU averaged 10.27% and
+8.66%. Raw resource samples retain process RSS; PostgreSQL's summed process
+RSS includes shared pages more than once.
+
+This is correctness acceptance on a loopback development-role server with
+PostgreSQL 18 and the in-memory cache, using the default optimized Cargo release
+profile. It is not a production capacity measurement or an optimization
+comparison, and adds no optimization-ledger claim. The HTTP scenario is the
+existing `scoreboard-page` runner; its resource sampler was adapted to native
+PostgreSQL processes instead of Docker statistics. No challenge workloads ran.
+
+Evidence: [full-board distribution](results/multi-flag-full.json),
+[page distribution](results/multi-flag-page.json),
+[full-board resources](results/multi-flag-full.json.resources.json),
+[page resources](results/multi-flag-page.json.resources.json),
+[scoring integrity](results/multi-flag-integrity.json), and
+[source, binary and environment identity](results/multi-flag-metadata.json).
+
 ## Repository checkout disk — 10 December 2026
 
 The bounded synchronization regression replaced a **50 MiB incompressible ZIP**

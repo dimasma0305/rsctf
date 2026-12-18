@@ -1,0 +1,19 @@
+{
+  "sourceRevision": "31668980ae3ac9796ba52d6f2720dcc0bfd7a9a0",
+  "sourceSha256": "1e067ffcd375c5dc1e39e348bd4a8366af085e68f42b5f81faae8debf7a6637f",
+  "sourceCheck": "2255 Rust/frontend/build files match the commit after text line-ending normalization",
+  "binarySha256": "ef40f74550f0440e644323d59c624617151d5cef4d361fafff56f9dc4fff1a10",
+  "profile": "Cargo release defaults; all features; two compile jobs; CPUQuota=200%; MemoryMax=12G",
+  "runtime": "loopback development role; PostgreSQL 18; in-memory cache; no challenge containers",
+  "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "teams": 100,
+  "challenges": 20,
+  "rate": 10,
+  "durationSecondsPerCase": 30,
+  "cases": [
+    "full",
+    "page"
+  ],
+  "postgresMemory": "summed process RSS; shared pages counted in multiple processes",
+  "measurementScope": "correctness acceptance, not production capacity or an optimization comparison"
+}

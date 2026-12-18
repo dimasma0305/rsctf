@@ -1,0 +1,255 @@
+{
+  "before": {
+    "teams": 100,
+    "version": "7a6b0155f318466ae28a01aa4f5755c7db34b8ce752f7b964940883d759bce55",
+    "firstSolveCount": 830
+  },
+  "after": {
+    "teams": 100,
+    "version": "7a6b0155f318466ae28a01aa4f5755c7db34b8ce752f7b964940883d759bce55",
+    "firstSolveCount": 830
+  },
+  "samples": [
+    {
+      "at": 1199.602771,
+      "appCpuPercent": 6.896874028990953,
+      "appRssBytes": 123138048,
+      "postgresCpuPercent": 19.705354368545578,
+      "postgresMemory": "1183313920 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 2.9416040000000976
+    },
+    {
+      "at": 2209.665324,
+      "appCpuPercent": 6.930263852678439,
+      "appRssBytes": 123138048,
+      "postgresCpuPercent": 17.820678478315983,
+      "postgresMemory": "1204895744 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 2.8706590000001597
+    },
+    {
+      "at": 3218.993923,
+      "appCpuPercent": 3.9630304778473833,
+      "appRssBytes": 123138048,
+      "postgresCpuPercent": 11.88909143354215,
+      "postgresMemory": "1183481856 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 2.975492999999915
+    },
+    {
+      "at": 4229.156219,
+      "appCpuPercent": 5.939639624007504,
+      "appRssBytes": 123138048,
+      "postgresCpuPercent": 15.839038997353343,
+      "postgresMemory": "1211027456 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 2.6517329999996946
+    },
+    {
+      "at": 5238.912808,
+      "appCpuPercent": 7.922701458103587,
+      "appRssBytes": 137334784,
+      "postgresCpuPercent": 14.855065233944224,
+      "postgresMemory": "1178181632 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 2.888028000000304
+    },
+    {
+      "at": 6248.904724,
+      "appCpuPercent": 2.9703208040330495,
+      "appRssBytes": 137334784,
+      "postgresCpuPercent": 7.9208554774214655,
+      "postgresMemory": "1189584896 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 1.9035640000001877
+    },
+    {
+      "at": 7256.888109,
+      "appCpuPercent": 2.9762395339482692,
+      "appRssBytes": 137334784,
+      "postgresCpuPercent": 0.992079844649423,
+      "postgresMemory": "1142648832 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 1.913633000000118
+    },
+    {
+      "at": 8266.043287,
+      "appCpuPercent": 5.945567273301947,
+      "appRssBytes": 137334784,
+      "postgresCpuPercent": 11.891134546603894,
+      "postgresMemory": "1147269120 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 2.3200719999986177
+    },
+    {
+      "at": 9276.731504,
+      "appCpuPercent": 4.947124064472996,
+      "appRssBytes": 118591488,
+      "postgresCpuPercent": 10.883672941840592,
+      "postgresMemory": "1099771904 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 2.511994999998933
+    },
+    {
+      "at": 10286.025182,
+      "appCpuPercent": 6.9355432938716985,
+      "appRssBytes": 138756096,
+      "postgresCpuPercent": 10.89871089036981,
+      "postgresMemory": "1106051072 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 2.386912999998458
+    },
+    {
+      "at": 11295.909103,
+      "appCpuPercent": 4.9510640738283405,
+      "appRssBytes": 138760192,
+      "postgresCpuPercent": 7.921702518125344,
+      "postgresMemory": "1056002048 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 2.1725189999997383
+    },
+    {
+      "at": 12304.861493,
+      "appCpuPercent": 4.95563522080561,
+      "appRssBytes": 118173696,
+      "postgresCpuPercent": 10.902397485772344,
+      "postgresMemory": "1059524608 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 2.127136999999493
+    },
+    {
+      "at": 13313.800585,
+      "appCpuPercent": 6.937980751765734,
+      "appRssBytes": 116256768,
+      "postgresCpuPercent": 12.884821396136362,
+      "postgresMemory": "1009500160 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 2.463082000000213
+    },
+    {
+      "at": 14322.729053,
+      "appCpuPercent": 3.9646021763358616,
+      "appRssBytes": 116256768,
+      "postgresCpuPercent": 9.911505440839655,
+      "postgresMemory": "1012981760 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 2.4017670000012004
+    },
+    {
+      "at": 15332.015029,
+      "appCpuPercent": 5.944796759962108,
+      "appRssBytes": 139231232,
+      "postgresCpuPercent": 7.9263956799494775,
+      "postgresMemory": "962748416 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 2.0418210000007093
+    },
+    {
+      "at": 16341.219036,
+      "appCpuPercent": 6.936159539049471,
+      "appRssBytes": 139231232,
+      "postgresCpuPercent": 11.89055920979909,
+      "postgresMemory": "966209536 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 2.5573420000000624
+    },
+    {
+      "at": 17350.151273,
+      "appCpuPercent": 4.955734207549168,
+      "appRssBytes": 139231232,
+      "postgresCpuPercent": 12.884908939627838,
+      "postgresMemory": "915361792 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 2.3631639999985055
+    },
+    {
+      "at": 18358.569631,
+      "appCpuPercent": 5.949911514800096,
+      "appRssBytes": 118943744,
+      "postgresCpuPercent": 7.933215353066796,
+      "postgresMemory": "917413888 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 2.3487109999987297
+    },
+    {
+      "at": 19368.947699,
+      "appCpuPercent": 4.948642650069866,
+      "appRssBytes": 119308288,
+      "postgresCpuPercent": 8.907556770125758,
+      "postgresMemory": "869826560 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 1.968140000000858
+    },
+    {
+      "at": 20378.905874,
+      "appCpuPercent": 6.930980087368472,
+      "appRssBytes": 136716288,
+      "postgresCpuPercent": 6.930980087368472,
+      "postgresMemory": "873160704 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 2.0131769999970857
+    },
+    {
+      "at": 21387.777391,
+      "appCpuPercent": 3.9648259789259193,
+      "appRssBytes": 136716288,
+      "postgresCpuPercent": 11.894477936777756,
+      "postgresMemory": "823889920 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 2.6885849999998754
+    },
+    {
+      "at": 22397.212146,
+      "appCpuPercent": 5.943920565722931,
+      "appRssBytes": 136716288,
+      "postgresCpuPercent": 6.934573993343419,
+      "postgresMemory": "825393152 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 1.7002150000007532
+    },
+    {
+      "at": 23405.765924,
+      "appCpuPercent": 1.983037537141628,
+      "appRssBytes": 136716288,
+      "postgresCpuPercent": 4.95759384285407,
+      "postgresMemory": "772575232 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 2.202148999997007
+    },
+    {
+      "at": 24415.929941,
+      "appCpuPercent": 5.9396295047401235,
+      "appRssBytes": 118579200,
+      "postgresCpuPercent": 6.929567755530146,
+      "postgresMemory": "773918720 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 2.0340069999983825
+    },
+    {
+      "at": 25424.00218,
+      "appCpuPercent": 6.943946801812478,
+      "appRssBytes": 133804032,
+      "postgresCpuPercent": 10.91191640284818,
+      "postgresMemory": "722210816 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 2.425928999997268
+    },
+    {
+      "at": 26431.868334,
+      "appCpuPercent": 3.96878095779373,
+      "appRssBytes": 133804032,
+      "postgresCpuPercent": 6.945366676139028,
+      "postgresMemory": "722317312 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 1.7866910000011558
+    },
+    {
+      "at": 27439.588673,
+      "appCpuPercent": 5.954032847996335,
+      "appRssBytes": 118833152,
+      "postgresCpuPercent": 9.923388079993893,
+      "postgresMemory": "670089216 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 2.2881620000007388
+    },
+    {
+      "at": 28447.888936,
+      "appCpuPercent": 4.958840321159368,
+      "appRssBytes": 118833152,
+      "postgresCpuPercent": 6.942376449623115,
+      "postgresMemory": "671539200 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 2.033148999998957
+    },
+    {
+      "at": 29456.783668,
+      "appCpuPercent": 6.9382858072055,
+      "appRssBytes": 125411328,
+      "postgresCpuPercent": 12.885387927667358,
+      "postgresMemory": "624369664 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 2.60034799999994
+    },
+    {
+      "at": 30465.997373,
+      "appCpuPercent": 4.954352061637935,
+      "appRssBytes": 125415424,
+      "postgresCpuPercent": 8.917833710948281,
+      "postgresMemory": "625692672 bytes summed process RSS (includes shared pages)",
+      "healthMilliseconds": 1.8460989999985031
+    }
+  ],
+  "errors": []
+}

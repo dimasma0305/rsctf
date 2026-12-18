@@ -1,0 +1,116 @@
+{
+  "teams": 100,
+  "challenges": 20,
+  "progressCells": 2000,
+  "fullSolves": 830,
+  "partialCells": 1170,
+  "challengeScores": [
+    {
+      "id": 1,
+      "effectiveSolves": 66.66666666666667,
+      "score": 889
+    },
+    {
+      "id": 2,
+      "effectiveSolves": 75,
+      "score": 876
+    },
+    {
+      "id": 3,
+      "effectiveSolves": 66.66666666666667,
+      "score": 889
+    },
+    {
+      "id": 4,
+      "effectiveSolves": 75,
+      "score": 876
+    },
+    {
+      "id": 5,
+      "effectiveSolves": 66.66666666666667,
+      "score": 889
+    },
+    {
+      "id": 6,
+      "effectiveSolves": 75,
+      "score": 876
+    },
+    {
+      "id": 7,
+      "effectiveSolves": 66.66666666666667,
+      "score": 889
+    },
+    {
+      "id": 8,
+      "effectiveSolves": 75,
+      "score": 876
+    },
+    {
+      "id": 9,
+      "effectiveSolves": 66.66666666666667,
+      "score": 889
+    },
+    {
+      "id": 10,
+      "effectiveSolves": 75,
+      "score": 876
+    },
+    {
+      "id": 11,
+      "effectiveSolves": 66.66666666666667,
+      "score": 889
+    },
+    {
+      "id": 12,
+      "effectiveSolves": 75,
+      "score": 876
+    },
+    {
+      "id": 13,
+      "effectiveSolves": 66.66666666666667,
+      "score": 889
+    },
+    {
+      "id": 14,
+      "effectiveSolves": 75,
+      "score": 876
+    },
+    {
+      "id": 15,
+      "effectiveSolves": 66.66666666666667,
+      "score": 889
+    },
+    {
+      "id": 16,
+      "effectiveSolves": 75,
+      "score": 876
+    },
+    {
+      "id": 17,
+      "effectiveSolves": 66.66666666666667,
+      "score": 889
+    },
+    {
+      "id": 18,
+      "effectiveSolves": 75,
+      "score": 876
+    },
+    {
+      "id": 19,
+      "effectiveSolves": 66.66666666666667,
+      "score": 889
+    },
+    {
+      "id": 20,
+      "effectiveSolves": 75,
+      "score": 876
+    }
+  ],
+  "verified": [
+    "fractional decay",
+    "floor(total progress * current score)",
+    "full solve counts",
+    "progress cells",
+    "unique flag evidence"
+  ]
+}
