@@ -4639,6 +4639,7 @@ export interface AdPatchStarter {
 export interface AdPatchAccess extends AdPatchStarter {
   zipPatchEnabled: boolean;
   allowStarterDownload: boolean;
+  shareDeployedZips?: boolean;
 }
 
 export interface PlayerAdPatchAccess extends AdPatchAccess {
@@ -9669,7 +9670,7 @@ export class Api<
       }),
 
     setAdPatchAccess: (
-      id: number, challengeId: number, access: Partial<Pick<AdPatchAccess, 'zipPatchEnabled' | 'allowStarterDownload'>>,
+      id: number, challengeId: number, access: Partial<Pick<AdPatchAccess, 'zipPatchEnabled' | 'allowStarterDownload' | 'shareDeployedZips'>>,
       params: RequestParams = {},
     ) =>
       this.request<RegisteredAdPatchStarter, RequestResponse>({

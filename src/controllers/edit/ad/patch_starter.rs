@@ -23,6 +23,7 @@ pub(crate) struct RegisteredStarter {
     awaiting_image_build: bool,
     zip_patch_enabled: bool,
     allow_starter_download: bool,
+    share_deployed_zips: bool,
     #[sqlx(json)]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     ssh_sources: Vec<SshSource>,
@@ -33,6 +34,7 @@ pub(crate) struct RegisteredStarter {
 pub(crate) struct AccessUpdate {
     zip_patch_enabled: Option<bool>,
     allow_starter_download: Option<bool>,
+    share_deployed_zips: Option<bool>,
 }
 
 pub(crate) fn router() -> Router<SharedState> {
@@ -57,11 +59,12 @@ pub async fn get(
     Path((game_id, challenge_id)): Path<(i32, i32)>,
 ) -> AppResult<Json<Option<RegisteredStarter>>> {
     manager_or_admin(&st, &user, game_id).await?;
-    let (tree, size, runtime_image_ref, awaiting_image_build, ssh_sources, zip_patch_enabled, allow_starter_download) =
-        sqlx::query_as::<_, (Option<String>, Option<i32>, Option<String>, bool, sqlx::types::Json<Vec<SshSource>>, bool, bool)>(
+    let (tree, size, runtime_image_ref, awaiting_image_build, ssh_sources, zip_patch_enabled, allow_starter_download, share_deployed_zips) =
+        sqlx::query_as::<_, (Option<String>, Option<i32>, Option<String>, bool, sqlx::types::Json<Vec<SshSource>>, bool, bool, bool)>(
             r#"SELECT starter.tree_id, starter.archive_bytes, starter.runtime_image_ref,
                   COALESCE(starter.awaiting_image_build,FALSE), COALESCE(starter.ssh_sources,'[]'::jsonb),
-                  COALESCE(starter.zip_patch_enabled,FALSE), COALESCE(starter.allow_starter_download,FALSE)
+                  COALESCE(starter.zip_patch_enabled,FALSE), COALESCE(starter.allow_starter_download,FALSE),
+                  COALESCE(starter.share_deployed_zips,TRUE)
              FROM "GameChallenges" c JOIN "Games" g ON g.id = c.game_id
              LEFT JOIN "AdPatchStarters" starter ON starter.challenge_id = c.id
             WHERE c.id = $1 AND c.game_id = $2 AND c."Type" = $3
@@ -84,6 +87,7 @@ pub async fn get(
             awaiting_image_build,
             zip_patch_enabled,
             allow_starter_download,
+            share_deployed_zips,
             ssh_sources: ssh_sources.0,
         }
     })))
@@ -106,6 +110,7 @@ async fn set_access(
         access.zip_patch_enabled,
         access.allow_starter_download,
         None,
+        access.share_deployed_zips,
     )
     .await?;
     let starter = current_starter(&mut tx, challenge_id)
@@ -206,7 +211,7 @@ async fn register(
              AND NOT EXISTS (SELECT 1 FROM "AdTeamServices" s JOIN "AdPatchSourceUsage" u ON u.service_id=s.id
                              WHERE s.game_id=$4 AND s.challenge_id=$1)
            RETURNING tree_id, archive_bytes, runtime_image_ref, awaiting_image_build, ssh_sources,
-                     zip_patch_enabled, allow_starter_download"#,
+                     zip_patch_enabled, allow_starter_download, share_deployed_zips"#,
     )
     .bind(challenge_id)
     .bind(&registration.tree_id)
@@ -265,7 +270,7 @@ async fn current_starter(
 ) -> AppResult<Option<RegisteredStarter>> {
     sqlx::query_as::<_, RegisteredStarter>(
         r#"SELECT tree_id, archive_bytes, runtime_image_ref, awaiting_image_build, ssh_sources,
-                  zip_patch_enabled, allow_starter_download FROM "AdPatchStarters" WHERE challenge_id=$1"#,
+                  zip_patch_enabled, allow_starter_download, share_deployed_zips FROM "AdPatchStarters" WHERE challenge_id=$1"#,
     )
     .bind(challenge_id)
     .fetch_optional(db)

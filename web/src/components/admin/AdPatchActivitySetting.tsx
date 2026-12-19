@@ -118,7 +118,7 @@ export function AdPatchActivitySetting({ gameId, disabled }: { gameId: number; d
         {draft?.enableLive && (
           <Stack gap="sm">
             <Text size="sm">{t('admin.ad.patch_activity.live_help', 'After 10 completed ticks, teams in the same division will see team names, deployment ticks and successful ZIP deployment counts. Only new deployments count.')}</Text>
-            <Text size="sm">{t('admin.ad.patch_activity.live_lock', 'Successful deployment ZIPs are shared automatically after 10 completed ticks. This setting is locked during the event.')}</Text>
+            <Text size="sm">{t('admin.ad.patch_activity.live_lock', 'The 10-tick delay is locked during the event. Each challenge controls whether teams can download deployed ZIPs.')}</Text>
             {stale && <StatusAlert tone="error">{t('admin.ad.patch_activity.stale', 'Settings changed. Reopen to review the latest visibility.')}</StatusAlert>}
             <Group gap="xs" justify="end">
               <Button variant="default" disabled={saving} onClick={close}>{t('common.button.cancel', 'Cancel')}</Button>
@@ -174,7 +174,7 @@ export function AdPatchActivitySetting({ gameId, disabled }: { gameId: number; d
             )}
             {draft.mode !== 'private' && (
               <Text size="sm" c="dimmed">
-                {t('admin.ad.patch_activity.archive', 'By team automatically shares successful deployment ZIPs after the configured delay.')}
+                {t('admin.ad.patch_activity.archive', 'By team shares deployed ZIPs after the delay only for challenges that allow sharing and starter downloads.')}
               </Text>
             )}
             {stale && <StatusAlert tone="error">{t('admin.ad.patch_activity.stale', 'Settings changed. Reopen to review the latest visibility.')}</StatusAlert>}

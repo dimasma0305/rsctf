@@ -94,6 +94,7 @@ pub(super) async fn prepare(
         build_dockerfile: recipe,
         allow_starter_download: ad.allow_starter_download.unwrap_or(false),
         starter_download_after_unlock: ad.starter_download_after_unlock.unwrap_or(false),
+        share_deployed_zips: zip.share_deployed_zips.unwrap_or(state.share_deployed_zips),
     })
 }
 

@@ -114,6 +114,7 @@ async fn fixture() -> Fixture {
         crate::migrations::m0385_ad_zip_access::ACCESS_SQL,
         crate::migrations::m0386_ad_patch_unlocks::ACCESS_SQL,
         crate::migrations::m0387_starter_download_after_unlock::UP_SQL,
+        crate::migrations::m0405_ad_zip_sharing::UP_SQL,
         crate::migrations::m0388_ad_patch_edit_policy::POLICY_SQL,
         crate::migrations::m0391_ad_patch_executable_permissions::UP_SQL,
         crate::migrations::m0391_ad_patch_executable_permissions::UP_SQL,

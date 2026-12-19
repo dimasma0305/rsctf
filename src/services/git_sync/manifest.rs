@@ -204,6 +204,9 @@ pub(super) struct ZipSettings {
     pub build_dockerfile: Option<String>,
     #[serde(default)]
     pub starter_zip_download_access: StarterZipDownloadAccess,
+    /// An omitted value preserves the organizer's choice (default true on creation).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub share_deployed_zips: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub patch_policy: Option<PatchPolicy>,
 }

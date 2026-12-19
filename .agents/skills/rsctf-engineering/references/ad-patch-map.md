@@ -138,7 +138,7 @@ and [private revision storage](../../../../src/services/ad/patches/history.rs).
 The [deployment control](../../../../web/src/components/competition/AdPatchBuildAction.tsx)
 shows the organizer-controlled automatic ZIP sharing rule. The
 [activation route](../../../../src/controllers/game/ad/patch_preview/activation.rs)
-queues the exact revision. The [automatic publication migration](../../../../src/migrations/m0401_ad_automatic_zip_sharing.rs) applies the event policy to new successful deployments. A [publication receipt](../../../../src/migrations/m0400_ad_published_zips.rs)
+queues the exact revision. The [publication trigger](../../../../src/migrations/m0405_ad_zip_sharing.rs) checks the event policy, starter access and `ad.zip.shareDeployedZips` on new successful deployments. The [starter editor](../../../../web/src/components/admin/AdPatchStarterInput.tsx) controls per-challenge sharing independently of delayed counts. A [publication receipt](../../../../src/migrations/m0400_ad_published_zips.rs)
 allows [download](../../../../src/controllers/game/ad/patch_preview/source.rs)
 only after the activity service confirms eligibility before and after export.
 The [HTTP regressions](../../../../src/controllers/game/ad/patch_preview/tests/activity.rs)

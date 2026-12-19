@@ -170,6 +170,7 @@ impl ImportMutationFence {
             access.zip_patch_requested(),
             access.allow_starter_download,
             access.starter_download_after_unlock,
+            access.zip.as_ref().and_then(|zip| zip.share_deployed_zips),
         )
         .await?;
         db.commit()

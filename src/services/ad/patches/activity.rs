@@ -25,7 +25,7 @@ pub(crate) async fn publication_terms(
         JOIN "AdPatchStarters" a ON a.challenge_id=s.challenge_id AND a.zip_patch_enabled
         WHERE r.service_id=$1 AND r.revision=$2 AND s.participation_id=$3
           AND s.game_id=$4 AND p.team_delay_ticks IS NOT NULL
-          AND (a.allow_starter_download OR a.starter_download_after_unlock)"#,
+          AND a.share_deployed_zips AND (a.allow_starter_download OR a.starter_download_after_unlock)"#,
     )
     .bind(revision.0)
     .bind(revision.1)
@@ -208,6 +208,7 @@ pub(crate) enum Activity {
     Anonymous(Vec<RoundActivity>),
     Teams {
         challenge: String,
+        share_deployed_zips: bool,
         delay_ticks: i32,
         items: Vec<Deployment>,
         next: Option<Cursor>,
@@ -239,7 +240,8 @@ macro_rules! visible_deployments {
             JOIN "Teams" t ON t.id=p.team_id AND NOT t.deletion_pending
             JOIN "AdPatchStarters" a ON a.challenge_id=s.challenge_id AND a.zip_patch_enabled
             LEFT JOIN "AdPublishedPatchZips" z ON z.job_id=d.job_id AND z.service_id=s.id
-              AND z.delay_ticks=$4 AND (a.allow_starter_download OR a.starter_download_after_unlock)
+              AND z.delay_ticks=$4 AND a.share_deployed_zips
+              AND (a.allow_starter_download OR a.starter_download_after_unlock)
             WHERE p.status=$6 AND p.team_id<>viewer.team_id AND d.finished_at >= $3
               AND p.division_id IS NOT DISTINCT FROM viewer.division_id "#, $filter
         )
@@ -316,8 +318,10 @@ pub(crate) async fn list(
             .bind(who.game_id).bind(challenge.0).bind(since).bind(delay.unwrap_or(1)).fetch_all(db).await?;
         return Ok(Some(Activity::Anonymous(rows)));
     };
-    let title = sqlx::query_scalar::<_, String>(
-        r#"SELECT title FROM "GameChallenges" WHERE game_id=$1 AND id=$2"#,
+    let (title, share_deployed_zips) = sqlx::query_as::<_, (String, bool)>(
+        r#"SELECT c.title, a.share_deployed_zips AND (a.allow_starter_download OR a.starter_download_after_unlock)
+           FROM "GameChallenges" c JOIN "AdPatchStarters" a ON a.challenge_id=c.id
+           WHERE c.game_id=$1 AND c.id=$2 FOR SHARE OF a"#,
     )
     .bind(who.game_id)
     .bind(challenge.0)
@@ -347,6 +351,7 @@ pub(crate) async fn list(
     };
     Ok(Some(Activity::Teams {
         challenge: title,
+        share_deployed_zips,
         delay_ticks,
         items,
         next,

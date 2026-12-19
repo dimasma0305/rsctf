@@ -155,6 +155,10 @@ async fn starter_http_scope_replay_and_concurrent_registration() {
             .execute(&db.pool)
             .await
             .unwrap();
+        sqlx::raw_sql(crate::migrations::m0405_ad_zip_sharing::UP_SQL)
+            .execute(&db.pool)
+            .await
+            .unwrap();
         sqlx::raw_sql(crate::migrations::m0386_ad_patch_unlocks::ACCESS_SQL)
             .execute(&db.pool)
             .await
@@ -248,7 +252,10 @@ async fn starter_http_scope_replay_and_concurrent_registration() {
     assert_eq!(ok, StatusCode::OK, "{original}");
     assert_eq!(original["allowStarterDownload"], false);
     assert_eq!(original["zipPatchEnabled"], true);
-    let access = br#"{"allowStarterDownload":true,"zipPatchEnabled":false}"#.to_vec();
+    assert_eq!(original["shareDeployedZips"], true);
+    let access =
+        br#"{"allowStarterDownload":true,"zipPatchEnabled":false,"shareDeployedZips":false}"#
+            .to_vec();
     for (challenge, editor, expected) in [
         (10, None, StatusCode::UNAUTHORIZED),
         (10, Some(&outsider), StatusCode::FORBIDDEN),
@@ -263,12 +270,14 @@ async fn starter_http_scope_replay_and_concurrent_registration() {
     assert_eq!(enabled["treeId"], original["treeId"]);
     assert_eq!(enabled["allowStarterDownload"], true);
     assert_eq!(enabled["zipPatchEnabled"], false);
+    assert_eq!(enabled["shareDeployedZips"], false);
     let (status, restored) = request(
         &router,
         "PATCH",
         10,
         Some(&user),
-        br#"{"allowStarterDownload":false,"zipPatchEnabled":true}"#.to_vec(),
+        br#"{"allowStarterDownload":false,"zipPatchEnabled":true,"shareDeployedZips":true}"#
+            .to_vec(),
         None,
     )
     .await;
@@ -344,7 +353,7 @@ async fn starter_http_scope_replay_and_concurrent_registration() {
         original,
         serde_json::json!({
             "treeId": tree, "archiveBytes": v1.len(), "runtimeImageRef": null, "awaitingImageBuild": true,
-            "zipPatchEnabled": true, "allowStarterDownload": false,
+            "zipPatchEnabled": true, "allowStarterDownload": false, "shareDeployedZips": true,
         })
     );
     let repacked = zip(b"FROM scratch\n", zip::CompressionMethod::Deflated);
@@ -354,7 +363,7 @@ async fn starter_http_scope_replay_and_concurrent_registration() {
             StatusCode::OK,
             serde_json::json!({
                 "treeId": tree, "archiveBytes": v1.len(), "runtimeImageRef": first_image, "awaitingImageBuild": false,
-                "zipPatchEnabled": true, "allowStarterDownload": false,
+                "zipPatchEnabled": true, "allowStarterDownload": false, "shareDeployedZips": true,
             })
         )
     );

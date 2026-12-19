@@ -98,10 +98,11 @@ function ActivityPage({ gameId, challengeId, serviceId, currentRound, onSharingD
 
   const unavailable = data === null || [401, 403, 404].includes(httpErrorStatus(error) ?? 0)
   const named = data && !Array.isArray(data) ? data : null
+  const sharing = named && named.shareDeployedZips !== false
   // Reuse the event policy on the existing activity read, including an empty first page.
   useEffect(() => {
-    if (unavailable || data !== undefined) onSharingDelay(unavailable ? undefined : named?.delayTicks)
-  }, [unavailable, data, named, onSharingDelay])
+    if (unavailable || data !== undefined) onSharingDelay(!unavailable && sharing ? named.delayTicks : undefined)
+  }, [unavailable, data, named, sharing, onSharingDelay])
   if (unavailable) return null
   if (!open && data === undefined && !error) return null
   const rows = Array.isArray(data)
@@ -111,7 +112,7 @@ function ActivityPage({ gameId, challengeId, serviceId, currentRound, onSharingD
   const tableName = t('game.ad.patch.activity_table', 'Successful ZIP deployments')
   return (
     <div className={classes.panel}>
-      {named && directory && (
+      {sharing && directory && (
         <Button ref={directory.trigger} aria-haspopup="dialog" variant="default" fullWidth
           onClick={() => directory.open({
             gameId, challengeId, serviceId, challenge: named.challenge,
@@ -234,7 +235,7 @@ function ActivityPage({ gameId, challengeId, serviceId, currentRound, onSharingD
             <Group gap="xs" align="flex-start" wrap="nowrap" c="dimmed">
               <Icon path={mdiLockOutline} size={0.7} aria-hidden />
               <Text size="xs" flex={1}>
-                {named
+                {sharing
                   ? t('game.ad.patch.shared_notice', 'Successful deployments are shared automatically after the event delay. Review downloaded files before running them.')
                   : t('game.ad.patch.archive_notice', 'ZIP contents stay private. Marked file changes may appear after the event and practice end.')}
               </Text>

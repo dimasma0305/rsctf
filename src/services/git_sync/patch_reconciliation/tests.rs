@@ -89,6 +89,10 @@ fn enabled() -> String {
         "      editableDirectory:",
         "      preserveExecutablePermissions: true\n      editableDirectory:",
     )
+    .replace(
+        "afterPatchUnlock",
+        "afterPatchUnlock\n    shareDeployedZips: false",
+    )
 }
 
 async fn snapshot(f: &Fixture) -> git_sync::CheckoutSnapshot {
@@ -176,9 +180,11 @@ async fn live_patch_reconciliation_is_atomic_preserves_artifacts_and_rejects_sta
     )
     .await;
     assert_eq!(ordinary.err().unwrap().status(), StatusCode::CONFLICT);
-    let before: serde_json::Value = sqlx::query_scalar(r#"SELECT to_jsonb(s)-'edit_policy'-'build_dockerfile'-'allow_starter_download'-'starter_download_after_unlock' FROM "AdPatchStarters" s WHERE challenge_id=$1"#)
+    let before: serde_json::Value = sqlx::query_scalar(r#"SELECT to_jsonb(s)-'edit_policy'-'build_dockerfile'-'allow_starter_download'-'starter_download_after_unlock'-'share_deployed_zips' FROM "AdPatchStarters" s WHERE challenge_id=$1"#)
         .bind(f.challenge).fetch_one(f.repo.state.pg()).await.unwrap();
     let preview = inspect(&f, None).await.unwrap();
+    assert!(preview.current.share_deployed_zips);
+    assert!(!preview.proposed.share_deployed_zips);
     assert!(preview
         .proposed
         .patch_policy
@@ -200,7 +206,8 @@ async fn live_patch_reconciliation_is_atomic_preserves_artifacts_and_rejects_sta
         inspect(&f, Some(stale)).await.err().unwrap().status(),
         StatusCode::CONFLICT
     );
-    let after: serde_json::Value = sqlx::query_scalar(r#"SELECT to_jsonb(s)-'edit_policy'-'build_dockerfile'-'allow_starter_download'-'starter_download_after_unlock' FROM "AdPatchStarters" s WHERE challenge_id=$1"#)
+    assert!(!inspect(&f, None).await.unwrap().current.share_deployed_zips);
+    let after: serde_json::Value = sqlx::query_scalar(r#"SELECT to_jsonb(s)-'edit_policy'-'build_dockerfile'-'allow_starter_download'-'starter_download_after_unlock'-'share_deployed_zips' FROM "AdPatchStarters" s WHERE challenge_id=$1"#)
         .bind(f.challenge).fetch_one(f.repo.state.pg()).await.unwrap();
     assert_eq!(after, before);
     assert_eq!(retained(&f).await, retained_before);

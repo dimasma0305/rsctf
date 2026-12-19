@@ -193,7 +193,18 @@ During an active event with sharing off, an administrator can choose **Enable te
 
 Players who unlock ZIP patching see the challenge, team name, deployment tick and number of successful ZIP deployments for other accepted teams in their division. Saved drafts, builds, failed deployments, resets and rollbacks do not count.
 
-With **By team** and starter downloads enabled, successful ZIP deployments are shared automatically after the configured delay. Players use **Deploy revision** without a permission checkbox. The same division rules apply to downloads. The panel shows up to 20 shared copies per team and tick, newest first. Downloads close at the end of the event. Existing deployment history is not backfilled.
+With **By team** and starter downloads enabled, successful ZIP deployments are shared automatically after the configured delay. The same division rules apply to downloads. The panel shows up to 20 shared copies per team and tick, newest first. Downloads close at the end of the event.
+
+To keep a challenge's deployed ZIPs private, turn off **Share deployed ZIPs with other teams** under **Team patching** or set `ad.zip.shareDeployedZips` to `false` in the repository.
+
+```yaml
+ad:
+  zip:
+    starterZipDownloadAccess: afterPatchUnlock
+    shareDeployedZips: false
+```
+
+The switch defaults to on. Omitting the field on later imports preserves the saved choice. An explicit manifest value applies on a full sync. While sharing is off, other teams still see delayed counts under **By team**, but cannot use even previously issued download links. Turning sharing back on restores eligible earlier links. Deployments made while sharing was off stay private. Teams keep access to their own revisions, and starter downloads follow `starterZipDownloadAccess`.
 
 To share a file’s change history after the competition, add `"shareAfterClose": true` to its entry in the organizer’s `.rsctf-ssh.json` before kickoff. With **Totals only** or **By team** selected, accepted teams in the same division can open the archived challenge to see the deploying team, revision number, and which marked starter paths were modified or deleted. Each comparison uses the original starter. The archive opens after the game ends, all rounds are final, and practice mode is off. File contents, team-added filenames, SSH observations and BYOC reports stay private.
 

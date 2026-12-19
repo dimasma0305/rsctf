@@ -92,6 +92,7 @@ pub(crate) async fn update_access(
     zip_patch: Option<bool>,
     allow_download: Option<bool>,
     after_unlock: Option<bool>,
+    share_deployed_zips: Option<bool>,
 ) -> AppResult<()> {
     sqlx::query(
         r#"WITH hosted AS MATERIALIZED (
@@ -104,17 +105,20 @@ pub(crate) async fn update_access(
                zip_proof_after=CASE WHEN $2 IS TRUE AND NOT zip_patch_enabled
                    THEN clock_timestamp() ELSE zip_proof_after END,
                allow_starter_download=COALESCE($3,allow_starter_download),
-               starter_download_after_unlock=COALESCE($5,starter_download_after_unlock)
+               starter_download_after_unlock=COALESCE($5,starter_download_after_unlock),
+               share_deployed_zips=COALESCE($6,share_deployed_zips)
            FROM hosted WHERE challenge_id=hosted.id
              AND (zip_patch_enabled IS DISTINCT FROM COALESCE($2,zip_patch_enabled)
                OR allow_starter_download IS DISTINCT FROM COALESCE($3,allow_starter_download)
-               OR starter_download_after_unlock IS DISTINCT FROM COALESCE($5,starter_download_after_unlock))"#,
+               OR starter_download_after_unlock IS DISTINCT FROM COALESCE($5,starter_download_after_unlock)
+               OR share_deployed_zips IS DISTINCT FROM COALESCE($6,share_deployed_zips))"#,
     )
     .bind(challenge_id)
     .bind(zip_patch)
     .bind(allow_download)
     .bind(ChallengeType::AttackDefense as i16)
     .bind(after_unlock)
+    .bind(share_deployed_zips)
     .execute(connection)
     .await
     .map_err(|error| AppError::internal(error.to_string()))?;

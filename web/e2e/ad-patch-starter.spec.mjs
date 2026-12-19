@@ -788,6 +788,19 @@ test('patch preview recovers past three failed reads and retains controls on ref
   await expect(starter).toBeVisible()
 })
 
+test('private deployments retain the starter and team counts without ZIP sharing controls', async ({ page }) => {
+  const { panel } = await openActivityFixture(page, ({ route, game }) => route.fulfill({ json: {
+    challenge: game.challenges[0].title, delayTicks: 10, shareDeployedZips: false, next: null,
+    items: [{ teamName: 'Finches', tick: 1, deployments: 2 }],
+  } }))
+  await panel.locator('summary').filter({ hasText: 'Patch activity across teams' }).click()
+  await expect(panel.getByText('Finches')).toBeVisible()
+  await expect(panel.getByText(/ZIP contents stay private/)).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Download starter ZIP' })).toBeVisible()
+  await expect(panel.getByRole('button', { name: /Browse team ZIPs|Download ZIP/ })).toHaveCount(0)
+  await expect(panel.getByText(/automatically shared/)).toHaveCount(0)
+})
+
 test('ZIP activity recovers after three 503s without a manual reload or duplicate tick read', async ({ page }) => {
   await page.clock.install()
   let reads = 0
@@ -1181,14 +1194,19 @@ test('organizer registers a starter and sees the original after the event starts
   await panel.getByRole('button', { name: 'Save starter ZIP' }).click()
   await expect(panel.getByRole('status')).toContainText('aaaaaaaaaaaa')
   const downloads = panel.getByRole('switch', { name: 'Allow Starter ZIP downloads' })
+  const sharing = panel.getByRole('switch', { name: 'Share deployed ZIPs with other teams' })
   const patches = panel.getByRole('switch', { name: 'Allow ZIP patches' })
   await expect(downloads).not.toBeChecked()
   await expect(patches).toBeChecked()
   await downloads.click()
   await expect(downloads).toBeChecked()
+  await expect(sharing).toBeChecked()
+  await sharing.click()
+  await expect(sharing).not.toBeChecked()
+  await expect(downloads).toBeChecked()
   await patches.click()
   await expect(patches).not.toBeChecked()
-  expect(accessWrites).toEqual([{ allowStarterDownload: true }, { zipPatchEnabled: false }])
+  expect(accessWrites).toEqual([{ allowStarterDownload: true }, { shareDeployedZips: false }, { zipPatchEnabled: false }])
   await expect(panel.getByText(/Hosted A&D ZIP-patch services are stateless/)).toBeVisible()
   await panel.getByText('Registered SSH source files (1)').click()
   await expect(panel.getByText('/app/game.py', { exact: true })).toBeVisible()

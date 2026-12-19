@@ -38,6 +38,7 @@ pub(crate) struct Settings {
     pub build_dockerfile: Option<String>,
     pub allow_starter_download: bool,
     pub starter_download_after_unlock: bool,
+    pub share_deployed_zips: bool,
 }
 
 /// Fetch only through the configured organizer binding. Apply pins the reviewed

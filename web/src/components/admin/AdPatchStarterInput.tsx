@@ -65,7 +65,7 @@ export function AdPatchStarterInput({ gameId, challengeId, started, disabled }: 
   }
   const tooLarge = !!file && file.size > 72 * 1024 * 1024
   const locked = !!data && started
-  const changeAccess = async (option: 'zipPatchEnabled' | 'allowStarterDownload', checked: boolean) => {
+  const changeAccess = async (option: 'zipPatchEnabled' | 'allowStarterDownload' | 'shareDeployedZips', checked: boolean) => {
     if (!data || disabled || pending.current) return
     const controller = new AbortController()
     pending.current = controller
@@ -107,6 +107,12 @@ export function AdPatchStarterInput({ gameId, challengeId, started, disabled }: 
           <Switch label={t('admin.ad.patch_starter.allow_download', 'Allow Starter ZIP downloads')}
             checked={data.allowStarterDownload} disabled={disabled || saving || changingAccess || !!error}
             onChange={event => void changeAccess('allowStarterDownload', event.currentTarget.checked)} />
+          {data.zipPatchEnabled && (
+            <Switch label={t('admin.ad.patch_activity.share_zips', 'Share deployed ZIPs with other teams')}
+              description={t('admin.ad.patch_activity.share_help', 'Requires starter access and By team visibility. Turning this off keeps deployment counts visible under the event rules.')}
+              checked={data.shareDeployedZips ?? true} disabled={disabled || saving || changingAccess || !!error}
+              onChange={event => void changeAccess('shareDeployedZips', event.currentTarget.checked)} />
+          )}
         </Stack>
       )}
       {data && (

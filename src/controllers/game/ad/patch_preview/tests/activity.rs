@@ -33,6 +33,10 @@ async fn prepare(pool: &PgPool) {
             .execute(pool)
             .await
             .unwrap();
+        sqlx::raw_sql(crate::migrations::m0405_ad_zip_sharing::UP_SQL)
+            .execute(pool)
+            .await
+            .unwrap();
     }
 }
 
@@ -137,6 +141,42 @@ async fn finalized_rounds_release_automatic_zips_without_team_permission() {
     );
     assert_eq!(download(None).await.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(download(Some(&user)).await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(body(feed().await).await["shareDeployedZips"], true);
+    sqlx::raw_sql(r#"UPDATE "AdPatchStarters" SET share_deployed_zips=false WHERE challenge_id=10;
+        INSERT INTO "ControlPlaneJobs"(id,scope_key,operation_id,fingerprint,game_id,challenge_id,kind,status,created_at_utc,finished_at_utc,result,input)
+        VALUES(gen_random_uuid(),'private',gen_random_uuid(),repeat('a',64),1,10,'AdActivate',2,
+          now()-interval '31 minutes',now()-interval '29 minutes 30 seconds','{"reset":true}',
+          '{"serviceId":20,"participationId":3,"playerPolicy":true,"candidateRevision":1}')"#)
+        .execute(pool).await.unwrap();
+    let private = body(feed().await).await;
+    assert_eq!(private["shareDeployedZips"], false);
+    assert_eq!(
+        private["items"],
+        json!([{"teamName":"Owls","tick":1,"deployments":3}])
+    );
+    assert_eq!(search("owls").await["items"], json!([]));
+    assert_eq!(
+        download(Some(&viewer)).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        request(
+            &player,
+            "GET",
+            10,
+            "patch-starter",
+            Some(&viewer),
+            Body::empty()
+        )
+        .await
+        .status(),
+        StatusCode::OK
+    );
+    sqlx::query(r#"UPDATE "AdPatchStarters" SET share_deployed_zips=true WHERE challenge_id=10"#)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert_eq!(search("owls").await["items"][0]["zips"], json!(ids));
     assert_ne!(
         request(&player, "GET", 12, &path, Some(&viewer), Body::empty())
             .await
@@ -432,7 +472,7 @@ pub(super) async fn check_named(
           ('AdActivate',2,true,20,6),('AdActivate',3,true,24,6),('AdReset',2,true,24,6),
           ('AdRollback',2,true,24,6),('AdActivate',2,false,24,6)) v(k,s,ok,service,part)"#).execute(pool).await.unwrap();
     assert_eq!(set(1, 2).await.unwrap().status(), StatusCode::CONFLICT);
-    let empty = json!({"challenge":"Field Notes","delayTicks":2,"items":[],"next":null});
+    let empty = json!({"challenge":"Field Notes","shareDeployedZips":false,"delayTicks":2,"items":[],"next":null});
     assert_eq!(body(view().await).await, empty);
     let invalid = request(
         player,
@@ -480,7 +520,7 @@ pub(super) async fn check_named(
     );
     assert_eq!(
         body(response).await,
-        json!({"challenge":"Field Notes","delayTicks":2,
+        json!({"challenge":"Field Notes","shareDeployedZips":false,"delayTicks":2,
         "items":[{"teamName":"Finches","tick":1,"deployments":3}],"next":null})
     );
     for change in [

@@ -28,6 +28,7 @@ pub(super) struct Snapshot {
     pub recipe: Option<String>,
     pub download: bool,
     pub gated: bool,
+    pub share_deployed_zips: bool,
     pub fingerprint: serde_json::Value,
 }
 
@@ -38,6 +39,7 @@ impl Snapshot {
             build_dockerfile: self.recipe.clone(),
             allow_starter_download: self.download,
             starter_download_after_unlock: self.gated,
+            share_deployed_zips: self.share_deployed_zips,
         }
     }
 }
@@ -56,6 +58,7 @@ pub(super) async fn load(
                b.repo_url, b.git_ref, b.github_token AS token, s.tree_id AS tree,
                s.edit_policy AS policy, s.build_dockerfile AS recipe,
                s.allow_starter_download AS download, s.starter_download_after_unlock AS gated,
+               s.share_deployed_zips,
                jsonb_build_array(c.xmin::text, s.xmin::text,
                    b.repo_url, b.git_ref, b.github_token, g.repo_binding_id,
                    g.configuration_revision, g.challenge_configuration_revision) AS fingerprint
@@ -130,13 +133,14 @@ pub(super) async fn publish(
     sqlx::query(
         r#"UPDATE "AdPatchStarters"
         SET edit_policy=$2, build_dockerfile=$3, allow_starter_download=$4,
-            starter_download_after_unlock=$5 WHERE challenge_id=$1"#,
+            starter_download_after_unlock=$5, share_deployed_zips=$6 WHERE challenge_id=$1"#,
     )
     .bind(state.challenge)
     .bind(&preview.proposed.patch_policy)
     .bind(&preview.proposed.build_dockerfile)
     .bind(preview.proposed.allow_starter_download)
     .bind(preview.proposed.starter_download_after_unlock)
+    .bind(preview.proposed.share_deployed_zips)
     .execute(&mut *db)
     .await
     .map_err(database)?;

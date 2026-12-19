@@ -11,6 +11,7 @@ export function patchSearch(value: string, tickLabel: string, roundLabel = 'Roun
 type Anonymous = { round: number; deployments: number }[]
 type Named = {
   challenge: string
+  shareDeployedZips?: boolean
   delayTicks: number
   items: { teamName: string; tick: number; deployments: number; zips?: string[] }[]
   next: ActivityCursor | null
@@ -27,9 +28,10 @@ export function parsePatchActivity(data: unknown): Anonymous | Named | null {
     row => record(row) && positive(row.round) && (row.deployments === 0 || positive(row.deployments))
   )) return data as Anonymous
   if (record(data) && typeof data.challenge === 'string' && validDelay(data.delayTicks)
+    && (data.shareDeployedZips === undefined || typeof data.shareDeployedZips === 'boolean')
     && Array.isArray(data.items) && data.items.length <= 20 && data.items.every(
       row => record(row) && typeof row.teamName === 'string' && positive(row.tick) && positive(row.deployments)
-        && (row.zips === undefined || (Array.isArray(row.zips) && row.zips.length <= Math.min(row.deployments, 20)
+        && (row.zips === undefined || (data.shareDeployedZips !== false && Array.isArray(row.zips) && row.zips.length <= Math.min(row.deployments, 20)
           && new Set(row.zips).size === row.zips.length
           && row.zips.every(id => typeof id === 'string' && publication.test(id))))
     ) && (data.next === null || (record(data.next) && positive(data.next.afterTeam) && positive(data.next.afterTick)))
