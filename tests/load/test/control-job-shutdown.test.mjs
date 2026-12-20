@@ -4,9 +4,17 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { requireStateless } from '../control-job-shutdown/cleanup.mjs'
-import { waitForLease } from '../control-job-shutdown/lease.mjs'
+import { adResetScope, waitForLease } from '../control-job-shutdown/lease.mjs'
 
 const script = fileURLToPath(new URL('../control-job-shutdown.mjs', import.meta.url))
+
+test('reset lease scope follows the service and rejects absent identities', () => {
+  assert.equal(adResetScope(17), 'ad-service:17')
+  assert.notEqual(adResetScope(17), adResetScope(18))
+  for (const invalid of [null, undefined, 0, -1, 1.5, '17']) {
+    assert.throws(() => adResetScope(invalid), /positive service ID/)
+  }
+})
 
 test('natural recovery samples ownership until database expiry with bounded polling', async () => {
   let clock = 0

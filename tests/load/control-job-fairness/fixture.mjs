@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { buildGame, builds, schedule } from './model.mjs'
 import { requireStateless } from '../control-job-shutdown/cleanup.mjs'
+import { adResetScope } from '../control-job-shutdown/lease.mjs'
 
 export async function seed({ sql }) {
   const services = schedule.map(({ service, game }) => `(${service},${game})`)
@@ -61,7 +62,7 @@ export function jobs({ sql, literal, resetOperations }) {
     const map = previous ? replacements : warmup
     assert.ok(!map.has(service), 'duplicate scheduled reset')
     map.set(service, id)
-    return { id, game, challenge: service, scope: 'ad-service:' + service, kind: 'AdReset',
+    return { id, game, challenge: service, scope: adResetScope(service), kind: 'AdReset',
       input: { serviceId: service, participationId: game, expectedBackendId: previous, playerPolicy: false } }
   }
   function build(challenge, fixture) {

@@ -3,6 +3,12 @@ import { setTimeout as pause } from 'node:timers/promises'
 
 const leaseMs = 900_000
 
+// Publication and recovery both match the durable lease to the service.
+export function adResetScope(serviceId) {
+  assert.ok(Number.isSafeInteger(serviceId) && serviceId > 0, 'positive service ID required')
+  return `ad-service:${serviceId}`
+}
+
 // Evaluate the live lease with the database clock. Return no lease token,
 // operation ID or job payload to evidence, even on ownership mismatch.
 export async function waitForLease(inspect, { sleep = pause, now = () => performance.now() } = {}) {

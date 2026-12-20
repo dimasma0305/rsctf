@@ -11,7 +11,7 @@ import http from 'node:http'
 import net from 'node:net'
 import { setTimeout as pause } from 'node:timers/promises'
 import { rolloutShutdown } from './control-job-shutdown/rollout.mjs'
-import { waitForLease } from './control-job-shutdown/lease.mjs'
+import { adResetScope, waitForLease } from './control-job-shutdown/lease.mjs'
 import { readMetrics } from './metrics-contract.js'
 import { requireStateless } from './control-job-shutdown/cleanup.mjs'
 import { restoreSeed } from './restore-drill/seed.mjs'
@@ -130,8 +130,9 @@ async function startPeer(runtimeRole) {
 }
 async function enqueue(kind, challenge, input, fingerprint = 'a'.repeat(64)) {
   const job = randomUUID()
+  const scope = kind === 'AdReset' ? adResetScope(input.serviceId) : `shutdown:${job}`
   await sql(`INSERT INTO "ControlPlaneJobs" (id,kind,scope_key,game_id,challenge_id,operation_id,fingerprint,input)
-    VALUES ('${job}',${literal(kind)},'shutdown:${job}',1,${challenge ?? 'NULL'},'${job}',${literal(fingerprint)},${literal(JSON.stringify(input))});
+    VALUES ('${job}',${literal(kind)},${literal(scope)},1,${challenge ?? 'NULL'},'${job}',${literal(fingerprint)},${literal(JSON.stringify(input))});
     INSERT INTO "ControlPlaneJobOperations" (operation_id,job_id) VALUES ('${job}','${job}')`)
   return job
 }
@@ -334,6 +335,7 @@ try {
     for (const force of [false, true, 'deadline']) {
       const previous = await sql('SELECT COALESCE(container_id,\'\') FROM "AdTeamServices" WHERE id=1')
       const job = await enqueue('AdReset', 2, { serviceId: 1, participationId: 1, expectedBackendId: previous || null, playerPolicy: false })
+      assert.equal((await jobState(job)).scope_key, 'ad-service:1')
       const operation = `ad-reset:${job}`
       resetOperations.add(operation)
       await lockCheckpoint(job); await start()
