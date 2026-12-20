@@ -167,9 +167,7 @@ async fn lock_writeup_hashes_from_current(
 
 async fn lock_eligible_writeup_hashes(
     transaction: &mut Transaction<'_, Postgres>,
-    game_id: i32,
-    participation_id: i32,
-    user_id: uuid::Uuid,
+    caller: crate::services::live_roster::LiveParticipationIdentity<'_>,
     new_hash: &str,
 ) -> AppResult<Option<(i32, String)>> {
     // Hard game deletion locks the game before its participations. Match that
@@ -185,7 +183,7 @@ async fn lock_eligible_writeup_hashes(
               AND clock_timestamp() <= writeup_deadline
             FOR SHARE"#,
     )
-    .bind(game_id)
+    .bind(caller.game_id)
     .fetch_optional(&mut **transaction)
     .await
     .map_err(database_error)?
@@ -212,9 +210,9 @@ async fn lock_eligible_writeup_hashes(
               AND account.role <> $5
             FOR UPDATE OF participation"#,
     )
-    .bind(game_id)
-    .bind(participation_id)
-    .bind(user_id)
+    .bind(caller.game_id)
+    .bind(caller.participation_id)
+    .bind(caller.user_id)
     .bind(ParticipationStatus::Accepted as i16)
     .bind(Role::Banned as i16)
     .fetch_optional(&mut **transaction)
@@ -222,6 +220,11 @@ async fn lock_eligible_writeup_hashes(
     .map_err(database_error)?
     .ok_or_else(|| AppError::conflict("Writeup participation is no longer eligible"))?;
 
+    // The live-roster query takes FOR SHARE on this participation. Acquire
+    // its final write lock first so concurrent retries cannot both hold a
+    // shared row lock while waiting to upgrade it. Keep the roster fence
+    // through this recheck and publication.
+    ensure_live_writeup_caller_on(&mut **transaction, caller).await?;
     lock_writeup_hashes_from_current(transaction, current.0, new_hash).await
 }
 
@@ -360,15 +363,7 @@ pub(crate) async fn store_and_replace_writeup(
     )
     .await
     .map_err(|error| AppError::internal(error.to_string()))?;
-    ensure_live_writeup_caller_on(&mut *transaction, caller).await?;
-    let old = lock_eligible_writeup_hashes(
-        &mut transaction,
-        caller.game_id,
-        caller.participation_id,
-        caller.user_id,
-        &staged.blob.hash,
-    )
-    .await?;
+    let old = lock_eligible_writeup_hashes(&mut transaction, caller, &staged.blob.hash).await?;
     let same_content = old
         .as_ref()
         .is_some_and(|(_, hash)| hash == &staged.blob.hash);

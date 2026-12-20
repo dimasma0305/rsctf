@@ -112,8 +112,49 @@ async fn writeup_lost_reply_reuses_one_published_reference(
         send(&f, Uuid::new_v4(), PDF).await,
         Err(AppError::RetryableUnavailable { retry_after: 1, .. })
     ));
-    let (first_retry, second_retry) =
-        tokio::join!(send(&f, operation, PDF), send(&f, operation, PDF));
+    // Queue both retries behind a reader. If both take a shared participation
+    // lock before requesting an update, releasing the reader causes a deadlock.
+    let mut reader = f.pool.begin().await?;
+    let pid: i32 = sqlx::query_scalar(
+        r#"SELECT pg_backend_pid() FROM "Participations" WHERE game_id=$1 FOR SHARE"#,
+    )
+    .bind(f.open_game)
+    .fetch_one(&mut *reader)
+    .await?;
+    let release_reader = async {
+        let waiting = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                // PostgreSQL may queue the second update behind the first.
+                let queued: bool = sqlx::query_scalar(
+                    r#"WITH waits AS (
+                         SELECT pid, pg_blocking_pids(pid) AS blockers
+                           FROM pg_stat_activity
+                          WHERE datname=current_database() AND wait_event_type='Lock'
+                       )
+                       SELECT count(*) >= 2 FROM waits
+                        WHERE $1=ANY(blockers) OR blockers &&
+                          ARRAY(SELECT pid FROM waits WHERE $1=ANY(blockers))"#,
+                )
+                .bind(pid)
+                .fetch_one(&f.admin_pool)
+                .await?;
+                if queued {
+                    return Ok::<_, sqlx::Error>(());
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await;
+        reader.rollback().await?;
+        waiting??;
+        Ok::<(), Box<dyn std::error::Error>>(())
+    };
+    let (first_retry, second_retry, released) = tokio::join!(
+        send(&f, operation, PDF),
+        send(&f, operation, PDF),
+        release_reader
+    );
+    released?;
     assert_eq!(first_retry?, StatusCode::OK);
     assert_eq!(second_retry?, StatusCode::OK);
     assert!(matches!(
