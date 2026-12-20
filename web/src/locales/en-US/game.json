@@ -131,10 +131,44 @@
   },
   "vpn_unavailable": "WireGuard and BYOC setup are unavailable. Ask the organizer to enable the A&D VPN.",
   "ad": {
+    "ssh": {
+      "gateway": "SSH gateway",
+      "proof_expired": "Team SSH proof expired. Submit a fresh flag.",
+      "unconfigured": "SSH gateway unavailable. Ask the organizer to check the advertised address.",
+      "own_help": "Submit a recent flag from your own service to unlock SSH for your team without scoring. Another team’s flag from this challenge also counts for points.",
+      "own_recorded": "Team SSH proof accepted. No points awarded.",
+      "already_scored": "Your team already submitted this flag.",
+      "submit": "Submit flag",
+      "accepted": "Flag accepted. Checking SSH access for this challenge.",
+      "duplicate": "Your team already submitted this flag. Its expiry stays the same.",
+      "wrong": "Flag not recognized. Check the value and try again.",
+      "expired": "Flag expired. Submit a more recent flag.",
+      "self": "That’s your own flag. Use a flag from another team.",
+      "rejected": "Check the flag format and try again.",
+      "paused": "Scoring is paused. Try again when it resumes.",
+      "start": "Wait for scoring to start.",
+      "end": "The competition has ended.",
+      "wait": "Wait for round flags to be ready.",
+      "retry": "Submission recorded. Waiting for the next SSH status update.",
+      "legacy": "SSH requires a team key and a recent accepted flag. Live unlock status is unavailable.",
+      "checking": "Checking SSH status…",
+      "help": "Submit another team’s flag from this challenge. The submission also counts for A&D scoring.",
+      "failed": "Could not load SSH access.",
+      "loading": "Checking SSH access…",
+      "use": "Use the private key that matches your team’s registered SSH key.",
+      "locked": "SSH locked",
+      "open": "SSH unlocked",
+      "key": "Flag accepted. Register a team SSH key in the Toolkit.",
+      "endpoint": "Flag accepted. Waiting for SSH connection details.",
+      "time": "Flag proof expires at round {{expiry}} (about {{time}} left).",
+      "own_retry": "Use a recent flag from your service issued after own-flag SSH unlock was enabled."
+    },
     "patch": {
-      "cooldown": "Service changes are on cooldown for {{seconds}}s.",
-      "checking_access": "Checking whether service changes are available…",
-      "cooldown_build": "Image verified. Wait for the service cooldown to end before deploying.",
+      "cooldown": "Next starter reset in {{seconds}}s.",
+      "deploy_cooldown": "Next ZIP deployment in {{seconds}}s.",
+      "replacing": "A service change is in progress.",
+      "checking_access": "Checking availability…",
+      "cooldown_build": "Image verified. Deploy when the service is ready.",
       "deploy_unavailable": "Image verified. Deployment is unavailable. Reload the build status to check again.",
       "preserve_executable_permissions": "Keep executable permissions unchanged for starter files. New files must be non-executable.",
       "protected_edit": "This ZIP violates the patch rules above. Check protected files, paths, and executable permissions against the starter ZIP, then choose the corrected ZIP and compare again.",
@@ -314,6 +348,7 @@
   "button": {
     "export_scoreboard": "Export scoreboard",
     "ad": {
+      "retry_state": "Retry A&D state",
       "reset": "Reset",
       "rollback_previous": "Restore previous image",
       "submit": "Submit attack",
@@ -479,6 +514,12 @@
         "description": "This round’s flags are still syncing. Wait before attacking or updating your defended flag."
       },
       "service_address": "IP and port",
+      "service_updated": "Last updated {{time}}",
+      "state_refresh_error": "The A&D service information could not be refreshed. Retry to confirm the current address and access.",
+      "state_session_expired": "Your session expired. Sign in again to load the A&D service.",
+      "state_access_revoked": "Your A&D access was revoked or is no longer valid. Rejoin the event or ask an organizer to check your participation.",
+      "state_load_error": "The A&D service information could not be loaded.",
+      "service_address_changed": "Your service address changed. Copy the new address before reconnecting.",
       "no_service": {
         "updating": "Updating your service",
         "previous": "Last known address: {{address}}. Wait for the live address before reconnecting.",
@@ -574,10 +615,10 @@
           "title": "Your container",
           "ip": "The challenge modal shows your container IP:port — that's where checks run and where attackers point their exploits.",
           "flag_file": "The live flag is rewritten every round at the path in the RSCTF_FLAG_FILE environment variable. Read it fresh from $RSCTF_FLAG_FILE on every request (don't cache it).",
-          "flag_env": "Never hard-code a platform-specific path. A creation-time RSCTF_FLAG compatibility value may exist, but it becomes stale after rotation — always read $RSCTF_FLAG_FILE.",
+          "flag_env": "Hosted services receive only the file path. Start the service even if the file is empty or missing during warmup. RSCTF_FLAG is reserved for the checker.",
           "patch": "Keep a copy of your SSH patches outside the container. Hosted A&D ZIP-patch services are stateless. Replacing the container discards local edits and runtime data.",
           "supervisor": "Your service runs under a supervisor (PID 1). If the service process crashes — or you restart it — it comes back automatically and your patches stay. Restarting the service is safe; but don't kill PID 1 (the supervisor): that drops the box back to the base image.",
-          "reset": "Open your challenge to reset to its starter image or choose Restore previous image when available. Both actions share a cooldown. The checker can report downtime while your service restarts."
+          "reset": "Wait 30 seconds between ZIP deployments. Starter resets have a separate cooldown, usually five minutes. You can restore the previous image as soon as the current change finishes."
         },
         "do_dont": {
           "title": "Do / Don't",
@@ -672,6 +713,8 @@
       "current": "Current Writeup",
       "busy_error": "Uploads are busy right now. Your selected file is kept here; wait a moment, then retry.",
       "check_status": "Check submission status",
+      "preparation_failed": "Could not prepare upload",
+      "preparation_error": "Nothing was sent. Your PDF is still selected. Retry or use a browser that supports secure random values.",
       "clear_file": "Remove selected PDF",
       "connection_error": "We could not confirm that your writeup was saved. Check its status, then retry with the selected file if needed.",
       "deadline_label": "Submission deadline",
@@ -784,6 +827,7 @@
     "ad": {
       "attack_accepted": "Attack accepted (epoch evidence recorded)",
       "rollback_finished": "Rollback finished",
+      "deployed": "Revision {{number}} deployed.",
       "reset_finished": {
         "title": "Reset finished",
         "message": "Your service has been rebuilt.",

@@ -25,7 +25,21 @@ on the build host to test verification, isolated compilation and import.
 The [hosted ZIP regression](../../../../src/controllers/game/ad/player_native_patch_tests.rs)
 exercises preview, save, native build, activation, the built-in checker and rollback.
 It delays capture stop submission during rollback, waits for the same job to
-queue with its pending stop request, then checks recovery after the owner returns.
+queue with its pending stop request, advances the round, then checks recovery
+after the owner returns. [Recovery](../../../../src/services/ad/reset/recovery.rs)
+pins the current round to the withdrawn service and classifies pending checks.
+The [PostgreSQL cases](../../../../src/services/ad/engine/service_reset_pg_tests.rs)
+distinguish explicit organizer restarts, player downtime and confirmed
+capture outages at preparation and across the next round.
+The [activation view](../../../../src/migrations/m0407_ad_service_cooldowns.rs)
+enforces the ZIP deadline. [Replacement](../../../../src/services/ad/reset.rs)
+enforces the independent reset timer. Rollback needs the previous image receipt
+and the same exclusive service slot.
+Use the [exclusive upgrade](../../../../docs/deploy/operations.md#update-docker-compose)
+for 0407. The [0405 fixture](../../../../src/controllers/game/ad/player_upgrade_tests.rs)
+exercises the old-writer guard, retained image receipts, candidate eligibility
+and scoring history through the new migration ledger. Only a successful ZIP
+deployment still within its 30 seconds starts with a deployment deadline.
 The [OCI verifier](../../../../src/services/ad/patches/builds/oci.rs) binds
 the approved base and rejects inconsistent OCI blobs, layer hashes and external descriptors.
 Its [private spools](../../../../src/services/ad/patches/builds/spool.rs) stream image
@@ -105,8 +119,21 @@ lock, and never queues builds or service replacements. Its
 cover stale reviews, authorization, mixed changes, and retained patch artifacts.
 The [SSH bastion](../../../../src/services/ad/ssh.rs) denies new shells and revokes open
 player SSH sessions for hosted challenges with ZIP patching enabled.
+The [hosted card](../../../../web/src/components/competition/AdSshProof.tsx) offers
+ordinary scoring even when the SSH proof gate is off or no key is registered.
+Only a gated challenge with explicit own-team opt-in sends `sshChallengeId`.
+Keep [ordinary scoring](../../../../web/e2e/ad-ssh-scoring.spec.mjs) and
+[proof feedback](../../../../web/e2e/ad-patch-starter.spec.mjs) distinct.
 For SSH challenges, the [recent flag check](../../../../src/services/ad/ssh/recent_flag_gate.sql)
-uses accepted captures for the connecting participation and challenge. The
+uses accepted captures for the connecting participation and challenge. Hosted
+challenges can also accept [unscored own-service proofs](../../../../src/services/ad/ssh/own_flag.rs)
+through [interactive submission](../../../../src/controllers/game/ad/submit.rs).
+The [shared expiry query](../../../../src/services/ad/ssh/recent_flag_gate.sql) serves
+both the bastion and team state. The bastion enforces both round bounds.
+[Team state](../../../../src/controllers/game/ad/state_tail.rs) keeps expiry null
+for a locked team and distinguishes an expired proof with `sshProofExpired`.
+The [HTTP and SSH regression](../../../../src/services/ad/ssh/own_flag_tests.rs)
+covers hidden flags, scope, replay, scoring separation and expiry. The
 [PostgreSQL regression](../../../../src/services/ad/ssh/source_session_tests.rs) covers expiry
 and separation between teams and challenges.
 The [SSH source registration](../../../../src/services/ad/patches/ssh_sources.rs) maps selected starter files to their running container paths before kickoff.
@@ -143,12 +170,28 @@ allows [download](../../../../src/controllers/game/ad/patch_preview/source.rs)
 only after the activity service confirms eligibility before and after export.
 The [HTTP regressions](../../../../src/controllers/game/ad/patch_preview/tests/activity.rs)
 check finalization, practice mode, division visibility, receipt retention and pagination.
+The [finals fixture](../../../../src/controllers/game/ad/patch_preview/tests/activity/finals.rs)
+checks three starter policies together, including ZIP access at nine and ten
+finalized ticks and rejection of another challenge's publication identifier.
 The [browser regressions](../../../../web/e2e/ad-patch-starter.spec.mjs) cover
 automatic activity recovery after repeated service errors, server retry delays
 and resuming tick updates without duplicate reads.
 For files marked by the organizer, the [public diff](../../../../src/services/ad/patches/public_diff.rs) computes bounded line ranges when the team saves the ZIP. Source text stays in the team's private revision.
 
 ## Worker flag delivery and ownership
+
+[Hosted team services](../../../../src/services/container.rs) receive only
+`RSCTF_FLAG_FILE=/flag`. Never put a flag in an image, team environment or
+worker definition. [File initialization](../../../../src/services/ad/engine/provision_flag.rs)
+verifies an available round flag before publication. Warmup can start without it.
+Keep the [checker](../../../../src/services/ad/engine/checker.rs) environment separate.
+Apply the [file-only contract](../../../../lib/worker-protocol/src/flag_environment.rs)
+to the effective destination environment on creation and replay. Keep mount
+checks independent so a legacy donor can still be replaced safely.
+See [Docker launch](../../../../src/services/container/docker/launch.rs),
+[Kubernetes admission](../../../../src/services/k8s/compat.rs),
+[worker generation replay](../../../../agents/worker-agent/src/runtime/docker/integration_tests.rs)
+and the [upgrade steps](../../../../docs/deploy/operations.md#upgrade-hosted-flag-delivery).
 
 The [worker flag delivery receipt](../../../../src/services/worker/registry/flag_delivery.rs)
 binds file readback to the request and worker session. Its
@@ -166,6 +209,10 @@ reconnects a worker with and without verified flag delivery, then checks assignm
 The [Linux worker player test](../../../../src/controllers/game/ad/player_worker_tests.rs) covers SSH edits, remote image activation, both rollback targets and scored round replay. [Stream admission](../../../../src/services/worker/postgres/validation.rs) checks the published team assignment before a new A&D connection opens.
 The [team worker ownership check](../../../../src/services/ad/service_lifecycle/worker_owner.rs) locks the assignment while its service records an inactive backend or publishes an endpoint. It also checks the owner before reset or teardown can destroy a worker workload.
 The [reset transaction](../../../../src/services/ad/engine/service_reset.rs) checks that ownership before retiring a service, recording its replacement or publishing the new endpoint.
+Both local and worker publication recheck the active job lease, revision,
+round, image and backend receipt before commit. The [lease takeover regression](../../../../src/services/ad/engine/service_reset_pg_tests.rs)
+holds the game lock across expiry and reclaim. Keep the candidate for the
+new owner when the old executor loses its lease.
 
 ## Private revision history and player UI
 
@@ -191,3 +238,10 @@ The [revision tests](../../../../src/controllers/game/ad/patch_preview/tests/his
 also cover private comparison baselines and a teammate saving during an upload. The [browser test](../../../../web/e2e/ad-patch-starter.spec.mjs)
 exercises the organizer and player flows, including a second tab observing service
 replacements through the [challenge panel](../../../../web/src/components/AdChallengePanel.tsx).
+The [challenge page](../../../../web/src/pages/games/%5Bid%5D/Challenges.tsx)
+withholds cached service state after terminal failures. The [ZIP activity dialog](../../../../web/src/components/competition/AdPatchActivity.tsx)
+closes when participation, download access or sharing ends. Keep temporary
+read failures separate so retries can retain the current page and focus.
+The [card's replacement hook](../../../../web/src/components/competition/ServiceReplacement.tsx)
+keeps the same job across revision switches. A slow revision read must
+never block rollback once the service has reported completion.

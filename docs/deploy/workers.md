@@ -425,6 +425,41 @@ The free-space floor remains active, but without a per-container quota one
 challenge can consume the daemon's shared storage. Monitor available disk space
 and use quota-capable storage when per-challenge disk isolation is needed.
 
+## Verify enrollment on LAN and NetBird
+
+Use an isolated deployment and a disposable worker host with no scheduled
+workloads. Run once on the LAN and once through NetBird. Use a fresh worker
+identity and test participant for each run. Record the release digest, agent
+version, path name and times. Keep enrollment tokens, profile contents,
+certificate identifiers and addresses out of the record.
+
+1. Record the initial counts of workers and test peers and the expected
+   route and access rules. Use the configured HTTPS origin and the worker
+   control endpoint with their normal certificate checks. Confirm the actual
+   path for **both** connections. A successful browser visit establishes
+   only the path to the website.
+2. Follow [manual enrollment](#manual-linux-enrollment) on a prepared Linux
+   host. After creating the worker, reload **Admin → Workers**. Expect
+   **Awaiting enrollment** and **Offline**. Complete `enroll` and pause before
+   starting the agent. The one-line installer starts the agent immediately
+   and can skip this observation.
+3. Reload the same worker. Expect **Enrolled · awaiting platform report**
+   and **Offline**. Start the agent. Confirm **Online**, the correct OS,
+   architecture and runtime, and a first session on the same worker.
+   Stop the agent and wait for disconnect or lease expiry. Confirm
+   **Offline** with the platform still visible.
+4. Separately use the test participant's [personal WireGuard profile](../players/attack-defense.md#32-connect-to-the-vpn).
+   Confirm a new handshake and a successful connection to the team's own
+   disposable service over the selected path. Record the handshake time
+   and outcome. A NetBird connection alone cannot establish that the
+   event tunnel worked.
+5. Disconnect and remove the test profile, retire the disposable event
+   and verify the test peer disappears from the managed VPN. Follow
+   [worker removal](#uninstall-a-worker) for the idle test worker.
+   Remove any temporary diagnostics and compare the worker, peer, route
+   and access-rule inventories with the starting state. Report any
+   difference before moving to the next path.
+
 ## Uninstall a worker
 
 First drain the worker, wait for its managed workloads to be removed, and set it
@@ -456,6 +491,8 @@ deletion revokes its registered certificate and invalidates any outstanding
 one-use enrollment token. Workers with workload history remain `Disabled` audit
 records and cannot be deleted. Do not delete worker rows directly from
 PostgreSQL.
+
+## Verify installer provenance
 
 Beginning with tagged releases, the
 [worker installer](https://github.com/dimasma0305/rsctf/blob/main/scripts/install-worker.sh)
@@ -552,6 +589,8 @@ Windows AMD64 archive, the Docker deployment `install.sh` and
 publication. The explicit
 `--skip-attestation` installer option falls back to co-hosted HTTPS and checksum
 verification; reserve that weaker mode for controlled recovery or development.
+
+## Manual Linux enrollment
 
 On a trusted admin workstation, create a worker through the RSCTF admin API.
 The returned enrollment token is nested at `.enrollment.token`, is shown once,
@@ -917,10 +956,13 @@ on the same session. An accepted command can still fail if a replica disappears
 or the file cannot be read back. A timeout or reconnect leaves delivery
 unconfirmed.
 
-Whenever RSCTF supplies a runtime flag, `flagTarget.service` is mandatory and
-must select exactly one service. V1 injects the value as `RSCTF_FLAG` only into
-that service. `flagTarget.path` is validated and reserved for future competitive
-mode rotation, but the current Jeopardy adapter does not write that file. RSCTF
+For hosted A&D, the worker exposes the registered `flagTarget.path` as
+`RSCTF_FLAG_FILE`. The server delivers each flag separately after launch.
+Keep `RSCTF_FLAG` out of the service image and workload definition.
+
+For Jeopardy runtime flags, `flagTarget.service` is mandatory and
+must select exactly one service. RSCTF injects the value as `RSCTF_FLAG` only into
+that service. The Jeopardy adapter does not write a file. RSCTF
 rejects the launch instead of guessing a service when the target is absent. Do
 not place secrets in the base `environment` map because the complete desired
 workload is persisted for reconciliation.

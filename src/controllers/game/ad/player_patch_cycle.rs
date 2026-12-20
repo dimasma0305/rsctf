@@ -230,12 +230,6 @@ pub(crate) async fn exercise(
             "starter",
         ),
     ] {
-        sqlx::query(
-            r#"UPDATE "AdTeamServices" SET last_reset_at=now()-interval '1 day' WHERE id=900041"#,
-        )
-        .execute(pool)
-        .await
-        .unwrap();
         let operation = Uuid::new_v4();
         for _ in 0..2 {
             let response = player_post(&app, &token, path.clone(), operation, payload.clone())

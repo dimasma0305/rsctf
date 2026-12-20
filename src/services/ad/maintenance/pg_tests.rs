@@ -33,7 +33,8 @@ async fn applying_fences_other_writers_and_retains_auditable_rounds() {
         workload_spec JSONB, runtime_profile TEXT, memory_limit INTEGER, cpu_count INTEGER,
         storage_limit INTEGER, network_mode SMALLINT, expose_port INTEGER, ad_allow_egress BOOLEAN,
         ad_self_hosted BOOLEAN, is_enabled BOOLEAN, enable_traffic_capture BOOLEAN,
-        ad_allow_self_reset BOOLEAN, ad_ssh_requires_flag BOOLEAN);
+        ad_allow_self_reset BOOLEAN, ad_ssh_requires_flag BOOLEAN,
+        ad_allow_own_flag_for_ssh_unlock BOOLEAN NOT NULL DEFAULT FALSE);
       CREATE TABLE "AdRounds" (game_id INTEGER, number INTEGER);
       CREATE TABLE "KothApiObservers" (game_id INTEGER, challenge_id INTEGER);
       CREATE TABLE "KothApiObserverRevisions" (game_id INTEGER, challenge_id INTEGER, revision BIGINT);

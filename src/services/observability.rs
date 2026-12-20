@@ -88,6 +88,10 @@ pub(crate) static CACHE_L1_HITS: AtomicU64 = AtomicU64::new(0);
 pub(crate) static CACHE_L1_MISSES: AtomicU64 = AtomicU64::new(0);
 pub(crate) static CACHE_L2_HITS: AtomicU64 = AtomicU64::new(0);
 pub(crate) static CACHE_L2_MISSES: AtomicU64 = AtomicU64::new(0);
+pub(crate) static ASSET_GATE_HITS: AtomicU64 = AtomicU64::new(0);
+pub(crate) static ASSET_GATE_QUERIES: AtomicU64 = AtomicU64::new(0);
+pub(crate) static ASSET_GATE_UNAVAILABLE: AtomicU64 = AtomicU64::new(0);
+pub(crate) static ASSET_STORAGE_READS: AtomicU64 = AtomicU64::new(0);
 pub(crate) static CACHE_READ: Histogram = Histogram::new();
 pub(crate) static CACHE_L2_READ: Histogram = Histogram::new();
 pub(crate) static CHECKER_SCHEDULING_DELAY: Histogram = Histogram::new();
@@ -103,6 +107,14 @@ pub(crate) static CONTROL_JOB_EXECUTION: Histogram = Histogram::new();
 pub(crate) static CONTROL_JOB_STARTED: AtomicU64 = AtomicU64::new(0);
 pub(crate) static CONTROL_JOB_FAILED: AtomicU64 = AtomicU64::new(0);
 pub(crate) static CONTROL_JOB_SUCCEEDED: AtomicU64 = AtomicU64::new(0);
+pub(crate) static NETWORK_APPLY_WAIT: Histogram = Histogram::new();
+pub(crate) static NETWORK_ACKNOWLEDGED: AtomicU64 = AtomicU64::new(0);
+pub(crate) static NETWORK_NOTIFY_ERRORS: AtomicU64 = AtomicU64::new(0);
+pub(crate) static NETWORK_LISTENER_ERRORS: AtomicU64 = AtomicU64::new(0);
+pub(crate) static NETWORK_RECONNECTS: AtomicU64 = AtomicU64::new(0);
+pub(crate) static NETWORK_RECOVERED: AtomicU64 = AtomicU64::new(0);
+pub(crate) static NETWORK_RECONCILE_ERRORS: AtomicU64 = AtomicU64::new(0);
+pub(crate) static NETWORK_WAIT_TIMEOUTS: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -197,6 +197,10 @@ pub(super) async fn update(
         updated.ad_ssh_requires_flag = value;
         assign!("ad_ssh_requires_flag", value);
     }
+    if let Some(value) = model.ad_allow_own_flag_for_ssh_unlock {
+        updated.ad_allow_own_flag_for_ssh_unlock = value;
+        assign!("ad_allow_own_flag_for_ssh_unlock", value);
+    }
     if let Some(value) = model.ad_self_hosted {
         updated.ad_self_hosted = value;
         assign!("ad_self_hosted", value);

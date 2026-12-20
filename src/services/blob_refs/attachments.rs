@@ -417,6 +417,7 @@ mod tests {
                 id INTEGER PRIMARY KEY, hash TEXT NOT NULL UNIQUE,
                 reference_count BIGINT NOT NULL
             );
+            CREATE TABLE "{schema}"."TrafficCaptureFiles" (local_file_id INTEGER);
             CREATE TABLE "{schema}"."AdServiceSnapshots" (
                 id BIGSERIAL PRIMARY KEY, local_file_id INTEGER NOT NULL
             );
@@ -494,6 +495,7 @@ mod tests {
                 id INTEGER PRIMARY KEY, hash TEXT NOT NULL UNIQUE,
                 reference_count BIGINT NOT NULL
             );
+            CREATE TABLE "{schema}"."TrafficCaptureFiles" (local_file_id INTEGER);
             CREATE TABLE "{schema}"."AdServiceSnapshots" (
                 id BIGSERIAL PRIMARY KEY, local_file_id INTEGER NOT NULL
             );

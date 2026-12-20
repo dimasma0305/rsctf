@@ -111,12 +111,6 @@ pub fn generate_ad_flag() -> AppResult<String> {
     validate_generated_ad(generate_flag(None, ""))
 }
 
-/// Generate the same fixed A&D grammar deterministically for a durable
-/// provisioning operation so a crash retry cannot plant a different answer.
-pub fn generate_retryable_ad_flag(team_hash: &str, operation_id: &str) -> AppResult<String> {
-    validate_generated_ad(generate_retryable_flag(None, team_hash, operation_id))
-}
-
 fn validate_generated_ad(flag: String) -> AppResult<String> {
     crate::utils::flag_policy::validate_ad(&flag).map_err(|error| {
         tracing::error!(%error, "A&D flag generator violated its fixed grammar");
@@ -210,19 +204,5 @@ mod tests {
             generate_flag_checked(Some("flag{[UUID]-[TEAM_HASH]}"), &"b".repeat(64)).unwrap();
         assert!(generated.len() <= crate::utils::flag_policy::NORMAL_FLAG_MAX_BYTES);
         assert!(generate_ad_flag().is_ok());
-    }
-
-    #[test]
-    fn retryable_ad_flags_are_stable_and_use_the_exact_grammar() {
-        let first = generate_retryable_ad_flag("team-secret", "operation-1").unwrap();
-        assert_eq!(
-            first,
-            generate_retryable_ad_flag("team-secret", "operation-1").unwrap()
-        );
-        assert_ne!(
-            first,
-            generate_retryable_ad_flag("team-secret", "operation-2").unwrap()
-        );
-        assert_eq!(first.len(), 38);
     }
 }

@@ -1,6 +1,39 @@
 //! Runtime-role ownership rules for startup and background reconciliation.
 
-use rsctf::models::internal::configs::RuntimeRole;
+use rsctf::models::internal::configs::{AppConfig, RuntimeRole, RuntimeRouting};
+
+pub(super) fn validate_runtime_routing(config: &AppConfig, backend: &str) -> anyhow::Result<()> {
+    if config.runtime_routing == RuntimeRouting::Direct {
+        return Ok(());
+    }
+    let profiles = rsctf::services::container::profiles::config::from_env()?;
+    anyhow::ensure!(
+        profiles.is_empty() && !rsctf::services::ad_vpn::enabled(),
+        "Control routing currently requires the default Docker runtime without A&D VPN or profiles"
+    );
+    if config.runtime_role == RuntimeRole::Web {
+        anyhow::ensure!(
+            backend == "none" && std::env::var_os("DOCKER_HOST").is_none(),
+            "Control routing requires RSCTF_CONTAINER_BACKEND=none and no DOCKER_HOST on web"
+        );
+        // Even an unused or currently inaccessible socket grants capabilities
+        // outside the request router. Never connect to it to test permissions.
+        for path in ["/var/run/docker.sock", "/run/docker.sock"] {
+            anyhow::ensure!(
+                matches!(std::fs::symlink_metadata(path), Err(error) if error.kind() == std::io::ErrorKind::NotFound),
+                "Remove the Docker socket from web before enabling control routing"
+            );
+        }
+    } else {
+        anyhow::ensure!(
+            config.runtime_role == RuntimeRole::Control
+                && backend == "docker"
+                && rsctf::services::challenge_images::shared_docker_daemon_acknowledged(),
+            "Control routing requires Docker and RSCTF_SHARED_DOCKER_DAEMON=true on control"
+        );
+    }
+    Ok(())
+}
 
 /// Only the development role opts into HTTP enrollment. Keep its mTLS
 /// listener on the same explicitly trusted private address as the HTTP proxy.

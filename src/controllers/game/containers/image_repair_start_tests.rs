@@ -16,14 +16,30 @@ use crate::services::token::TokenService;
 use crate::storage::{BlobStorage, LocalBlobStorage};
 use crate::utils::enums::{ChallengeBuildStatus, Role};
 
+#[path = "image_repair_start_tests/reopen.rs"]
+mod reopen;
 #[path = "image_repair_start_tests/retry.rs"]
 mod retry;
+#[path = "image_repair_start_tests/routed.rs"]
+mod routed;
 
 #[tokio::test]
 async fn first_start_publishes_repaired_image_without_a_retry() {
     let Ok(base_image) = std::env::var("RSCTF_REAL_DOCKER_RETRY_IMAGE") else {
         return;
     };
+    starts(base_image, false).await;
+}
+
+#[tokio::test]
+#[ignore = "requires dedicated PostgreSQL, Docker and the shared daemon acknowledgement"]
+async fn routed_control_recovers_the_same_instance_after_lost_replies() {
+    assert!(crate::services::challenge_images::shared_docker_daemon_acknowledged());
+    let base_image = std::env::var("RSCTF_REAL_DOCKER_RETRY_IMAGE").unwrap();
+    starts(base_image, true).await;
+}
+
+async fn starts(base_image: String, control: bool) {
     let database_url = std::env::var("RSCTF_TEST_DATABASE_URL")
         .expect("real image-repair test requires disposable PostgreSQL");
     let docker = bollard::Docker::connect_with_local_defaults().unwrap();
@@ -162,7 +178,12 @@ async fn first_start_publishes_repaired_image_without_a_retry() {
     retry::tag_base(&docker, &base_image, &fixture_base).await;
     // Run the scanner case before the other fixtures deliberately remove
     // their images, so its catalog contains exactly one missing/legacy image.
-    for (shared, retry_case) in [(false, true), (false, false), (true, false)] {
+    let cases: &[(bool, bool)] = if control {
+        &[(false, false)]
+    } else {
+        &[(false, true), (false, false), (true, false)]
+    };
+    for &(shared, retry_case) in cases {
         let (image_tag, source_image) = if retry_case {
             let tag = format!("rsctf/{schema}-retry:latest");
             let alias = retry::base_alias(&tag);
@@ -227,7 +248,9 @@ async fn first_start_publishes_repaired_image_without_a_retry() {
             "x-rsctf-operation-id",
             operation_id.to_string().parse().unwrap(),
         );
-        let result = if retry_case {
+        let result = if control {
+            routed::exercise(&st, &actor, game_id, cid, operation_id).await
+        } else if retry_case {
             let challenge = load_playable_challenge(&st, game_id, cid).await.unwrap();
             retry::after_failure(&st, &docker, &actor, headers, &challenge, &fixture_base).await
         } else {
@@ -256,6 +279,13 @@ async fn first_start_publishes_repaired_image_without_a_retry() {
         let challenge = load_playable_challenge(&st, game_id, cid).await.unwrap();
         let runtime =
             crate::services::challenge_workloads::resolve_runtime(&st, &challenge).unwrap();
+        if shared {
+            if let Ok(first) = &result {
+                if let Err(error) = reopen::exercise(&st, &actor, game_id, cid, &first.data).await {
+                    failures.push(format!("shared reopen: {error}"));
+                }
+            }
+        }
         if let Err(error) = result {
             failures.push(format!("shared={shared}: first start failed: {error}"));
         } else if operation != Some(("Succeeded".into(), Some(runtime.publication_fence))) {

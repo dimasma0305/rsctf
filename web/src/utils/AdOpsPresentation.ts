@@ -1,4 +1,26 @@
+import { mdiAlertCircle, mdiCheckCircle, mdiClockOutline, mdiCloseCircle, mdiHelpCircle, mdiRestart } from '@mdi/js'
 import type { AdTeamCellModel, AdTeamRowModel } from '@Api'
+
+// Maps an A&D check status to its color, icon and short label — the single
+// source of truth for how a service's health reads across the whole console.
+export const statusMeta = (s?: string | null): { color: string; icon: string; label: string } => {
+  switch (s) {
+    case 'AdminReset':
+      return { color: 'blue', icon: mdiRestart, label: 'SLA exempt' }
+    case 'Checking':
+      return { color: 'blue', icon: mdiClockOutline, label: 'Checking' }
+    case 'Ok':
+      return { color: 'teal', icon: mdiCheckCircle, label: 'Ok' }
+    case 'Mumble':
+      return { color: 'yellow', icon: mdiAlertCircle, label: 'Mumble' }
+    case 'Offline':
+      return { color: 'red', icon: mdiCloseCircle, label: 'Offline' }
+    case 'InternalError':
+      return { color: 'gray', icon: mdiHelpCircle, label: 'Error' }
+    default:
+      return { color: 'gray', icon: mdiHelpCircle, label: '—' }
+  }
+}
 
 export type AdOpsHealthFilter = '' | 'attention' | 'Ok' | 'Mumble' | 'Offline' | 'InternalError' | 'Checking' | 'AdminReset' | 'unchecked'
 

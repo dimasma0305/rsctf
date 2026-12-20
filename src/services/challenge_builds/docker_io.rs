@@ -33,13 +33,13 @@ pub(super) async fn build_from_context(
     archive: Vec<u8>,
     context_subdir: Option<&str>,
 ) -> BuildOutcome {
-    build_archive(docker, image, archive, context_subdir, None).await
+    build_archive(docker, image, archive.into(), context_subdir, None).await
 }
 
 pub(super) async fn build_archive(
     docker: &Docker,
     image: &str,
-    archive: Vec<u8>,
+    archive: bytes::Bytes,
     context_subdir: Option<&str>,
     ledger: Option<(&sqlx::PgPool, BuildIntent)>,
 ) -> BuildOutcome {

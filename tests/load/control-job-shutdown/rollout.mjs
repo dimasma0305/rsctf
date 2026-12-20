@@ -18,7 +18,8 @@ export async function rolloutShutdown({ sql, start, enqueue, until, jobState, si
     const current = spec(1), target = spec(2)
     await sql(`INSERT INTO "WorkerNodes" (id,name,platform_os,platform_architecture,runtime_kind,capabilities,
       capacity_cpu_millis,capacity_memory_bytes,capacity_slots)
-      VALUES ('${worker}','shutdown-${worker}','linux','amd64','docker','{"maxWorkloadReplicas":512}',10000,1073741824,10);
+      VALUES ('${worker}','shutdown-${worker}','linux','amd64','docker',
+        '{"maxWorkloadReplicas":512,"maxDataLanes":4,"ensureWorkload":true,"writeFlag":true,"tcpProxy":true,"inventory":true}',10000,1073741824,10);
       INSERT INTO "WorkerWorkloads" (id,owner_kind,owner_key,worker_id,assignment_id,generation,spec_hash_sha256,spec,
         required_os,required_architecture,required_runtime,reserved_cpu_millis,reserved_memory_bytes,reserved_slots,required_replicas,observed_state)
       VALUES ('${workload}','shutdown','${workload}','${worker}','${assignment}',1,decode('${hash(JSON.stringify(current))}','hex'),
@@ -37,7 +38,11 @@ export async function rolloutShutdown({ sql, start, enqueue, until, jobState, si
     }, 'rollout generation published while waiting for worker readiness')
     assert.equal((await jobState(job)).status, 1)
     await signalWhileActive('WorkloadRollout', job, force,
-      () => sql(`UPDATE "WorkerWorkloads" SET observed_state='Ready',observed_at=now(),ready_at=now()
+      () => sql(`UPDATE "WorkerNodes" SET session_id=gen_random_uuid(),boot_id=gen_random_uuid(),
+         session_epoch=1,connected_at=now(),heartbeat_at=now(),lease_expires_at=now()+interval '1 hour',
+         certificate_fingerprint_sha256=decode('${hash(worker)}','hex'),certificate_serial='fixture',
+         certificate_expires_at=now()+interval '1 hour' WHERE id='${worker}';
+        UPDATE "WorkerWorkloads" SET observed_state='Ready',observed_session_epoch=1,observed_at=now(),ready_at=now()
         WHERE id='${workload}' AND assignment_id='${assignment}' AND generation=2`),
       async () => {
         assert.equal(await sql(`SELECT generation FROM "WorkerWorkloads" WHERE id='${workload}'`), '2', 'restart must not advance the workload again')

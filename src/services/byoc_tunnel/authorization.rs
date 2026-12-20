@@ -1,16 +1,18 @@
 //! Read-only authorization leases for established BYOC agent tunnels.
 
 use crate::app_state::SharedState;
+use crate::services::authorization_lease::{Grant, Topic};
 use crate::utils::enums::{ChallengeReviewStatus, ChallengeType, ParticipationStatus, Role};
 
-/// One statement deliberately returns only the two secrets needed to verify the
-/// bearer. PostgreSQL evaluates every mutable eligibility gate against the same
+/// One statement returns the two secrets, team identity and time boundary.
+/// PostgreSQL evaluates every mutable eligibility gate against the same
 /// statement snapshot; `LIMIT 1` also keeps the result bounded if constraints in
 /// a legacy database are weaker than current migrations.
 const LIVE_TUNNEL_AUTHORIZATION_SQL: &str = concat!(
     r#"
     SELECT game.private_key AS game_secret,
-           team.invite_token AS team_secret
+           team.invite_token AS team_secret, team.id AS team_id,
+           floor(extract(epoch FROM (game.end_time_utc - statement_timestamp())) * 1000)::bigint AS remaining_ms
       FROM "Participations" participation
       JOIN "Games" game
         ON game.id = participation.game_id
@@ -39,6 +41,8 @@ const LIVE_TUNNEL_AUTHORIZATION_SQL: &str = concat!(
 
 #[derive(sqlx::FromRow)]
 struct AuthorizationSecrets {
+    team_id: i32,
+    remaining_ms: i64,
     game_secret: String,
     team_secret: String,
 }
@@ -68,13 +72,26 @@ pub(super) async fn live_tunnel_authorized_on<'e>(
     challenge_id: i32,
     token: &str,
 ) -> bool {
+    tunnel_grant_on(pool, game_id, participation_id, challenge_id, token)
+        .await
+        .is_some()
+}
+
+async fn tunnel_grant_on<'e>(
+    pool: impl sqlx::PgExecutor<'e>,
+    game_id: i32,
+    participation_id: i32,
+    challenge_id: i32,
+    token: &str,
+) -> Option<Grant> {
+    let started = tokio::time::Instant::now();
     let Ok(Ok(Some(secrets))) = tokio::time::timeout(
         std::time::Duration::from_secs(3),
         load_authorization_snapshot(pool, game_id, participation_id, challenge_id),
     )
     .await
     else {
-        return false;
+        return None;
     };
     let expected = crate::services::byoc_tunnel::byoc_token(
         "adbyocagent:",
@@ -83,7 +100,17 @@ pub(super) async fn live_tunnel_authorized_on<'e>(
         participation_id,
         challenge_id,
     );
-    crate::utils::crypto_utils::ct_eq(&expected, token)
+    if !crate::utils::crypto_utils::ct_eq(&expected, token) {
+        return None;
+    }
+    Grant::new([
+        Topic::Game(game_id),
+        Topic::Team(secrets.team_id),
+        Topic::Participation(participation_id),
+        Topic::Challenge(challenge_id),
+        Topic::SharedCredentials,
+    ])
+    .until(started, secrets.remaining_ms)
 }
 
 /// Re-resolve every mutable grant behind an established BYOC tunnel. Mutation
@@ -96,10 +123,20 @@ pub(super) async fn live_tunnel_authorized(
     challenge_id: i32,
     token: &str,
 ) -> bool {
-    let Some(_permit) = crate::services::authorization_lease::try_query_permit() else {
-        return false;
-    };
-    live_tunnel_authorized_on(st.pg(), game_id, participation_id, challenge_id, token).await
+    live_tunnel_grant(st, game_id, participation_id, challenge_id, token)
+        .await
+        .is_some()
+}
+
+pub(super) async fn live_tunnel_grant(
+    st: &SharedState,
+    game_id: i32,
+    participation_id: i32,
+    challenge_id: i32,
+    token: &str,
+) -> Option<Grant> {
+    let _permit = crate::services::authorization_lease::try_query_permit()?;
+    tunnel_grant_on(st.pg(), game_id, participation_id, challenge_id, token).await
 }
 
 #[cfg(test)]
@@ -111,6 +148,30 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+
+    #[tokio::test]
+    #[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+    async fn durable_session_byoc_revokes_token_and_reconnects() {
+        use crate::services::authorization_lease::test_support::{
+            live_fixture, replica_revocation,
+        };
+        let fixture = live_fixture().await;
+        let bearer = crate::services::byoc_tunnel::byoc_token(
+            "adbyocagent:",
+            "fixture-private",
+            "fixture-team-one",
+            900021,
+            900031,
+        );
+        replica_revocation(
+            &fixture.pool,
+            |st| super::super::wait_for_byoc_revocation(st, 900001, 900021, 900031, bearer.clone()),
+            r#"UPDATE "Teams" SET invite_token='changed' WHERE id=900011"#,
+            r#"UPDATE "Teams" SET invite_token='fixture-team-one' WHERE id=900011"#,
+        )
+        .await;
+        fixture.cleanup().await;
+    }
 
     #[test]
     fn snapshot_query_is_single_bounded_and_fail_closed() {

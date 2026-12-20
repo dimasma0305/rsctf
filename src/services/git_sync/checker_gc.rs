@@ -20,6 +20,22 @@ use crate::utils::single_flight::PgAdvisoryLock;
 mod discovery;
 
 const CHECKER_GC_LOCK_KEY: &str = "checker-artifacts:publication-gc";
+
+/// Import takes this lock before game control, so a reviewer already
+/// holding game control must fail fast if the collector or importer owns it.
+pub(crate) async fn try_lock_checker_publication(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+) -> AppResult<()> {
+    if !crate::utils::single_flight::try_acquire_transaction_advisory_lock(tx, CHECKER_GC_LOCK_KEY)
+        .await?
+    {
+        return Err(AppError::overloaded(
+            "Checker publication is busy. Retry shortly.",
+            1,
+        ));
+    }
+    Ok(())
+}
 const CHECKER_GC_GRACE: Duration = Duration::from_secs(15 * 60);
 const CHECKER_GC_BATCH: usize = 128;
 pub(super) const EXECUTION_LOCK_FILE: &str = ".execution.lock";

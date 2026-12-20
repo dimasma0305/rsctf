@@ -55,6 +55,7 @@ async fn multi_game_revocation_is_atomic_and_deletion_has_one_owner() {
           id INTEGER PRIMARY KEY,
           deletion_pending BOOLEAN NOT NULL DEFAULT FALSE,
           invite_token TEXT NOT NULL,
+          invite_revision BIGINT NOT NULL DEFAULT 1,
           avatar_hash TEXT
         );
         CREATE TABLE "Files" (
@@ -75,6 +76,7 @@ async fn multi_game_revocation_is_atomic_and_deletion_has_one_owner() {
           original_archive_blob_path TEXT
         );
         CREATE TABLE "Attachments" (local_file_id INTEGER);
+        CREATE TABLE "TrafficCaptureFiles" (local_file_id INTEGER);
         CREATE TABLE "AdServiceSnapshots" (local_file_id INTEGER);
         CREATE TABLE "AspNetUsers" (avatar_hash TEXT);
         CREATE TABLE "Configs" (config_key TEXT NOT NULL, value TEXT);
@@ -567,7 +569,7 @@ async fn inflight_submit_commits_before_team_deletion_checks_evidence() {
         .unwrap();
     let deletion = tokio::spawn(async move {
         match mark_team_participations_revoked(&mut control, 9).await {
-            Ok(()) => control
+            Ok(_) => control
                 .release()
                 .await
                 .map_err(|error| AppError::internal(error.to_string())),
@@ -654,7 +656,7 @@ async fn locked_roster_revocation_reuses_the_existing_game_fence() {
     let options = crate::migrations::test_pg_connect_options(&database_url)
         .options([("search_path", schema.as_str())]);
     let pool = PgPoolOptions::new()
-        .max_connections(8)
+        .max_connections(1)
         .connect_with(options)
         .await
         .expect("connect isolated test pool");
@@ -681,37 +683,40 @@ async fn locked_roster_revocation_reuses_the_existing_game_fence() {
 
     let now = chrono::Utc::now();
     let user_id = uuid::Uuid::new_v4();
-    user::ActiveModel {
-        id: Set(user_id),
-        user_name: Set(Some("member".to_string())),
-        normalized_user_name: Set(Some("MEMBER".to_string())),
-        email: Set(Some("member@example.test".to_string())),
-        normalized_email: Set(Some("MEMBER@EXAMPLE.TEST".to_string())),
-        email_confirmed: Set(true),
-        password_hash: Set(None),
-        security_stamp: Set(Some("stamp".to_string())),
-        concurrency_stamp: Set(None),
-        phone_number: Set(None),
-        phone_number_confirmed: Set(false),
-        two_factor_enabled: Set(false),
-        lockout_end: Set(None),
-        lockout_enabled: Set(false),
-        access_failed_count: Set(0),
-        role: Set(Role::User),
-        ip: Set(String::new()),
-        browser_fingerprint: Set(None),
-        last_signed_in_utc: Set(now),
-        last_visited_utc: Set(now),
-        register_time_utc: Set(now),
-        bio: Set(String::new()),
-        real_name: Set(String::new()),
-        std_number: Set(String::new()),
-        exercise_visible: Set(true),
-        avatar_hash: Set(None),
+    let second = uuid::Uuid::new_v4();
+    for (user_id, name) in [(user_id, "member"), (second, "second")] {
+        user::ActiveModel {
+            id: Set(user_id),
+            user_name: Set(Some(name.to_string())),
+            normalized_user_name: Set(Some(name.to_uppercase())),
+            email: Set(Some(format!("{name}@example.test"))),
+            normalized_email: Set(Some(format!("{}@EXAMPLE.TEST", name.to_uppercase()))),
+            email_confirmed: Set(true),
+            password_hash: Set(None),
+            security_stamp: Set(Some("stamp".to_string())),
+            concurrency_stamp: Set(None),
+            phone_number: Set(None),
+            phone_number_confirmed: Set(false),
+            two_factor_enabled: Set(false),
+            lockout_end: Set(None),
+            lockout_enabled: Set(false),
+            access_failed_count: Set(0),
+            role: Set(Role::User),
+            ip: Set(String::new()),
+            browser_fingerprint: Set(None),
+            last_signed_in_utc: Set(now),
+            last_visited_utc: Set(now),
+            register_time_utc: Set(now),
+            bio: Set(String::new()),
+            real_name: Set(String::new()),
+            std_number: Set(String::new()),
+            exercise_visible: Set(true),
+            avatar_hash: Set(None),
+        }
+        .insert(&state.db)
+        .await
+        .expect("insert member");
     }
-    .insert(&state.db)
-    .await
-    .expect("insert member");
     let team = team::ActiveModel {
         name: Set("fenced".to_string()),
         bio: Set(None),
@@ -831,38 +836,67 @@ async fn locked_roster_revocation_reuses_the_existing_game_fence() {
     .unwrap();
     assert_eq!(untouched, ("original-secret".to_string(), true));
 
-    let mut roster = acquire_roster_mutation(state.pg(), team.id).await.unwrap();
-    crate::controllers::team::ensure_roster_change_allowed(roster.transaction_mut(), team.id)
-        .await
-        .expect("unscored warmup roster should remain mutable");
-    let (parts, cache_invalidation) = tokio::time::timeout(
-        std::time::Duration::from_secs(2),
-        revoke_team_shared_capabilities_locked(&state, roster.transaction_mut(), team.id),
-    )
-    .await
-    .expect("locked capability revocation reacquired its own game fence")
-    .expect("locked capability revocation failed");
-    assert_eq!(
-        parts.iter().map(|part| part.id).collect::<Vec<_>>(),
-        [participation.id]
-    );
-    remove_membership(roster.transaction_mut(), team.id, user_id)
+    sqlx::query(r#"INSERT INTO "TeamMembers"(team_id,user_id) VALUES($1,$2)"#)
+        .bind(team.id)
+        .bind(second)
+        .execute(state.pg())
         .await
         .unwrap();
-    roster.release().await.unwrap();
-    cache_invalidation.apply(state.cache.as_ref()).await;
+    let leave = || {
+        crate::controllers::team::leave(
+            axum::extract::State(state.clone()),
+            CurrentUser {
+                id: second,
+                role: Role::User,
+                name: "second".into(),
+                security_stamp: "stamp".into(),
+            },
+            axum::extract::Path(team.id),
+        )
+    };
+    let membership = || {
+        sqlx::query_as::<_, (bool, bool, bool)>(
+            r#"SELECT
+        EXISTS(SELECT 1 FROM "TeamMembers" WHERE team_id=$1 AND user_id=$2),
+        EXISTS(SELECT 1 FROM "AdTeamApiTokens" WHERE id=$3),
+        EXISTS(SELECT 1 FROM "TeamRemovalLeases" WHERE team_id=$1)"#,
+        )
+        .bind(team.id)
+        .bind(second)
+        .bind(api_token.id)
+        .fetch_one(state.pg())
+    };
 
-    let member_exists: bool = sqlx::query_scalar(
-        r#"SELECT EXISTS(
-             SELECT 1 FROM "TeamMembers" WHERE team_id = $1 AND user_id = $2
-           )"#,
+    // Fail in the network phase after committing the bundle rotation.
+    // The membership remains valid and an immediate retry can take over.
+    sqlx::raw_sql(
+        r#"CREATE FUNCTION stop_peer_cleanup() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'temporary peer cleanup failure'; END $$;
+        CREATE TRIGGER fail_network BEFORE DELETE ON "AdVpnPeers"
+          FOR EACH STATEMENT EXECUTE FUNCTION stop_peer_cleanup();"#,
     )
-    .bind(team.id)
-    .bind(user_id)
-    .fetch_one(state.pg())
+    .execute(state.pg())
     .await
     .unwrap();
-    assert!(!member_exists);
+    let failed = tokio::time::timeout(std::time::Duration::from_secs(4), leave())
+        .await
+        .expect("external teardown retained the only roster connection")
+        .unwrap_err();
+    assert_eq!(failed.status(), axum::http::StatusCode::SERVICE_UNAVAILABLE);
+    assert!(!failed
+        .to_string()
+        .contains("temporary peer cleanup failure"));
+    assert_eq!(membership().await.unwrap(), (true, true, false));
+    sqlx::query(r#"DROP TRIGGER fail_network ON "AdVpnPeers""#)
+        .execute(state.pg())
+        .await
+        .unwrap();
+    let removed = tokio::time::timeout(std::time::Duration::from_secs(4), leave())
+        .await
+        .expect("membership removal reacquired its own game fence")
+        .unwrap();
+    assert_eq!(removed, axum::http::StatusCode::OK);
+    assert_eq!(membership().await.unwrap(), (false, false, false));
     let invite: String = sqlx::query_scalar(r#"SELECT invite_token FROM "Teams" WHERE id = $1"#)
         .bind(team.id)
         .fetch_one(state.pg())

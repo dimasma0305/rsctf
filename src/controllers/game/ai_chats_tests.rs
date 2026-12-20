@@ -28,6 +28,7 @@ const CLAUDE: &str = "https://claude.ai/share/2f1c9e4a-8b7d-4c3e-9f60-1a2b3c4d5e
 const COPILOT: &str = "https://copilot.microsoft.com/shares/AbCdEf123456";
 
 pub(crate) struct Fixture {
+    storage_root: std::path::PathBuf,
     pub(crate) st: SharedState,
     pub(crate) pool: sqlx::PgPool,
     pub(crate) admin_pool: sqlx::PgPool,
@@ -255,13 +256,12 @@ async fn fixture_with(required: bool) -> Fixture {
         .unwrap();
     let db = SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
     Migrator::up(&db, None).await.unwrap();
+    let storage_root = std::env::temp_dir().join(format!("rsctf-ai-chats-{schema}"));
     let st = AppState::new(
         db,
         Arc::new(AppConfig::default()),
         Arc::new(InMemoryCache::new()),
-        Arc::new(LocalBlobStorage::new(
-            std::env::temp_dir().join(format!("rsctf-ai-chats-{schema}")),
-        )),
+        Arc::new(LocalBlobStorage::new(&storage_root)),
         TokenService::new("0123456789abcdef0123456789abcdef", 60),
         Arc::new(NoopContainerManager),
     );
@@ -361,6 +361,7 @@ async fn fixture_with(required: bool) -> Fixture {
     tx.commit().await.unwrap();
 
     Fixture {
+        storage_root,
         st,
         pool,
         admin_pool,
@@ -501,6 +502,9 @@ impl Fixture {
             .await
             .unwrap();
         self.admin_pool.close().await;
+        if let Err(error) = tokio::fs::remove_dir_all(self.storage_root).await {
+            assert_eq!(error.kind(), std::io::ErrorKind::NotFound, "{error}");
+        }
     }
 }
 

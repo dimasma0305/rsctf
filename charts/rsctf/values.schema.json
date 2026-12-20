@@ -372,6 +372,7 @@
       "required": ["enabled", "device", "reconcileSeconds"],
       "properties": {
         "enabled": {"type": "boolean"},
+        "publishClosed": {"type": "boolean"},
         "device": {"type": "string", "minLength": 1},
         "reconcileSeconds": {"type": "integer", "minimum": 1, "maximum": 60}
       }

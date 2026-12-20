@@ -1,0 +1,57 @@
+# Optional two-slot pilot for the combined Docker role. Merge after compose.docker.yml.
+# Each /29 is exclusive to the proxy and one restricted Jeopardy workload.
+# Use unallocated private subnets. Do not attach other services here.
+services:
+  rsctf:
+    environment:
+      RSCTF_DOCKER_PROXY_LINKS: ${COMPOSE_PROJECT_NAME}-px0,${COMPOSE_PROJECT_NAME}-px1
+    networks:
+      px0:
+        interface_name: rspx0
+        ipv4_address: 172.30.251.2
+      px1:
+        interface_name: rspx1
+        ipv4_address: 172.30.251.10
+    # Install only inside the owner's private network namespace before it
+    # starts listening. No inbound calls from either untrusted link.
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        iptables -w 2 -C INPUT -i rspx+ -j DROP 2>/dev/null ||
+          iptables -w 2 -I INPUT 1 -i rspx+ -j DROP
+        iptables -w 2 -C INPUT -i rspx+ -m conntrack --ctstate ESTABLISHED --ctdir REPLY -j ACCEPT 2>/dev/null ||
+          iptables -w 2 -I INPUT 1 -i rspx+ -m conntrack --ctstate ESTABLISHED --ctdir REPLY -j ACCEPT
+        iptables -w 2 -C FORWARD -o rspx+ -j DROP 2>/dev/null ||
+          iptables -w 2 -I FORWARD 1 -o rspx+ -j DROP
+        iptables -w 2 -C FORWARD -i rspx+ -j DROP 2>/dev/null ||
+          iptables -w 2 -I FORWARD 1 -i rspx+ -j DROP
+        exec "$$@"
+      - rsctf-proxy-links
+    command: ["/usr/local/bin/rsctf"]
+
+networks:
+  px0:
+    name: ${COMPOSE_PROJECT_NAME}-px0
+    internal: true
+    driver: bridge
+    enable_ipv6: false
+    labels:
+      rsctf.proxy-link: v1
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+    ipam:
+      config:
+        - subnet: 172.30.251.0/29
+  px1:
+    name: ${COMPOSE_PROJECT_NAME}-px1
+    internal: true
+    driver: bridge
+    enable_ipv6: false
+    labels:
+      rsctf.proxy-link: v1
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+    ipam:
+      config:
+        - subnet: 172.30.251.8/29

@@ -4,9 +4,8 @@ use sea_orm::DatabaseConnection;
 
 use crate::utils::error::{AppError, AppResult};
 
-/// Preserve PostgreSQL headroom even while legacy mutation paths are being
-/// converted to use their game-control connection directly. Admission happens
-/// before the first checkout and never queues behind a retained transaction.
+/// Keep interactive writes fail-fast. A writer either uses its existing
+/// transition session or acquires a single checkout after local admission.
 const GAME_CONTROL_CONCURRENCY: usize = 4;
 static GAME_CONTROL_ADMISSION: std::sync::LazyLock<std::sync::Arc<tokio::sync::Semaphore>> =
     std::sync::LazyLock::new(|| {
@@ -21,15 +20,24 @@ pub(crate) fn game_lock_key(game_id: i32) -> String {
 /// across replicas. Taking the local gate first prevents same-process waiters
 /// from each occupying a pooled PostgreSQL connection while the advisory lock is
 /// held by the current writer.
-pub(crate) struct GameControlLock {
-    database: crate::utils::single_flight::PgAdvisoryLock,
+pub(crate) struct GameControlLock<'db> {
+    game_id: i32,
+    database: crate::utils::single_flight::TransactionAdvisoryLock<'db>,
     local: crate::utils::single_flight::CoalesceGuard,
     admission: tokio::sync::OwnedSemaphorePermit,
 }
 
-impl GameControlLock {
-    pub(crate) fn transaction_mut(&mut self) -> &mut sqlx::Transaction<'static, sqlx::Postgres> {
+impl<'db> GameControlLock<'db> {
+    pub(crate) fn game_id(&self) -> i32 {
+        self.game_id
+    }
+
+    pub(crate) fn transaction_mut(&mut self) -> &mut sqlx::Transaction<'db, sqlx::Postgres> {
         self.database.transaction_mut()
+    }
+
+    pub(crate) async fn rollback(self) -> anyhow::Result<()> {
+        self.database.rollback().await
     }
 
     pub(crate) async fn release(self) -> anyhow::Result<()> {
@@ -37,6 +45,7 @@ impl GameControlLock {
             database,
             local,
             admission,
+            ..
         } = self;
         let result = database.release().await;
         drop(local);
@@ -48,7 +57,17 @@ impl GameControlLock {
 pub(crate) async fn acquire_game_lock(
     db: &DatabaseConnection,
     game_id: i32,
-) -> AppResult<GameControlLock> {
+) -> AppResult<GameControlLock<'static>> {
+    acquire_game_control(db, game_id, None).await
+}
+
+/// A runtime transition already owns a session. Use its connection for the
+/// short game transaction and retain only the outer session across teardown.
+pub(crate) async fn acquire_game_control<'db>(
+    db: &DatabaseConnection,
+    game_id: i32,
+    transition: Option<&'db mut crate::utils::single_flight::PgSessionAdvisoryLock>,
+) -> AppResult<GameControlLock<'db>> {
     let key = game_lock_key(game_id);
     let local = crate::utils::single_flight::try_coalesce(&key).ok_or_else(|| {
         AppError::overloaded("Game configuration capacity is busy; retry shortly", 1)
@@ -59,14 +78,23 @@ pub(crate) async fn acquire_game_lock(
         .map_err(|_| {
             AppError::overloaded("Game configuration capacity is busy; retry shortly", 1)
         })?;
-    let database = crate::utils::single_flight::PgAdvisoryLock::try_acquire_game_control(
-        db.get_postgres_connection_pool(),
-        &key,
-    )
-    .await
+    let database = match transition {
+        Some(session) => {
+            crate::utils::single_flight::TransactionAdvisoryLock::try_on_session(session, &key)
+                .await
+        }
+        None => {
+            crate::utils::single_flight::PgAdvisoryLock::try_acquire_game_control(
+                db.get_postgres_connection_pool(),
+                &key,
+            )
+            .await
+        }
+    }
     .map_err(|error| AppError::internal(error.to_string()))?
     .ok_or_else(|| AppError::overloaded("Game configuration capacity is busy; retry shortly", 1))?;
     Ok(GameControlLock {
+        game_id,
         database,
         local,
         admission,
@@ -82,7 +110,7 @@ pub(crate) async fn acquire_game_lock(
 pub(crate) async fn acquire_engine_game_lock(
     db: &DatabaseConnection,
     game_id: i32,
-) -> AppResult<GameControlLock> {
+) -> AppResult<GameControlLock<'static>> {
     let key = game_lock_key(game_id);
     let local = crate::utils::single_flight::coalesce(&key).await;
     let admission = GAME_CONTROL_ADMISSION
@@ -97,6 +125,7 @@ pub(crate) async fn acquire_engine_game_lock(
     .await
     .map_err(|error| AppError::internal(error.to_string()))?;
     Ok(GameControlLock {
+        game_id,
         database,
         local,
         admission,

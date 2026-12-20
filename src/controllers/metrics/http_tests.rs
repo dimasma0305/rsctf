@@ -54,6 +54,21 @@ async fn metrics_http_authentication_headers_and_scrapes_do_not_require_a_databa
                 let body = to_bytes(response.into_body(), 20_000).await.unwrap();
                 let text = std::str::from_utf8(&body).unwrap();
                 assert!(text.contains("rsctf_control_job_reclaimed_total{kind=\"AdReset\"}"));
+                assert!(text
+                    .contains("rsctf_control_job_retry_failed_total{kind=\"CompetitionResume\"}"));
+                assert!(
+                    text.contains("rsctf_control_job_retry_succeeded_total{kind=\"AdActivate\"}")
+                );
+                assert!(text.contains("rsctf_network_wait_timeouts_total "));
+                assert!(text.contains("rsctf_network_recovered_total "));
+                assert!(text.contains("rsctf_asset_gate_hits_total "));
+                assert!(text.contains("rsctf_asset_gate_queries_total "));
+                assert!(text.contains("rsctf_asset_gate_unavailable_total "));
+                assert!(text.contains("rsctf_asset_storage_reads_total "));
+                assert_eq!(
+                    text.lines().filter(|line| !line.starts_with('#')).count(),
+                    260
+                );
                 assert!(!text.contains(token));
             } else {
                 assert_eq!(response.status(), StatusCode::UNAUTHORIZED);

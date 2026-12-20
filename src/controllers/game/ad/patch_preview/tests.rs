@@ -33,13 +33,17 @@ fn signed_in(req: &mut Request, user: &CurrentUser) {
 }
 
 fn zip(extra: bool) -> Vec<u8> {
+    zip_with_version(extra.then_some("private candidate contents"))
+}
+
+fn zip_with_version(version: Option<&str>) -> Vec<u8> {
     let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let opts = zip::write::SimpleFileOptions::default();
     z.start_file("Dockerfile", opts).unwrap();
     z.write_all(b"FROM scratch\n").unwrap();
-    if extra {
+    if let Some(version) = version {
         z.start_file("src/version.txt", opts).unwrap();
-        z.write_all(b"private candidate contents").unwrap();
+        z.write_all(version.as_bytes()).unwrap();
     }
     z.finish().unwrap().into_inner()
 }
@@ -148,6 +152,8 @@ async fn fixture() -> Fixture {
         crate::migrations::m0396_patch_image_identity::UP_SQL,
         crate::migrations::m0396_patch_image_identity::UP_SQL,
         crate::migrations::m0403_ad_deployed_revisions::UP_SQL,
+        crate::migrations::m0407_ad_service_cooldowns::UP_SQL,
+        crate::migrations::m0407_ad_service_cooldowns::UP_SQL,
     ] {
         sqlx::raw_sql(migration).execute(&db.pool).await.unwrap();
     }

@@ -97,13 +97,8 @@ impl BlobStorage for LocalBlobStorage {
         })
     }
 
-    async fn store_file(
-        &self,
-        name: &str,
-        file: tokio::fs::File,
-        max_bytes: u64,
-    ) -> AppResult<StoredBlob> {
-        upload::store_file(self, name, file, max_bytes).await
+    async fn store_prepared(&self, name: &str, input: super::FileUpload) -> AppResult<StoredBlob> {
+        upload::store_file(self, name, input).await
     }
 
     async fn load(&self, hash: &str) -> AppResult<Vec<u8>> {

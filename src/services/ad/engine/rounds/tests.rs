@@ -170,6 +170,14 @@ fn concurrent_call_repairs_the_same_successor() {
 #[test]
 fn current_snapshot_advances_but_stale_snapshot_does_not_skip() {
     assert_eq!(
+        classify_round_target(Some((11, 7)), Some((11, 6))),
+        RoundTargetDisposition::Stale
+    );
+    assert_eq!(
+        classify_round_target(Some((11, 7)), Some((11, i32::MAX))),
+        RoundTargetDisposition::Stale
+    );
+    assert_eq!(
         classify_round_target(Some((11, 7)), Some((11, 7))),
         RoundTargetDisposition::Advance
     );

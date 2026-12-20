@@ -29,11 +29,8 @@ pub(super) async fn prepare(
         3 * crate::utils::upload::SOURCE_ARCHIVE_BLOB_BYTES,
     )?;
     let original = st
-        .storage
-        .load_bounded(
-            &state.original_archive,
-            crate::utils::upload::SOURCE_ARCHIVE_BLOB_BYTES,
-        )
+        .source_archives
+        .verify_stored(&state.original_archive)
         .await
         .map_err(|_| {
             AppError::conflict(

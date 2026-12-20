@@ -95,9 +95,49 @@ fn cache_generation_accepts_only_internal_fixed_width_tokens() {
     assert_eq!(decode_generation(None), "0");
     assert_eq!(decode_generation(Some(b"attacker-controlled")), "0");
     assert_ne!(
-        asset_gate_cache_key(&"a".repeat(64), &"1".repeat(32), 7),
-        asset_gate_cache_key(&"a".repeat(64), &"2".repeat(32), 7)
+        asset_gate_identity(&"a".repeat(64), &"1".repeat(32), 7),
+        asset_gate_identity(&"a".repeat(64), &"2".repeat(32), 7)
     );
+}
+
+#[test]
+fn slot_count_is_independent_of_hash_count_and_time() {
+    use crate::services::asset_invalidation::ASSET_GATE_SLOTS;
+    use std::collections::HashSet;
+
+    let mut keys = HashSet::new();
+    for sequence in 0..u32::from(ASSET_GATE_SLOTS) * 8 {
+        let hash = format!("{sequence:064x}");
+        let slot = AssetGateSlot::for_hash(&hash).unwrap();
+        keys.insert(slot.data_key());
+        keys.insert(slot.generation_key());
+    }
+    let count = usize::from(ASSET_GATE_SLOTS);
+    assert!(keys.len() <= 2 * count);
+    assert!(
+        keys.len() > count,
+        "common prefixes must not concentrate traffic"
+    );
+    assert!(AssetGateSlot::for_hash("invalid").is_none());
+}
+
+#[test]
+fn discovery_value_requires_exact_hash_generation_and_window() {
+    let hash = "1".repeat(64);
+    let identity = asset_gate_identity(&hash, "0", 3);
+    let grant = AssetGate::Public {
+        file_size: Some(123),
+    };
+    let encoded = serde_json::to_vec(&(&identity, &grant)).unwrap();
+    assert_eq!(decode_asset_gate(&encoded, &identity), Some(grant));
+    for mismatch in [
+        asset_gate_identity(&"2".repeat(64), "0", 3),
+        asset_gate_identity(&hash, &"a".repeat(32), 3),
+        asset_gate_identity(&hash, "0", 4),
+    ] {
+        assert_eq!(decode_asset_gate(&encoded, &mismatch), None);
+    }
+    assert_eq!(decode_asset_gate(b"invalid", &identity), None);
 }
 
 #[test]

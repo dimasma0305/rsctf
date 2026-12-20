@@ -676,6 +676,7 @@ mod tests {
               id INTEGER PRIMARY KEY,
               writeup_id INTEGER
             );
+            CREATE TABLE "TrafficCaptureFiles" (local_file_id INTEGER);
             CREATE TABLE "AdServiceSnapshots" (
               id BIGSERIAL PRIMARY KEY,
               local_file_id INTEGER NOT NULL

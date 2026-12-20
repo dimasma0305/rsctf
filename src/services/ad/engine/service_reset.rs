@@ -9,7 +9,10 @@ const RETIRE_SERVICE_ENDPOINT_SQL: &str = r#"UPDATE "AdTeamServices"
 
 const PUBLISH_SERVICE_ENDPOINT_SQL: &str = r#"UPDATE "AdTeamServices" service
        SET host = $3, port = $4, container_id = $5::text,
-           last_reset_at = clock_timestamp(), status = $8,
+           last_replaced_at = statement_timestamp(), status = $8,
+           last_reset_at = CASE WHEN $14 THEN service.last_reset_at ELSE statement_timestamp() END,
+           deploy_available_at = CASE WHEN $16 THEN statement_timestamp() + interval '30 seconds'
+                                      ELSE service.deploy_available_at END,
            published_image_backend = CASE WHEN $12::text IS NOT NULL THEN $5::text END,
            published_image_ref = $12
       FROM "Participations" participation,
@@ -60,8 +63,7 @@ pub(crate) struct ServiceResetPreparation {
     /// Exact unfinalized round observed while the old endpoint was fenced.
     /// `None` is a real warmup identity, not a wildcard.
     pub(crate) prepared_round_id: Option<i32>,
-    /// The official current-round flag. `None` means the game is still in warmup
-    /// and the caller may use the legacy per-team bootstrap flag.
+    /// The official current-round flag. During warmup no file is delivered yet.
     pub(crate) current_flag: Option<String>,
     /// Backend identity retained on the now-blank service row until the traffic
     /// capture owner acknowledges removal of the old filter.
@@ -339,10 +341,11 @@ pub(crate) async fn checkpoint_reset_replacement(
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct WorkerReplacement<'a> {
-    pub previous: &'a str,
+pub(crate) struct ResetPublication<'a> {
+    pub previous_worker: Option<&'a str>,
     pub job: uuid::Uuid,
     pub lease: uuid::Uuid,
+    pub input_revision: i32,
 }
 
 /// Publish the new endpoint under the same identity fence used by checker
@@ -360,7 +363,7 @@ pub(crate) async fn publish_service_reset(
     image_ref: Option<&str>,
     require_patch_access: bool,
     runtime_profile: Option<&str>,
-    worker_replacement: Option<WorkerReplacement<'_>>,
+    receipt: ResetPublication<'_>,
     activated_revision: Option<i32>,
 ) -> AppResult<bool> {
     if !valid_replacement_endpoint(host, port, container_id) {
@@ -394,9 +397,10 @@ pub(crate) async fn publish_service_reset(
         .bind(require_running_game)
         .bind(prepared_round_id)
         .bind(image_ref)
-        .bind(worker_replacement.map_or(container_id, |transfer| transfer.previous))
+        .bind(receipt.previous_worker.unwrap_or(container_id))
         .bind(require_patch_access)
         .bind(runtime_profile)
+        .bind(activated_revision.is_some())
         .execute(&mut **control.transaction_mut())
         .await
         .map_err(|error| AppError::internal(error.to_string()))?
@@ -407,13 +411,49 @@ pub(crate) async fn publish_service_reset(
             .bind(service_id).bind(revision).execute(&mut **control.transaction_mut()).await
             .map_err(|error| AppError::internal(error.to_string()))?;
     }
-    if let Some(transfer) = worker_replacement.filter(|_| published) {
+    // The service lock serializes endpoint writes, but a job can be reclaimed
+    // while its old executor waits for that lock. Match the durable checkpoint
+    // again before committing any endpoint, image history or sharing change.
+    // Lost ownership is an error, never permission to clean up the candidate.
+    sqlx::query(
+        r#"SELECT job.id FROM "ControlPlaneJobs" job
+             JOIN "AdTeamServices" service ON service.game_id=job.game_id
+              AND service.challenge_id=job.challenge_id AND service.id=$1
+            WHERE job.id=$2 AND job.game_id=$3 AND job.lease_token=$4
+              AND job.input_revision=$5 AND job.status=1
+              AND job.lease_expires_at_utc>clock_timestamp()
+              AND job.kind IN ('AdReset','AdRollback','AdActivate')
+              AND job.scope_key='ad-service:' || service.id::text
+              AND job.input @> jsonb_build_object('serviceId',service.id,
+                  'participationId',service.participation_id,'resetPrepared',true)
+              AND (job.input->>'preparedRoundId') IS NOT DISTINCT FROM $6::integer::text
+              AND (job.input->>'preparedImageRef') IS NOT DISTINCT FROM $7::text
+              AND CASE WHEN $8::text IS NULL
+                       THEN job.input->>'replacementBackendId'=$9
+                       ELSE job.input->>'retiredBackendId'=$8
+                            AND job.input->>'replacementBackendId' IS NULL END
+              FOR UPDATE OF job"#,
+    )
+    .bind(service_id)
+    .bind(receipt.job)
+    .bind(game_id)
+    .bind(receipt.lease)
+    .bind(receipt.input_revision)
+    .bind(prepared_round_id)
+    .bind(image_ref)
+    .bind(receipt.previous_worker)
+    .bind(container_id)
+    .fetch_optional(&mut **control.transaction_mut())
+    .await
+    .map_err(|error| AppError::internal(error.to_string()))?
+    .ok_or_else(|| AppError::conflict("Service replacement lease or checkpoint changed"))?;
+    if published && receipt.previous_worker.is_some() {
         // Commit the replacement receipt and the worker generation endpoint
         // switch together. Until then the service row still owns the previous generation.
         crate::services::control_jobs::checkpoint_input(
             &mut **control.transaction_mut(),
-            transfer.job,
-            transfer.lease,
+            receipt.job,
+            receipt.lease,
             serde_json::json!({"replacementBackendId":container_id}),
         )
         .await?;

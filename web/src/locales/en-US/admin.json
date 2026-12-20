@@ -1,4 +1,77 @@
 {
+  "bonus": {
+    "unavailable": "Could not load the current bonus settings.",
+    "current": "First / second / third blood bonuses",
+    "locked": "Scoring settings are locked.",
+    "saved": "All three bonuses are now 0%.",
+    "warning": "Removing bonuses recalculates past and future Jeopardy solves. Teams keep their solve badges. Other scoring rules stay locked.",
+    "retry": "Check the current settings and preview again before applying.",
+    "rates": "First / second / third: {{current}} → 0% / 0% / 0%",
+    "explain": "Compare overall rank, overall score and Jeopardy points before and after removal. This preview expires in two minutes or when standings change.",
+    "empty": "No teams on the scoreboard yet.",
+    "standings": "Changes to team standings",
+    "unranked": "Unranked",
+    "overall": "Overall {{before}} → {{after}}",
+    "points": "Jeopardy {{before}} → {{after}}",
+    "apply": "Set all three bonuses to 0%",
+    "preview": "Preview bonus removal",
+    "wait": "Available in {{wait}}s",
+    "expired": "Preview expired. Preview again to see the latest standings."
+  },
+  "sla": {
+    "review": "Review round {{number}} SLA",
+    "review_restore": "Review round {{number}} exemption",
+    "reason": "Confirmed platform fault",
+    "eligibility": "Only exclude an interrupted check after confirming a platform fault.",
+    "choose": "Choose a reason",
+    "PlatformOutage": "Platform outage",
+    "CheckerFault": "Checker failure",
+    "DeliveryFault": "Flag delivery fault",
+    "ReviewReversed": "Organizer reversed the exemption",
+    "restore_hint": "Review the original check before counting this round again.",
+    "preview": "Preview change",
+    "exclude_effect": "Counted → Excluded from SLA",
+    "restore_effect": "Excluded → Counted in SLA",
+    "impact": "Only this service’s SLA and later recovery credit are recalculated. The original verdict and captures stay unchanged. Confirm within two minutes.",
+    "exclude": "Exclude from SLA",
+    "restore": "Count in SLA",
+    "changed": "The check changed. Review the latest history.",
+    "retry": "Preview unavailable or expired. Preview again before confirming.",
+    "saved": "SLA decision recorded. Standings will reflect the revised checks."
+  },
+  "service_history": {
+    "title": "Service history",
+    "open": "Service history for {{team}} · {{challenge}}",
+    "refresh": "Refresh",
+    "latest": "Latest rounds",
+    "failed": "Could not load service history. Refresh to try again.",
+    "empty": "No rounds recorded yet.",
+    "round": "Round {{number}}",
+    "started": "Started {{time}}",
+    "checked": "Checked {{time}}",
+    "AdActivate": "ZIP deployment",
+    "AdRollback": "Rollback",
+    "AdReset": "Reset",
+    "truncated": "Showing the five most recent changes in this round.",
+    "verdict": {
+      "Ok": "Healthy",
+      "Mumble": "Unexpected reply",
+      "Offline": "Offline",
+      "InternalError": "Check error",
+      "AdminReset": "Admin restart",
+      "Checking": "Checking",
+      "Unchecked": "Unchecked"
+    },
+    "reason": {
+      "OrganizerRestart": "An organizer restarted the service before the check finished.",
+      "PlatformDelivery": "The platform could not start flag delivery.",
+      "PlayerReplacement": "A player changed the service during the check.",
+      "DeliveryFailed": "Flag delivery failed after one or more attempts.",
+      "Unavailable": "The checker could not reach the service.",
+      "UnexpectedResponse": "The service returned an unexpected response.",
+      "CheckerError": "The checker could not complete a normal check."
+    }
+  },
   "reset_jobs": {
     "exempt": "SLA exempt",
     "title": "Reset jobs",
@@ -840,6 +913,10 @@
           "allow_snapshot_download": {
             "label": "Snapshot at game end",
             "description": "Commit + save the team's container as a tarball at end-of-game; teams download for post-mortem study (Docker provider only)."
+          },
+          "ssh_own_flag": {
+            "label": "Allow teams to unlock SSH with their own flag",
+            "description": "Players must recover the flag from their service. RSCTF hides it on the card and awards no points for it. ZIP patching disables SSH."
           },
           "ssh_requires_flag": {
             "label": "Require a recent accepted flag for Toolkit SSH",

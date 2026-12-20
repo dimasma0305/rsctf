@@ -61,7 +61,8 @@ pub async fn update_poster(
     )
     .await?;
 
-    let mut control = crate::services::ad_engine::acquire_ad_game_lock(&st.db, id).await?;
+    let mut control =
+        crate::services::game_authorization::organizer_control(&st, &user, id, None).await?;
     require_game_mutable(control.transaction_mut(), id).await?;
     let old_hash = sqlx::query_as::<_, (Option<String>,)>(
         r#"SELECT poster_hash FROM "Games" WHERE id = $1 FOR UPDATE"#,

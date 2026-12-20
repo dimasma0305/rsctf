@@ -1,6 +1,7 @@
 import { Button, Group, NumberInput, Paper, Stack, Text } from '@mantine/core'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { createUuid } from '@Utils/Uuid'
 import api, { type WriteupGradeChallenge, type WriteupGradeResult } from '@Api'
 import classes from '@Styles/WriteupGrading.module.css'
 
@@ -27,7 +28,7 @@ export function WriteupGradeRow({
   const valid = typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100
   const save = async (percentage: number | null) => {
     if (saving) return
-    const next = operation?.percentage === percentage ? operation : { percentage, id: crypto.randomUUID() }
+    const next = operation?.percentage === percentage ? operation : { percentage, id: createUuid() }
     setOperation(next)
     setSaving(true)
     setError('')

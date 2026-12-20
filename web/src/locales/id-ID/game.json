@@ -130,10 +130,44 @@
   },
   "vpn_unavailable": "WireGuard dan pengaturan BYOC belum tersedia. Minta penyelenggara mengaktifkan VPN A&D.",
   "ad": {
+    "ssh": {
+      "gateway": "Gateway SSH",
+      "proof_expired": "Bukti SSH tim kedaluwarsa. Kirim flag baru.",
+      "unconfigured": "Gateway SSH belum tersedia. Minta penyelenggara memeriksa alamat gateway.",
+      "locked": "SSH terkunci",
+      "open": "SSH terbuka",
+      "key": "Flag diterima. Daftarkan kunci SSH tim di Toolkit.",
+      "endpoint": "Flag diterima. Menunggu detail koneksi SSH.",
+      "time": "Bukti kedaluwarsa pada ronde {{expiry}} (sisa sekitar {{time}}).",
+      "own_help": "Kirim flag terbaru dari layanan tim sendiri untuk membuka SSH tanpa poin. Flag tim lain dari tantangan ini juga menghasilkan poin.",
+      "own_recorded": "Bukti SSH tim diterima tanpa poin.",
+      "already_scored": "Tim Anda sudah mengirimkan flag ini.",
+      "submit": "Kirim flag",
+      "accepted": "Flag diterima. Memeriksa akses SSH untuk tantangan ini.",
+      "duplicate": "Tim Anda sudah mengirimkan flag ini. Masa berlakunya tetap sama.",
+      "wrong": "Flag tidak dikenali. Periksa nilainya lalu coba lagi.",
+      "expired": "Flag kedaluwarsa. Kirim flag yang lebih baru.",
+      "self": "Itu flag tim sendiri. Gunakan flag tim lain.",
+      "rejected": "Periksa format flag lalu coba lagi.",
+      "paused": "Penilaian dijeda. Coba lagi setelah penilaian dilanjutkan.",
+      "start": "Tunggu hingga penilaian dimulai.",
+      "end": "Kompetisi telah selesai.",
+      "wait": "Tunggu hingga flag ronde ini siap.",
+      "retry": "Kiriman tercatat. Menunggu pembaruan status SSH berikutnya.",
+      "legacy": "SSH memerlukan kunci tim dan flag terbaru yang diterima. Status akses saat ini tidak tersedia.",
+      "checking": "Memeriksa status SSH…",
+      "help": "Kirim flag tim lain dari tantangan ini. Kiriman ini juga dihitung dalam penilaian A&D.",
+      "failed": "Gagal memuat informasi akses SSH.",
+      "loading": "Memeriksa akses SSH…",
+      "use": "Gunakan kunci privat yang sesuai dengan kunci SSH terdaftar milik tim Anda.",
+      "own_retry": "Gunakan flag terbaru yang diterbitkan setelah fitur pembukaan SSH dengan flag sendiri diaktifkan."
+    },
     "patch": {
-      "cooldown": "Tunggu {{seconds}} detik sebelum mengubah layanan.",
-      "checking_access": "Memeriksa apakah layanan sudah bisa diubah…",
-      "cooldown_build": "Image terverifikasi. Tunggu masa jeda layanan berakhir sebelum menerapkan perubahan.",
+      "cooldown": "Reset ke image awal tersedia dalam {{seconds}} detik.",
+      "deploy_cooldown": "Deployment ZIP berikutnya tersedia dalam {{seconds}} detik.",
+      "replacing": "Perubahan layanan sedang berlangsung.",
+      "checking_access": "Memeriksa ketersediaan…",
+      "cooldown_build": "Image terverifikasi. Lakukan deployment saat layanan siap.",
       "deploy_unavailable": "Image terverifikasi. Penerapan belum tersedia. Muat ulang status build untuk memeriksa lagi.",
       "preserve_executable_permissions": "Pertahankan izin eksekusi setiap file starter. File baru tidak boleh memiliki izin eksekusi.",
       "protected_edit": "ZIP ini melanggar aturan patch di atas. Periksa file yang dilindungi, jalur, dan izin eksekusi sesuai ZIP starter, lalu pilih ZIP yang sudah diperbaiki dan bandingkan kembali.",
@@ -286,6 +320,7 @@
   },
   "button": {
     "ad": {
+      "retry_state": "Muat ulang status A&D",
       "rollback_previous": "Pulihkan image sebelumnya"
     },
     "export_scoreboard": "Ekspor papan skor",
@@ -316,6 +351,12 @@
     "ad": {
       "scoring_paused": "Penilaian dijeda",
       "service_address": "IP dan port",
+      "service_updated": "Terakhir diperbarui {{time}}",
+      "state_refresh_error": "Informasi layanan A&D gagal diperbarui. Coba lagi untuk memastikan alamat dan akses terkini.",
+      "state_session_expired": "Sesi Anda berakhir. Masuk kembali untuk memuat layanan A&D.",
+      "state_access_revoked": "Akses A&D Anda dicabut atau tidak berlaku lagi. Bergabung kembali atau minta penyelenggara memeriksa status peserta Anda.",
+      "state_load_error": "Informasi layanan A&D gagal dimuat.",
+      "service_address_changed": "Alamat layanan Anda berubah. Salin alamat baru sebelum terhubung kembali.",
       "no_service": {
         "updating": "Layanan sedang diperbarui",
         "previous": "Alamat terakhir: {{address}}. Tunggu alamat aktif muncul sebelum menyambung kembali.",
@@ -429,6 +470,8 @@
       "current": "Writeup Saat Ini",
       "busy_error": "Unggahan sedang sibuk. File yang dipilih tetap ada di sini; tunggu sebentar lalu coba lagi.",
       "check_status": "Periksa status pengumpulan",
+      "preparation_failed": "Gagal menyiapkan unggahan",
+      "preparation_error": "File belum dikirim. PDF kamu tetap dipilih. Coba lagi atau gunakan peramban yang mendukung angka acak yang aman.",
       "clear_file": "Hapus PDF yang dipilih",
       "connection_error": "Kami belum dapat memastikan writeup kamu tersimpan. Periksa statusnya, lalu unggah ulang file yang dipilih jika perlu.",
       "deadline_label": "Batas waktu pengumpulan",
@@ -510,7 +553,13 @@
   },
   "notification": {
     "ad": {
-      "rollback_finished": "Rollback selesai"
+      "rollback_finished": "Rollback selesai",
+      "deployed": "Revisi {{number}} berhasil diterapkan.",
+      "reset_finished": {
+        "title": "Reset selesai",
+        "message": "Layanan Anda telah dibangun ulang.",
+        "already_replaced": "Operasi lain sudah mengganti layanan Anda."
+      }
     },
     "connected": {
       "event": "Real-time event terhubung",

@@ -87,6 +87,7 @@ impl ChallengeEditDetailModel {
             ad_allow_egress: c.ad_allow_egress,
             ad_allow_self_reset: c.ad_allow_self_reset,
             ad_ssh_requires_flag: c.ad_ssh_requires_flag,
+            ad_allow_own_flag_for_ssh_unlock: c.ad_allow_own_flag_for_ssh_unlock,
             ad_self_hosted: c.ad_self_hosted,
             ad_scoring_weight: c.ad_scoring_weight,
             variant_mode: c.variant_mode,

@@ -64,7 +64,7 @@ pub(in crate::services::container) fn bridge_network_matches(
 }
 
 impl DockerContainerManager {
-    async fn inspect_network(&self, name: &str) -> AppResult<Option<Network>> {
+    pub(super) async fn inspect_network(&self, name: &str) -> AppResult<Option<Network>> {
         let docker = self.client()?;
         let inspected = docker_admission()
             .read(

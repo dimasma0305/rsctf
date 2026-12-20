@@ -163,6 +163,7 @@ fn validate_operation_container(
         .as_ref()
         .and_then(|config| config.image.as_deref());
     if !labels_match_scope(labels, scope)
+        || !super::proxy_links::placement_matches(labels, spec)
         || actual_operation != spec.operation_id.as_deref()
         || actual_image != Some(spec.image.as_str())
         || !(launch_spec_matches(existing, launch_fingerprint)

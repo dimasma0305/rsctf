@@ -10,14 +10,15 @@ import { tmpdir, release } from 'node:os'
 import path from 'node:path'
 import net from 'node:net'
 import { setTimeout as pause } from 'node:timers/promises'
+import { readMetrics, recoverySnapshot, seriesNames } from './metrics-contract.js'
+import { databaseLink, requireDisposableDatabase } from './architecture-runtime/database-link.mjs'
 
 const execute = promisify(execFile)
 const binary = process.env.ARCHITECTURE_RUNTIME_BINARY
 assert.ok(binary && path.isAbsolute(binary), 'absolute same-run server binary required')
 const database = new URL(process.env.RSCTF_TEST_DATABASE_URL)
 const redis = new URL(process.env.RSCTF_TEST_REDIS_URL)
-assert.equal(database.hostname, '127.0.0.1')
-assert.equal(database.pathname, '/rsctf_architecture_test', 'dedicated disposable database required')
+requireDisposableDatabase(database)
 assert.equal(redis.hostname, '127.0.0.1')
 const profile = process.env.ARCHITECTURE_RUNTIME_PROFILE || 'privileged'
 assert.ok(['privileged', 'development'].includes(profile))
@@ -41,14 +42,15 @@ const config = {
 const processes = new Set()
 const observations = []
 let sequence = 0
-async function start(role) {
+async function start(role, link = database) {
   const socket = net.createServer()
   await new Promise(resolve => socket.listen(0, '127.0.0.1', resolve))
   const port = socket.address().port
   await new Promise(resolve => socket.close(resolve))
   const started = performance.now()
   const child = spawn(binary, [], {
-    env: { ...process.env, ...config, RSCTF_ROLE: role, RSCTF_BIND: `127.0.0.1:${port}` },
+    env: { ...process.env, ...config, RSCTF_DATABASE_URL: link.href,
+      RSCTF_ROLE: role, RSCTF_BIND: `127.0.0.1:${port}` },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   let output = ''
@@ -67,7 +69,7 @@ async function start(role) {
 }
 async function request(item, endpoint, headers = {}) {
   try {
-    const response = await fetch(item.target + endpoint, { headers, signal: AbortSignal.timeout(1500) })
+    const response = await fetch(item.target + endpoint, { headers, redirect: 'error', signal: AbortSignal.timeout(1500) })
     return { status: response.status, body: await response.text(), headers: response.headers }
   } catch { return { status: 0, body: '' } }
 }
@@ -83,7 +85,7 @@ async function ready(item) {
       const metrics = await request(item, '/metrics', { Authorization: `Bearer ${metricsToken}` })
       assert.equal(metrics.status, 200)
       assert.equal(metrics.headers.get('cache-control'), 'no-store')
-      assert.ok(metrics.body.includes('rsctf_control_job_reclaimed_total'))
+      assert.ok(readMetrics(metrics.body), 'unexpected process metric names, values or labels')
       if (['all', 'control', 'network'].includes(item.role)) {
         assert.match(metrics.body, /^rsctf_network_owner_lease_valid 1$/m)
       }
@@ -95,6 +97,52 @@ async function ready(item) {
   }
   assert.fail(`${item.role} never became ready; see ${item.file}`)
 }
+// Run across a full durable sampling interval. Schedule on a fixed clock, fail
+// a missed launch and bound all pending requests, even during sampler failure.
+async function replicaScrapes(items) {
+  const rate = 4
+  const duration = 35
+  const jobs = []
+  const start = performance.now()
+  let inFlight = 0
+  async function read(item) {
+    const response = await request(item, '/metrics', { Authorization: `Bearer ${metricsToken}` })
+    const values = readMetrics(response.body)
+    assert.ok(response.status === 200 && values && response.headers.get('cache-control') === 'no-store'
+      && !response.body.includes(metricsToken), 'invalid authenticated replica sample')
+    return values
+  }
+  for (let i = 0; i < duration * rate; i++) {
+    const due = start + 1000 * i / rate
+    await pause(Math.max(0, due - performance.now()))
+    assert.ok(performance.now() - due < 1000 / rate && inFlight < 8, 'missed replica scrape arrival')
+    inFlight++
+    const sent = performance.now()
+    jobs.push(Promise.all(items.map(read))
+      .then(values => ({ values, elapsed: performance.now() - sent }), () => null)
+      .finally(() => { inFlight-- }))
+  }
+  const samples = await Promise.all(jobs)
+  assert.ok(samples.every(Boolean), 'replica scrape failed')
+  const first = samples[0].values
+  const last = samples.at(-1).values
+  const timestamp = 'durable_metrics_sample_timestamp_seconds'
+  for (const [i, sample] of last.entries()) {
+    assert.ok(sample.get(timestamp) > first[i].get(timestamp)
+      && Date.now() / 1000 - sample.get(timestamp) < 90, 'durable sampler did not advance')
+  }
+  for (const { values } of samples) {
+    assert.equal(values[1].get('network_owner_lease_valid'), 1)
+    assert.equal(recoverySnapshot(values, first).owners, 1)
+  }
+  const total = recoverySnapshot(last, first)
+  assert.equal(total.sampleErrors, 0)
+  const elapsed = samples.map(sample => sample.elapsed).sort((a, b) => a - b)
+  observations.push({ event: 'replica-scrapes', replicas: items.length, ratePerReplica: rate,
+    durationSeconds: duration, responses: items.length * samples.length, seriesPerReplica: seriesNames.length,
+    p95BatchMs: elapsed[Math.ceil(elapsed.length * 0.95) - 1], ...total })
+}
+
 async function exitWithin(item, timeout, expected) {
   const timer = setTimeout(() => item.child.kill('SIGKILL'), timeout)
   let result
@@ -129,6 +177,76 @@ async function sql(statement) {
   })
   return stdout.trim()
 }
+const ownership = `FROM pg_locks
+  WHERE locktype = 'advisory' AND granted AND objsubid = 1
+  AND classid::bigint = 1381188436 AND objid::bigint = 1180061774
+  AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`
+
+async function ownerCount() {
+  return Number(await sql('SELECT count(*) ' + ownership))
+}
+
+async function waitForRelease() {
+  const deadline = performance.now() + 5000
+  while (await ownerCount() !== 0) {
+    assert.ok(performance.now() < deadline, 'stale singleton lease after closing its connection')
+    await pause(100)
+  }
+}
+
+async function rejectDuplicate() {
+  const duplicate = await start('network')
+  await exitWithin(duplicate, 15_000, 1)
+  assert.match(duplicate.output(), /already owns the singleton network\/BYOC lease/)
+  assert.equal(await ownerCount(), 1)
+}
+
+async function partitionAndReplace(web, resumedAt) {
+  const link = await databaseLink(database)
+  try {
+    const isolated = await start('network', link.url)
+    await ready(isolated)
+    assert.equal(await ownerCount(), 1)
+    observations.push({ role: 'network', event: 'replacement-after-pause-ready',
+      milliseconds: performance.now() - resumedAt })
+    const cut = performance.now()
+    const connections = link.pause()
+    await exitWithin(isolated, 10_000, 1)
+    assert.match(isolated.output(), /network singleton lease was lost/)
+    const exitMs = performance.now() - cut
+    assert.ok(exitMs < 10_000, 'partition exit exceeded the proof lifetime')
+    // The lock must still exist. A TCP disconnect would test a different
+    // failure mode and would allow a premature replacement to pass here.
+    assert.equal(await ownerCount(), 1, 'partition did not retain the old owner session')
+    await rejectDuplicate()
+    observations.push({ role: 'network', event: 'partition-exit', connections, exitMs,
+      replacementRejectedWhileHeld: true })
+  } finally {
+    await link.close()
+  }
+  const restored = performance.now()
+  await waitForRelease()
+  const next = await start('network')
+  await ready(next)
+  await ready(web)
+  assert.equal(await ownerCount(), 1)
+  const recoveryMs = performance.now() - restored
+  assert.ok(recoveryMs < 50_000, 'network and web readiness exceeded recovery target')
+  observations.push({ role: 'network', event: 'partition-recovery', recoveryMs })
+
+  const handoff = performance.now()
+  await terminate(next)
+  await waitForRelease()
+  const replacement = await start('network')
+  await ready(replacement)
+  await ready(web)
+  assert.equal(await ownerCount(), 1)
+  const handoffMs = performance.now() - handoff
+  assert.ok(handoffMs < 90_000, 'graceful network handoff exceeded recovery target')
+  observations.push({ role: 'network', event: 'graceful-replacement', handoffMs })
+  return replacement
+}
+
 let failure
 try {
   await exitWithin(await start('migrate'), 90_000, 0)
@@ -153,16 +271,12 @@ try {
     await ready(network)
     const web = await start('web')
     await ready(web)
-    const duplicate = await start('network')
-    await exitWithin(duplicate, 15_000, 1)
-    assert.match(duplicate.output(), /already owns the singleton network\/BYOC lease/)
+    await replicaScrapes([engine, network, web])
+    await rejectDuplicate()
     observations.push({ role: 'network', event: 'duplicate-owner-rejected' })
     // Kill exactly the dedicated lock session in this isolated job's database.
     // No global database stop and no application connection is guessed by PID.
-    const killed = await sql(`SELECT pg_terminate_backend(pid) FROM pg_locks
-      WHERE locktype = 'advisory' AND granted AND objsubid = 1
-      AND classid::bigint = 1381188436 AND objid::bigint = 1180061774
-      AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`)
+    const killed = await sql('SELECT pg_terminate_backend(pid) ' + ownership)
     assert.equal(killed, 't', 'exactly one network ownership session must be terminated')
     const lostAt = performance.now()
     await exitWithin(network, 17_000, 1)
@@ -184,11 +298,7 @@ try {
       }
       assert.ok(stopped, 'network owner must actually enter stopped state')
       await pause(12_000)
-      const held = await sql(`SELECT count(*) FROM pg_locks
-        WHERE locktype = 'advisory' AND granted AND objsubid = 1
-        AND classid::bigint = 1381188436 AND objid::bigint = 1180061774
-        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`)
-      assert.equal(held, '1', 'pause must retain the ownership session')
+      assert.equal(await ownerCount(), 1, 'pause must retain the ownership session')
     } finally { replacement.child.kill('SIGCONT') }
     const resumedAt = performance.now()
     const resumedHealth = await request(replacement, '/healthz')
@@ -196,10 +306,9 @@ try {
     await exitWithin(replacement, 5000, 1)
     assert.match(replacement.output(), /network singleton lease was lost/)
     observations.push({ role: 'network', event: 'expired-proof-exit', milliseconds: performance.now() - resumedAt })
-    const afterPause = await start('network')
-    await ready(afterPause)
-    observations.push({ role: 'network', event: 'replacement-after-pause-ready', milliseconds: performance.now() - resumedAt })
-    for (const item of [web, engine, afterPause]) await terminate(item)
+    const afterPartition = await partitionAndReplace(web, resumedAt)
+    for (const item of [web, engine, afterPartition]) await terminate(item)
+    await waitForRelease()
   }
 } catch (error) { failure = error }
 finally {
@@ -215,7 +324,7 @@ finally {
     binarySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
     kernel: release(), profile, backend: 'none', vpnEnabled: false,
     scope: profile === 'privileged'
-      ? 'Process startup, HTTP readiness, SIGTERM, network-owner exclusion and session-loss recovery. No live VPN routes or worker workloads.'
+      ? 'Startup, readiness, SIGTERM, session loss, paused owner, isolated database partition and graceful replacement. No live VPN routes or worker workloads.'
       : 'Development API startup, HTTP readiness and SIGTERM only. No privileged roles, VPN routes or worker workloads.',
     observations, passed: !failure, failure: failure?.message,
   }, null, 2) + '\n')

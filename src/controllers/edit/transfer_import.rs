@@ -55,6 +55,12 @@ where
     // Reject invalid domain data before writing any immutable bytes. The same
     // checks remain in the transaction as the authoritative publication gate.
     for challenge in export_challenges {
+        crate::services::ad::ssh::own_flag::validate_policy(
+            challenge.challenge_type,
+            challenge.ad_self_hosted,
+            challenge.ad_ssh_requires_flag,
+            challenge.ad_allow_own_flag_for_ssh_unlock,
+        )?;
         crate::services::container::profiles::policy::validate_selection(
             st,
             challenge.runtime_profile.as_deref(),
@@ -345,6 +351,7 @@ fn imported_challenge_model(
         ad_allow_egress: Set(source.ad_allow_egress),
         ad_allow_self_reset: Set(source.ad_allow_self_reset),
         ad_ssh_requires_flag: Set(source.ad_ssh_requires_flag),
+        ad_allow_own_flag_for_ssh_unlock: Set(source.ad_allow_own_flag_for_ssh_unlock),
         ad_self_hosted: Set(source.ad_self_hosted),
         ad_scoring_weight: Set(source.ad_scoring_weight),
         variant_mode: Set(if managed_generator {

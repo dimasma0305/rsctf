@@ -100,8 +100,8 @@ Bring Your Own Container (BYOC) is rsctf's self-hosted mode. Your team runs the
 service container and relay agent on infrastructure that it controls. At the
 start of every round, rsctf creates the authoritative flag records. For BYOC,
 the platform attempts to deliver the new flag through the relay. For a managed
-container that is already running, rsctf records the new flag but does not
-inject it into the service. In both modes, rsctf gives the recorded flag to the
+service, RSCTF writes the flag to the file named by `RSCTF_FLAG_FILE` and
+verifies the result. In both modes, RSCTF gives the recorded flag to the
 custom checker. The platform accepts a submitted flag only when it belongs to
 one of your assigned targets and is still within its configured lifetime
 [[1]](#ref-1).
@@ -162,8 +162,8 @@ components. A controller creates the flag records for each tick. Checker scripts
 place and retrieve flags. Submission servers record captures. During the next
 tick, the system calculates the previous tick's score. PostgreSQL coordinates
 these components [[4]](#ref-4). rsctf includes more of the container, VPN, and
-BYOC lifecycle in one platform, but it does not yet inject each new flag into an
-already-running managed container [[1]](#ref-1). The two systems can therefore
+BYOC lifecycle in one platform and updates the managed service's flag file
+each round [[1]](#ref-1). The two systems can therefore
 be compared as architectures, but their network interfaces are not compatible.
 
 iCTF 2021 distributes points in a different way. Each round has a fixed pool of
@@ -253,8 +253,8 @@ that it successfully opened and stored, not elapsed minutes.
    creates the official rotating-flag records and publishes each team's assigned
    targets. It attempts to write the flag to the exact managed container identity
    or, for BYOC, through the authenticated relay.
-2. **The checker tests every service.** rsctf sets `RSCTF_ACTION=check`, provides
-   the recorded flag as `RSCTF_FLAG`, and exports compatibility aliases for
+2. **The checker tests every service.** RSCTF sets `RSCTF_ACTION=check` and
+   `RSCTF_FLAG` in the separate checker process and exports compatibility aliases for
    older checker images. rsctf trusts the checker's exit status. An `Ok` exit
    marks the flag as verified. The platform does not compare the flag a second
    time and does not run a separate flag-installation action.
@@ -316,9 +316,32 @@ not need their hosting configuration replaced for this change.
 
 ### 3.3 Access your service
 
+**Your service** shows your team's IP and port. **Last updated** is the time
+the server read the service state. When a replacement changes the address,
+copy the new value before reconnecting. If the panel shows a refresh error,
+choose **Retry**. The panel hides the copy and SSH controls until it gets a
+fresh response. A previous address shown during replacement is for reference.
+
 When SSH is enabled, add or generate the key shown by the toolkit and use the
 exact command displayed by rsctf. The username normally identifies the
 challenge, while your registered key identifies your participation.
+Use **Submit flag** on the hosted SSH challenge card for ordinary A&D
+scoring, even before registering an SSH key. The result appears below
+the form. You can correct an invalid entry there. An accepted submission
+clears the field.
+
+When SSH requires a recent flag, the card also shows whether the team
+proof is missing, active or expired. When a teammate submits a qualifying
+flag, the timer updates on the next refresh. If the proof expires, submit
+a fresh flag. Register missing keys in the Toolkit. Contact the organizer if the
+SSH gateway address is unavailable.
+
+If the card says **SSH locked**, a teammate can submit another team's recent
+flag for this challenge. If the card offers your own flag as an option, you
+can also recover a recent flag from your team's service and submit it in the
+card's SSH form. This unlocks SSH for your team and awards zero points.
+The regular scoring form rejects your own flags. The card shows when SSH
+access expires. Submitting the same flag again does not extend access.
 
 For hosted ZIP challenges, recover a recent flag from your own service and
 submit it in **A&D Toolkit → Patch your service**. One teammate unlocks ZIP
@@ -330,6 +353,10 @@ The saved revision's build status appears immediately, including elapsed time
 when available and recovery guidance if it fails. Saving and building leave
 your running service unchanged. Choose **Deploy revision** when the verified
 image is ready and you want to run it.
+You can browse revision history while the deployment runs. The card pauses
+other changes to this service until the current one finishes. Once the
+service updates, you can restore the previous image even if the revision
+history is still loading.
 
 When the organizer enables sharing, open **Patch activity across teams** under
 the challenge’s ZIP controls. You may see anonymous totals or the other teams
@@ -354,7 +381,14 @@ Keep a backup and a repeatable patch script outside the running container.
 Hosted A&D ZIP-patch services are stateless. Deployment, reset, rollback and
 automatic repair replace the running service. Files written inside it are
 lost. **Restore previous image** starts the previous program with the current
-flag and shares the reset cooldown. Refresh the target list after replacement.
+flag. You can use it as soon as the current operation finishes, even while
+a timer is running. Wait 30 seconds between ZIP deployments. Starter resets
+have a separate cooldown, usually five minutes. Each timer applies only to
+your team's copy of this challenge. A replacement that crosses a round
+boundary uses the new round's flag. Player downtime during the change still
+counts toward SLA. A confirmed platform interruption can exclude a pending
+check. Completed checks keep their verdict. Refresh the target list after
+replacement.
 
 ### 3.4 Defend without breaking the service
 
@@ -967,9 +1001,9 @@ while defenders patch.
 
 - Consistent accepted coverage is more valuable than waiting only for a rare
   jackpot; rarity is deliberately bounded.
-- A working patch is valuable only if the service still produces the required
-  checker outcome; current rsctf does not automatically inject round flags into
-  running managed containers.
+- Keep the service running during warmup even if the flag file is missing or
+  empty. Read `$RSCTF_FLAG_FILE` on each request so the checker sees the
+  current round's value. Hosted services receive no `RSCTF_FLAG` variable.
 - Continue attacking after a successful defense improvement; the balance term
   rewards teams that do both well.
 - Continue defending after finding a strong exploit; offense and defense have

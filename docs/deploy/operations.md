@@ -30,6 +30,13 @@ confirmed Super Admin must remain.
 
 ## Manage services
 
+When [closed capture storage](./scaling.md#closed-capture-storage) is enabled,
+include the private bucket in coordinated backups. Restore referenced objects
+and shared working files before starting the upgraded roles. Verify a monitor
+can retrieve a synthetic capture after its working copy is evicted. Confirm
+anonymous access remains denied. Older inventory writers cannot preserve
+these references.
+
 Run these commands from the installation directory with Python 3.9 or later.
 
 ```bash
@@ -92,6 +99,48 @@ that restrict edits to the operator. Setup refreshes profiles bearing its
 `generatedBy` marker. Omit that field from custom profiles. Release updates,
 backups, scheduling and restores use the guided workflow below. Custom
 profiles cannot redirect those operations.
+
+### Check a Compose release
+
+For a split-role installation, add an optional top-level `release` object
+to a custom [installation manifest](#installation-manifests). List the
+manifest service names and **intended** replica counts for every role using
+the server image, including the proxy firewall where enabled. Use the
+verified release's multi-architecture image reference, package version
+without the `v` prefix and full commit. The values below are illustrative.
+
+```json
+{
+  "schemaVersion": 1,
+  "name": "event",
+  "services": {
+    "web": { "provider": "compose", "project": "event", "service": "rsctf" },
+    "control": { "provider": "compose", "project": "event", "service": "rsctf-control" },
+    "api": { "provider": "health", "host": "127.0.0.1", "port": 8080 }
+  },
+  "release": {
+    "image": "ghcr.io/dimasma0305/rsctf@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "version": "1.2.3",
+    "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "replicas": { "web": 2, "control": 1 }
+  }
+}
+```
+
+Run `./rsctf --config /path/to/event.json doctor` on each host. Both
+`doctor` and `status` check the named Compose services against the local
+daemon's copy of the pinned image. Each container must be running and
+healthy, use the exact requested reference and match its local platform
+image ID. The image's OCI version and revision labels must match. If a
+replica changes during inspection, wait for the rollout to settle and
+repeat. These checks read metadata only. They never pull or restart a
+service. Keep the success summary and short replica IDs with the release
+record.
+
+Unlisted services retain their ordinary checks. Compare the service list
+with the actual deployment, verify the external health route separately,
+and review recent logs and installer behavior. A matching snapshot does
+not establish submission continuity or scheduler ownership.
 
 ## Simple commands
 
@@ -193,14 +242,17 @@ the restored application. Missing/corrupt blobs and incorrectly signed sessions
 must fail. CI runs it against the same tested server artifact and retains timing
 and source/binary hashes.
 
-The S3 variant additionally backs up referenced objects, deletes the original
-objects and restores into a fresh prefix, then reads them through RSCTF's S3
-adapter. It uses an isolated loopback RustFS fixture and checks the same corruption
-and reference boundaries. It does not establish multi-host or object-version-history
-recovery guarantees. For production S3, preserve
-the referenced object versions and shared mutable working storage together with
-the database snapshot; restoring only the POSIX volume is insufficient. Do not
-resume writes until restored references have been checked against object inventory.
+The versioned S3 drill restores the ordered payloads and deletion markers into a
+fresh prefix. It checks for a missing older version even when the current
+download is intact. New versions receive new IDs. Preserve the original IDs
+in your production inventory whenever another system refers to them.
+
+For split deployments, run the [two-host working storage drill](https://github.com/dimasma0305/rsctf/blob/main/tests/load/README.md#two-host-working-storage)
+on a disposable mount. Check both hosts can see file publication and lock
+changes before and after recovery. CI exercises two processes on one host.
+Record the time from database creation through authenticated downloads alongside
+the database, storage and peer timings. Keep writers stopped until restored
+database references, object versions and mutable files agree.
 
 ## Extending an ended event
 
@@ -263,9 +315,23 @@ replacement. Investigate conflicts without relabelling or deleting foreign image
 
 Back up first and export the reviewed immutable image digest. Record the same
 value in `deploy/.env` so Compose renders the intended release.
-Migrations 0089–0091 change write contracts and are not compatible with an old
-serving replica. Use the maintained stop-the-world command for this release and
-for any later release that does not explicitly promise rolling compatibility:
+Migrations 0089–0091, 0395 and 0407 require an exclusive cutover. In particular,
+0407 changes the ZIP activation view. Older engines only write the shared reset
+timestamp and would miss the new deployment deadline. Drain all runtime roles
+and other database clients before migration, including when upgrading a single
+all-in-one process. Keep old replicas from reconnecting until replaced.
+
+For the 0405 to 0413 upgrade, record the active and previous service images,
+ready candidates and last reset times before the outage. After migration,
+compare those records and confirm that the old reset times still govern starter
+resets. Only a recorded successful ZIP deployment in the last 30 seconds
+carries a remaining deployment wait across the upgrade. Own-team SSH proof
+remains opt-in, historical SLA results have no exclusions, and existing
+capture files stay local until explicitly closed. No service restart, new
+candidate or flag rotation is needed to migrate those records.
+
+Use the maintained stop-the-world command for this release and for any later
+release that does not explicitly promise rolling compatibility.
 
 ```bash
 cd deploy
@@ -316,6 +382,63 @@ reuse an older server's data directory. For an existing PostgreSQL 16/17 managed
 volume, take a logical dump and restore it into a fresh PostgreSQL 18 volume, or
 follow PostgreSQL's `pg_upgrade` procedure. Merely changing the container tag is
 not an upgrade and PostgreSQL will refuse the old data directory.
+
+### Hand over a temporary event web process
+
+Use a hidden rehearsal with the same proxy routes and role layout first. Keep
+the old route available until the new pool has passed the checks below. A web
+handover can preserve traffic only when the database, build fingerprints and
+role protocols are compatible. If migration requires a full stop, schedule it
+outside play. Never run an older writer against a migrated database.
+
+1. Match the release tag to the installed source with
+   `python3 scripts/check-release-versions.py --release-version X.Y.Z` from
+   the checkout. Record the revision and immutable image digest separately.
+   [Check each Compose replica](#check-a-compose-release) and both agent builds.
+   A matching chart version
+   alone says nothing about a running binary.
+2. Inventory every event process, including temporary processes outside the
+   deployment project. Use one [supported layout](scaling.md). For a web-only
+   handover, start replacement **web** replicas and leave the existing round
+   owner in place. Starting a second `all` process would also start a scheduler.
+   Verify stateful, worker and proxy routes against their actual owners.
+3. During rehearsal, submit through the normal public route before, during
+   and after switching the web pool. Track client acknowledgements against
+   durable submission counts and score changes. Require no missing or duplicate
+   effects, failed requests or gaps across the handover. Check one active
+   round pipeline per game and verify the next round completes. Use disposable
+   participants and retain only aggregate counts and timings.
+4. Verify HTTP 200 and the exact body `ok` at `/healthz` on each replica and
+   through ingress. Inspect recent logs and confirm the browser receives the
+   new client. Check private HTTP and HTTPS writeup readback with a fresh
+   login, including an interrupted acknowledgement. Confirm the SSH panel
+   follows the server's round expiry field. Drain and remove the temporary
+   web process and obsolete routes only after verifying continuity.
+
+These read-only queries complement the process inventory. In `psql`, set
+`game_id` and `first_round` to the rehearsal event and the first observed
+round. Sample across the switch. Heartbeats cover split roles with a
+15-second freshness window. A completed pipeline releases its lease, so
+an idle sample can show zero current owners. Check for one successor per
+round number, uninterrupted numbering, and no unfinished previous rounds.
+Investigate more than one live pipeline or more than one build fingerprint.
+These aggregates exclude team data, flag values and lease tokens.
+
+```sql
+SELECT role, count(*) AS replicas, count(DISTINCT build_fingerprint) AS builds
+FROM "RuntimeRoleHeartbeats"
+WHERE heartbeat_at_utc >= clock_timestamp() - interval '15 seconds'
+GROUP BY GROUPING SETS ((role), ());
+
+SELECT min(number) AS first_seen, max(number) AS latest,
+       count(*) AS rounds, count(DISTINCT number) AS distinct_rounds,
+       count(*) FILTER (WHERE NOT finalized) AS open_rounds,
+       count(*) FILTER (WHERE pipeline_completed_at IS NULL
+                         AND pipeline_lease_until > clock_timestamp()) AS active_pipelines,
+       count(*) FILTER (WHERE finalized AND pipeline_completed_at IS NULL) AS unfinished
+FROM "AdRounds"
+WHERE game_id = :game_id AND number >= :first_round;
+```
 
 ### Diagnose database load
 
@@ -415,6 +538,30 @@ docker compose down --volumes --remove-orphans
 ```
 
 Do not run it unless a tested backup exists and permanent data deletion is intended. Dynamically created challenge containers are separate Docker objects; review containers carrying both `rsctf.managed` and `rsctf.scope` labels before deleting them. Their values are hashed installation identities, not secrets.
+
+## Upgrade hosted flag delivery
+
+Hosted A&D services must read the current file at `RSCTF_FLAG_FILE`. The
+checker receives its own separate environment. This change keeps the
+worker protocol version, assignment identity and stored flag receipts intact.
+
+1. Inventory the server, runtime owners, trusted workers and hosted services.
+   Record whether a startup flag is present and whether the file path matches
+   the assignment. Keep values, raw environment output and flag contents out
+   of logs and reports. Rebuild any image that defines `RSCTF_FLAG`.
+2. Drain outstanding replacements and upgrade all launchers and workers.
+   Existing processes keep their original environment. An exact-operation
+   retry with a startup flag now fails before adoption. A Kubernetes admission
+   policy adding `envFrom` to the challenge container also prevents verification.
+3. In a maintenance window, replace affected services using their approved
+   stateless images and fresh generations. Preserve the previous revision
+   and check service identity, ownership and address after replacement.
+   Existing mount restrictions still apply. Never remove storage to force a
+   replacement.
+4. In an isolated event, check warmup, first delivery, rotation, replay and
+   rollback. Confirm the service reads the expected file, the checker succeeds
+   and the recorded delivery refers to the current backend. Check each runtime
+   profile before enabling it for new rounds.
 
 ## Stateless hosted A&D cutover
 

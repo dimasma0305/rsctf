@@ -7,14 +7,14 @@ use tokio::{
     task::{JoinHandle, JoinSet},
 };
 
-struct Proxy {
-    url: String,
+pub(crate) struct Proxy {
+    pub(crate) url: String,
     control: mpsc::Sender<(bool, oneshot::Sender<()>)>,
     task: JoinHandle<()>,
 }
 
 impl Proxy {
-    async fn new(upstream: &str) -> Self {
+    pub(crate) async fn new(upstream: &str) -> Self {
         let mut url = url::Url::parse(upstream).unwrap();
         assert_eq!(url.scheme(), "redis");
         assert_eq!(
@@ -64,7 +64,7 @@ impl Proxy {
         }
     }
 
-    async fn online(&self, enabled: bool) {
+    pub(crate) async fn online(&self, enabled: bool) {
         let (send, received) = oneshot::channel();
         self.control.send((enabled, send)).await.unwrap();
         received.await.unwrap();

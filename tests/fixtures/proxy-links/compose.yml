@@ -1,0 +1,38 @@
+# Only for the disposable Docker CI daemon with the same-run test executable.
+services:
+  database:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: fixture-only
+      POSTGRES_DB: rsctf_proxy_links
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "rsctf_proxy_links"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    networks:
+      - database
+
+  rsctf:
+    build:
+      context: .
+      dockerfile: owner.Dockerfile
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN]
+    read_only: true
+    tmpfs: [/tmp, /run]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${RSCTF_LINK_TEST_BINARY:?Set absolute test binary path}:/usr/local/bin/rsctf-tests:ro
+    environment:
+      RSCTF_ROLE: all
+      RSCTF_DOCKER_SCOPE: ${COMPOSE_PROJECT_NAME}
+      RSCTF_TEST_DATABASE_URL: postgres://postgres:fixture-only@database/rsctf_proxy_links
+      RSCTF_DOCKER_ALLOW_UNBOUNDED_STORAGE: 'true'
+      RSCTF_LINK_TEST_IMAGE: ${RSCTF_LINK_TEST_IMAGE:?Set immutable fixture image ID}
+    networks:
+      database: {}
+
+networks:
+  database:
+    internal: true

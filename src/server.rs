@@ -13,6 +13,7 @@ use tower_http::timeout::RequestBodyDeadlineLayer;
 use tower_http::trace::{MakeSpan, TraceLayer};
 
 use crate::app_state::SharedState;
+use crate::models::internal::configs::{RuntimeRole, RuntimeRouting};
 use crate::{controllers, hubs};
 
 pub mod frontend_assets;
@@ -71,15 +72,15 @@ fn common_api_router(game_router: Router<SharedState>) -> Router<SharedState> {
         // --- controllers (mirror RSCTF Controllers/) ---
         .merge(controllers::account::router())
         .merge(controllers::error_reports::router())
-        .merge(controllers::team::router())
+        .merge(controllers::team::without_runtime())
         .merge(game_router)
-        .merge(controllers::edit::router())
-        .merge(controllers::admin::router())
+        .merge(controllers::edit::without_runtime())
+        .merge(controllers::admin::without_runtime())
         .merge(controllers::info::router())
         .merge(controllers::donations::router())
         .merge(controllers::assets::router())
         .merge(controllers::api_token::router())
-        .merge(controllers::exercise::router())
+        .merge(controllers::exercise::without_runtime())
         .merge(controllers::honeypot::router())
         .merge(controllers::oauth::router())
         .merge(controllers::workers::public_router())
@@ -90,8 +91,16 @@ fn common_api_router(game_router: Router<SharedState>) -> Router<SharedState> {
         .merge(hubs::attack::router())
 }
 
+fn runtime_support_router() -> Router<SharedState> {
+    controllers::team::runtime_router()
+        .merge(controllers::edit::runtime_router())
+        .merge(controllers::admin::runtime_router())
+        .merge(controllers::exercise::runtime_router())
+}
+
 pub fn api_router() -> Router<SharedState> {
     common_api_router(controllers::game::router())
+        .merge(runtime_support_router())
         .merge(controllers::event_security::router())
         .merge(controllers::workers::router())
         .merge(controllers::proxy::router())
@@ -102,13 +111,11 @@ pub fn api_router() -> Router<SharedState> {
 /// deliberately absent so a load-balancer mistake cannot create split-brain
 /// tunnel state on a web replica.
 pub fn web_api_router() -> Router<SharedState> {
-    common_api_router(controllers::game::web_router())
+    common_api_router(controllers::game::web_router()).merge(runtime_support_router())
 }
 
-/// Narrow HTTP surface for the privileged singleton network/control owner.
-/// Reverse proxies route BYOC agent/image traffic, the container-exec hub, and
-/// explicit lifecycle-recovery mutations here; ordinary APIs remain exclusive
-/// to the scalable web pool.
+/// Base HTTP surface for the singleton network/control owner. Control can
+/// additionally own the named runtime handlers in `build_stateful_router`.
 pub fn stateful_api_router() -> Router<SharedState> {
     Router::new()
         .merge(controllers::metrics::router())
@@ -127,11 +134,30 @@ pub fn build_router(state: SharedState) -> Router {
 }
 
 pub fn build_web_router(state: SharedState) -> Router {
-    finish_router(web_api_router(), state, true)
+    let app = match state.config.runtime_routing {
+        RuntimeRouting::Direct => web_api_router(),
+        RuntimeRouting::Control => common_api_router(controllers::game::without_runtime()),
+    };
+    finish_router(app, state, true)
 }
 
 pub fn build_stateful_router(state: SharedState) -> Router {
-    finish_router(stateful_api_router(), state, false)
+    let mut app = stateful_api_router();
+    if state.config.runtime_role == RuntimeRole::Control
+        && state.config.runtime_routing == RuntimeRouting::Control
+    {
+        // The original client request terminates on its owner. Only named
+        // handlers are exposed, through the same authentication, request
+        // security, rate limits and operation receipts as direct routing.
+        let runtime = controllers::game::runtime_router()
+            .merge(runtime_support_router())
+            .route_layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                crate::services::health::require_runtime_owner,
+            ));
+        app = app.merge(runtime);
+    }
+    finish_router(app, state, false)
 }
 
 fn finish_router(app: Router<SharedState>, state: SharedState, serve_frontend: bool) -> Router {

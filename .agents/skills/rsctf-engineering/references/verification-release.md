@@ -57,7 +57,10 @@ workflow does this automatically.
 Deploy that digest to every applicable `tcp.1pc.tf` replica unless the user
 explicitly scoped out production. Preserve data and secrets and apply registered
 forward migrations. Verify each replica's health, version, and digest, and HTTP
-200 with the exact body `ok` from `/healthz`. Exercise the changed behavior and
+200 with the exact body `ok` from `/healthz`. For Compose, use the optional
+[release inventory](../../../../docs/deploy/operations.md#check-a-compose-release)
+with independently verified release metadata and desired replica counts.
+Exercise the changed behavior and
 relevant denied cases. Inspect recent logs for panics, migration failures,
 restart loops, and unexpected 5xx responses. For worker or installer changes,
 check the public Linux and Windows bootstrap endpoints and run their install or

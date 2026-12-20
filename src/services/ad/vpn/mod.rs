@@ -40,6 +40,7 @@ mod endpoints;
 mod firewall;
 mod firewall_atomic;
 mod firewall_rules;
+mod kernel_update;
 mod lease;
 mod reconcile;
 
@@ -667,36 +668,34 @@ pub async fn revoke_peers_for_participations(
         return Ok(0);
     }
     let _local_allocation = ALLOCATION_LOCK.lock().await;
-    let allocation_lock = crate::utils::single_flight::PgAdvisoryLock::acquire(
+    let mut allocation_lock = crate::utils::single_flight::PgAdvisoryLock::acquire(
         db.get_postgres_connection_pool(),
         "ad-vpn-peer-allocation",
     )
     .await
     .map_err(|error| AppError::internal(format!("lock VPN address allocation: {error}")))?;
-    let peers = ad_vpn_peer::Entity::find()
-        .filter(ad_vpn_peer::Column::ParticipationId.is_in(participation_ids.to_vec()))
-        .all(db)
-        .await?;
-    if !peers.is_empty() {
+    // Keep address cleanup and peer removal in one statement. Only the
+    // participation and address are needed to match a direct BYOC route.
+    let removed = sqlx::query_scalar::<_, i64>(
+        r#"
+        WITH revoked AS (
+            DELETE FROM "AdVpnPeers" WHERE participation_id=ANY($1)
+            RETURNING participation_id,address
+        ), cleared AS (
+            UPDATE "AdTeamServices" s SET host='',port=0,status=2
+              FROM revoked r
+             WHERE s.participation_id=r.participation_id AND s.container_id IS NULL
+               AND s.host=r.address
+        )
+        SELECT count(*) FROM revoked"#,
+    )
+    .bind(participation_ids)
+    .fetch_one(&mut **allocation_lock.transaction_mut())
+    .await?;
+    if removed > 0 {
         SYNC_DIRTY.store(true, std::sync::atomic::Ordering::Release);
     }
-    for peer in &peers {
-        invalidate_byoc_service_hosts(db, peer.participation_id, &peer.address).await?;
-    }
-    let peer_ids: Vec<i32> = peers.iter().map(|peer| peer.id).collect();
-    let removed = if peer_ids.is_empty() {
-        0
-    } else {
-        ad_vpn_peer::Entity::delete_many()
-            .filter(ad_vpn_peer::Column::Id.is_in(peer_ids))
-            .exec(db)
-            .await?
-            .rows_affected
-    };
-    allocation_lock
-        .release()
-        .await
-        .map_err(|error| AppError::internal(error.to_string()))?;
+    allocation_lock.release().await?;
     drop(_local_allocation);
 
     // Always request and await one durable network generation for non-empty
@@ -705,7 +704,7 @@ pub async fn revoke_peers_for_participations(
     // before the lease owner acknowledges the restrictive state would revive a
     // copied WireGuard credential until a later periodic reconciliation.
     ensure_hub_and_sync(db).await?;
-    Ok(removed)
+    Ok(removed as u64)
 }
 
 /// Load the hub's server private key from `Configs`, generating + persisting one

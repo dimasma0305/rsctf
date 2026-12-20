@@ -152,6 +152,7 @@ async fn resume(st: &SharedState, game_id: i32, window_id: Uuid) -> AppResult<Va
             .await
             .map_err(database_error)?;
             let rows: Vec<Value> = sqlx::query_scalar(r#"SELECT rsctf_competition_definition(challenge) || jsonb_build_object(
+                 'ad_allow_own_flag_for_ssh_unlock', challenge.ad_allow_own_flag_for_ssh_unlock,
                  'observer_revision', (SELECT revision FROM "KothApiObserverRevisions"
                      WHERE challenge_id = challenge.id))
                  FROM "GameChallenges" challenge WHERE game_id = $1 AND "Type" IN (4,5) ORDER BY id FOR UPDATE"#)

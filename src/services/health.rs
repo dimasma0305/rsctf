@@ -228,6 +228,27 @@ pub async fn liveness() -> &'static str {
     "ok"
 }
 
+/// A direct connection to the control listener must respect the same owner
+/// boundaries as the edge. No new lifecycle work during startup or lease loss.
+pub(crate) async fn require_runtime_owner(
+    State(st): State<SharedState>,
+    request: axum::extract::Request,
+    next: Next,
+) -> Response {
+    if st.config.runtime_role != RuntimeRole::Control
+        || st.readiness.lifecycle() != RuntimeReadiness::Ready
+        || st.readiness.capture_restore_in_progress()
+        || !crate::services::ad_vpn::owns_instance_lease()
+    {
+        return crate::utils::error::AppError::overloaded(
+            "Container control is temporarily unavailable. Retry the same operation.",
+            2,
+        )
+        .into_response();
+    }
+    next.run(request).await
+}
+
 /// Keep a draining web replica useful during the load-balancer propagation
 /// window while rejecting fresh work immediately on stateful roles. `/healthz`
 /// is already unavailable in both cases, so an active load-balancer check can

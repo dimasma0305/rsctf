@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
 import { serveAccountBuild } from '../../tests/visual/account-access-fixtures.mjs'
 import { fixture } from '../../tests/visual/admin-navigation-fixtures.mjs'
@@ -12,7 +13,10 @@ async function review(page, count, origin = server.origin) {
   await page.route('**/*', async route => {
     const url = new URL(route.request().url())
     if (url.origin !== origin) return route.abort()
-    if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/hub')) return route.continue()
+    if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/hub')) {
+      if (origin === server.origin) return route.continue()
+      return route.fulfill({ response: await route.fetch({ url: server.origin + url.pathname + url.search }) })
+    }
     const result = fixture(url.href, route.request().method())
     return route.fulfill({ status: result.status ?? 200, json: result.body ?? null })
   })
@@ -34,14 +38,21 @@ test.use({ launchOptions: {
   args: ['--no-proxy-server', '--host-resolver-rules=MAP rsctf.test 127.0.0.1'],
 } })
 
-test.describe('private HTTP origin', () => {
-  test('CSV import submits once without SubtleCrypto or randomUUID', async ({ page }) => {
-    const origin = server.origin.replace('127.0.0.1', 'rsctf.test')
+for (const scheme of ['http', 'https']) {
+  test('CSV import submits once with a stable SHA-256 signature on ' + scheme, async ({ page }) => {
+    const origin = scheme + '://rsctf.test'
     const { dialog } = await review(page, 1, origin)
-    expect(await page.evaluate(() => [isSecureContext, !!crypto.subtle, !!crypto.randomUUID])).toEqual([false, false, false])
+    expect(await page.evaluate(() => [isSecureContext, !!crypto.subtle, !!crypto.randomUUID]))
+      .toEqual(Array(3).fill(scheme === 'https'))
     const writes = []
     await page.route(origin + '/api/admin/users/import', async route => {
       writes.push(route.request().postDataJSON())
+      const { operationId, ...request } = writes.at(-1)
+      const pending = await page.evaluate(() => JSON.parse(sessionStorage.getItem('rsctf:admin:user-import-operation')))
+      expect(pending).toMatchObject({
+        operationId,
+        requestSignature: createHash('sha256').update(JSON.stringify(request)).digest('hex'),
+      })
       await route.fulfill({ json: { total: 1, created: 1, updated: 0, skipped: 0, users: [] } })
     })
     await dialog.getByRole('button', { name: /Options →/ }).click()
@@ -57,7 +68,7 @@ test.describe('private HTTP origin', () => {
     expect(writes[0].operationId).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i)
     expect(writes[0].rows).toMatchObject([{ email: 'player0@example.test', teamName: 'Test Team' }])
   })
-})
+}
 
 test('CSV review fits a single row and keeps inputs readable', async ({ page }, info) => {
   const { dialog, grid } = await review(page, 1)

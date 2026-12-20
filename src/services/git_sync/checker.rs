@@ -271,6 +271,7 @@ impl PreparedChecker {
     }
 }
 
+#[cfg(test)]
 pub(super) async fn prepare_checker_venv(dest: &str, src_dir: &Path) -> AppResult<()> {
     let prepared = stage_checker_venv(dest, src_dir).await?;
     prepared.publish().await
@@ -333,8 +334,22 @@ pub(super) async fn prepare_checker_from_archive(
     storage_root: &Path,
     game_id: i32,
     name: &str,
-    archive: Vec<u8>,
+    archive: bytes::Bytes,
 ) -> AppResult<Option<String>> {
+    let dest = checker_dest_dir(storage_root, game_id, name);
+    let Some(prepared) = stage_archive_checker(storage_root, &dest, archive, false).await? else {
+        return Ok(None);
+    };
+    prepared.publish().await?;
+    Ok(Some(dest))
+}
+
+pub(super) async fn stage_archive_checker(
+    storage_root: &Path,
+    dest: &str,
+    archive: bytes::Bytes,
+    trusted_repository: bool,
+) -> AppResult<Option<PreparedChecker>> {
     // Shape this temporary tree like a managed revision hierarchy so the
     // conservative checker GC can reclaim it after the same grace period if a
     // process dies before the normal cleanup below.
@@ -348,10 +363,11 @@ pub(super) async fn prepare_checker_from_archive(
         .map_err(|error| AppError::internal(format!("checker source mkdir: {error}")))?;
     let source_root = source_parent.join(uuid::Uuid::new_v4().simple().to_string());
     let extract_root = source_root.clone();
-    let extracted =
-        tokio::task::spawn_blocking(move || extract_checker_from_archive(&archive, &extract_root))
-            .await
-            .map_err(|error| AppError::internal(format!("checker archive task failed: {error}")))?;
+    let extracted = tokio::task::spawn_blocking(move || {
+        extract_checker_from_archive(&archive, &extract_root, trusted_repository)
+    })
+    .await
+    .map_err(|error| AppError::internal(format!("checker archive task failed: {error}")))?;
 
     let source = match extracted {
         Ok(Some(source)) => source,
@@ -364,19 +380,22 @@ pub(super) async fn prepare_checker_from_archive(
             return Err(error);
         }
     };
-    let dest = checker_dest_dir(storage_root, game_id, name);
-    let result = prepare_checker_venv(&dest, &source).await;
+    let result = stage_checker_venv(dest, &source).await;
     remove_staging(&source_root).await;
-    result.map(|()| Some(dest))
+    result.map(Some)
 }
 
 const ARCHIVE_MAX_ENTRIES: usize = 2_048;
 const ARCHIVE_MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
-const ARCHIVE_MAX_TOTAL_BYTES: u64 = 64 * 1024 * 1024;
+pub(super) const ARCHIVE_MAX_TOTAL_BYTES: u64 = 64 * 1024 * 1024;
 const ARCHIVE_MAX_COMPRESSION_RATIO: u64 = 200;
 const ARCHIVE_MAX_PATH_COMPONENTS: usize = 32;
 
-fn extract_checker_from_archive(archive: &[u8], root: &Path) -> AppResult<Option<PathBuf>> {
+fn extract_checker_from_archive(
+    archive: &[u8],
+    root: &Path,
+    trusted_repository: bool,
+) -> AppResult<Option<PathBuf>> {
     use std::io::Read;
 
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive))
@@ -458,6 +477,16 @@ fn extract_checker_from_archive(archive: &[u8], root: &Path) -> AppResult<Option
             return Err(AppError::bad_request(
                 "checker archive expands beyond the size limit",
             ));
+        }
+        // Preserve only the regular executable bit that trusted imports
+        // previously copied from Git. Uploaded review archives stay inert.
+        if trusted_repository && entry.unix_mode().is_some_and(|mode| mode & 0o111 != 0) {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                file.set_permissions(std::fs::Permissions::from_mode(0o700))
+                    .map_err(|_| AppError::internal("Checker file permissions could not be set"))?;
+            }
         }
         total_bytes = total_bytes.saturating_add(written);
         found_checker = true;
@@ -921,7 +950,7 @@ demo-package==1!2.0rc1.post2+local.1
             ("checker/run.py", b"print('reviewed')\n"),
             ("checker/helper.py", b"VALUE = 1\n"),
         ]);
-        let source = extract_checker_from_archive(&bytes, &root)
+        let source = extract_checker_from_archive(&bytes, &root, false)
             .unwrap()
             .expect("custom checker");
         assert_eq!(
@@ -939,10 +968,10 @@ demo-package==1!2.0rc1.post2+local.1
             uuid::Uuid::new_v4().simple()
         ));
         let ambiguous = archive(&[("checker\\run.py", b"ambiguous")]);
-        assert!(extract_checker_from_archive(&ambiguous, &root).is_err());
+        assert!(extract_checker_from_archive(&ambiguous, &root, false).is_err());
 
         let traversal = archive(&[("checker/../run.py", b"escape")]);
-        assert!(extract_checker_from_archive(&traversal, &root).is_err());
+        assert!(extract_checker_from_archive(&traversal, &root, false).is_err());
         let _ = std::fs::remove_dir_all(root);
     }
 }

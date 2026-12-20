@@ -19,6 +19,7 @@ import { GAME_PAGE_CONTENT_WIDTH, WithNavBar } from '@Components/WithNavbar'
 import { WithRole } from '@Components/WithRole'
 import { SectionCard } from '@Components/ui/SectionCard'
 import { StatusAlert } from '@Components/ui/StatusAlert'
+import { createUuid } from '@Utils/Uuid'
 import { HunamizeSize, showErrorMsg } from '@Utils/Shared'
 import {
   buildAttackDefenseTemplate,
@@ -130,7 +131,7 @@ const Submit: FC = () => {
     activeRequest.current?.abort()
     activeRequest.current = controller
     try {
-      operationId.current ??= crypto.randomUUID()
+      operationId.current ??= createUuid()
       const admitted = await api.edit.editSubmitChallenge(gameId, file, operationId.current, {
         signal: controller.signal,
       })

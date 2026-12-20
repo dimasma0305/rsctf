@@ -29,15 +29,18 @@ mod shutdown;
 mod spec;
 mod teardown;
 
+#[cfg(test)]
+pub(super) use retention::purge as purge_test_captures;
 pub(crate) use retention::purge_expired_captures;
 pub use teardown::stop_container_capture;
 pub(crate) use teardown::{
     destroy_container_after_capture_fence, destroy_inactive_backend_with, poll_capture_stop,
 };
 
+pub(super) use config::capture_limits;
 use config::{
-    capture_device, capture_enabled, capture_filename, capture_limits, join_capture_thread,
-    reconcile_interval, unexpected_exit_error,
+    capture_device, capture_enabled, capture_filename, join_capture_thread, reconcile_interval,
+    unexpected_exit_error,
 };
 use health::{OwnerHeartbeat, OwnerToken};
 use owner::{release as release_owner, try_acquire as try_acquire_owner, OwnerLease};
@@ -826,7 +829,7 @@ async fn run_capture_reconciler(
         tracing::error!(%error, "traffic capture inventory startup fence failed");
         return;
     }
-    let (inventory, inventory_worker) = super::inventory::start_mutation_worker(state.pg().clone());
+    let (inventory, tasks) = super::inventory::start_mutation_worker(&state);
 
     let capture_supported =
         capture_enabled() && state.containers.backend_kind() == ContainerBackendKind::Docker;
@@ -985,12 +988,7 @@ async fn run_capture_reconciler(
     shutdown::drain_owner(&state, owner_token, heartbeat, lease, &mut captures).await;
     drop(captures);
     drop(inventory);
-    if tokio::time::timeout(Duration::from_secs(10), inventory_worker)
-        .await
-        .is_err()
-    {
-        tracing::warn!("traffic capture inventory worker did not drain before shutdown");
-    }
+    tasks.drain().await;
     tracing::info!("traffic capture reconciler stopped");
 }
 

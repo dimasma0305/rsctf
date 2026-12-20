@@ -1,5 +1,85 @@
 use super::*;
 
+/// Shared readers take the same keys and order as publication without
+/// queuing a pool of waiters behind a roster change, reaper or rollout.
+async fn authorized_reuse(
+    st: &SharedState,
+    caller: LiveParticipationIdentity<'_>,
+    challenge: &game_challenge::Model,
+) -> AppResult<sqlx::Transaction<'static, sqlx::Postgres>> {
+    let mut tx = crate::utils::database::begin_sqlx_transaction(st.pg())
+        .await
+        .map_err(|error| AppError::internal(error.to_string()))?;
+    for key in [
+        crate::services::live_roster::lock_key(caller.team_id),
+        format!("shared-container:{}", challenge.id),
+        crate::services::challenge_workloads::definition_lock_key(caller.game_id, challenge.id),
+    ] {
+        if !crate::utils::single_flight::try_acquire_transaction_advisory_lock_shared(&mut tx, &key)
+            .await?
+        {
+            return Err(AppError::overloaded("Shared container is being updated", 1));
+        }
+    }
+    if !player_container_request_is_eligible(
+        &mut tx,
+        caller,
+        challenge.id,
+        ContainerRequestMode::Shared,
+    )
+    .await?
+    {
+        return Err(AppError::Forbidden);
+    }
+    ensure_publication_definition_current(&mut tx, caller.game_id, challenge.id, challenge, None)
+        .await?;
+    Ok(tx)
+}
+
+/// A durable receipt proves a previous success, never current authorization.
+/// Recheck the exact actor, backend publication and definition after waiting.
+pub(crate) async fn authorize_receipt(
+    st: &SharedState,
+    caller: LiveParticipationIdentity<'_>,
+    challenge: &game_challenge::Model,
+    operation_id: Uuid,
+    model: &ContainerInfoModel,
+) -> AppResult<()> {
+    let runtime = crate::services::challenge_workloads::resolve_runtime(st, challenge)?;
+    let mut tx = authorized_reuse(st, caller, challenge).await?;
+    let usable: bool = sqlx::query_scalar(
+        r#"SELECT EXISTS(
+            SELECT 1 FROM "PlayerContainerOperations" op
+              JOIN "GameChallenges" ch ON ch.id=op.challenge_id AND ch.game_id=op.game_id
+              JOIN "Containers" c ON c.id=ch.shared_container_id
+             WHERE op.operation_id=$1 AND op.actor_user_id=$2 AND op.game_id=$3
+               AND op.challenge_id=$4 AND op.participation_id IS NULL
+               AND op.intent='Create' AND op.state='Succeeded' AND op.definition_fence=$5
+               AND op.result->>'id'=$6 AND c.id::text=$6 AND c.status=$7
+               AND c.expect_stop_at>statement_timestamp()
+               AND NOT EXISTS (SELECT 1 FROM "ManagedContainerReapOperations" pending
+                                WHERE pending.container_id=c.id AND pending.backend_id=c.container_id)
+        )"#,
+    )
+    .bind(operation_id)
+    .bind(caller.user_id)
+    .bind(caller.game_id)
+    .bind(challenge.id)
+    .bind(runtime.publication_fence)
+    .bind(&model.id)
+    .bind(ContainerStatus::Running as i16)
+    .fetch_one(&mut *tx).await.map_err(|error| AppError::internal(error.to_string()))?;
+    tx.commit()
+        .await
+        .map_err(|error| AppError::internal(error.to_string()))?;
+    if !usable {
+        return Err(AppError::conflict(
+            "The shared instance changed. Refresh and retry.",
+        ));
+    }
+    Ok(())
+}
+
 /// Port of RSCTF `GameInstanceRepository.GetOrCreateSharedContainer`. Engine
 /// callers (`caller = None`) already own `shared-container:{challenge_id}`.
 /// Player callers take that fence only for the short reuse/publication
@@ -48,44 +128,12 @@ pub(crate) async fn get_or_create_shared_container_locked(
             .await?
             {
                 if let Some(caller) = caller {
-                    let mut transaction = crate::utils::database::begin_sqlx_transaction(st.pg())
-                        .await
-                        .map_err(|error| AppError::internal(error.to_string()))?;
-                    // Match the established roster -> shared-runtime order.
-                    // The reaper owns the latter key while deactivating and
-                    // destroying a backend, so this exact recheck cannot renew
-                    // a container that is already being reaped.
-                    crate::utils::single_flight::acquire_transaction_advisory_lock_shared(
-                        &mut transaction,
-                        &crate::services::live_roster::lock_key(caller.team_id),
-                    )
-                    .await
-                    .map_err(|error| AppError::internal(error.to_string()))?;
-                    crate::utils::single_flight::acquire_transaction_advisory_lock(
-                        &mut transaction,
-                        &format!("shared-container:{}", challenge.id),
-                    )
-                    .await
-                    .map_err(|error| AppError::internal(error.to_string()))?;
-                    if !player_container_request_is_eligible(
-                        &mut transaction,
-                        caller,
-                        challenge.id,
-                        ContainerRequestMode::Shared,
-                    )
-                    .await?
-                    {
-                        transaction
-                            .rollback()
-                            .await
-                            .map_err(|error| AppError::internal(error.to_string()))?;
-                        return Err(AppError::Forbidden);
-                    }
+                    let mut transaction = authorized_reuse(st, caller, &challenge).await?;
                     let stop_at = Utc::now()
                         + chrono::Duration::minutes(i64::from(container_policy.default_lifetime));
                     let refreshed = sqlx::query_scalar::<_, DateTime<Utc>>(
                         r#"UPDATE "Containers" container
-                              SET expect_stop_at = $4
+                              SET expect_stop_at = GREATEST(container.expect_stop_at,$4)
                              FROM "GameChallenges" challenge
                             WHERE container.id = $1
                               AND container.container_id = $2
@@ -93,6 +141,9 @@ pub(crate) async fn get_or_create_shared_container_locked(
                               AND container.status = $5
                               AND challenge.id = $6
                               AND challenge.shared_container_id = container.id
+                              AND NOT EXISTS (SELECT 1 FROM "ManagedContainerReapOperations" pending
+                                               WHERE pending.container_id=container.id
+                                                 AND pending.backend_id=container.container_id)
                         RETURNING container.expect_stop_at"#,
                     )
                     .bind(sid)
@@ -129,6 +180,7 @@ pub(crate) async fn get_or_create_shared_container_locked(
                 }
                 let stop_at = Utc::now()
                     + chrono::Duration::minutes(i64::from(container_policy.default_lifetime));
+                let stop_at = existing.expect_stop_at.max(stop_at);
                 let mut am: container::ActiveModel = existing.into();
                 am.expect_stop_at = Set(stop_at);
                 return Ok(am.update(&st.db).await?);
@@ -253,57 +305,19 @@ pub(crate) async fn get_or_create_shared_container_locked(
                 return Err(AppError::Forbidden);
             }
         }
-        sqlx::query(
-            r#"INSERT INTO "Containers"
-                   (id, image, container_id, status, started_at, expect_stop_at,
-                    is_proxy, ip, port, public_ip, public_port,
-                    game_instance_id, exercise_instance_id, ad_team_service_id)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
-                       NULL, NULL, NULL, NULL, NULL)"#,
+        super::publication::publish_challenge_container(
+            &mut transaction,
+            super::publication::ChallengePublication {
+                owner: super::publication::ChallengeOwner::Shared(challenge.id),
+                id: container_uuid,
+                image: identity,
+                runtime: info,
+                is_proxy,
+                start: now,
+                stop: stop_at,
+            },
         )
-        .bind(container_uuid)
-        .bind(&identity)
-        .bind(&backend_id)
-        .bind(ContainerStatus::Running as i16)
-        .bind(now)
-        .bind(stop_at)
-        .bind(is_proxy)
-        .bind(&info.ip)
-        .bind(info.port)
-        .execute(&mut *transaction)
         .await
-        .map_err(|error| AppError::internal(error.to_string()))?;
-        let linked = sqlx::query(
-            r#"UPDATE "GameChallenges"
-                  SET shared_container_id = $2
-                WHERE id = $1 AND shared_container_id IS NULL"#,
-        )
-        .bind(challenge.id)
-        .bind(container_uuid)
-        .execute(&mut *transaction)
-        .await
-        .map_err(|error| AppError::internal(error.to_string()))?;
-        if linked.rows_affected() != 1 {
-            return Err(AppError::conflict(
-                "Shared container ownership changed during publication",
-            ));
-        }
-        Ok(container::Model {
-            id: container_uuid,
-            image: identity.clone(),
-            container_id: backend_id.clone(),
-            status: ContainerStatus::Running,
-            started_at: now,
-            expect_stop_at: stop_at,
-            is_proxy,
-            ip: info.ip.clone(),
-            port: info.port,
-            public_ip: None,
-            public_port: None,
-            game_instance_id: None,
-            exercise_instance_id: None,
-            ad_team_service_id: None,
-        })
     }
     .await;
     let c = match publication {

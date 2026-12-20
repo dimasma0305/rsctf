@@ -224,6 +224,35 @@ fn require(condition: bool, message: impl Into<String>) -> TestResult {
     }
 }
 
+async fn wait_for_ready(
+    runtime: &DockerRuntime,
+    spec: &ValidatedWorkloadSpec,
+    fence: WorkloadFence,
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + READY_TIMEOUT;
+    loop {
+        let status = runtime
+            .ensure_workload(EnsureWorkload {
+                command_id: Uuid::new_v4(),
+                fence,
+                spec_hash: spec.spec_hash()?,
+                timeout_ms: READY_TIMEOUT.as_millis() as u64,
+                spec: spec.clone(),
+            })
+            .await?;
+        if status.state == ObservedWorkloadState::Ready {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(test_error(format!(
+                "workload listeners did not become Ready: {:?}",
+                status.replicas
+            )));
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
 async fn exercise_lifecycle(
     state_dir: &std::path::Path,
     worker_id: Uuid,
@@ -323,29 +352,9 @@ async fn exercise_lifecycle(
             .is_empty());
     }
     let spec_hash = spec.spec_hash()?;
+    check_legacy_hosted_replay(&runtime, &spec, worker_id).await?;
     check_interrupted_network_replacement(&runtime, &spec, worker_id).await?;
-    let deadline = tokio::time::Instant::now() + READY_TIMEOUT;
-    loop {
-        let status = runtime
-            .ensure_workload(EnsureWorkload {
-                command_id: Uuid::new_v4(),
-                fence,
-                spec_hash: spec_hash.clone(),
-                timeout_ms: READY_TIMEOUT.as_millis() as u64,
-                spec: spec.clone(),
-            })
-            .await?;
-        if status.state == ObservedWorkloadState::Ready {
-            break;
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return Err(test_error(format!(
-                "workload listeners did not become Ready: {:?}",
-                status.replicas
-            )));
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    wait_for_ready(&runtime, &spec, fence).await?;
 
     let challenge_replicas = runtime.matching_container_ids(fence, "challenge").await?;
     require(
@@ -531,6 +540,119 @@ async fn exercise_lifecycle(
     require(
         runtime.inventory().await?.is_empty(),
         "workload remained in inventory after teardown",
+    )
+}
+
+async fn check_legacy_hosted_replay(
+    runtime: &DockerRuntime,
+    template: &ValidatedWorkloadSpec,
+    worker_id: Uuid,
+) -> TestResult {
+    let mut legacy = template.as_spec().clone();
+    legacy.game_kind = GameKind::AttackDefense;
+    legacy.services.truncate(1);
+    let service = &mut legacy.services[0];
+    service.replicas = 1;
+    service
+        .environment
+        .insert("RSCTF_FLAG".into(), "legacy-fixture".into());
+    let image = super::image_string(&service.image);
+    let spec = ValidatedWorkloadSpec::try_from(legacy)?;
+    let hash = spec.spec_hash()?;
+    let fence = WorkloadFence {
+        workload_id: Uuid::new_v4(),
+        assignment_id: Uuid::new_v4(),
+        generation: 1,
+    };
+    // Simulate the old worker stopping after create. All labels and the
+    // assignment hash still match, but the effective environment is obsolete.
+    let mut labels = super::base_labels(worker_id, fence, &hash);
+    labels.insert(super::LABEL_SERVICE.into(), "challenge".into());
+    labels.insert(super::LABEL_REPLICA.into(), "0".into());
+    let old = runtime
+        .docker
+        .create_container(
+            None::<bollard::container::CreateContainerOptions<String>>,
+            bollard::container::Config {
+                image: Some(image),
+                labels: Some(labels),
+                env: Some(vec![
+                    "RSCTF_FLAG=legacy-fixture".into(),
+                    "RSCTF_FLAG_FILE=/tmp/flag".into(),
+                ]),
+                network_disabled: Some(true),
+                ..Default::default()
+            },
+        )
+        .await?;
+    let command = |fence| EnsureWorkload {
+        command_id: Uuid::new_v4(),
+        fence,
+        spec_hash: hash.clone(),
+        timeout_ms: 30_000,
+        spec: spec.clone(),
+    };
+    let failure = runtime
+        .ensure_workload(command(fence))
+        .await
+        .expect_err("legacy startup environment was adopted");
+    require(
+        failure.code == rsctf_worker_protocol::CommandErrorCode::SpecConflict
+            && failure.message.contains("file-only")
+            && !failure.message.contains("legacy-fixture"),
+        "unexpected legacy replay error",
+    )?;
+    let before = runtime.docker.inspect_container(&old.id, None).await?;
+    require(
+        before.state.and_then(|state| state.status)
+            == Some(bollard::models::ContainerStateStatusEnum::CREATED),
+        "legacy replay started the old replica",
+    )?;
+    // The operator can replace the generation without editing the old
+    // assignment in place. Rendering drops its pre-upgrade value.
+    let next = WorkloadFence {
+        generation: 2,
+        ..fence
+    };
+    runtime.ensure_workload(command(next)).await?;
+    wait_for_ready(runtime, &spec, next).await?;
+    let ids = runtime.matching_container_ids(next, "challenge").await?;
+    let [(0, id)] = ids.as_slice() else {
+        return Err(test_error("expected a single new hosted replica"));
+    };
+    require(
+        id != &old.id && runtime.existing_containers(next.workload_id).await?.len() == 1,
+        "replacement retained a legacy replica",
+    )?;
+    let info = runtime.docker.inspect_container(id, None).await?;
+    let env = info
+        .config
+        .and_then(|config| config.env)
+        .unwrap_or_default();
+    require(
+        !env.iter()
+            .any(|e| e.split('=').next() == Some("RSCTF_FLAG"))
+            && env
+                .iter()
+                .filter(|e| *e == "RSCTF_FLAG_FILE=/tmp/flag")
+                .count()
+                == 1,
+        "replacement did not use file-only delivery",
+    )?;
+    runtime
+        .ensure_absent(EnsureAbsent {
+            command_id: Uuid::new_v4(),
+            fence: next,
+            spec_hash: hash,
+            timeout_ms: 30_000,
+        })
+        .await?;
+    require(
+        runtime
+            .existing_containers(next.workload_id)
+            .await?
+            .is_empty(),
+        "hosted replay left a replica behind",
     )
 }
 

@@ -62,8 +62,49 @@ fn non_game_routes_revalidate_after_upgrade_before_backend_connect() {
     let run = &source[source.find("async fn run_or_close").unwrap()
         ..source.find("async fn proxy_session").unwrap()];
     let final_lease = run.find("lease_is_valid(lease).await").unwrap();
-    let dial = run.find("TcpStream::connect").unwrap();
+    let dial = run.find("direct.open_tcp()").unwrap();
     assert!(final_lease < dial);
+    let targets = include_str!("target.rs");
+    assert!(targets.contains("tokio::net::TcpStream::connect(target)"));
+    assert!(targets.contains("open_proxy_link(&id, &name, port)"));
+}
+
+#[tokio::test]
+async fn private_docker_markers_never_use_dns_or_a_published_port() {
+    let mut runtime = container::Model {
+        id: Uuid::new_v4(),
+        image: "fixture".into(),
+        container_id: "c".repeat(64),
+        status: crate::utils::enums::ContainerStatus::Running,
+        started_at: chrono::Utc::now(),
+        expect_stop_at: chrono::Utc::now() + chrono::Duration::minutes(3),
+        is_proxy: true,
+        ip: "@rsctf-link-private".into(),
+        port: 8080,
+        public_ip: None,
+        public_port: None,
+        game_instance_id: Some(1),
+        exercise_instance_id: None,
+        ad_team_service_id: None,
+    };
+    assert_eq!(runtime.entry(), runtime.id.to_string());
+    assert!(target::target_endpoint(&runtime).is_none());
+    let target = proxy_target(&runtime).unwrap();
+    assert!(
+        matches!(&target, ProxyTarget::DockerLink { id, name, port: 8080 }
+        if id == &runtime.container_id && name == "private")
+    );
+    assert!(
+        target.open_tcp().await.is_none(),
+        "no link owner in this process"
+    );
+    runtime.is_proxy = false;
+    assert!(proxy_target(&runtime).is_none());
+    runtime.is_proxy = true;
+    runtime.ip = "@rsctf-link-".into();
+    assert!(proxy_target(&runtime).is_none());
+    runtime.ip = "127.0.0.1".into();
+    assert!(matches!(proxy_target(&runtime), Some(ProxyTarget::Tcp(_))));
 }
 
 fn exercise_row(user_id: Uuid) -> ExerciseAccessRow {
@@ -202,7 +243,8 @@ async fn exercise_lease_revokes_when_the_account_session_changes() {
         .await
         .unwrap();
 
-    let live = || exercise_lease_is_valid(&pool, user_id, "stamp", 41, 9, container_id);
+    let admission = super::authorization::lease_cache::LeaseCheck::Admission(uuid::Uuid::new_v4());
+    let live = || exercise_lease_is_valid(admission, &pool, user_id, "stamp", 41, 9, container_id);
     assert!(live().await);
 
     sqlx::query(r#"UPDATE "AspNetUsers" SET security_stamp = 'rotated' WHERE id = $1"#)
@@ -210,10 +252,20 @@ async fn exercise_lease_revokes_when_the_account_session_changes() {
         .execute(&pool)
         .await
         .unwrap();
-    // Established sessions poll on a five-second cadence and the shared
-    // authorization result is allowed a much smaller bounded freshness
-    // window. Exercise the next authoritative lease check, not a deliberately
-    // fresh cached result from the preceding assertion.
+    // A notification must bypass the still-fresh admission cache.
+    assert!(
+        !exercise_lease_is_valid(
+            super::authorization::lease_cache::LeaseCheck::Refresh,
+            &pool,
+            user_id,
+            "stamp",
+            41,
+            9,
+            container_id,
+        )
+        .await
+    );
+    // A new admission must also observe rotation after its short cache expires.
     tokio::time::sleep(
         super::authorization::EXERCISE_LEASE_FRESHNESS + std::time::Duration::from_millis(25),
     )

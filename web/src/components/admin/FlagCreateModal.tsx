@@ -6,6 +6,7 @@ import { Icon } from '@mdi/react'
 import { FC, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
+import { createUuid } from '@Utils/Uuid'
 import { showErrorMsg } from '@Utils/Shared'
 import { useEditChallenge } from '@Hooks/useEdit'
 import api from '@Api'
@@ -42,7 +43,7 @@ export const FlagCreateModal: FC<ModalProps> = (props) => {
     setDisabled(true)
 
     try {
-      operationId.current ??= crypto.randomUUID()
+      operationId.current ??= createUuid()
       const response = await api.edit.editAddFlags(numId, numCId, {
         operationId: operationId.current,
         flags: flagList,

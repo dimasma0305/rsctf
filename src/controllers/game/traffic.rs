@@ -317,31 +317,14 @@ pub async fn traffic_files_page(
     Ok(RequestResponse::ok(page))
 }
 
-/// `GET /api/game/captures/{challengeId}/{partId}/all` — zip of the pcaps.
+/// Remove working files and release immutable capture references.
 pub async fn delete_all_traffic(
     State(st): State<SharedState>,
     _user: MonitorUser,
     Path((cid, pid)): Path<(i32, i32)>,
 ) -> AppResult<StatusCode> {
-    let dir = capture_root(&st)
-        .join(cid.to_string())
-        .join(pid.to_string());
-    crate::services::traffic::invalidate_inspection_directory(&dir);
-    crate::services::traffic::inventory::mark_reconcile_required(st.pg()).await?;
-    if let Err(error) = tokio::fs::remove_dir_all(&dir).await {
-        if error.kind() != std::io::ErrorKind::NotFound {
-            crate::services::traffic::inventory::mark_reconcile_required_after_failure(st.pg())
-                .await;
-            return Err(AppError::internal(format!(
-                "could not delete captures: {error}"
-            )));
-        }
-    }
-    if let Err(error) = crate::services::traffic::inventory::delete_bucket(st.pg(), cid, pid).await
-    {
-        crate::services::traffic::inventory::mark_reconcile_required_after_failure(st.pg()).await;
-        return Err(error);
-    }
+    crate::services::traffic::inventory::delete(st.pg(), &capture_root(&st), cid, Some(pid), None)
+        .await?;
     Ok(StatusCode::OK)
 }
 
@@ -352,17 +335,13 @@ pub async fn get_traffic_file(
     Path((cid, pid, filename)): Path<(i32, i32, String)>,
 ) -> AppResult<Response> {
     let name = safe_capture_name(&filename)?;
-    let path = capture_root(&st)
-        .join(cid.to_string())
-        .join(pid.to_string())
-        .join(name);
-    let path_metadata = tokio::fs::symlink_metadata(&path)
-        .await
-        .map_err(|_| AppError::not_found("Capture not found"))?;
-    if path_metadata.file_type().is_symlink() || !path_metadata.is_file() {
-        return Err(AppError::not_found("Capture not found"));
-    }
-    let file = tokio::fs::File::open(&path)
+    let path = crate::services::traffic::inventory::working_path(&st, cid, pid, name).await?;
+    let mut options = tokio::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    options.custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK);
+    let file = options
+        .open(&path)
         .await
         .map_err(|_| AppError::not_found("Capture not found"))?;
     let size = file
@@ -387,6 +366,7 @@ pub async fn get_traffic_file(
                 format!("attachment; filename=\"{name}\""),
             ),
             (header::CONTENT_LENGTH, size.to_string()),
+            (header::CACHE_CONTROL, "private, no-store".to_string()),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
         ],
         body,
@@ -401,27 +381,14 @@ pub async fn delete_traffic_file(
     Path((cid, pid, filename)): Path<(i32, i32, String)>,
 ) -> AppResult<StatusCode> {
     let name = safe_capture_name(&filename)?;
-    let path = capture_root(&st)
-        .join(cid.to_string())
-        .join(pid.to_string())
-        .join(name);
-    crate::services::traffic::invalidate_inspection_path(&path);
-    crate::services::traffic::inventory::mark_reconcile_required(st.pg()).await?;
-    if let Err(error) = tokio::fs::remove_file(&path).await {
-        if error.kind() != std::io::ErrorKind::NotFound {
-            crate::services::traffic::inventory::mark_reconcile_required_after_failure(st.pg())
-                .await;
-            return Err(AppError::internal(format!(
-                "could not delete capture: {error}"
-            )));
-        }
-    }
-    if let Err(error) =
-        crate::services::traffic::inventory::delete_file(st.pg(), cid, pid, name).await
-    {
-        crate::services::traffic::inventory::mark_reconcile_required_after_failure(st.pg()).await;
-        return Err(error);
-    }
+    crate::services::traffic::inventory::delete(
+        st.pg(),
+        &capture_root(&st),
+        cid,
+        Some(pid),
+        Some(name),
+    )
+    .await?;
     Ok(StatusCode::OK)
 }
 
@@ -434,14 +401,11 @@ pub async fn traffic_flows(
     Query(query): Query<TrafficFlowQuery>,
 ) -> AppResult<RequestResponse<TrafficFlowPageModel>> {
     let name = safe_capture_name(&filename)?;
-    let path = capture_root(&st)
-        .join(cid.to_string())
-        .join(pid.to_string())
-        .join(name);
     let filter = query.validated_filter()?;
     crate::services::traffic::validate_flow_page_bounds(query.page, query.page_size)
         .map_err(AppError::from)?;
     let container_port = configured_capture_port(&st, cid).await?;
+    let path = crate::services::traffic::inventory::working_path(&st, cid, pid, name).await?;
     let snapshot = crate::services::traffic::load_flow_snapshot(&path, container_port, None)
         .await
         .map_err(AppError::from)?;
@@ -490,10 +454,6 @@ pub async fn traffic_flow_detail(
     Query(query): Query<TrafficFlowDetailQuery>,
 ) -> AppResult<RequestResponse<TrafficFlowDetailModel>> {
     let name = safe_capture_name(&filename)?;
-    let path = capture_root(&st)
-        .join(cid.to_string())
-        .join(pid.to_string())
-        .join(name);
     let container_port = configured_capture_port(&st, cid).await?;
     let connection_port = u16::try_from(connection_port)
         .ok()
@@ -505,6 +465,7 @@ pub async fn traffic_flow_detail(
     if let Some(flow_id) = query.flow_id.as_deref() {
         crate::services::traffic::validate_flow_id(flow_id).map_err(AppError::from)?;
     }
+    let path = crate::services::traffic::inventory::working_path(&st, cid, pid, name).await?;
     let snapshot = crate::services::traffic::load_flow_snapshot(
         &path,
         container_port,

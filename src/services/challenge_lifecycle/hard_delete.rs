@@ -1,6 +1,6 @@
 //! Ordered, recoverable hard deletion after organizer authorization.
 
-use super::{deletion, destroy_challenge_containers, destroy_test_container_locked};
+use super::{deletion, destroy_challenge_containers, drain_test_container, preview};
 use crate::app_state::SharedState;
 use crate::services::ad::koth_capability_cache::{
     begin_game_epoch_mutation_if, finish_game_epoch_mutation_if_any,
@@ -21,16 +21,18 @@ pub(crate) async fn delete_challenge_core(
     reconcile_vpn: bool,
 ) -> AppResult<()> {
     // Share the hard-deletion admission domain with whole-game deletion before
-    // retaining the outer runtime-transition transaction.
+    // retaining the outer runtime-transition session.
     let deletion_admission =
         crate::services::deletion_locks::acquire_hard_deletion_admission().await?;
     // Take the same transition -> game -> definition order as false -> true
     // edits. The transition fence remains held through physical teardown so no
     // replica can re-enable the challenge behind a stale cleanup snapshot.
-    let runtime_transition =
+    let mut runtime_transition =
         crate::services::challenge_workloads::acquire_runtime_transition_lock(st.pg(), c_id)
             .await?;
-    let mut engine_control = crate::services::ad_engine::acquire_ad_game_lock(&st.db, id).await?;
+    let mut engine_control =
+        crate::services::ad_engine::acquire_game_control(&st.db, id, Some(&mut runtime_transition))
+            .await?;
     crate::utils::single_flight::acquire_transaction_advisory_lock(
         engine_control.transaction_mut(),
         &crate::services::challenge_workloads::definition_lock_key(id, c_id),
@@ -102,20 +104,23 @@ pub(crate) async fn delete_challenge_core(
         }
     }
 
+    drain_test_container(&st, id, c_id).await?;
+
     // Reacquire game control before the test/definition gates. Engine writers
     // that do not touch a participation row still serialize with the final
     // evidence predicate and physical delete, and the established game -> test
     // -> definition order avoids cross-replica lock inversion.
-    let mut final_locks = crate::services::deletion_locks::acquire_game_test_deletion_locks(
+    let mut final_locks = crate::services::deletion_locks::acquire_deletion_locks_on(
         &st.db,
         id,
         deletion_admission,
+        Some(&mut runtime_transition),
     )
     .await?;
 
     // Re-query under the shared game/test lock stack so a test created during
     // the earlier sweep cannot publish behind challenge deletion.
-    destroy_test_container_locked(&st, c_id).await?;
+    preview::require_drained(final_locks.game_transaction_mut(), id, Some(c_id)).await?;
 
     // Reacquire definition on the game/test guard's existing connection. Test
     // creation uses test-lifecycle -> definition, so taking the same order here

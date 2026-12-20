@@ -144,6 +144,7 @@ fn ssh_admission_workload(participation_id: i32, challenge_id: i32) -> uuid::Uui
 const HOST_KEY_CFG: &str = "Ad:Ssh:HostKey";
 
 mod endpoint;
+pub(crate) mod own_flag;
 pub use endpoint::jump_host;
 pub(crate) use endpoint::listen_port;
 
@@ -335,18 +336,23 @@ async fn load_host_key(st: &SharedState) -> PrivateKey {
 }
 
 /// Re-resolve every mutable grant behind a team-shared SSH key. This is used at
-/// authentication, before opening a shell, and periodically while it is open so
+/// authentication, before opening a shell, and when a grant may have changed so
 /// deleting a key, rejecting a participation, banning a member, ending a game, or
 /// disabling a challenge or enabling ZIP patches revokes access without waiting
 /// for the TCP session to end.
 #[derive(sqlx::FromRow)]
 struct SshAccess {
     game_id: i32,
+    team_id: i32,
+    remaining_ms: i64,
+    requires_proof: bool,
     ad_self_hosted: bool,
 }
 
 const SSH_ACCESS_SQL: &str = concat!(
-    r#"SELECT challenge.game_id, challenge.ad_self_hosted
+    r#"SELECT challenge.game_id, challenge.ad_self_hosted, team.id AS team_id,
+              challenge.ad_ssh_requires_flag AS requires_proof,
+              floor(extract(epoch FROM (game.end_time_utc - statement_timestamp())) * 1000)::bigint AS remaining_ms
          FROM "AdSshKeys" ssh_key
          JOIN "Participations" participation
            ON participation.id = ssh_key.participation_id
@@ -376,7 +382,12 @@ const SSH_ACCESS_SQL: &str = concat!(
           ))
           AND (NOT challenge.ad_ssh_requires_flag OR EXISTS ("#,
     include_str!("ssh/recent_flag_gate.sql"),
-    r#"))
+    r#"
+              CROSS JOIN LATERAL (
+                  SELECT number FROM "AdRounds" WHERE game_id = game.id ORDER BY number DESC LIMIT 1
+              ) latest
+              WHERE proof.number BETWEEN latest.number - policy.lifetime + 1 AND latest.number
+          ))
         LIMIT 1"#
 );
 
@@ -417,9 +428,8 @@ struct SshLeaseKey {
     fingerprint: String,
 }
 
-static SSH_LEASE_GENERATIONS: std::sync::LazyLock<
-    Arc<crate::services::authorization_lease::LeaseGenerationCache<SshLeaseKey>>,
-> = std::sync::LazyLock::new(crate::services::authorization_lease::LeaseGenerationCache::new);
+static SSH_LEASE_GENERATIONS: crate::services::authorization_lease::ScopedLeases<SshLeaseKey> =
+    std::sync::LazyLock::new(crate::services::authorization_lease::LeaseGenerationCache::new);
 
 async fn wait_for_ssh_revocation(
     st: SharedState,
@@ -434,18 +444,42 @@ async fn wait_for_ssh_revocation(
         challenge_id,
         fingerprint: fingerprint.clone(),
     };
-    let (mut subscription, owner) = SSH_LEASE_GENERATIONS.subscribe(key);
+    let (mut subscription, owner) =
+        SSH_LEASE_GENERATIONS.subscribe((st.authorization_changes.id, key));
     if let Some(owner) = owner {
-        let jitter = Duration::from_millis(u64::from(participation_id.unsigned_abs() % 1_000));
         drop(tokio::spawn(owner.drive(
-            Duration::from_secs(15) + jitter,
+            st.authorization_changes.subscribe(st.pg()),
             move || {
                 let st = st.clone();
                 let fingerprint = fingerprint.clone();
                 async move {
-                    validate_ssh_access(&st, key_id, participation_id, challenge_id, &fingerprint)
-                        .await
-                        .is_ok()
+                    use crate::services::authorization_lease::{Grant, Topic};
+                    let started = tokio::time::Instant::now();
+                    let access = validate_ssh_access(
+                        &st,
+                        key_id,
+                        participation_id,
+                        challenge_id,
+                        &fingerprint,
+                    )
+                    .await
+                    .ok()?;
+                    let mut topics = vec![
+                        Topic::Game(access.game_id),
+                        Topic::Team(access.team_id),
+                        Topic::Participation(participation_id),
+                        Topic::Challenge(challenge_id),
+                        Topic::Key(key_id),
+                        Topic::SharedCredentials,
+                    ];
+                    if access.requires_proof {
+                        topics.extend([
+                            Topic::Proof(participation_id),
+                            Topic::Round(access.game_id),
+                            Topic::Evidence,
+                        ]);
+                    }
+                    Grant::new(topics).until(started, access.remaining_ms)
                 }
             },
         )));
@@ -950,6 +984,9 @@ impl Handler for BastionHandler {
 
 #[cfg(test)]
 pub(crate) mod source_session_tests;
+
+#[cfg(test)]
+mod own_flag_tests;
 
 #[cfg(test)]
 mod tests;

@@ -20,6 +20,7 @@ pub(crate) mod provision_recovery;
 pub(crate) mod reset;
 #[cfg(test)]
 pub(crate) mod reset_fixture;
+pub(crate) mod review;
 pub(crate) mod roster;
 pub(crate) mod runtime_readiness;
 pub mod scoring;

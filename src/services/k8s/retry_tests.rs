@@ -353,6 +353,16 @@ fn retry_spec(proxy_only: bool) -> ContainerSpec {
     }
 }
 
+fn ad_retry_spec() -> ContainerSpec {
+    ContainerSpec {
+        game_kind: rsctf_worker_protocol::GameKind::AttackDefense,
+        ad_network: Some("rsctf-ad".into()),
+        env: vec![(FLAG_FILE_ENV.into(), FLAG_FILE_PATH.into())],
+        flag: None,
+        ..retry_spec(false)
+    }
+}
+
 fn rename_mock_workload_as_legacy(
     resources: &ResourceStore,
     current_name: &str,
@@ -469,9 +479,7 @@ async fn changed_ad_service_cidr_does_not_adopt_a_kubernetes_crash_orphan() {
         ("RSCTF_K8S_AD_INGRESS_CIDRS", "192.0.2.0/24"),
     ]);
     let (manager, _) = mock_manager(ServiceFailure::None);
-    let mut original = retry_spec(false);
-    original.game_kind = rsctf_worker_protocol::GameKind::AttackDefense;
-    original.ad_network = Some("rsctf-ad".to_string());
+    let original = ad_retry_spec();
 
     let first = manager.create(original.clone()).await.unwrap();
     std::env::set_var("RSCTF_K8S_AD_SERVICE_CIDR", "10.240.0.0/16");
@@ -577,15 +585,53 @@ async fn terminal_adopted_pod_is_removed_before_the_operation_key_rotates() {
 }
 
 #[tokio::test]
+async fn ad_retry_rechecks_flag_environment_without_deleting_an_adopted_pod() {
+    let _environment_lock = KUBERNETES_ENV_TEST_LOCK.lock().await;
+    let _environment = RestoreEnv::set(&[
+        ("RSCTF_K8S_AD_SERVICE_CIDR", "10.96.0.0/12"),
+        ("RSCTF_K8S_AD_INGRESS_CIDRS", "192.0.2.0/24"),
+    ]);
+    let spec = ad_retry_spec();
+    let (manager, resources) = mock_manager(ServiceFailure::None);
+    let id = manager.create(spec.clone()).await.unwrap().id;
+    let path = format!("/api/v1/namespaces/rsctf-challenges/pods/{id}");
+    let original = resources.lock().unwrap()[&path].clone();
+    let expected = serde_json::json!({"name":"RSCTF_FLAG_FILE","value":"/flag"});
+    for change in [
+        serde_json::json!({"env":[expected,{"name":"RSCTF_FLAG","value":"private-fixture"}]}),
+        serde_json::json!({"env":[{"name":"RSCTF_FLAG_FILE","value":"/old"}]}),
+        serde_json::json!({"env":[]}),
+        serde_json::json!({"env":[expected,expected]}),
+        serde_json::json!({"env":[{"name":"RSCTF_FLAG_FILE","valueFrom":{"fieldRef":{"fieldPath":"metadata.name"}}}]}),
+        serde_json::json!({"envFrom":[{"configMapRef":{"name":"fixture"}}]}),
+    ] {
+        let mut changed = original.clone();
+        changed["spec"]["containers"][0]
+            .as_object_mut()
+            .unwrap()
+            .extend(change.as_object().unwrap().clone());
+        resources
+            .lock()
+            .unwrap()
+            .insert(path.clone(), changed.clone());
+        assert!(matches!(
+            manager.create(spec.clone()).await,
+            Err(AppError::Conflict(message)) if message == crate::services::container::stateless::FLAG_ENV_CONFLICT
+        ));
+        assert!(resources.lock().unwrap()[&path] == changed);
+    }
+    resources.lock().unwrap().insert(path, original);
+    assert_eq!(manager.create(spec).await.unwrap().id, id);
+}
+
+#[tokio::test]
 async fn ad_retry_verifies_the_named_containers_current_image_before_adoption() {
     let _environment_lock = KUBERNETES_ENV_TEST_LOCK.lock().await;
     let _environment = RestoreEnv::set(&[
         ("RSCTF_K8S_AD_SERVICE_CIDR", "10.96.0.0/12"),
         ("RSCTF_K8S_AD_INGRESS_CIDRS", "192.0.2.0/24"),
     ]);
-    let mut spec = retry_spec(false);
-    spec.game_kind = rsctf_worker_protocol::GameKind::AttackDefense;
-    spec.ad_network = Some("rsctf-ad".into());
+    let spec = ad_retry_spec();
     let (manager, resources) = mock_manager(ServiceFailure::None);
     let id = manager.create(spec.clone()).await.unwrap().id;
     let path = format!("/api/v1/namespaces/rsctf-challenges/pods/{id}");
@@ -596,6 +642,12 @@ async fn ad_retry_verifies_the_named_containers_current_image_before_adoption() 
         assert!(pod["spec"]["volumes"].is_null());
         assert!(pod["spec"]["containers"][0]["volumeMounts"].is_null());
         let containers = pod["spec"]["containers"].as_array_mut().unwrap();
+        assert_eq!(
+            containers[0]["env"],
+            serde_json::json!([
+                {"name": "RSCTF_FLAG_FILE", "value": "/flag"}
+            ])
+        );
         containers[0]["image"] = serde_json::json!(format!("mirror.example/service@{digest}"));
         containers.insert(0, serde_json::json!({"name":"sidecar","image":spec.image}));
     }
@@ -622,9 +674,7 @@ async fn ad_retry_blocks_unexpected_mounts_on_terminal_pod_or_service_rejection(
         ("RSCTF_K8S_AD_SERVICE_CIDR", "10.96.0.0/12"),
         ("RSCTF_K8S_AD_INGRESS_CIDRS", "192.0.2.0/24"),
     ]);
-    let mut spec = retry_spec(false);
-    spec.game_kind = rsctf_worker_protocol::GameKind::AttackDefense;
-    spec.ad_network = Some("rsctf-ad".into());
+    let spec = ad_retry_spec();
     let (manager, resources) = mock_manager(ServiceFailure::None);
     let id = manager.create(spec.clone()).await.unwrap().id;
     let path = format!("/api/v1/namespaces/rsctf-challenges/pods/{id}");
@@ -761,6 +811,7 @@ async fn real_kubernetes_legacy_retry_and_authoritative_rollback() {
 
     let mut cidr_bound = spec.clone();
     cidr_bound.operation_id = Some("rsctf-live-service-cidr".to_string());
+    cidr_bound.env = vec![(FLAG_FILE_ENV.into(), FLAG_FILE_PATH.into())];
     // agnhost stays alive for readiness. The alternate image is only
     // used for an identity conflict and an explicit one-shot command.
     let current = manager
@@ -776,6 +827,15 @@ async fn real_kubernetes_legacy_retry_and_authoritative_rollback() {
     // Patch only the Pod image, as an in-place rollout does. The UID, labels
     // and Service still belong to the original operation.
     let pod_before = manager.pods().get(&current.id).await.unwrap();
+    assert!(compat::pod_flag_environment_matches(
+        &pod_before,
+        &current.id,
+        Some(FLAG_FILE_PATH)
+    ));
+    assert_eq!(
+        manager.create(cidr_bound.clone()).await.unwrap().id,
+        current.id
+    );
     let service_before = manager.services().get(&current.id).await.unwrap();
     let patch = kube::api::Patch::Strategic(serde_json::json!({"spec":{"containers":[{
         "name": current.id, "image": OTHER_IMAGE

@@ -499,7 +499,8 @@ pub async fn update_game(
         ));
     }
     let request_digest = update_support::request_digest(&model)?;
-    let mut control = crate::services::ad_engine::acquire_ad_game_lock(&st.db, id).await?;
+    let mut control =
+        crate::services::game_authorization::organizer_control(&st, &user, id, None).await?;
     let tx = control.transaction_mut();
     if let Some(replayed) =
         update_support::replay_operation(&mut *tx, operation_id, id, user.id, &request_digest)

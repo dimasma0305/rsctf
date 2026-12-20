@@ -552,7 +552,15 @@ pub fn router() -> Router<SharedState> {
 /// Player API for a stateless web replica. Process-local BYOC routes are
 /// hosted only by the singleton network/control router.
 pub fn web_router() -> Router<SharedState> {
-    routes::web_router()
+    without_runtime().merge(runtime_router())
+}
+
+pub(crate) fn without_runtime() -> Router<SharedState> {
+    routes::without_runtime()
+}
+
+pub(crate) fn runtime_router() -> Router<SharedState> {
+    routes::runtime_router().merge(ad::runtime_router())
 }
 
 mod routes;

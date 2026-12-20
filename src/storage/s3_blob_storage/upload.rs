@@ -36,10 +36,8 @@ impl Drop for PendingUpload {
 pub(super) async fn store_file(
     storage: &S3BlobStorage,
     name: &str,
-    file: tokio::fs::File,
-    max_bytes: u64,
+    mut input: FileUpload,
 ) -> AppResult<StoredBlob> {
-    let mut input = FileUpload::prepare(file, max_bytes).await?;
     let key = storage.key_for(&input.hash).expect("verified SHA-256 hash");
     match storage.client.head(&key).await {
         Ok(object) if object.size == input.size => {

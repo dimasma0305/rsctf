@@ -1,5 +1,5 @@
 // Destructive only to databases/directories created by this invocation.
-// A stopped-writer local-files restore drill, not a production backup command.
+// Stopped-writer synthetic fixtures only. Never use a production mount.
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -10,6 +10,8 @@ import path from 'node:path'
 import net from 'node:net'
 import { setTimeout as pause } from 'node:timers/promises'
 import { blobFixture } from './restore-drill/blobs.mjs'
+import { archiveHistory, rejectHistoryLoss, replayHistory, seedHistory } from './restore-drill/history.mjs'
+import { workingFixture } from './restore-drill/working.mjs'
 
 const execute = promisify(execFile)
 const binary = process.env.ARCHITECTURE_RUNTIME_BINARY
@@ -24,8 +26,6 @@ const source = `rsctf_restore_${id}_source`
 const restored = `rsctf_restore_${id}_restored`
 const owned = new Set()
 const directory = await mkdtemp(path.join(tmpdir(), 'rsctf-restore-'))
-const files = path.join(directory, 'files')
-const recovered = path.join(directory, 'recovered')
 const backup = path.join(directory, 'backup')
 const reportPath = path.resolve(process.env.RESTORE_REPORT || 'tests/load/results/restore-drill.json')
 const observations = []
@@ -33,6 +33,7 @@ let active
 let failure
 let expectedScore
 let objects
+let work
 const backend = process.env.RESTORE_STORAGE_BACKEND || 'local'
 const config = {
   RSCTF_JWT_SECRET: randomBytes(32).toString('hex'),
@@ -44,7 +45,9 @@ const config = {
   RUST_LOG: 'warn',
 }
 const user = randomUUID()
-const payloads = [Buffer.from('restore drill poster\n'), Buffer.from('%PDF-1.4\nrestore drill writeup\n')]
+// A synthetic empty file header, with no packet bodies or live event data.
+const payloads = [Buffer.from('restore drill poster\n'), Buffer.from('%PDF-1.4\nrestore drill writeup\n'),
+  Buffer.from('d4c3b2a1020004000000000000000000ffff000001000000', 'hex')]
 const hashes = payloads.map(bytes => createHash('sha256').update(bytes).digest('hex'))
 const pg = (tool, args, options = {}) => execute('docker', [
   'exec', '-i', container, tool, '-U', decodeURIComponent(database.username), ...args,
@@ -150,6 +153,20 @@ async function smoke(session, expected = 200) {
   assert.ok(team && team.score > 0 && team.solvedCount === 1, 'restored competition score must remain nonzero')
   expectedScore ??= team.score
   assert.equal(team.score, expectedScore, 'restore must preserve the published score')
+  const capture = active.base + '/api/game/captures/1/1/fixture.pcap'
+  const anonymous = await fetch(capture, { signal: AbortSignal.timeout(5000) })
+  assert.ok([401, 403].includes(anonymous.status), 'capture must stay private')
+  for (const phase of ['cold', 'warm']) {
+    const start = performance.now()
+    const response = await fetch(capture, {
+      headers: { Cookie: `RSCTF_Token=${session}` }, signal: AbortSignal.timeout(10000),
+      redirect: 'error',
+    })
+    assert.equal(response.status, 200)
+    assert.match(response.headers.get('cache-control') || '', /no-store/)
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), payloads[2])
+    observations.push({ event: 'capture-download', phase, milliseconds: performance.now() - start })
+  }
   for (const hash of hashes) {
     const response = await fetch(active.base + `/assets/${hash}/restore-fixture`, {
       headers: { Cookie: `RSCTF_Token=${session}` }, signal: AbortSignal.timeout(5000),
@@ -159,6 +176,8 @@ async function smoke(session, expected = 200) {
   }
 }
 try {
+  work = await workingFixture(directory)
+  const { files, recovered } = work
   await mkdir(backup, { mode: 0o700 })
   await mkdir(files)
   objects = await blobFixture(directory, id, [files, recovered], backend)
@@ -167,7 +186,10 @@ try {
   const seed = await readFile(new URL('./restore-drill/seed.sql', import.meta.url), 'utf8')
   await sql(source, seed.replaceAll(':USER:', user).replaceAll(':POSTER:', hashes[0])
     .replaceAll(':WRITEUP:', hashes[1]).replaceAll(':POSTER_SIZE:', String(payloads[0].length))
-    .replaceAll(':WRITEUP_SIZE:', String(payloads[1].length)))
+    .replaceAll(':WRITEUP_SIZE:', String(payloads[1].length))
+    .replaceAll(':CAPTURE:', hashes[2]).replaceAll(':CAPTURE_SIZE:', String(payloads[2].length))
+    .replaceAll(':CLOSED:', randomUUID()))
+  if (objects.versioned) await seedHistory(objects, files, hashes[0])
   for (const [i, hash] of hashes.entries()) {
     await objects.write(files, hash, payloads[i])
   }
@@ -177,19 +199,30 @@ try {
   await start(source, files, 'development')
   await smoke(session)
   await stop()
+  // Simulate losing the working copy before backup. Only the durable
+  // inventory and object store can supply the restored monitor download.
+  await rm(path.join(files, 'capture', '1', '1', 'fixture.pcap'))
+  observations.push(await work.verify('files'))
   // No writers exist from this point through the database/file/config snapshot.
   const expected = await snapshot(source)
+  assert.equal(await inventory(source, files), hashes.length)
   const backupStarted = performance.now()
   const dump = (await pg('pg_dump', ['-Fc', '--no-owner', '--no-acl', '-d', source], { encoding: 'buffer' })).stdout
   await writeFile(path.join(backup, 'database.dump'), dump, { mode: 0o600 })
   await cp(files, path.join(backup, 'files'), { recursive: true })
-  await mkdir(path.join(backup, 'objects'))
-  for (const hash of hashes) await writeFile(path.join(backup, 'objects', hash), await objects.read(files, hash))
+  const archive = path.join(backup, 'objects')
+  await mkdir(archive)
+  if (objects.versioned) {
+    observations.push({ event: 'version-inventory', ...await archiveHistory(objects, files, hashes, archive) })
+  } else {
+    for (const hash of hashes) await writeFile(path.join(archive, hash), await objects.read(files, hash))
+  }
   await writeFile(path.join(backup, 'config.json'), JSON.stringify({ ...config, ...objects.config(files) }), { mode: 0o600 })
   observations.push({ event: 'backup', milliseconds: performance.now() - backupStarted, databaseBytes: dump.length })
   await drop(source)
-  for (const hash of hashes) await objects.remove(files, hash)
-  await rm(files, { recursive: true })
+  if (objects.versioned) await objects.purge(files)
+  else for (const hash of hashes) await objects.remove(files, hash)
+  await work.removeSource()
   const restoreStarted = performance.now()
   await create(restored)
   // execFile has no input option; stream the dump into pg_restore and await both
@@ -204,27 +237,42 @@ try {
   child.stdin.end(await readFile(path.join(backup, 'database.dump')))
   const timeout = setTimeout(() => child.kill('SIGKILL'), 90_000)
   try { assert.equal(await exited, 0, 'pg_restore failed: ' + restoreError) } finally { clearTimeout(timeout) }
+  observations.push({ event: 'database-restored', milliseconds: performance.now() - restoreStarted })
+  const storageStarted = performance.now()
   await cp(path.join(backup, 'files'), recovered, { recursive: true })
-  for (const hash of hashes) await objects.write(recovered, hash, await readFile(path.join(backup, 'objects', hash)))
+  if (objects.versioned) await replayHistory(objects, recovered, hashes, archive)
+  else for (const hash of hashes) await objects.write(recovered, hash, await readFile(path.join(archive, hash)))
+  observations.push({ event: 'storage-restored', milliseconds: performance.now() - storageStarted,
+    historyVerified: objects.versioned })
+  observations.push(await work.verify('recovered'))
   const secrets = JSON.parse(await readFile(path.join(backup, 'config.json'), 'utf8'))
   assert.deepEqual(await snapshot(restored), expected, 'all public table rows must survive exactly')
-  assert.equal(await inventory(restored, recovered), 2)
+  assert.equal(await inventory(restored, recovered), hashes.length)
   assert.equal(await readFile(path.join(recovered, 'repositories', 'restore-marker'), 'utf8'), 'mutable working state\n')
+  await start(restored, recovered, 'development', secrets)
+  await smoke(session)
+  const recoveredMs = performance.now() - restoreStarted
+  await smoke(token(randomBytes(32).toString('hex')), 401)
+  await stop()
+  // Keep deliberate damage outside the recovery timer. No writers remain.
+  if (objects.versioned) await rejectHistoryLoss(objects, recovered, hashes)
   await objects.remove(recovered, hashes[1])
   await assert.rejects(inventory(restored, recovered), { code: 'ENOENT' })
   await objects.write(recovered, hashes[1], Buffer.alloc(payloads[1].length))
   await assert.rejects(inventory(restored, recovered), /hash mismatch/)
-  await objects.write(recovered, hashes[1], payloads[1])
-  await start(restored, recovered, 'development', secrets)
-  await smoke(session)
-  await smoke(token(randomBytes(32).toString('hex')), 401)
-  observations.push({ event: 'restored-ready-and-smoked', milliseconds: performance.now() - restoreStarted,
-    tables: expected.length, referencedObjects: 2, missingAndCorruptObjectsRejected: true, wrongSecretRejected: true })
-  await stop()
+  if (objects.versioned) {
+    await objects.purge(recovered)
+    await replayHistory(objects, recovered, hashes, archive)
+  } else await objects.write(recovered, hashes[1], await readFile(path.join(archive, hashes[1])))
+  assert.equal(await inventory(restored, recovered), hashes.length)
+  observations.push({ event: 'restored-ready-and-smoked', milliseconds: recoveredMs,
+    tables: expected.length, referencedObjects: hashes.length, missingAndCorruptObjectsRejected: true,
+    missingHistoricalVersionRejected: objects.versioned, wrongSecretRejected: true })
 } catch (error) { failure = error }
 finally {
   try { await stop() } catch (error) { failure ??= error }
   try { await objects?.cleanup() } catch (error) { failure ??= error }
+  try { await work?.cleanup() } catch (error) { failure ??= error }
   for (const name of owned) { try { await drop(name) } catch (error) { failure ??= error } }
   await mkdir(path.dirname(reportPath), { recursive: true })
   if (failure) {
@@ -245,7 +293,12 @@ finally {
     blobAdapterSha256: createHash('sha256').update(await readFile(new URL('./restore-drill/blobs.mjs', import.meta.url))).digest('hex'),
     binarySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
     backend,
-    scope: 'Stopped-writer PostgreSQL dump/restore, referenced blobs, mutable files and configuration. No multi-host or live-workload recovery.',
+    recoverySources: Object.fromEntries(await Promise.all(
+      ['history.mjs', 'list-versions.py', 'working.mjs', 'working.py'].map(async name =>
+        [name, createHash('sha256').update(await readFile(new URL('./restore-drill/' + name, import.meta.url))).digest('hex')]))),
+    versioned: objects?.versioned ?? false,
+    multiHost: work?.multiHost ?? false,
+    scope: 'Stopped-writer database, referenced blobs, mutable working files and configuration. No live workload recovery.',
     observations, passed: !failure,
   }, null, 2) + '\n')
   await rm(directory, { recursive: true, force: true })

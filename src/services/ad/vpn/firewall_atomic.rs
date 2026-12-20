@@ -57,6 +57,7 @@ pub(super) fn quarantine_transition(
 
 pub(super) fn clear_transition_sets() -> Result<(), String> {
     ensure_transition_sets()?;
+    super::lease::require_owner()?;
     firewall::ipset_restore(
         &format!(
             "flush {}\nflush {}\n",
@@ -68,10 +69,13 @@ pub(super) fn clear_transition_sets() -> Result<(), String> {
 }
 
 pub(super) fn apply_then_release_guards(
+    require_owner: impl Fn() -> Result<(), String>,
     apply: impl FnOnce() -> Result<(), String>,
     release: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
+    require_owner()?;
     apply()?;
+    require_owner()?;
     release()
 }
 
@@ -303,6 +307,7 @@ pub(super) fn replace_live(
         dispatch_rule_plan(routes, guard_service_interfaces),
     );
     filter.push_str("COMMIT\n");
+    super::lease::require_owner()?;
     firewall::iptables_restore_noflush(&filter)?;
 
     let mut nat = String::from("*nat\n");
@@ -312,6 +317,7 @@ pub(super) fn replace_live(
         firewall::nat_rule_plan(&policy.sets),
     );
     nat.push_str("COMMIT\n");
+    super::lease::require_owner()?;
     firewall::iptables_restore_noflush(&nat)?;
     policy.mark_live();
     Ok(())
@@ -364,6 +370,7 @@ mod tests {
     fn failed_activation_does_not_release_transition_guards() {
         let released = std::cell::Cell::new(false);
         let result = apply_then_release_guards(
+            || Ok(()),
             || Err("activation failed".to_string()),
             || {
                 released.set(true);
@@ -375,9 +382,29 @@ mod tests {
     }
 
     #[test]
+    fn expired_proof_prevents_activation_or_keeps_the_guards_armed() {
+        for held_at_start in [false, true] {
+            let held = std::cell::Cell::new(held_at_start);
+            let applied = std::cell::Cell::new(false);
+            let result = apply_then_release_guards(
+                || held.get().then_some(()).ok_or_else(|| "expired".into()),
+                || {
+                    applied.set(true);
+                    held.set(false);
+                    Ok(())
+                },
+                || panic!("an expired owner must not release guards"),
+            );
+            assert_eq!(result, Err("expired".into()));
+            assert_eq!(applied.get(), held_at_start);
+        }
+    }
+
+    #[test]
     fn successful_activation_releases_transition_guards_once() {
         let releases = std::cell::Cell::new(0);
         apply_then_release_guards(
+            || Ok(()),
             || Ok(()),
             || {
                 releases.set(releases.get() + 1);

@@ -4,6 +4,9 @@
 // destroys everything it created. No worker private key or enrollment token is
 // read by this harness.
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { setChallenge, waitForControlJob } from './applib.mjs';
+import { saveRollout, queueRollout, verifyRollout } from './worker-rollout.mjs';
 
 import {
   GAME,
@@ -26,7 +29,6 @@ import {
   positiveInteger,
   proxyWebSocketUrl,
   selectOnlineWorkers,
-  unwrapResponse,
   workloadShape,
 } from './worker-plane.js';
 
@@ -140,8 +142,9 @@ function cycleSummaryPath(cycle, phase) {
   return `${SUMMARY_JSON.slice(0, suffixAt)}.${suffix.join('.')}${SUMMARY_JSON.slice(suffixAt)}`;
 }
 
-async function api(method, path, { token, body, ip, timeoutMs = API_TIMEOUT_MS } = {}) {
+async function api(method, path, { token, body, ip, operationId, timeoutMs = API_TIMEOUT_MS } = {}) {
   const headers = {};
+  if (operationId) headers['X-RSCTF-Operation-Id'] = operationId;
   if (token) headers.authorization = `Bearer ${token}`;
   if (ip) headers['x-real-ip'] = ip;
   if (body !== undefined) headers['content-type'] = 'application/json';
@@ -349,11 +352,12 @@ async function createContainer(player, challengeId, cycle) {
   const response = await api('POST', `/api/game/${GAME_ID}/container/${challengeId}`, {
     token: player.token,
     ip: player.ip,
+    operationId: randomUUID(),
   });
   createLatencies.push(Date.now() - started);
   if (response.status !== 200) throw responseError(response, `create container for participation ${player.participationId}`);
   const container = parseContainerInfo(response.json);
-  const record = { ...player, container, createdAt: Date.now(), cycle };
+  const record = { ...player, challengeId, container, deleteOperation: randomUUID(), createdAt: Date.now(), cycle };
   liveContainers.set(container.id, record);
   return record;
 }
@@ -366,16 +370,12 @@ async function waitForCooldown(records) {
 
 async function destroyContainer(record, { cleanup = false } = {}) {
   const started = Date.now();
-  let response = await api('DELETE', `/api/game/${GAME_ID}/container/${record.challengeId}`, {
-    token: record.token,
-    ip: record.ip,
-  });
+  const path = `/api/game/${GAME_ID}/container/${record.challengeId}?expectedContainerId=${record.container.id}`;
+  const options = { token: record.token, ip: record.ip, operationId: record.deleteOperation };
+  let response = await api('DELETE', path, options);
   if (response.status === 429) {
     await sleep(OPERATION_COOLDOWN_MS);
-    response = await api('DELETE', `/api/game/${GAME_ID}/container/${record.challengeId}`, {
-      token: record.token,
-      ip: record.ip,
-    });
+    response = await api('DELETE', path, options);
   }
   deleteLatencies.push(Date.now() - started);
   if (response.status !== 200 && !(cleanup && response.status === 404)) {
@@ -521,33 +521,14 @@ async function runProxyLoad(cycle, phase, records, selectedWorkers) {
 }
 
 async function rolloutWorkloads(challengeId, previousHandles, shape, label, latencies) {
-  const saved = await api('PUT', `/api/edit/games/${GAME_ID}/challenges/${challengeId}`, {
-    token: adminToken,
-    body: { workloadSpec: shape.spec },
-  });
-  if (saved.status !== 200) throw responseError(saved, `save ${label} workload`);
+  const auth = { jwt: adminToken };
+  const rollout = await saveRollout(GAME_ID, challengeId, shape.spec, auth);
   rolloutChallengeToRestore = shape === ROLLOUT_UP ? challengeId : undefined;
 
   const started = Date.now();
-  const response = await api(
-    'POST',
-    `/api/edit/games/${GAME_ID}/challenges/${challengeId}/workload/rollout`,
-    { token: adminToken },
-  );
-  if (response.status !== 200) throw responseError(response, `${label} rollout`);
-  const result = unwrapResponse(response.json);
-  const incomplete =
-    Number(result?.stale || 0) +
-    Number(result?.incompatible || 0) +
-    Number(result?.insufficientCapacity || 0) +
-    Number(result?.failed || 0);
-  if (
-    Number(result?.matched) !== previousHandles.length ||
-    Number(result?.updated) !== previousHandles.length ||
-    incomplete !== 0
-  ) {
-    throw new Error(`${label} rollout was incomplete: ${JSON.stringify(result)}`);
-  }
+  const queued = await queueRollout(rollout, auth);
+  const completed = await waitForControlJob(queued, `${label} rollout`, API_TIMEOUT_MS, auth);
+  verifyRollout(completed, queued, previousHandles.length, false);
 
   const expectedHandles = advanceWorkloadHandles(previousHandles);
   const rows = await waitFor(() => {
@@ -581,7 +562,6 @@ async function runCycle(cycle, players, challengeId, selectedWorkers) {
   const settled = await Promise.allSettled(
     players.map(async (player) => {
       const record = await createContainer(player, challengeId, cycle);
-      record.challengeId = challengeId;
       return record;
     }),
   );
@@ -651,12 +631,7 @@ async function runCycle(cycle, players, challengeId, selectedWorkers) {
 async function cleanup() {
   if (rolloutChallengeToRestore && adminToken && ROLLOUT_DOWN) {
     try {
-      const restored = await api(
-        'PUT',
-        `/api/edit/games/${GAME_ID}/challenges/${rolloutChallengeToRestore}`,
-        { token: adminToken, body: { workloadSpec: ROLLOUT_DOWN.spec } },
-      );
-      if (restored.status !== 200) throw responseError(restored, 'restore base workload definition');
+      await setChallenge(GAME_ID, rolloutChallengeToRestore, { workloadSpec: ROLLOUT_DOWN.spec }, { jwt: adminToken });
       rolloutChallengeToRestore = undefined;
     } catch (error) {
       console.error(`failed to restore base workload definition: ${error.message}`);

@@ -5,6 +5,89 @@ use crate::utils::error::{AppError, AppResult};
 #[path = "publication_tests.rs"]
 mod tests;
 
+pub(crate) enum ChallengeOwner {
+    Shared(i32),
+    Preview(i32),
+}
+
+pub(crate) struct ChallengePublication {
+    pub owner: ChallengeOwner,
+    pub id: uuid::Uuid,
+    pub image: String,
+    pub runtime: crate::services::container::ContainerInfo,
+    pub is_proxy: bool,
+    pub start: chrono::DateTime<chrono::Utc>,
+    pub stop: chrono::DateTime<chrono::Utc>,
+}
+
+/// Link a shared or organizer preview runtime without rewriting any other
+/// challenge fields. The caller must roll back both statements on conflict.
+pub(crate) async fn publish_challenge_container(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    p: ChallengePublication,
+) -> AppResult<crate::models::data::container::Model> {
+    let (challenge, link) = match p.owner {
+        ChallengeOwner::Shared(id) => (
+            id,
+            r#"UPDATE "GameChallenges" SET shared_container_id=$2
+                              WHERE id=$1 AND shared_container_id IS NULL"#,
+        ),
+        ChallengeOwner::Preview(id) => (
+            id,
+            r#"UPDATE "GameChallenges" SET test_container_id=$2
+                              WHERE id=$1 AND test_container_id IS NULL AND NOT deletion_pending"#,
+        ),
+    };
+    let status = crate::utils::enums::ContainerStatus::Running;
+    sqlx::query(
+        r#"INSERT INTO "Containers"
+                   (id, image, container_id, status, started_at, expect_stop_at,
+                    is_proxy, ip, port, public_ip, public_port,
+                    game_instance_id, exercise_instance_id, ad_team_service_id)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
+                       NULL, NULL, NULL, NULL, NULL)"#,
+    )
+    .bind(p.id)
+    .bind(&p.image)
+    .bind(&p.runtime.id)
+    .bind(status as i16)
+    .bind(p.start)
+    .bind(p.stop)
+    .bind(p.is_proxy)
+    .bind(&p.runtime.ip)
+    .bind(p.runtime.port)
+    .execute(&mut **tx)
+    .await?;
+    if sqlx::query(link)
+        .bind(challenge)
+        .bind(p.id)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected()
+        != 1
+    {
+        return Err(AppError::conflict(
+            "Container ownership changed during publication",
+        ));
+    }
+    Ok(crate::models::data::container::Model {
+        id: p.id,
+        image: p.image,
+        container_id: p.runtime.id,
+        status,
+        started_at: p.start,
+        expect_stop_at: p.stop,
+        is_proxy: p.is_proxy,
+        ip: p.runtime.ip,
+        port: p.runtime.port,
+        public_ip: None,
+        public_port: None,
+        game_instance_id: None,
+        exercise_instance_id: None,
+        ad_team_service_id: None,
+    })
+}
+
 pub(crate) struct TeamPublication<'a> {
     pub container_id: uuid::Uuid,
     pub backend_id: &'a str,

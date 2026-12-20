@@ -1,6 +1,6 @@
 use std::path::{Component, Path, PathBuf};
 
-use crate::app_state::SharedState;
+use crate::services::cache::Cache;
 use crate::utils::enums::ChallengeType;
 use crate::utils::error::{AppError, AppResult};
 
@@ -112,10 +112,31 @@ pub(crate) fn manifest_candidate_in_checkout(
 /// per-game control lock only through this transaction; definition locks are
 /// released at commit before any provisioning teardown begins.
 pub(crate) async fn tombstone_missing_challenges(
-    st: &SharedState,
-    game_id: i32,
+    cache: &dyn Cache,
+    mut control: crate::services::ad_engine::GameControlLock<'_>,
     seen_ids: &[i32],
 ) -> AppResult<Vec<i32>> {
+    let game_id = control.game_id();
+    let (stale, has_koth) =
+        match disable_missing(control.transaction_mut(), game_id, seen_ids).await {
+            Ok(result) => result,
+            Err(error) => {
+                control.rollback().await?;
+                return Err(error);
+            }
+        };
+    crate::services::ad::koth_capability_cache::release_game_control(
+        control, cache, game_id, has_koth,
+    )
+    .await?;
+    Ok(stale)
+}
+
+async fn disable_missing(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    game_id: i32,
+    seen_ids: &[i32],
+) -> AppResult<(Vec<i32>, bool)> {
     let stale = sqlx::query_scalar::<_, i32>(
         r#"SELECT id
              FROM "GameChallenges"
@@ -126,58 +147,40 @@ pub(crate) async fn tombstone_missing_challenges(
     )
     .bind(game_id)
     .bind(seen_ids)
-    .fetch_all(st.pg())
+    .fetch_all(&mut **transaction)
     .await
     .map_err(|error| AppError::internal(error.to_string()))?;
     if stale.is_empty() {
-        return Ok(stale);
+        return Ok((stale, false));
     }
 
-    let mut transaction = crate::utils::database::begin_sqlx_transaction(st.pg())
-        .await
-        .map_err(|error| AppError::internal(error.to_string()))?;
     let game_deletion_pending: Option<bool> =
         sqlx::query_scalar(r#"SELECT deletion_pending FROM "Games" WHERE id = $1 FOR SHARE"#)
             .bind(game_id)
-            .fetch_optional(&mut *transaction)
+            .fetch_optional(&mut **transaction)
             .await
             .map_err(|error| AppError::internal(error.to_string()))?;
     match game_deletion_pending {
         Some(false) => {}
         Some(true) => {
-            transaction
-                .rollback()
-                .await
-                .map_err(|error| AppError::internal(error.to_string()))?;
             return Err(AppError::conflict("Game is being deleted"));
         }
         None => {
-            transaction
-                .rollback()
-                .await
-                .map_err(|error| AppError::internal(error.to_string()))?;
             return Err(AppError::not_found("Game not found"));
         }
     }
     for challenge_id in &stale {
         let key = crate::services::challenge_workloads::definition_lock_key(game_id, *challenge_id);
-        let acquired = crate::utils::single_flight::try_acquire_transaction_advisory_lock(
-            &mut transaction,
-            &key,
-        )
-        .await
-        .map_err(|error| AppError::internal(error.to_string()))?;
-        if !acquired {
-            transaction
-                .rollback()
+        let acquired =
+            crate::utils::single_flight::try_acquire_transaction_advisory_lock(transaction, &key)
                 .await
                 .map_err(|error| AppError::internal(error.to_string()))?;
+        if !acquired {
             return Err(AppError::conflict(
                 "a removed challenge definition is busy; retry the repository scan",
             ));
         }
-        crate::utils::scoring::lock_jeopardy_flags_exclusive(&mut transaction, *challenge_id)
-            .await?;
+        crate::utils::scoring::lock_jeopardy_flags_exclusive(transaction, *challenge_id).await?;
     }
 
     let deletion_pending = sqlx::query_scalar::<_, i32>(
@@ -187,14 +190,10 @@ pub(crate) async fn tombstone_missing_challenges(
              ORDER BY id"#,
     )
     .bind(&stale)
-    .fetch_all(&mut *transaction)
+    .fetch_all(&mut **transaction)
     .await
     .map_err(|error| AppError::internal(error.to_string()))?;
     if !deletion_pending.is_empty() {
-        transaction
-            .rollback()
-            .await
-            .map_err(|error| AppError::internal(error.to_string()))?;
         return Err(AppError::conflict(format!(
             "challenge deletion is already pending for challenge(s) {}; repository reconciliation cannot mutate them",
             deletion_pending
@@ -229,7 +228,7 @@ pub(crate) async fn tombstone_missing_challenges(
             ChallengeType::KingOfTheHill as i16,
         ][..],
     )
-    .fetch_all(&mut *transaction)
+    .fetch_all(&mut **transaction)
     .await
     .map_err(|error| AppError::internal(error.to_string()))?;
     if !protected.is_empty() {
@@ -241,10 +240,6 @@ pub(crate) async fn tombstone_missing_challenges(
                 .collect::<Vec<_>>()
                 .join(", ")
         );
-        transaction
-            .rollback()
-            .await
-            .map_err(|error| AppError::internal(error.to_string()))?;
         return Err(AppError::conflict(message));
     }
     let protected_jeopardy = sqlx::query_scalar::<_, i32>(
@@ -276,7 +271,7 @@ pub(crate) async fn tombstone_missing_challenges(
             ChallengeType::KingOfTheHill as i16,
         ][..],
     )
-    .fetch_all(&mut *transaction)
+    .fetch_all(&mut **transaction)
     .await
     .map_err(|error| AppError::internal(error.to_string()))?;
     if !protected_jeopardy.is_empty() {
@@ -288,10 +283,6 @@ pub(crate) async fn tombstone_missing_challenges(
                 .collect::<Vec<_>>()
                 .join(", ")
         );
-        transaction
-            .rollback()
-            .await
-            .map_err(|error| AppError::internal(error.to_string()))?;
         return Err(AppError::conflict(message));
     }
     let has_koth = sqlx::query_scalar::<_, bool>(
@@ -302,12 +293,12 @@ pub(crate) async fn tombstone_missing_challenges(
     )
     .bind(&stale)
     .bind(ChallengeType::KingOfTheHill as i16)
-    .fetch_one(&mut *transaction)
+    .fetch_one(&mut **transaction)
     .await
     .map_err(|error| AppError::internal(error.to_string()))?;
     sqlx::query(r#"UPDATE "GameChallenges" SET is_enabled = FALSE WHERE id = ANY($1)"#)
         .bind(&stale)
-        .execute(&mut *transaction)
+        .execute(&mut **transaction)
         .await
         .map_err(|error| AppError::internal(error.to_string()))?;
     // The caller owns the per-game KotH control lock, so holder publication is
@@ -320,33 +311,10 @@ pub(crate) async fn tombstone_missing_challenges(
     )
     .bind(game_id)
     .bind(&stale)
-    .execute(&mut *transaction)
+    .execute(&mut **transaction)
     .await
     .map_err(|error| AppError::internal(error.to_string()))?;
-    let cache_mutation = if has_koth {
-        Some(
-            crate::services::ad::koth_capability_cache::begin_game_epoch_mutation(
-                st.cache.as_ref(),
-                game_id,
-            )
-            .await?,
-        )
-    } else {
-        None
-    };
-    transaction
-        .commit()
-        .await
-        .map_err(|error| AppError::internal(error.to_string()))?;
-    if let Some(mutation) = cache_mutation {
-        crate::services::ad::koth_capability_cache::finish_game_epoch_mutation(
-            st.cache.as_ref(),
-            game_id,
-            mutation,
-        )
-        .await;
-    }
-    Ok(stale)
+    Ok((stale, has_koth))
 }
 
 #[cfg(test)]

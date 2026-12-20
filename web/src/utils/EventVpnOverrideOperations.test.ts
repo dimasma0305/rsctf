@@ -24,6 +24,25 @@ const storage = () => {
   }
 }
 
+test('private HTTP keeps create and revoke identities across retries without randomUUID', (context) => {
+  const getRandomValues = globalThis.crypto.getRandomValues.bind(globalThis.crypto)
+  context.mock.getter(globalThis, 'crypto', () => ({ getRandomValues }))
+  const tab = storage()
+  const create = {
+    gameId: 7,
+    signature: signature('test incident', 15),
+    reason: 'test incident',
+    durationMinutes: 15,
+    expectedPolicyRevision: 1,
+  }
+  const revoke = { gameId: 7, overrideId: uuid(10), expectedPolicyRevision: 2 }
+  const created = retainEventVpnOverrideCreateOperation(tab, create, null)
+  const revoked = retainEventVpnOverrideRevokeOperation(tab, revoke, null)
+  assert.notEqual(created.operationId, revoked.operationId)
+  assert.equal(retainEventVpnOverrideCreateOperation(tab, create, null).operationId, created.operationId)
+  assert.equal(retainEventVpnOverrideRevokeOperation(tab, revoke, null).operationId, revoked.operationId)
+})
+
 test('create recovery reuses the tab-owned identity and original policy revision', () => {
   const tab = storage()
   const first = retainEventVpnOverrideCreateOperation(

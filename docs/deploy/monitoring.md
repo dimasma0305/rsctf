@@ -32,13 +32,26 @@ individual replicas and makes process counters appear to reset between requests.
 
 The existing `/api/admin/realtime/metrics` JSON contract is preserved. Both
 representations use the same fixed-cardinality atomics. Each replica exports
-204 series, including five per control-job kind. This count stays fixed as the
+260 series, including seven per control-job kind. This count stays fixed as the
 number of teams, services, and patch revisions grows.
 The exporter omits user IDs, flags, paths, credentials, and cache keys.
 The exporter does not query PostgreSQL or allocate a second metrics registry.
 
 - Cache L1/L2 hits and misses are cumulative counters; use `rate()` when combining
   replicas. `cache_read_seconds` and `cache_l2_read_seconds` include misses.
+- For asset discovery, `rsctf_asset_gate_hits_total` counts exact matches on
+  the first lookup or the fill leader's second lookup.
+  `rsctf_asset_gate_queries_total` counts discovery SQL attempts after admission.
+  Requests waiting for the same lookup share that query. These two counters
+  exclude final authorization checks, so their sum can differ from request count.
+- `rsctf_asset_gate_unavailable_total` counts requests asked to retry after
+  admission pressure, generation changes or a failed fill. An isolated retry
+  during an edit is expected. If the rate persists, compare SQL and Redis
+  latency with download errors before changing capacity.
+- `rsctf_asset_storage_reads_total` counts attempted storage operations on the
+  download path. These include size lookups, public media signature reads and
+  body stream opens. A single response can require several operations. Use the
+  storage provider's metrics for physical reads, bytes and signed URL traffic.
 - Checker scheduling delay, execution, and scoreboard rebuild timings are
   cumulative histograms with seconds as their unit. Histogram buckets include
   `+Inf`; `_count` equals that bucket. Use `histogram_quantile()` over the sum of
@@ -48,16 +61,21 @@ The exporter does not query PostgreSQL or allocate a second metrics registry.
   attempts; execution timing includes failed and cancelled futures. A restart
   resets process counters but does not erase durable job history.
 - `control_job_reclaimed_total{kind}` counts committed claims of expired running
-  leases, using the same eight fixed job kinds. It excludes first claims, busy
+  leases, using the same eleven fixed job kinds. It excludes first claims, busy
   polls, and work returned to the queue before execution during graceful drain.
   Sum its `rate()` across replicas; unlike durable backlog gauges, it is a process
   counter. A rising rate indicates recovery attempts, not successful completion.
+- `control_job_retry_succeeded_total{kind}` and `control_job_retry_failed_total{kind}`
+  count executor outcomes only when the reclaimed lease publishes a terminal
+  result. Cancellations, superseded inputs, stale responses and lost publication
+  replies can leave a gap between claims and known results. Success describes
+  the job receipt. Inspect the result for individual batch failures.
 - `transaction_acquire_seconds` includes pool waiting and the `BEGIN` handshake
   for the shared cancellation-safe transaction helpers. It does not represent
   every standalone query's checkout time. Pool size and idle connections are
   gauges; compare them per replica with its configured pool budget.
 - Durable queued/running/expired-lease counts and oldest queued age are sampled
-  every 30 seconds, with a three-second query budget. The eight job-kind labels
+  every 30 seconds, with a three-second query budget. The eleven job-kind labels
   come from a fixed allowlist. These are installation-wide snapshots: aggregate
   with `max`, not `sum`, across replicas. Expired leases are recoverable attempts,
   not proof that a retry succeeded. Alert on queued age above the gameplay budget
@@ -82,6 +100,30 @@ The exporter does not query PostgreSQL or allocate a second metrics registry.
   at process restart; do not sum them across replicas or interpret them as VPN
   route/worker-session readiness. Route withdrawal and external reconnect timing
   require their separate lifecycle checks.
+
+## Recovery alerts
+
+Use these initial thresholds for a live event. Validate them against the event's
+tick budget. Keep the installation label on every aggregation and check sample
+freshness before trusting a zero.
+
+| Signal | Initial action |
+| --- | --- |
+| Any increase in `rsctf_control_job_retry_failed_total` over five minutes | Inspect the job kind and affected executor. Check the receipt before retrying. |
+| Expired leases persist across two 30-second samples | Check executor capacity, drain state and queue age. |
+| `rsctf_network_owner_lease_valid` sums to anything other than one among expected owners | Page the operator and check missing targets and readiness immediately. |
+| `rsctf_network_pending_generations` remains positive for 60 seconds, or `rsctf_network_latest_pending_age_seconds` exceeds 15 | Check the owner, listener and database. Age measures time since the latest outstanding request. More writes can keep age low during a backlog. |
+| Any increase in `rsctf_network_wait_timeouts_total` or `rsctf_network_reconcile_errors_total` over five minutes | Check network policy application and owner health. Compare `rsctf_network_apply_wait_seconds` with the 15-second acknowledgement wait budget. The histogram includes request, local application, errors and cancelled waits. |
+| Repeated `rsctf_network_notify_errors_total` or `rsctf_network_listener_errors_total` increases across two samples | Check database notification health. Compare `rsctf_network_reconnects_total` with `rsctf_network_recovered_total`. The latter counts pending snapshots applied on startup, reconnect or recovery polls. |
+
+`rsctf_network_acknowledged_total` counts advancing snapshot acknowledgements.
+A snapshot may cover several requests. Read pending counts and age with
+`max by (installation)`. Calculate rates on individual process counters before
+summing. For example, a dashboard can show failed retries per second with
+
+```promql
+sum by (installation, kind) (rate(rsctf_control_job_retry_failed_total[5m]))
+```
 
 Start with alerts for readiness failure, sustained pool exhaustion, an increasing
 checker timeout/no-runway rate, or control-job failures. Choose latency thresholds

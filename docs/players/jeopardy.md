@@ -73,6 +73,16 @@ solves.
 
 Some games require a writeup after play. When enabled, upload it from the game writeup area before the deadline. The current server accepts a non-empty lowercase `.pdf` file with the `application/pdf` type, up to 20 MiB. Uploading again replaces your previous file.
 
+Open **Submit Writeup** from the challenge toolbar or **Filters** on a narrow
+screen. Select the PDF, then submit it. If preparation fails, the file stays
+selected and nothing has been sent. If the reply is lost, use **Check
+submission status** to see the team's current file. If needed, **Retry upload**
+reuses the same operation while that PDF remains selected. Selecting a new
+PDF starts a new upload, even when the name and size match. When you reopen
+the dialog, the saved PDF can appear under a filename generated for your team.
+If a teammate has already uploaded a replacement, refresh the submission
+status before choosing another file.
+
 ## Solver uploads
 
 Some events let teams upload the solver they used so organizers can verify a

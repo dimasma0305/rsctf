@@ -26,8 +26,13 @@ while Filters is open.
 Resetting in the list focuses search.
 The [browser checks](../../../../web/e2e/challenge-report.spec.mjs) cover separate
 tabs, Back navigation, resizing and keyboard focus.
+[ServiceReplacement](../../../../web/src/components/competition/ServiceReplacement.tsx)
+owns the active deployment, reset or rollback on the hosted card. Keep
+receipt polling alive across history selection changes. Revalidate service
+state after completion and let revision reads finish independently.
 [ServiceCooldown](../../../../web/src/components/competition/ServiceCooldown.tsx)
-provides the timer shared by reset, restore and revision deployment controls.
+displays separate deployment and reset deadlines. The server allows rollback
+through both deadlines when a previous image is available.
 
 The A&D Toolkit's example request/response live in
 [AdSubmissionExamples.ts](../../../../web/src/utils/AdSubmissionExamples.ts), with
@@ -41,6 +46,12 @@ reuses that status owner instead of adding another poller for the same revision.
 [EventTeamsEmpty](../../../../web/src/components/admin/EventTeamsEmpty.tsx) connects operations and writeup review to team registration.
 [Information](../../../../web/src/pages/admin/games/%5Bid%5D/Info.tsx) groups the summary, description and poster under Event page and submission requirements under Writeup settings.
 [Overall weights](../../../../web/src/components/admin/OverallWeightsSetting.tsx) edits format percentages. The [Overall scoreboard](../../../../web/src/components/CombinedScoreboardTable.tsx) displays effective shares from the server.
+
+For live bonus removal, trace the [Super Admin dialog](../../../../web/src/components/admin/RemoveBloodBonus.tsx),
+[preview contract](../../../../web/src/utils/BloodPreview.ts), [standings projection](../../../../src/controllers/game/combined_scoreboard/bonus.rs)
+and [locked audit transaction](../../../../src/controllers/edit/games/bonus.rs). Keep this exception separate
+from ordinary event settings. The [workspace journey](../../../../web/e2e/event-workspace.spec.mjs)
+covers expiry, keyboard review and lost replies.
 [Teams](../../../../web/src/pages/admin/games/%5Bid%5D/Review.tsx) loads the roster when a team expands.
 The [event workspace journey](../../../../web/e2e/event-workspace.spec.mjs) checks roster layout, settings drafts, direct links, empty states and keyboard focus.
 
@@ -90,6 +101,18 @@ fixture auth classification is not backend permission enforcement. For actual
 route matching, follow Vite's configuration and React Router.
 
 ## Shared concerns
+
+For private HTTP origins, [UUIDs](../../../../web/src/utils/Uuid.ts) use secure
+random bytes and [SHA-256](../../../../web/src/utils/Sha256.ts) preserves request
+signatures without SubtleCrypto. See [CSV import](../../../../web/e2e/user-import-review.spec.mjs)
+and the [writeup dialog](../../../../web/src/components/WriteupSubmitModal.tsx).
+The [upload journey](../../../../web/e2e/writeup-upload.spec.mjs) covers status
+reads, lost replies, operation reuse and fresh-context readback at desktop and
+compact widths. Pair it with the [PostgreSQL handler regression](../../../../src/controllers/game/writeup_tests.rs)
+for the stored bytes, team boundary and single published reference. The
+[writeup transaction](../../../../src/services/blob_refs/writeups.rs) distinguishes
+an exact retry from a new submission of the same bytes under the stage lock.
+Only a new submission queues a scan and records a submission in the audit log.
 
 Worker inventory distinguishes certificate enrollment from platform reports and
 connectivity in [workers.tsx](../../../../web/src/pages/admin/workers.tsx).
@@ -164,6 +187,12 @@ For a stale A&D Ops grid, check the metadata, grid and live reads in
 keeps the filtered snapshot visible during transient failures and hides it on
 access denial. [event-workspace.spec.mjs](../../../../web/e2e/event-workspace.spec.mjs)
 covers address publication, interrupted refresh and recovery.
+The [service history dialog](../../../../web/src/components/admin/AdServiceHistoryDialog.tsx)
+reads [one service at a time](../../../../src/controllers/edit/ad/timeline.rs).
+It never adds history requests to the live dashboard polling loop.
+[SLA decisions](../../../../web/src/components/admin/AdSlaDecision.tsx)
+use a scoped [preview and confirmation](../../../../web/src/utils/AdSlaReview.ts).
+Refresh history after a lost response. Never automatically retry a decision.
 
 Live round layout stability is owned by
 [CompetitionStatus.tsx](../../../../web/src/components/competition/CompetitionStatus.tsx)
@@ -193,6 +222,13 @@ the [A&D](../../../../web/src/components/AdChallengePanel.tsx) or
 for check and scoring status and [CompetitionValue](../../../../web/src/components/competition/CompetitionValue.tsx)
 for copy and reveal controls. [arenaTheme.css](../../../../web/src/pages/games/%5Bid%5D/arenaTheme.css)
 styles Live Arena inside its shadow root.
+The A&D panel uses the team's existing state poll for its address and
+`snapshotAt`. Compare addresses only for the same service and draft scope.
+Hide copy actions on failed refresh or withdrawal. Suppress stale flag and
+SSH status controls. Retain the unsent proof only in the same mounted team's
+form through transient refresh failures. Keep the last known
+address for up to a minute during replacement so a selected ZIP survives.
+See [the player journey](../../../../web/e2e/ad-patch-starter.spec.mjs).
 For cold loads and popup opening/closing across all discovered routes, run
 [full-layout-scan.mjs](../../../../tests/visual/full-layout-scan.mjs). Its report
 lists rendered popup families and contract-generated empty reads. Scrollbar

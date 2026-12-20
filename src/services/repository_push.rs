@@ -88,6 +88,7 @@ struct ChallengeSnapshotRow {
     ad_allow_egress: bool,
     ad_allow_self_reset: bool,
     ad_ssh_requires_flag: bool,
+    ad_allow_own_flag_for_ssh_unlock: bool,
     ad_self_hosted: bool,
     source_yaml_path: Option<String>,
 }
@@ -154,6 +155,7 @@ impl ChallengeSnapshotRow {
                 ad_allow_egress: self.ad_allow_egress,
                 ad_allow_self_reset: self.ad_allow_self_reset,
                 ad_ssh_requires_flag: self.ad_ssh_requires_flag,
+                ad_allow_own_flag_for_ssh_unlock: self.ad_allow_own_flag_for_ssh_unlock,
                 ad_self_hosted: self.ad_self_hosted,
             },
             source_yaml_path,
@@ -550,7 +552,7 @@ async fn snapshot_after_checkout(
                       solve_receipt_mode::smallint AS solve_receipt_mode,
                       receipt_verifier_identity, ad_checker_image,
                       ad_allow_egress, ad_allow_self_reset,
-                      ad_ssh_requires_flag, ad_self_hosted, source_yaml_path
+                      ad_ssh_requires_flag, ad_allow_own_flag_for_ssh_unlock, ad_self_hosted, source_yaml_path
                  FROM "GameChallenges"
                 WHERE id = $1 AND game_id = $2"#,
         )

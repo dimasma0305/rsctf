@@ -107,8 +107,9 @@ async fn worker_reset_checks_the_owner_before_retirement_checkpoint_and_publicat
     let lease = Uuid::new_v4();
     sqlx::query(
         r#"INSERT INTO "ControlPlaneJobs"
-        (id,kind,scope_key,game_id,operation_id,fingerprint,status,lease_token,lease_expires_at_utc)
-        VALUES ($1,'AdReset','reset-fixture',900001,$1,'fixture',1,$2,now()+interval '1 hour')"#,
+        (id,kind,scope_key,game_id,challenge_id,operation_id,fingerprint,status,lease_token,lease_expires_at_utc,input)
+        VALUES ($1,'AdReset','ad-service:900041',900001,900031,$1,'fixture',1,$2,now()+interval '1 hour',
+                '{"serviceId":900041,"participationId":900021}')"#,
     )
     .bind(job)
     .bind(lease)
@@ -178,7 +179,12 @@ async fn worker_reset_checks_the_owner_before_retirement_checkpoint_and_publicat
             Some("fixture-image"),
             false,
             None,
-            None,
+            crate::services::ad_engine::ResetPublication {
+                previous_worker: None,
+                job,
+                lease,
+                input_revision: 1,
+            },
             None,
         )
         .await
@@ -334,6 +340,108 @@ async fn team_worker_endpoint_writes_and_cleanup_preserve_the_peer() {
         desired,
         [("Absent".to_owned(), 2), ("Present".to_owned(), 1)]
     );
+    fixture.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn scheduler_handoff_reuses_the_open_round_and_its_single_finish_lease() {
+    use crate::services::ad_engine::{
+        claim_round_finish, complete_round_finish, RoundFinishDisposition,
+    };
+    let fixture = ad_scoring_fixture().await;
+    let game = fixture.game_id;
+    let db = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(fixture.pool.clone());
+    let context = SessionContext {
+        worker_id: Uuid::new_v4(),
+        boot_id: Uuid::new_v4(),
+        certificate_fingerprint_sha256: [8; 32],
+        fence: SessionFence {
+            session_id: Uuid::new_v4(),
+            session_epoch: 1,
+        },
+    };
+    register_targets(&fixture.pool, &context).await;
+    let withdraw = async |service: i32| {
+        sqlx::query(r#"UPDATE "AdTeamServices" SET container_id=NULL,host='',port=0 WHERE id=$1"#)
+            .bind(service)
+            .execute(&fixture.pool)
+            .await
+            .unwrap();
+    };
+    let previous = RoundCursor {
+        id: 900108,
+        number: 8,
+    };
+    let prepare =
+        |network| prepare_round(&db, game, Some(previous), Some(network), chrono::Utc::now());
+
+    // Just one remaining worker placement keeps the whole event on network.
+    withdraw(900042).await;
+    assert!(prepare(false).await.is_err());
+    let opened = prepare(true).await.unwrap();
+    assert!(opened.created);
+    assert_eq!((opened.number, opened.flags.len()), (9, 2));
+    let claim = || claim_round_finish(&db, game, opened.id);
+    let (left, right) = tokio::join!(claim(), claim());
+    let first = match (left.unwrap(), right.unwrap()) {
+        (RoundFinishDisposition::Claimed(owner), RoundFinishDisposition::InFlight)
+        | (RoundFinishDisposition::InFlight, RoundFinishDisposition::Claimed(owner)) => owner,
+        _ => panic!("expected one active round owner"),
+    };
+
+    // Handover can race a second scheduler still holding the cursor for round 8.
+    withdraw(900041).await;
+    assert!(prepare(true).await.is_err());
+    let replay = prepare(false).await.unwrap();
+    assert!(!replay.created);
+    assert_eq!(
+        (replay.id, replay.started_at, replay.ends_at),
+        (opened.id, opened.started_at, opened.ends_at)
+    );
+    assert_eq!(replay.flags.len(), opened.flags.len());
+    for (saved, current) in opened.flags.iter().zip(&replay.flags) {
+        assert_eq!(saved.team_service_id, current.team_service_id);
+        assert!(saved.flag == current.flag);
+        assert!(current.container_id.is_none());
+    }
+    assert!(matches!(
+        claim().await.unwrap(),
+        RoundFinishDisposition::InFlight
+    ));
+    sqlx::query(r#"UPDATE "AdRounds" SET pipeline_lease_until=clock_timestamp()-interval '1 second' WHERE id=$1"#)
+        .bind(opened.id).execute(&fixture.pool).await.unwrap();
+    assert!(complete_round_finish(&db, game, opened.id, &first)
+        .await
+        .is_err());
+    let RoundFinishDisposition::Claimed(second) = claim().await.unwrap() else {
+        panic!("replacement scheduler must recover the pipeline")
+    };
+    assert!(complete_round_finish(&db, game, opened.id, &first)
+        .await
+        .is_err());
+    complete_round_finish(&db, game, opened.id, &second)
+        .await
+        .unwrap();
+    assert!(matches!(
+        claim().await.unwrap(),
+        RoundFinishDisposition::Complete
+    ));
+    let final_read = prepare(false).await.unwrap();
+    assert!(!final_read.created);
+    assert_eq!(final_read.id, opened.id);
+    let counts: (i64, i64, i64) = sqlx::query_as(
+        r#"SELECT
+        (SELECT count(*) FROM "AdRounds" WHERE game_id=$1 AND number>=9),
+        (SELECT count(*) FROM "AdFlags" WHERE round_id=$2),
+        (SELECT count(*) FROM "AdCheckResults" WHERE round_id=$2)"#,
+    )
+    .bind(game)
+    .bind(opened.id)
+    .fetch_one(&fixture.pool)
+    .await
+    .unwrap();
+    assert_eq!(counts, (1, 2, 2));
     fixture.cleanup().await;
 }
 

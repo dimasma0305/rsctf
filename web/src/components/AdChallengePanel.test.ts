@@ -260,6 +260,17 @@ test('A&D failures stay retryable and a missing BYOC row never requests managed 
     gameApi.gameAdState = (async () => {
       throw { response: { status: 503 } }
     }) as typeof api.game.gameAdState
+    mounted = await mount(false, {
+      ...state,
+      snapshotAt: 1_777_000_000_123,
+      services: [{ ...state.services[0], currentFlag: 'stale-fixture', sshRequiresFlag: true, sshProofExpiresAtRound: 8 }],
+    })
+    assert.match(mounted.container.textContent ?? '', /could not be refreshed/i)
+    assert.match(mounted.container.textContent ?? '', /Last updated \d{2}:\d{2}:\d{2}/)
+    assert.equal(mounted.container.querySelector('button[aria-label="Copy IP:port"]'), null)
+    assert.equal(mounted.container.querySelector('input[type="password"]'), null)
+    assert.doesNotMatch(mounted.container.textContent ?? '', /SSH unlocked|SSH gateway|Defending|stale-fixture/)
+    await act(async () => mounted.root.unmount())
     mounted = await mount(false, { ...state, services: [] })
     assert.match(mounted.container.textContent ?? '', /could not be refreshed/i)
     assert.doesNotMatch(mounted.container.textContent ?? '', /Waiting for your team/i)
@@ -377,6 +388,7 @@ test('A&D failures stay retryable and a missing BYOC row never requests managed 
     await act(async () => mounted.root.unmount())
     mounted = await mount(false, withPrevious)
     assert.equal(mounted.container.querySelector('button[aria-label="Copy IP:port"]')?.textContent, '10.13.40.8:8080')
+    assert.doesNotMatch(mounted.container.textContent ?? '', /Last updated|service address changed/i)
     const restore = Array.from(mounted.container.querySelectorAll('button')).find(
       button => button.textContent === 'Restore previous image'
     )

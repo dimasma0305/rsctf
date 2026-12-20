@@ -1,5 +1,9 @@
 //! edit: test containers + imports (see edit/mod.rs for the router + shared DTOs/helpers).
 use super::*;
+use crate::services::challenge_lifecycle::preview;
+use crate::services::player_containers::publication::{
+    publish_challenge_container, ChallengeOwner, ChallengePublication,
+};
 
 mod archive;
 pub(super) mod import_jobs;
@@ -42,14 +46,16 @@ async fn prepare_test_container_image(
 
         // Snapshot the published immutable identity under the definition
         // fence, then release it before a potentially slow Docker rebuild.
-        let definition_lock = crate::services::challenge_workloads::acquire_definition_lock(
+        let mut definition_lock = crate::services::challenge_workloads::acquire_definition_lock(
             st.pg(),
             game_id,
             challenge_id,
         )
         .await?;
         let snapshot: AppResult<_> = async {
-            let challenge = load_challenge(st, game_id, challenge_id).await?;
+            let challenge =
+                load_challenge_locked(definition_lock.transaction_mut(), game_id, challenge_id)
+                    .await?;
             if !challenge.challenge_type.is_container() {
                 return Err(AppError::bad_request(
                     "Container creation is not allowed for this challenge",
@@ -103,10 +109,15 @@ pub async fn create_test_container(
     let distributed =
         crate::utils::single_flight::PgAdvisoryLock::acquire_provisioning(st.pg(), &lock_key)
             .await?;
-    let definition_lock =
+    let mut definition_lock =
         crate::services::challenge_workloads::acquire_definition_lock(st.pg(), id, c_id).await?;
-    super::challenges::reject_pending_mutation(st.pg(), id, c_id).await?;
-    let mut challenge = load_challenge(&st, id, c_id).await?;
+    let db = definition_lock.transaction_mut();
+    crate::services::game_authorization::lock_game_organizer(db, &user, id).await?;
+    super::challenges::reject_pending_mutation(&mut **db, id, c_id).await?;
+    let challenge = load_challenge_locked(db, id, c_id).await?;
+    if challenge.test_container_id.is_some() {
+        preview::require_idle(db, id, c_id).await?;
+    }
     // Revalidate the type after the build and definition-lock wait; an editor
     // may have replaced the candidate while the slow image work was running.
     if !challenge.challenge_type.is_container() {
@@ -155,7 +166,6 @@ pub async fn create_test_container(
             .await
             .map_err(|error| AppError::internal(error.to_string()))?;
         }
-        challenge.test_container_id = None;
     }
 
     let selected_static_flag = crate::services::challenge_workloads::load_selected_static_flag(
@@ -199,9 +209,9 @@ pub async fn create_test_container(
                 .create(ContainerSpec {
                     runtime_profile: challenge.runtime_profile.clone(),
                     game_kind,
-                    image: legacy_image
-                        .clone()
-                        .expect("a legacy definition has an immutable launch image"),
+                    image: legacy_image.clone().ok_or_else(|| {
+                        AppError::conflict("No immutable preview image is available")
+                    })?,
                     memory_limit: challenge.memory_limit.unwrap_or(64),
                     cpu_count: challenge.cpu_count.unwrap_or(1),
                     storage_limit: crate::services::container::storage_limit_or_default(
@@ -232,10 +242,10 @@ pub async fn create_test_container(
         let mut lock =
             crate::services::challenge_workloads::acquire_definition_lock(st.pg(), id, c_id)
                 .await?;
-        // Persistence below uses its own transaction; take the canonical fence
-        // snapshot through the pool so this guard does not self-block that write.
-        super::challenges::reject_pending_mutation(st.pg(), id, c_id).await?;
-        let current = load_challenge(&st, id, c_id).await?;
+        let db = lock.transaction_mut();
+        crate::services::game_authorization::lock_game_organizer(db, &user, id).await?;
+        super::challenges::reject_pending_mutation(&mut **db, id, c_id).await?;
+        let current = load_challenge_locked(db, id, c_id).await?;
         let current_runtime = crate::services::challenge_workloads::resolve_runtime(&st, &current)?;
         crate::services::challenge_workloads::ensure_definition_unchanged(
             &publication_fence,
@@ -247,10 +257,10 @@ pub async fn create_test_container(
             selected_static_flag.as_deref(),
         )
         .await?;
-        Ok::<_, AppError>((lock, current))
+        Ok::<_, AppError>(lock)
     }
     .await;
-    let (definition_lock, challenge) = match fenced {
+    let mut definition_lock = match fenced {
         Ok(value) => value,
         Err(error) => {
             if let Err(destroy_error) = st.containers.destroy(&backend_id).await {
@@ -262,49 +272,32 @@ pub async fn create_test_container(
     };
     let now = Utc::now();
     let stop_at = now + chrono::Duration::hours(2);
-    let persisted: AppResult<container::Model> = async {
-        let txn = crate::utils::database::begin_seaorm_transaction(&st.db).await?;
-        let c = container::ActiveModel {
-            id: Set(container_uuid),
-            image: Set(identity),
-            container_id: Set(info.id),
-            status: Set(ContainerStatus::Running),
-            started_at: Set(now),
-            expect_stop_at: Set(stop_at),
-            is_proxy: Set(is_proxy),
-            ip: Set(info.ip),
-            port: Set(info.port),
-            public_ip: Set(None),
-            public_port: Set(None),
-            game_instance_id: Set(None),
-            exercise_instance_id: Set(None),
-            ad_team_service_id: Set(None),
-        }
-        .insert(&txn)
-        .await?;
-
-        let mut am: game_challenge::ActiveModel = challenge.into();
-        am.test_container_id = Set(Some(container_uuid));
-        am.update(&txn).await?;
-        txn.commit().await?;
-        Ok(c)
-    }
-    .await;
-    definition_lock.release().await?;
-    let c = match persisted {
+    let publication = ChallengePublication {
+        owner: ChallengeOwner::Preview(c_id),
+        id: container_uuid,
+        image: identity,
+        runtime: info,
+        is_proxy,
+        start: now,
+        stop: stop_at,
+    };
+    let c = match publish_challenge_container(definition_lock.transaction_mut(), publication).await
+    {
         Ok(c) => c,
-        Err(err) => {
-            super::helpers::destroy_test_container_with(
-                st.pg(),
-                c_id,
-                container_uuid,
-                &backend_id,
-                super::helpers::revoke_and_destroy_backend(&st, &backend_id),
-            )
-            .await?;
-            return Err(err);
+        Err(error) => {
+            drop(definition_lock);
+            super::helpers::revoke_and_destroy_backend(&st, &backend_id).await?;
+            return Err(error);
         }
     };
+    if let Err(error) = definition_lock.release().await {
+        // A lost COMMIT reply can mean the pointer is already visible.
+        // Never destroy a published or indeterminate runtime.
+        if !preview::published(st.pg(), id, c_id, container_uuid, &backend_id).await? {
+            super::helpers::revoke_and_destroy_backend(&st, &backend_id).await?;
+            return Err(error.into());
+        }
+    }
     distributed.release().await?;
 
     let log_id = format!("<{}> {}", &c.id.simple().to_string()[..12], c.container_id);
@@ -328,45 +321,9 @@ pub async fn destroy_test_container(
     Path((id, c_id)): Path<(i32, i32)>,
 ) -> AppResult<MessageResponse> {
     manager_or_admin(&st, &user, id).await?;
-    let lock_key = format!("test-containers-game:{id}");
-    let _local = crate::utils::single_flight::coalesce(&lock_key).await;
-    let distributed =
-        crate::utils::single_flight::PgAdvisoryLock::acquire_provisioning(st.pg(), &lock_key)
-            .await?;
-    let challenge = load_challenge(&st, id, c_id).await?;
-    let Some(cuuid) = challenge.test_container_id else {
-        distributed.release().await?;
-        return Ok(MessageResponse::ok(""));
-    };
-
-    let teardown: AppResult<()> = async {
-        if let Some(c) = container::Entity::find_by_id(cuuid).one(&st.db).await? {
-            super::helpers::destroy_test_container_with(
-                st.pg(),
-                c_id,
-                cuuid,
-                &c.container_id,
-                super::helpers::revoke_and_destroy_backend(&st, &c.container_id),
-            )
-            .await?;
-        } else {
-            sqlx::query(
-                r#"UPDATE "GameChallenges" SET test_container_id = NULL
-                    WHERE id = $1 AND test_container_id = $2"#,
-            )
-            .bind(c_id)
-            .bind(cuuid)
-            .execute(st.pg())
-            .await
-            .map_err(|error| AppError::internal(error.to_string()))?;
-        }
-        Ok(())
-    }
-    .await;
-    let released = distributed.release().await;
-    teardown?;
-    released?;
-
+    load_challenge(&st, id, c_id).await?;
+    crate::services::challenge_lifecycle::drain_test_container(&st, id, c_id).await?;
+    preview::confirm_removed(st.pg(), id, c_id).await?;
     Ok(MessageResponse::ok(""))
 }
 

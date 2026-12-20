@@ -25,12 +25,12 @@ mod checker;
 pub(crate) use checker::validate_checker_environment;
 pub(crate) mod patch_reconciliation;
 use checker::{
-    checker_dest_dir, checker_source_dir, cleanup_unpublished_checker, stage_checker_venv,
-    validate_checker_source,
+    checker_dest_dir, checker_source_dir, cleanup_unpublished_checker, validate_checker_source,
 };
 mod checker_gc;
 pub(crate) use checker_gc::acquire_checker_execution_lease;
 pub use checker_gc::collect_stale_checker_revisions;
+pub(crate) use checker_gc::try_lock_checker_publication;
 
 pub(crate) use reviewed::acquire_checker_artifact_guard;
 
@@ -429,7 +429,17 @@ pub(super) async fn import_manifest_inner(
     let ad_allow_egress = ad.and_then(|a| a.allow_egress).unwrap_or(false);
     let ad_allow_self_reset = ad.and_then(|a| a.allow_self_reset).unwrap_or(true);
     let ad_ssh_requires_flag = ad.and_then(|a| a.ssh_requires_flag).unwrap_or(false);
+    let ad_allow_own_flag_for_ssh_unlock = ad
+        .and_then(|a| a.ssh.as_ref())
+        .and_then(|ssh| ssh.allow_own_flag_for_ssh_unlock)
+        .unwrap_or(false);
     let ad_self_hosted = ad.and_then(|a| a.self_hosted).unwrap_or(false);
+    crate::services::ad::ssh::own_flag::validate_policy(
+        challenge_type,
+        ad_self_hosted,
+        ad_ssh_requires_flag,
+        ad_allow_own_flag_for_ssh_unlock,
+    )?;
     let runtime_profile = runtime::selected_profile(
         st,
         container,
@@ -460,8 +470,8 @@ pub(super) async fn import_manifest_inner(
     let mut build_status = ChallengeBuildStatus::None;
     // Pending uploads disappear when the request ends. Persist their complete
     // package before INSERT so a later reviewer can prepare the exact immutable
-    // checker they inspected. Trusted repository imports publish their checker
-    // inline, then retain the same complete package when a local image is built.
+    // checker they inspected. Local builds and generators retain the complete
+    // package. Otherwise a trusted checker needs only its own source subtree.
     let mut archive_package: Option<Vec<u8>> =
         if policy.is_pending() || generator_intent.retain_source_archive {
             Some(zip_context_dir(package_dir).await?)
@@ -493,7 +503,7 @@ pub(super) async fn import_manifest_inner(
         }
         container_image = Some(image_tag(game_id, &name));
         if !preserve_live_runtime {
-            if policy.may_execute() {
+            if policy.may_execute() && archive_package.is_none() {
                 // Preserve the complete reviewed package, not only the Docker
                 // subtree. `build_context_subdir` selects the exact bytes sent
                 // to Docker while audit/checker provenance remains available.
@@ -534,6 +544,9 @@ pub(super) async fn import_manifest_inner(
     }
     if let Some(source) = checker_source.as_deref() {
         validate_checker_source(source).await?;
+        if !preserve_live_runtime && policy.may_execute() && archive_package.is_none() {
+            archive_package = Some(package::zip_checker(package_dir).await?);
+        }
     }
     let runtime_update_deferred = match existing.as_ref().filter(|_| preserve_live_runtime) {
         Some(challenge) => {
@@ -559,6 +572,7 @@ pub(super) async fn import_manifest_inner(
                     ad_allow_egress,
                     ad_allow_self_reset,
                     ad_ssh_requires_flag,
+                    ad_allow_own_flag_for_ssh_unlock,
                     ad_self_hosted,
                 },
             )
@@ -620,7 +634,7 @@ pub(super) async fn import_manifest_inner(
     // copied or while its venv is still under construction. Pending-review
     // imports remain inert and deliberately execute no checker preparation.
     let checker_prepared = if let Some((dest, src_dir)) = checker_prep.as_ref() {
-        let prepared = match stage_checker_venv(dest, src_dir).await {
+        let prepared = match reviewed::stage_import(st, &archive_intent, dest, src_dir).await {
             Ok(prepared) => prepared,
             Err(error) => {
                 discard_archive(st, &archive_intent).await;
@@ -720,10 +734,11 @@ pub(super) async fn import_manifest_inner(
         am.enable_traffic_capture = Set(enable_traffic_capture);
         am.enable_shared_container = Set(enable_shared_container);
         am.network_mode = Set(network_mode);
-        am.ad_checker_image = Set(ad_checker_image.clone());
+        // The prepared path and retained source change together in publish_archive.
         am.ad_allow_egress = Set(ad_allow_egress);
         am.ad_allow_self_reset = Set(ad_allow_self_reset);
         am.ad_ssh_requires_flag = Set(ad_ssh_requires_flag);
+        am.ad_allow_own_flag_for_ssh_unlock = Set(ad_allow_own_flag_for_ssh_unlock);
         am.ad_self_hosted = Set(ad_self_hosted);
     }
     if !is_update {
@@ -891,18 +906,19 @@ pub(super) async fn import_manifest_inner(
     // Bytes were staged before the mutation fence. Only short owner/refcount
     // transactions run here; cache invalidation and physical purge wait until
     // every game/definition lock has been released.
-    let archive_post_commit = match publish_archive(st, challenge.id, &archive_intent).await {
-        Ok(post_commit) => post_commit,
-        Err(error) => {
-            let _ = mutation_fence.release().await;
-            if let Some(guard) = checker_artifact_guard.take() {
-                let _ = guard.release().await;
+    let archive_post_commit =
+        match publish_archive(st, &challenge, &archive_intent, ad_checker_image.as_deref()).await {
+            Ok(post_commit) => post_commit,
+            Err(error) => {
+                let _ = mutation_fence.release().await;
+                if let Some(guard) = checker_artifact_guard.take() {
+                    let _ = guard.release().await;
+                }
+                discard_archive(st, &archive_intent).await;
+                discard_attachment(st, &attachment_intent).await;
+                return Err(error);
             }
-            discard_archive(st, &archive_intent).await;
-            discard_attachment(st, &attachment_intent).await;
-            return Err(error);
-        }
-    };
+        };
     let (attachment_synced, attachment_post_commit, attachment_publication_failed) =
         match publish_attachment(st, challenge.id, &attachment_intent, is_update).await {
             Ok((synced, post_commit)) => (synced, post_commit, false),

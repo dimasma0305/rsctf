@@ -185,6 +185,7 @@ pub(crate) struct ChallengePushSnapshot {
     pub(crate) ad_allow_egress: bool,
     pub(crate) ad_allow_self_reset: bool,
     pub(crate) ad_ssh_requires_flag: bool,
+    pub(crate) ad_allow_own_flag_for_ssh_unlock: bool,
     pub(crate) ad_self_hosted: bool,
 }
 
@@ -225,6 +226,7 @@ impl From<&game_challenge::Model> for ChallengePushSnapshot {
             ad_allow_egress: challenge.ad_allow_egress,
             ad_allow_self_reset: challenge.ad_allow_self_reset,
             ad_ssh_requires_flag: challenge.ad_ssh_requires_flag,
+            ad_allow_own_flag_for_ssh_unlock: challenge.ad_allow_own_flag_for_ssh_unlock,
             ad_self_hosted: challenge.ad_self_hosted,
         }
     }
@@ -347,11 +349,23 @@ fn serialize_challenge_inner(
     }
 
     if ch.challenge_type.uses_ad_engine() {
+        if ch.ad_allow_own_flag_for_ssh_unlock
+            && source_ad.is_some_and(|ad| {
+                ad.zip_patch_requested() == Some(true)
+                    || ad.allow_starter_download == Some(true)
+                    || ad.starter_download_after_unlock == Some(true)
+            })
+        {
+            return Err(AppError::bad_request(
+                "Choose SSH in the repository before enabling own-flag unlock. Existing ZIP access settings cannot be overwritten.",
+            ));
+        }
         let zip_access = source_ad.filter(|_| {
             ch.challenge_type == crate::utils::enums::ChallengeType::AttackDefense
                 && !ch.ad_self_hosted
         });
-        let nested = source_ad.is_some_and(|ad| ad.ssh.is_some() || ad.zip.is_some());
+        let nested = ch.ad_allow_own_flag_for_ssh_unlock
+            || source_ad.is_some_and(|ad| ad.ssh.is_some() || ad.zip.is_some());
         let zip = zip_access.and_then(|ad| ad.zip.clone());
         let ssh = (nested
             && zip.is_none()
@@ -363,6 +377,7 @@ fn serialize_challenge_inner(
                     super::manifest::ServiceHost::Platform
                 }),
                 require_recent_flag_for_ssh_access: Some(ch.ad_ssh_requires_flag),
+                allow_own_flag_for_ssh_unlock: ch.ad_allow_own_flag_for_ssh_unlock.then_some(true),
             });
         let zip_access = zip_access.filter(|_| !nested);
         let ad = AdOut {
@@ -628,6 +643,7 @@ mod tests {
             ad_allow_egress: false,
             ad_allow_self_reset: true,
             ad_ssh_requires_flag: false,
+            ad_allow_own_flag_for_ssh_unlock: false,
             ad_self_hosted: false,
             ad_scoring_weight: 1.0,
         }
@@ -701,6 +717,49 @@ mod tests {
             let output: serde_norway::Value = serde_norway::from_str(&yaml).unwrap();
             assert_eq!(output["ad"][mode], expected["ad"][mode]);
             assert_eq!(parse(&yaml).ad.unwrap().allow_egress, Some(true));
+        }
+    }
+
+    #[test]
+    fn own_flag_opt_in_survives_ssh_pushback_and_defaults_off() {
+        let mut challenge = challenge(ChallengeType::AttackDefense);
+        challenge.ad_ssh_requires_flag = true;
+        challenge.ad_allow_own_flag_for_ssh_unlock = true;
+        for incompatible in ["zip: {}", "allowStarterDownload: true"] {
+            let source = format!("name: example\nad:\n  {incompatible}\n");
+            assert!(serialize_challenge_snapshot_preserving_source(
+                &ChallengePushSnapshot::from(&challenge),
+                &[],
+                &source,
+            )
+            .is_err());
+        }
+        for source in [
+            "name: example\nad:\n  sshRequiresFlag: true\n",
+            "name: example\nad:\n  ssh: {serviceHostedBy: platform}\n",
+        ] {
+            let yaml = serialize_challenge_snapshot_preserving_source(
+                &ChallengePushSnapshot::from(&challenge),
+                &[],
+                source,
+            )
+            .unwrap();
+            let ad = parse(&yaml).ad.unwrap();
+            assert_eq!(ad.ssh_requires_flag, Some(true));
+            assert_eq!(ad.ssh.unwrap().allow_own_flag_for_ssh_unlock, Some(true));
+            let mut disabled = ChallengePushSnapshot::from(&challenge);
+            disabled.ad_allow_own_flag_for_ssh_unlock = false;
+            let off =
+                serialize_challenge_snapshot_preserving_source(&disabled, &[], &yaml).unwrap();
+            assert_eq!(
+                parse(&off)
+                    .ad
+                    .unwrap()
+                    .ssh
+                    .unwrap()
+                    .allow_own_flag_for_ssh_unlock,
+                None
+            );
         }
     }
 

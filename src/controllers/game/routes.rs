@@ -1,11 +1,11 @@
 use super::*;
 
 pub(super) fn router() -> Router<SharedState> {
-    router_with_domains(ad::router(), koth::router())
+    router_with_domains(ad::router(), koth::router()).merge(runtime_router())
 }
 
-pub(super) fn web_router() -> Router<SharedState> {
-    router_with_domains(ad::web_router(), koth::web_router())
+pub(super) fn without_runtime() -> Router<SharedState> {
+    router_with_domains(ad::without_runtime(), koth::web_router())
 }
 
 fn router_with_domains(
@@ -205,17 +205,6 @@ fn router_with_domains(
             "/api/game/{id}/challenges/{challengeId}/status/{submitId}",
             limited(Policy::Verdict, get(status)),
         )
-        .route(
-            "/api/game/{id}/container/{challengeId}",
-            limited(
-                Policy::Container,
-                post(create_container).delete(delete_container),
-            ),
-        )
-        .route(
-            "/api/game/{id}/container/{challengeId}/extend",
-            limited(Policy::Container, post(extend_container)),
-        )
         // Traffic capture subsystem — registered, well-typed empty payloads.
         .route(
             "/api/game/games/{id}/captures",
@@ -260,6 +249,21 @@ fn router_with_domains(
         // Player-facing A&D + KotH controllers live under this game area.
         .merge(ad_router)
         .merge(koth_router)
+}
+
+pub(super) fn runtime_router() -> Router<SharedState> {
+    Router::new()
+        .route(
+            "/api/game/{id}/container/{challengeId}",
+            limited(
+                Policy::Container,
+                post(create_container).delete(delete_container),
+            ),
+        )
+        .route(
+            "/api/game/{id}/container/{challengeId}/extend",
+            limited(Policy::Container, post(extend_container)),
+        )
 }
 
 #[cfg(test)]

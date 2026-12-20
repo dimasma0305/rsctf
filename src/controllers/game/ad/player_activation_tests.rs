@@ -103,7 +103,9 @@ pub(super) async fn check(
             Some(json!({"service":service,"attempt":attempt})),
         )
     };
-    // The previous rollback's cooldown still applies to ZIP activation.
+    // Only a ZIP deadline gates activation, even while a reset timer is active.
+    sqlx::query(r#"UPDATE "AdTeamServices" SET last_reset_at=now(),deploy_available_at=now()+interval '30 seconds' WHERE id=900041"#)
+        .execute(pool).await.unwrap();
     assert_eq!(
         activate(900041, attempt, Uuid::new_v4())
             .await
@@ -112,7 +114,7 @@ pub(super) async fn check(
         StatusCode::CONFLICT
     );
     sqlx::query(
-        r#"UPDATE "AdTeamServices" SET last_reset_at=now()-interval '1 day' WHERE id=900041"#,
+        r#"UPDATE "AdTeamServices" SET deploy_available_at=clock_timestamp() WHERE id=900041"#,
     )
     .execute(pool)
     .await
@@ -239,7 +241,15 @@ pub(super) async fn check(
         docker(&["inspect", "--format", "{{.Image}}", &service.0]),
         config
     );
-    assert_eq!(docker(&["exec", &service.0, "cat", "/flag"]), flag);
+    assert_file_only_flag(&service.0, flag);
+    let times = || {
+        sqlx::query_as::<_, (chrono::DateTime<chrono::Utc>,chrono::DateTime<chrono::Utc>,chrono::DateTime<chrono::Utc>)>(
+        r#"SELECT last_reset_at, last_replaced_at, deploy_available_at FROM "AdTeamServices" WHERE id=900041"#,
+    ).fetch_one(pool)
+    };
+    let (last_reset, deployed, deadline) = times().await.unwrap();
+    assert_eq!(deadline - deployed, chrono::Duration::seconds(30));
+    assert!(last_reset < deployed);
     let published: String =
         sqlx::query_scalar(r#"SELECT published_image_ref FROM "AdTeamServices" WHERE id=900041"#)
             .fetch_one(pool)
@@ -278,12 +288,14 @@ pub(super) async fn check(
         ),
         ("Reset", ControlJobKind::AdReset, original),
     ] {
-        sqlx::query(
-            r#"UPDATE "AdTeamServices" SET last_reset_at=now()-interval '1 day' WHERE id=900041"#,
-        )
-        .execute(pool)
-        .await
-        .unwrap();
+        if kind == ControlJobKind::AdReset {
+            // Rollback has completed while both cooldowns were still in force.
+            let (reset, replaced, still_due) = times().await.unwrap();
+            assert_eq!((reset, still_due), (last_reset, deadline));
+            assert!(replaced > deployed);
+            sqlx::query(r#"UPDATE "AdTeamServices" SET last_reset_at=now()-interval '1 day' WHERE id=900041"#)
+                .execute(pool).await.unwrap();
+        }
         let response = player_post(
             app,
             token,
@@ -309,7 +321,8 @@ pub(super) async fn check(
             docker(&["inspect", "--format", "{{.Image}}", &backend.0]),
             expected
         );
-        assert_eq!(docker(&["exec", &backend.0, "cat", "/flag"]), flag);
+        assert_file_only_flag(&backend.0, flag);
+        assert_eq!(times().await.unwrap().2, deadline);
         assert!(control_jobs::complete(
             pool,
             restore.model.id,

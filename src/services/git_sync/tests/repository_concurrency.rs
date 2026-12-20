@@ -323,8 +323,8 @@ pub(super) async fn assert_ad_closeout_tombstone(
     let game_lock = crate::services::ad_engine::acquire_ad_game_lock(&state.db, game_id)
         .await
         .unwrap();
-    let blocked = tombstone_missing_challenges(state, game_id, seen_without_challenge).await;
-    game_lock.release().await.unwrap();
+    let blocked =
+        tombstone_missing_challenges(state.cache.as_ref(), game_lock, seen_without_challenge).await;
     assert!(matches!(blocked, Err(AppError::Conflict(_))));
     assert!(
         game_challenge::Entity::find_by_id(challenge_id)
@@ -343,10 +343,10 @@ pub(super) async fn assert_ad_closeout_tombstone(
     let game_lock = crate::services::ad_engine::acquire_ad_game_lock(&state.db, game_id)
         .await
         .unwrap();
-    let tombstoned = tombstone_missing_challenges(state, game_id, seen_without_challenge)
-        .await
-        .unwrap();
-    game_lock.release().await.unwrap();
+    let tombstoned =
+        tombstone_missing_challenges(state.cache.as_ref(), game_lock, seen_without_challenge)
+            .await
+            .unwrap();
     assert_eq!(tombstoned, vec![challenge_id]);
     assert!(
         !game_challenge::Entity::find_by_id(challenge_id)
@@ -438,8 +438,8 @@ pub(super) async fn assert_pending_deletion_rejects_repository_mutation(
     let game_lock = crate::services::ad_engine::acquire_ad_game_lock(&state.db, game_id)
         .await
         .unwrap();
-    let tombstone = tombstone_missing_challenges(state, game_id, seen_without_challenge).await;
-    game_lock.release().await.unwrap();
+    let tombstone =
+        tombstone_missing_challenges(state.cache.as_ref(), game_lock, seen_without_challenge).await;
     assert!(matches!(tombstone, Err(AppError::Conflict(_))));
     assert!(sqlx::query_scalar::<_, bool>(
         r#"SELECT deletion_pending FROM "GameChallenges" WHERE id = $1"#,
@@ -466,8 +466,8 @@ pub(super) async fn assert_pending_deletion_rejects_repository_mutation(
     let game_lock = crate::services::ad_engine::acquire_ad_game_lock(&state.db, game_id)
         .await
         .unwrap();
-    let tombstone = tombstone_missing_challenges(state, game_id, seen_without_challenge).await;
-    game_lock.release().await.unwrap();
+    let tombstone =
+        tombstone_missing_challenges(state.cache.as_ref(), game_lock, seen_without_challenge).await;
     assert!(matches!(tombstone, Err(AppError::Conflict(_))));
     sqlx::query(r#"UPDATE "Games" SET deletion_pending = FALSE WHERE id = $1"#)
         .bind(game_id)

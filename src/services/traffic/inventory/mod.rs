@@ -14,7 +14,12 @@ use sqlx::{PgPool, Postgres, Transaction};
 use crate::utils::enums::{ChallengeCategory, ChallengeType};
 use crate::utils::error::{AppError, AppResult};
 
+mod objects;
 mod reconcile;
+mod removal;
+mod restore;
+pub(crate) use removal::delete;
+pub(crate) use restore::{cleanup_restores, working_path};
 
 const DEFAULT_PAGE_SIZE: u64 = 50;
 const MAX_PAGE_SIZE: u64 = 100;
@@ -178,7 +183,18 @@ impl CaptureInventoryReporter {
     }
 
     pub(super) fn upsert_path(&self, path: &Path) {
+        self.report(path, false);
+    }
+
+    pub(super) fn closed(&self, path: &Path) {
+        self.report(path, self.queue.publish_closed);
+    }
+
+    fn report(&self, path: &Path, closed: bool) {
         match InventoryFile::from_path(self.challenge_id, self.participation_id, path) {
+            Ok(file) if closed && (1..=objects::MAX_BYTES).contains(&file.size_bytes) => self
+                .queue
+                .try_send(InventoryMutation::Closed(file, path.to_owned())),
             Ok(file) => self.queue.try_send(InventoryMutation::Upsert(file)),
             Err(error) => {
                 tracing::warn!(path = %path.display(), %error, "capture inventory snapshot failed");
@@ -197,7 +213,12 @@ impl CaptureInventoryReporter {
         if names.is_empty() {
             return;
         }
+        let Some(root) = paths.first().and_then(|path| path.ancestors().nth(3)) else {
+            self.queue.mark_dirty();
+            return;
+        };
         self.queue.try_send(InventoryMutation::DeleteFiles {
+            root: root.to_owned(),
             challenge_id: self.challenge_id,
             participation_id: self.participation_id,
             file_names: names,
@@ -207,7 +228,9 @@ impl CaptureInventoryReporter {
 
 enum InventoryMutation {
     Upsert(InventoryFile),
+    Closed(InventoryFile, PathBuf),
     DeleteFiles {
+        root: PathBuf,
         challenge_id: i32,
         participation_id: i32,
         file_names: Vec<String>,
@@ -216,6 +239,7 @@ enum InventoryMutation {
 
 #[derive(Clone)]
 pub(super) struct CaptureInventoryQueue {
+    publish_closed: bool,
     sender: tokio::sync::mpsc::Sender<InventoryMutation>,
     dirty: Arc<AtomicBool>,
 }
@@ -233,17 +257,41 @@ impl CaptureInventoryQueue {
     }
 }
 
+pub(super) struct InventoryTasks {
+    worker: tokio::task::JoinHandle<()>,
+    publisher: tokio::task::JoinSet<()>,
+}
+
+impl InventoryTasks {
+    pub(super) async fn drain(mut self) {
+        if !matches!(
+            tokio::time::timeout(Duration::from_secs(10), &mut self.worker).await,
+            Ok(Ok(()))
+        ) {
+            self.worker.abort();
+            tracing::warn!("traffic capture inventory worker did not drain before shutdown");
+        }
+        self.publisher.shutdown().await;
+    }
+}
+
 pub(super) fn start_mutation_worker(
-    pool: PgPool,
-) -> (CaptureInventoryQueue, tokio::task::JoinHandle<()>) {
+    state: &crate::app_state::SharedState,
+) -> (CaptureInventoryQueue, InventoryTasks) {
+    let publish_closed = objects::publish_enabled(state.storage.as_ref());
+    let mut publisher = tokio::task::JoinSet::new();
+    if publish_closed {
+        publisher.spawn(objects::run_publisher(state.clone()));
+    }
     let (sender, receiver) = tokio::sync::mpsc::channel(INVENTORY_QUEUE_CAPACITY);
     let dirty = Arc::new(AtomicBool::new(false));
     let queue = CaptureInventoryQueue {
+        publish_closed,
         sender,
         dirty: dirty.clone(),
     };
-    let worker = tokio::spawn(run_mutation_worker(pool, receiver, dirty));
-    (queue, worker)
+    let worker = tokio::spawn(run_mutation_worker(state.pg().clone(), receiver, dirty));
+    (queue, InventoryTasks { worker, publisher })
 }
 
 async fn run_mutation_worker(
@@ -280,11 +328,22 @@ async fn run_mutation_worker(
 async fn apply_mutation(pool: &PgPool, mutation: InventoryMutation) -> AppResult<()> {
     match mutation {
         InventoryMutation::Upsert(file) => upsert_files(pool, &[file]).await,
+        InventoryMutation::Closed(file, path) => objects::register(pool, file, &path).await,
         InventoryMutation::DeleteFiles {
+            root,
             challenge_id,
             participation_id,
             file_names,
-        } => delete_file_names(pool, challenge_id, participation_id, &file_names).await,
+        } => {
+            removal::remove(
+                pool,
+                &root,
+                challenge_id,
+                Some(participation_id),
+                &file_names,
+            )
+            .await
+        }
     }
 }
 
@@ -599,12 +658,13 @@ pub(crate) async fn archive_file_names(
     capture_root: &Path,
     challenge_id: i32,
     participation_id: i32,
+    max_bytes: u64,
 ) -> AppResult<Vec<String>> {
     validate_ids(challenge_id, participation_id)?;
     reconcile::ensure_reconciled(pool, capture_root).await?;
     let _permit = read_permit()?;
-    let rows = sqlx::query_scalar::<_, String>(
-        r#"SELECT file_name
+    let rows = sqlx::query_as::<_, (String, i64)>(
+        r#"SELECT file_name, size_bytes
              FROM "TrafficCaptureFiles"
             WHERE challenge_id = $1 AND participation_id = $2
             ORDER BY modified_at_utc DESC, file_name DESC
@@ -621,76 +681,16 @@ pub(crate) async fn archive_file_names(
             "Too many captures to archive; download them individually",
         ));
     }
-    Ok(rows)
-}
-
-pub(crate) async fn delete_file(
-    pool: &PgPool,
-    challenge_id: i32,
-    participation_id: i32,
-    file_name: &str,
-) -> AppResult<()> {
-    if !valid_capture_name(file_name) {
-        return Err(AppError::bad_request("Invalid capture file name"));
-    }
-    delete_file_names(
-        pool,
-        challenge_id,
-        participation_id,
-        &[file_name.to_string()],
-    )
-    .await
-}
-
-pub(crate) async fn delete_bucket(
-    pool: &PgPool,
-    challenge_id: i32,
-    participation_id: i32,
-) -> AppResult<()> {
-    validate_ids(challenge_id, participation_id)?;
-    let mut transaction = locked_transaction(pool).await?;
-    sqlx::query(
-        r#"DELETE FROM "TrafficCaptureFiles"
-            WHERE challenge_id = $1 AND participation_id = $2"#,
-    )
-    .bind(challenge_id)
-    .bind(participation_id)
-    .execute(&mut *transaction)
-    .await
-    .map_err(database_error)?;
-    sqlx::query(
-        r#"DELETE FROM "TrafficCaptureBuckets"
-            WHERE challenge_id = $1 AND participation_id = $2"#,
-    )
-    .bind(challenge_id)
-    .bind(participation_id)
-    .execute(&mut *transaction)
-    .await
-    .map_err(database_error)?;
-    commit(transaction).await
-}
-
-pub(crate) async fn delete_challenges(pool: &PgPool, challenge_ids: &[i32]) -> AppResult<()> {
-    if challenge_ids.is_empty() {
-        return Ok(());
-    }
-    if challenge_ids.iter().any(|id| *id <= 0) {
-        return Err(AppError::internal(
-            "capture inventory received an invalid challenge id",
+    if rows
+        .iter()
+        .try_fold(0u64, |sum, (_, bytes)| sum.checked_add(*bytes as u64))
+        .is_none_or(|total| total > max_bytes)
+    {
+        return Err(AppError::bad_request(
+            "Captures are too large to archive; download them individually",
         ));
     }
-    let mut transaction = locked_transaction(pool).await?;
-    sqlx::query(r#"DELETE FROM "TrafficCaptureFiles" WHERE challenge_id = ANY($1)"#)
-        .bind(challenge_ids)
-        .execute(&mut *transaction)
-        .await
-        .map_err(database_error)?;
-    sqlx::query(r#"DELETE FROM "TrafficCaptureBuckets" WHERE challenge_id = ANY($1)"#)
-        .bind(challenge_ids)
-        .execute(&mut *transaction)
-        .await
-        .map_err(database_error)?;
-    commit(transaction).await
+    Ok(rows.into_iter().map(|(name, _)| name).collect())
 }
 
 pub(crate) async fn mark_reconcile_required(pool: &PgPool) -> AppResult<()> {
@@ -720,34 +720,6 @@ pub(crate) async fn mark_reconcile_required_after_failure(pool: &PgPool) {
             "traffic capture inventory could not persist its reconciliation-required marker"
         );
     }
-}
-
-async fn delete_file_names(
-    pool: &PgPool,
-    challenge_id: i32,
-    participation_id: i32,
-    file_names: &[String],
-) -> AppResult<()> {
-    validate_ids(challenge_id, participation_id)?;
-    if file_names.iter().any(|name| !valid_capture_name(name)) {
-        return Err(AppError::internal(
-            "capture inventory received an invalid file name",
-        ));
-    }
-    let mut transaction = locked_transaction(pool).await?;
-    sqlx::query(
-        r#"DELETE FROM "TrafficCaptureFiles"
-            WHERE challenge_id = $1
-              AND participation_id = $2
-              AND file_name = ANY($3)"#,
-    )
-    .bind(challenge_id)
-    .bind(participation_id)
-    .bind(file_names)
-    .execute(&mut *transaction)
-    .await
-    .map_err(database_error)?;
-    commit(transaction).await
 }
 
 async fn upsert_files(pool: &PgPool, files: &[InventoryFile]) -> AppResult<()> {
@@ -799,7 +771,8 @@ pub(super) async fn upsert_files_in(
                      "TrafficCaptureFiles".modified_at_utc,
                      EXCLUDED.modified_at_utc
                  )
-           WHERE ("TrafficCaptureFiles".size_bytes, "TrafficCaptureFiles".modified_at_utc)
+           WHERE "TrafficCaptureFiles".closed_id IS NULL
+             AND ("TrafficCaptureFiles".size_bytes, "TrafficCaptureFiles".modified_at_utc)
                  IS DISTINCT FROM (
                      GREATEST("TrafficCaptureFiles".size_bytes, EXCLUDED.size_bytes),
                      GREATEST(
@@ -819,7 +792,7 @@ pub(super) async fn upsert_files_in(
     Ok(())
 }
 
-pub(super) async fn locked_transaction(pool: &PgPool) -> AppResult<Transaction<'_, Postgres>> {
+pub(super) async fn locked_transaction(pool: &PgPool) -> AppResult<Transaction<'static, Postgres>> {
     let mut transaction = pool.begin().await.map_err(database_error)?;
     sqlx::query("SELECT pg_advisory_xact_lock($1, $2)")
         .bind(INVENTORY_LOCK_NAMESPACE)

@@ -1,29 +1,14 @@
 import { Button, Group, Text } from '@mantine/core'
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import useSWR, { type ScopedMutator } from 'swr'
+import useSWR from 'swr'
 import { ReportProblem } from '@Components/ReportProblem'
 import { assertJsonResponse, createChallengePollOwner } from '@Utils/ChallengePolling'
-import { createOperationId, recoverAdServiceJob, waitForControlJob } from '@Utils/ControlJobs'
 import { showErrorMsg } from '@Utils/Shared'
 import { validDelay } from '@Utils/PatchActivity'
-import { swrRequestPath } from '@Utils/ViewerIdentity'
 import { CompletionPollSWRConfig, useCompletionPolling } from '@Hooks/useCompletionPolling'
 import api from '@Api'
-import { CooldownDescription } from './ServiceCooldown'
-
-const revisionRoot = (gameId: number, challengeId: number) =>
-  `/api/game/${gameId}/ad/challenges/${challengeId}/patch-revisions/`
-
-// A rollback can make one revision inactive and another active. Refresh both
-// saved and expanded builds without dropping the selected diff or ZIP draft.
-export function invalidateServiceBuilds(mutate: ScopedMutator, gameId: number, challengeId: number, serviceId: number) {
-  const root = revisionRoot(gameId, challengeId)
-  return mutate((key) => {
-    const path = swrRequestPath(key)
-    return !!path && path.startsWith(root) && path.includes(`/build?service=${serviceId}&commit=`)
-  }, undefined, { revalidate: true })
-}
+import { DeploymentContext, revisionRoot } from './ServiceReplacement'
 
 export function AdPatchBuildAction({
   gameId,
@@ -39,11 +24,12 @@ export function AdPatchBuildAction({
   commitId: string
 }) {
   const { t } = useTranslation()
-  const cooldownId = useContext(CooldownDescription)
+  const deployment = useContext(DeploymentContext)
+  const cooldownId = deployment?.blockedBy
+  const activating = deployment?.activatingRevision === revision
   const pending = useRef<AbortController | null>(null)
   const reader = useMemo(createChallengePollOwner, [])
   const [sending, setSending] = useState(false)
-  const [activating, setActivating] = useState(false)
   useEffect(
     () => () => {
       pending.current?.abort()
@@ -109,37 +95,9 @@ export function AdPatchBuildAction({
     }
   }
   const delay = data?.publishAfterTicks
-  const activate = async () => {
-    if (cooldownId || !data?.canActivate || !data.attempt || pending.current) return
-    const controller = new AbortController()
-    const { signal } = controller
-    const operation = createOperationId()
-    pending.current = controller
-    setActivating(true)
-    try {
-      let job
-      try {
-        job = (
-          await api.game.activateAdPatch(gameId, challengeId, revision, serviceId, data.attempt, operation,
-            { signal })
-        ).data
-      } catch (error) {
-        job = await recoverAdServiceJob(error, gameId, serviceId, operation, 'AdActivate', signal)
-      }
-      await waitForControlJob(
-        job,
-        signal,
-        async (id, signal) => (await api.game.gameAdResetJob(gameId, id, { signal })).data
-      )
-    } catch (error) {
-      if (!signal.aborted) showErrorMsg(error, t)
-    } finally {
-      pending.current = null
-      if (!signal.aborted) {
-        setActivating(false)
-        void mutate().catch(() => {})
-      }
-    }
+  const activate = () => {
+    if (!deployment || cooldownId || !data?.canActivate || !data.attempt || pending.current) return
+    void deployment.deploy(revision, data.attempt)
   }
   if (error)
     return (
@@ -162,9 +120,9 @@ export function AdPatchBuildAction({
         )}
       </Text>
     )
-  const deployable = data.canActivate && !cooldownId
+  const deployable = !!deployment && data.canActivate && !!data.attempt && !cooldownId
   const staged = cooldownId
-    ? t('game.ad.patch.cooldown_build', 'Image verified. Wait for the service cooldown to end before deploying.')
+    ? t('game.ad.patch.cooldown_build', 'Image verified. Deploy when the service is ready.')
     : !deployable
       ? t('game.ad.patch.deploy_unavailable', 'Image verified. Deployment is unavailable. Reload the build status to check again.')
       : t('game.ad.patch.staged', 'Image verified and ready to deploy. Your service is still running its current version.')
@@ -281,7 +239,7 @@ export function AdPatchBuildAction({
         </Text>
       )}
       {(data.canActivate || (cooldownId && data.status === 'Ready' && data.staged && !data.active)) && (
-        <Button size="xs" disabled={!deployable} aria-describedby={cooldownId} loading={activating} onClick={() => void activate()}>
+        <Button size="xs" disabled={!deployable} aria-describedby={cooldownId} loading={activating} onClick={activate}>
           {t('game.ad.patch.activate', 'Deploy revision {{number}}', { number: revision })}
         </Button>
       )}

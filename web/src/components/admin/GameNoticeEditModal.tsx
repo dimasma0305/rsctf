@@ -6,6 +6,7 @@ import { Icon } from '@mdi/react'
 import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
+import { createUuid } from '@Utils/Uuid'
 import { type NormalNoticeDraft, sameNormalNoticeDraft } from '@Utils/NoticeDraft'
 import { showErrorMsg } from '@Utils/Shared'
 import api, { GameNotice } from '@Api'
@@ -104,7 +105,7 @@ export const GameNoticeEditModal: FC<GameNoticeEditModalProps> = (props) => {
       scheduled && publishAt ? publishAt.toISOString() : null,
     ])
     if (operationRef.current?.fingerprint !== fingerprint) {
-      operationRef.current = { fingerprint, operationId: crypto.randomUUID() }
+      operationRef.current = { fingerprint, operationId: createUuid() }
     }
     const operation = operationRef.current!
     let succeeded = false

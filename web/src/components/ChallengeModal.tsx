@@ -253,7 +253,14 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
   const [directory, setDirectory] = useState<DirectoryProps>()
   const directoryButton = useRef<HTMLButtonElement>(null)
   const restoreChildFocus = useRef<'directory' | 'report' | null>(null)
-  const directoryControl = useMemo(() => ({ trigger: directoryButton, open: setDirectory }), [])
+  const directoryControl = useMemo(() => ({
+    trigger: directoryButton,
+    open: (next: DirectoryProps) => {
+      restoreChildFocus.current = 'directory'
+      setDirectory(next)
+    },
+    withdraw: (serviceId: number) => setDirectory(current => current?.serviceId === serviceId ? undefined : current),
+  }), [])
   const directoryOpen =
     !!directory &&
     modalProps.opened &&
@@ -261,16 +268,22 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
     directory.challengeId === challenge?.id &&
     adStateOwner?.data?.services.some(
       (service) => service.adTeamServiceId === directory.serviceId && service.challengeId === challenge?.id
+        && !service.selfHosted && service.zipPatchEnabled !== false
     )
   useEffect(() => {
-    if (directory && !directoryOpen) setDirectory(undefined)
+    if (directory && !directoryOpen) {
+      if (!modalProps.opened || directory.gameId !== gameId || directory.challengeId !== challenge?.id) {
+        restoreChildFocus.current = null
+      }
+      setDirectory(undefined)
+    }
     if (directory || reportOpen || !restoreChildFocus.current) return
     // Wait until React has removed inert from the current presentation.
     const opener = restoreChildFocus.current === 'report' ? reportButton : directoryButton
     restoreChildFocus.current = null
     const target = opener.current ?? panelHeadingRef.current ?? closeButtonRef.current
     target?.focus()
-  }, [directory, directoryOpen, reportOpen])
+  }, [directory, directoryOpen, reportOpen, modalProps.opened, gameId, challenge?.id])
   const childDialogOpen = !!flagVerdict || reportOpen || historyOpen || !!directoryOpen
   const [focusAfterVerdict, setFocusAfterVerdict] = useState<FlagVerdictKind | PatchUnlockResult | null>(null)
   // This component is also mounted already-open from a challenge card. Give
@@ -1244,10 +1257,7 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
       {directoryOpen && (
         <ZipDirectory
           {...directory}
-          close={() => {
-            restoreChildFocus.current = 'directory'
-            setDirectory(undefined)
-          }}
+          close={() => directoryControl.withdraw(directory.serviceId)}
         />
       )}
       {reportOpen && gameId && challenge?.id && !testInstance && !readOnlyArchive && (

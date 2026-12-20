@@ -10,8 +10,9 @@ use uuid::Uuid;
 use crate::app_state::SharedState;
 use crate::models::data::game_challenge;
 use crate::services::challenge_mutations::load_challenge;
+use crate::services::control_jobs::ClaimedControlJob;
 use crate::services::worker::{parse_worker_handle, WorkerContainerManager, WorkerHandle};
-use crate::services::worker_store::DefinitionUpdateOutcome;
+use crate::services::worker_store::{DefinitionUpdateOutcome, UpdateWorkload, WorkerStore};
 use crate::utils::error::{AppError, AppResult};
 
 const ROLLOUT_TIMEOUT: Duration = Duration::from_secs(90);
@@ -32,16 +33,19 @@ pub struct WorkloadRolloutModel {
 
 #[derive(Debug)]
 struct PendingRollout {
+    container_id: Uuid,
     handle: WorkerHandle,
+    already_current: bool,
 }
 
 #[derive(Debug, FromRow)]
 struct RolloutStateRow {
-    id: Uuid,
+    container_id: Uuid,
     assignment_id: Uuid,
     generation: i64,
     desired_state: String,
     observed_state: String,
+    session_ready: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -147,41 +151,48 @@ pub(crate) async fn execute_workload_rollout_job(
             result.failed += 1;
             continue;
         };
-        match manager.rollout(handle, workload.clone()).await {
-            Ok(DefinitionUpdateOutcome::Updated { generation }) => {
-                let next_handle = WorkerHandle {
-                    generation,
-                    ..handle
-                };
-                // Publish the fenced generation before waiting for runtime
-                // convergence. The proxy rejects this handle until the exact
-                // generation is Ready, but a slow image pull that outlives the
-                // request timeout can still become reachable without another
-                // edit request having to repair stale container metadata.
-                if publish_container_metadata(
-                    st,
+        let outcome = match manager.prepare_rollout(handle, workload.clone()).await {
+            Ok(Some(update)) => {
+                publish_rollout(
+                    st.pg(),
+                    claimed,
                     container_id,
-                    &backend_id,
-                    &next_handle,
+                    &update,
                     &runtime_identity,
                     endpoint_port,
                 )
-                .await?
-                {
-                    pending.push(PendingRollout {
-                        handle: next_handle,
-                    });
-                } else {
-                    result.stale += 1;
-                }
+                .await
             }
-            Ok(DefinitionUpdateOutcome::AlreadyCurrent { .. }) => result.already_current += 1,
+            Ok(None) => Ok(DefinitionUpdateOutcome::Stale),
+            Err(error) => Err(error),
+        };
+        match outcome {
+            Ok(DefinitionUpdateOutcome::Updated { generation }) => {
+                pending.push(PendingRollout {
+                    container_id,
+                    handle: WorkerHandle {
+                        generation,
+                        ..handle
+                    },
+                    already_current: false,
+                });
+            }
+            Ok(DefinitionUpdateOutcome::AlreadyCurrent { generation }) => {
+                pending.push(PendingRollout {
+                    container_id,
+                    handle: WorkerHandle {
+                        generation,
+                        ..handle
+                    },
+                    already_current: true,
+                });
+            }
             Ok(DefinitionUpdateOutcome::Stale) => result.stale += 1,
             Ok(DefinitionUpdateOutcome::WorkerNoLongerCompatible) => result.incompatible += 1,
             Ok(DefinitionUpdateOutcome::InsufficientCapacity) => result.insufficient_capacity += 1,
-            Err(error) => {
+            Err(_) => {
                 result.failed += 1;
-                tracing::warn!(%container_id, %error, "worker workload rollout failed");
+                tracing::warn!(%container_id, "worker workload rollout failed");
             }
         }
         examined = examined.saturating_add(1).min(progress_total);
@@ -199,37 +210,65 @@ pub(crate) async fn execute_workload_rollout_job(
     {
         return Ok(result);
     }
-    await_rollout_convergence(st, &mut result, pending).await?;
+    await_rollout_convergence(st.pg(), &mut result, pending).await?;
     Ok(result)
 }
 
+async fn rollout_states(
+    pool: &sqlx::PgPool,
+    pending: &[PendingRollout],
+) -> AppResult<HashMap<Uuid, RolloutStateRow>> {
+    let rows = sqlx::query_as::<_, RolloutStateRow>(concat!(
+        r#"SELECT route.id AS container_id, workload.assignment_id, workload.generation,
+                  workload.desired_state, workload.observed_state, COALESCE(("#,
+        include_str!("worker_store/workloads/ad_session_capabilities.sql"),
+        include_str!("worker_store/workloads/ready_session.sql"),
+        r#"), false) AS session_ready
+             FROM unnest($1::uuid[], $2::text[], $3::uuid[]) AS wanted(id, backend, workload_id)
+             JOIN "Containers" route ON route.id = wanted.id AND route.container_id = wanted.backend
+             JOIN "WorkerWorkloads" workload ON workload.id = wanted.workload_id
+             JOIN "WorkerNodes" node ON node.id = workload.worker_id"#
+    ))
+    .bind(
+        pending
+            .iter()
+            .map(|item| item.container_id)
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        pending
+            .iter()
+            .map(|item| item.handle.encode())
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        pending
+            .iter()
+            .map(|item| item.handle.workload_id)
+            .collect::<Vec<_>>(),
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(database_error)?;
+    Ok(rows
+        .into_iter()
+        .map(|row| (row.container_id, row))
+        .collect())
+}
+
 async fn await_rollout_convergence(
-    st: &SharedState,
+    pool: &sqlx::PgPool,
     result: &mut WorkloadRolloutModel,
     mut pending: Vec<PendingRollout>,
 ) -> AppResult<()> {
     let deadline = tokio::time::Instant::now() + ROLLOUT_TIMEOUT;
     let mut poll_delay = ROLLOUT_POLL_INITIAL;
     while !pending.is_empty() {
-        let ids = pending
-            .iter()
-            .map(|rollout| rollout.handle.workload_id)
-            .collect::<Vec<_>>();
-        let rows = sqlx::query_as::<_, RolloutStateRow>(
-            r#"SELECT id, assignment_id, generation, desired_state, observed_state
-                 FROM "WorkerWorkloads"
-                WHERE id = ANY($1)"#,
-        )
-        .bind(&ids)
-        .fetch_all(st.pg())
-        .await
-        .map_err(database_error)?
-        .into_iter()
-        .map(|row| (row.id, row))
-        .collect::<HashMap<_, _>>();
+        let rows = rollout_states(pool, &pending).await?;
         let mut waiting = Vec::new();
         for rollout in pending {
-            match classify_convergence(&rollout, rows.get(&rollout.handle.workload_id)) {
+            match classify_convergence(&rollout, rows.get(&rollout.container_id)) {
+                RolloutConvergence::Ready if rollout.already_current => result.already_current += 1,
                 RolloutConvergence::Ready => result.updated += 1,
                 RolloutConvergence::Stale => result.stale += 1,
                 RolloutConvergence::Failed => result.failed += 1,
@@ -272,34 +311,90 @@ fn classify_convergence(
         return RolloutConvergence::Stale;
     }
     match row.observed_state.as_str() {
-        "Ready" => RolloutConvergence::Ready,
+        "Ready" if row.session_ready => RolloutConvergence::Ready,
         "Failed" => RolloutConvergence::Failed,
         _ => RolloutConvergence::Waiting,
     }
 }
 
-async fn publish_container_metadata(
-    st: &SharedState,
+/// Fence both durable writes with the executor lease. No connection is held
+/// while the agent reconciles the committed desired generation.
+async fn publish_rollout(
+    pool: &sqlx::PgPool,
+    claimed: &ClaimedControlJob,
     container_id: Uuid,
-    previous_backend_id: &str,
-    handle: &WorkerHandle,
+    update: &UpdateWorkload,
     runtime_identity: &str,
     endpoint_port: i32,
-) -> AppResult<bool> {
+) -> AppResult<DefinitionUpdateOutcome> {
+    let mut tx = crate::utils::database::begin_sqlx_transaction(pool)
+        .await
+        .map_err(database_error)?;
+    let lease = sqlx::query_scalar::<_, Uuid>(
+        r#"SELECT id FROM "ControlPlaneJobs"
+            WHERE id = $1 AND status = 1 AND lease_token = $2 AND input_revision = $3
+              AND lease_expires_at_utc > clock_timestamp()
+              AND cancel_requested_at_utc IS NULL
+            FOR UPDATE"#,
+    )
+    .bind(claimed.model.id)
+    .bind(claimed.lease_token)
+    .bind(claimed.input_revision)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(database_error)?;
+    if lease.is_none() {
+        tx.rollback().await.map_err(database_error)?;
+        return Ok(DefinitionUpdateOutcome::Stale);
+    }
+    let outcome = WorkerStore::update_workload_definition_on(&mut tx, update)
+        .await
+        .map_err(|_| AppError::internal("worker definition update failed"))?;
+    let generation = match &outcome {
+        DefinitionUpdateOutcome::Updated { generation }
+        | DefinitionUpdateOutcome::AlreadyCurrent { generation } => *generation,
+        _ => {
+            tx.rollback().await.map_err(database_error)?;
+            return Ok(outcome);
+        }
+    };
+    let previous = WorkerHandle {
+        workload_id: update.id,
+        assignment_id: update.assignment_id,
+        generation: update.expected_generation,
+    };
+    // Support recovery from older executors which committed the definition
+    // before the handle. Never adopt a later return to the same spec.
+    if generation != previous.generation && previous.generation.checked_add(1) != Some(generation) {
+        tx.rollback().await.map_err(database_error)?;
+        return Ok(DefinitionUpdateOutcome::Stale);
+    }
+    let next = WorkerHandle {
+        generation,
+        ..previous
+    };
     let updated = sqlx::query(
         r#"UPDATE "Containers"
               SET container_id = $3, image = $4, port = $5
-            WHERE id = $1 AND container_id = $2"#,
+            WHERE id = $1 AND container_id = $2
+              AND EXISTS (SELECT 1 FROM "ControlPlaneJobs"
+                           WHERE id = $6 AND lease_expires_at_utc > clock_timestamp())"#,
     )
     .bind(container_id)
-    .bind(previous_backend_id)
-    .bind(handle.encode())
+    .bind(previous.encode())
+    .bind(next.encode())
     .bind(runtime_identity)
     .bind(endpoint_port)
-    .execute(st.pg())
+    .bind(claimed.model.id)
+    .execute(&mut *tx)
     .await
     .map_err(database_error)?;
-    Ok(updated.rows_affected() == 1)
+    if updated.rows_affected() != 1 {
+        tx.rollback().await.map_err(database_error)?;
+        return Ok(DefinitionUpdateOutcome::Stale);
+    }
+    tx.commit().await.map_err(database_error)?;
+    Ok(outcome)
 }
 
 fn primary_endpoint_port(workload: &ValidatedWorkloadSpec) -> i32 {
@@ -359,6 +454,8 @@ pub(crate) fn validate_update(
 
 #[cfg(test)]
 mod tests {
+    mod postgres;
+
     use std::collections::BTreeMap;
 
     use rsctf_worker_protocol::{
@@ -416,6 +513,8 @@ mod tests {
     #[test]
     fn convergence_requires_the_exact_ready_generation() {
         let rollout = PendingRollout {
+            container_id: Uuid::new_v4(),
+            already_current: true,
             handle: WorkerHandle {
                 workload_id: Uuid::new_v4(),
                 assignment_id: Uuid::new_v4(),
@@ -423,7 +522,8 @@ mod tests {
             },
         };
         let mut row = RolloutStateRow {
-            id: rollout.handle.workload_id,
+            container_id: rollout.container_id,
+            session_ready: true,
             assignment_id: rollout.handle.assignment_id,
             generation: 3,
             desired_state: "Present".into(),
@@ -433,6 +533,12 @@ mod tests {
             classify_convergence(&rollout, Some(&row)),
             RolloutConvergence::Ready
         );
+        row.session_ready = false;
+        assert_eq!(
+            classify_convergence(&rollout, Some(&row)),
+            RolloutConvergence::Waiting
+        );
+        row.session_ready = true;
         row.generation = 4;
         assert_eq!(
             classify_convergence(&rollout, Some(&row)),

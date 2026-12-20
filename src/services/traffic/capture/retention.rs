@@ -7,15 +7,26 @@ use super::config::retention_days;
 
 const MAX_RETENTION_SCAN_DIRECTORIES: usize = 100_000;
 const EXPIRED_CAPTURE_IDS_SQL: &str = r#"
+WITH candidates AS (
+    SELECT DISTINCT id FROM unnest($1::integer[]) AS disk(id)
+    UNION
+    SELECT DISTINCT challenge_id FROM "TrafficCaptureFiles" WHERE local_file_id IS NOT NULL
+)
 SELECT candidate.id
-  FROM unnest($1::integer[]) AS candidate(id)
+  FROM candidates candidate
   LEFT JOIN "GameChallenges" challenge ON challenge.id = candidate.id
   LEFT JOIN "Games" game ON game.id = challenge.game_id
  WHERE challenge.id IS NULL
-    OR game.end_time_utc < clock_timestamp() - ($2 * interval '1 day')
+    OR game.end_time_utc < clock_timestamp() - ($2::bigint * interval '1 day')
+ ORDER BY candidate.id LIMIT $3
 "#;
 
-fn capture_retention_candidates(root: &Path) -> AppResult<Vec<(i32, PathBuf)>> {
+fn capture_retention_candidates(root: &Path) -> AppResult<Vec<i32>> {
+    match std::fs::symlink_metadata(root) {
+        Ok(metadata) if metadata.is_dir() => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        _ => return Err(AppError::unavailable("Capture directory is unavailable")),
+    }
     let entries = match std::fs::read_dir(root) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -38,7 +49,7 @@ fn capture_retention_candidates(root: &Path) -> AppResult<Vec<(i32, PathBuf)>> {
         else {
             continue;
         };
-        candidates.push((challenge_id, path));
+        candidates.push(challenge_id);
     }
     Ok(candidates)
 }
@@ -51,69 +62,43 @@ pub(crate) async fn purge_expired_captures(state: &SharedState, batch: usize) ->
         return Ok(0);
     }
     let root = PathBuf::from(&state.config.storage_root).join("capture");
-    let scan_root = root.clone();
-    let candidates = tokio::task::spawn_blocking(move || capture_retention_candidates(&scan_root))
+    purge(state.pg(), &root, batch, retention_days()).await
+}
+
+pub(in crate::services::traffic) async fn purge(
+    pool: &sqlx::PgPool,
+    root: &Path,
+    batch: usize,
+    days: i64,
+) -> AppResult<usize> {
+    let scan_root = root.to_owned();
+    let ids = tokio::task::spawn_blocking(move || capture_retention_candidates(&scan_root))
         .await
         .map_err(|error| AppError::internal(error.to_string()))??;
-    if candidates.is_empty() {
-        return Ok(0);
-    }
-    let ids = candidates.iter().map(|(id, _)| *id).collect::<Vec<_>>();
     let expired = sqlx::query_scalar::<_, i32>(EXPIRED_CAPTURE_IDS_SQL)
         .bind(&ids)
-        .bind(retention_days())
-        .fetch_all(state.pg())
+        .bind(days)
+        .bind(batch.min(128) as i64)
+        .fetch_all(pool)
         .await
-        .map_err(|error| AppError::internal(error.to_string()))?
-        .into_iter()
-        .collect::<std::collections::HashSet<_>>();
-    let targets = candidates
-        .into_iter()
-        .filter(|(id, _)| expired.contains(id))
-        .take(batch)
-        .collect::<Vec<_>>();
-    if targets.is_empty() {
-        return Ok(0);
-    }
-    let count = targets.len();
-    let deleted_challenge_ids = targets.iter().map(|(id, _)| *id).collect::<Vec<_>>();
-    crate::services::traffic::inventory::mark_reconcile_required(state.pg()).await?;
-    let deletion = tokio::task::spawn_blocking(move || -> AppResult<()> {
-        for (_, path) in targets {
-            let metadata = std::fs::symlink_metadata(&path)
-                .map_err(|error| AppError::internal(error.to_string()))?;
-            if metadata.file_type().is_symlink() || !metadata.is_dir() {
-                return Err(AppError::internal(format!(
-                    "capture retention target changed type: {}",
-                    path.display()
-                )));
-            }
-            std::fs::remove_dir_all(&path).map_err(|error| {
-                AppError::internal(format!(
-                    "failed to remove expired capture directory {}: {error}",
-                    path.display()
-                ))
-            })?;
-        }
-        Ok(())
-    })
-    .await
-    .map_err(|error| AppError::internal(error.to_string()))
-    .and_then(|result| result);
-    if let Err(error) = deletion {
-        crate::services::traffic::inventory::mark_reconcile_required_after_failure(state.pg())
-            .await;
-        return Err(error);
-    }
-    if let Err(error) =
-        crate::services::traffic::inventory::delete_challenges(state.pg(), &deleted_challenge_ids)
+        .map_err(|error| AppError::internal(error.to_string()))?;
+    // The local tree might already have been evicted or lost. Process stored
+    // owners even when a complete scan found no remaining directories.
+    let mut failed = false;
+    for id in &expired {
+        if crate::services::traffic::inventory::delete(pool, root, *id, None, None)
             .await
-    {
-        crate::services::traffic::inventory::mark_reconcile_required_after_failure(state.pg())
-            .await;
-        return Err(error);
+            .is_err()
+        {
+            failed = true;
+        }
     }
-    Ok(count)
+    if failed {
+        return Err(AppError::unavailable(
+            "Capture retention could not finish all deletions",
+        ));
+    }
+    Ok(expired.len())
 }
 
 #[cfg(test)]

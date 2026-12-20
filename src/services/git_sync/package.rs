@@ -104,6 +104,23 @@ pub(super) async fn zip_context_dir_bounded(
     dir: &Path,
     max_total_bytes: u64,
 ) -> AppResult<Vec<u8>> {
+    zip_subtree(dir, dir, max_total_bytes).await
+}
+
+/// A registry-backed challenge needs no Docker source. Retain only its checker
+/// tree, including the pins next to a nested src/ directory.
+pub(super) async fn zip_checker(package: &Path) -> AppResult<Vec<u8>> {
+    let root = package.join("checker");
+    if !tokio::fs::symlink_metadata(&root)
+        .await
+        .is_ok_and(|meta| meta.is_dir())
+    {
+        return Err(AppError::bad_request("checker must be a regular directory"));
+    }
+    zip_subtree(&root, package, super::checker::ARCHIVE_MAX_TOTAL_BYTES).await
+}
+
+async fn zip_subtree(dir: &Path, relative_to: &Path, max_total_bytes: u64) -> AppResult<Vec<u8>> {
     let mut files: Vec<ContextFile> = Vec::new();
     let mut total_bytes = 0u64;
     let mut stack = vec![(dir.to_path_buf(), 0usize)];
@@ -149,8 +166,8 @@ pub(super) async fn zip_context_dir_bounded(
                 ));
             }
             let relative = path
-                .strip_prefix(dir)
-                .unwrap_or(&path)
+                .strip_prefix(relative_to)
+                .map_err(|_| AppError::bad_request("Source file is outside its package"))?
                 .to_string_lossy()
                 .replace('\\', "/");
             let data = tokio::fs::read(&path).await.map_err(|error| {
@@ -211,7 +228,7 @@ pub(super) async fn context_fingerprint(dir: &Path) -> AppResult<String> {
 /// package archive. Entry names are normalized relative to the selected root,
 /// then re-encoded in deterministic order to match [`context_fingerprint`].
 pub(super) async fn archived_context_fingerprint(
-    archive: Vec<u8>,
+    archive: bytes::Bytes,
     subdir: &str,
 ) -> AppResult<String> {
     let subdir = subdir.trim_matches('/').to_string();
@@ -271,6 +288,33 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn checker_only_source_keeps_nested_pins_but_never_packages_siblings() {
+        let root = std::env::temp_dir().join(format!("checker-only-{}", uuid::Uuid::new_v4()));
+        let checker = root.join("checker");
+        tokio::fs::create_dir_all(checker.join("src"))
+            .await
+            .unwrap();
+        tokio::fs::write(checker.join("requirements.txt"), b"sample==1.0")
+            .await
+            .unwrap();
+        tokio::fs::write(checker.join("src/run.py"), b"pass")
+            .await
+            .unwrap();
+        tokio::fs::write(root.join("handout.zip"), b"separate")
+            .await
+            .unwrap();
+        let bytes = zip_checker(&root).await.unwrap();
+        let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        assert_eq!(zip.len(), 2);
+        assert!(zip.by_name("checker/requirements.txt").is_ok());
+        assert!(zip.by_name("checker/src/run.py").is_ok());
+        tokio::fs::remove_dir_all(&checker).await.unwrap();
+        symlink(&root, &checker).unwrap();
+        assert!(zip_checker(&root).await.is_err());
+        tokio::fs::remove_dir_all(root).await.unwrap();
+    }
+
+    #[tokio::test]
     async fn context_fingerprint_includes_the_executable_bit() {
         let root = std::env::temp_dir().join(format!(
             "rsctf-generator-mode-{}",
@@ -289,7 +333,9 @@ mod tests {
         let executable_fingerprint = context_fingerprint(&root).await.unwrap();
         let archive = zip_context_dir(&root).await.unwrap();
         assert_eq!(
-            archived_context_fingerprint(archive, ".").await.unwrap(),
+            archived_context_fingerprint(archive.into(), ".")
+                .await
+                .unwrap(),
             executable_fingerprint
         );
 

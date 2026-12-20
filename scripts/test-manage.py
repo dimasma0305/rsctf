@@ -273,6 +273,96 @@ class ServiceManagement(unittest.TestCase):
             restart.assert_called_once()
 
 
+class ReleaseInventory(unittest.TestCase):
+    def setUp(self):
+        self.services = {name: dict(provider='compose', project='fixture', service=name)
+                         for name in ('web', 'control')}
+        self.release = dict(image=IMAGE, version='1.2.3', revision='f' * 40, replicas={'web': 2, 'control': 1})
+        self.config = dict(schemaVersion=1, name='rehearsal', services=self.services, release=self.release)
+        self.ids = ['a' * 64, 'b' * 64, 'c' * 64]
+        self.local = 'sha256:' + 'd' * 64
+        self.labels = json.dumps([self.local, '1.2.3', 'f' * 40])
+        self.rows = [[item, self.local, IMAGE, 'running', 'healthy'] for item in self.ids]
+
+    def replies(self):
+        web = '\n'.join(self.ids[:2])
+        control = self.ids[2]
+        # Docker can change order without changing membership.
+        return [web, self.labels, '\n'.join(map(json.dumps, self.rows[:2])),
+                control, self.labels, json.dumps(self.rows[2]),
+                '\n'.join(reversed(self.ids[:2])), control]
+
+    def test_reports_expected_index_after_each_replica_and_role_match(self):
+        m = manage.services
+        for command in ('status', 'doctor'):
+            with self.subTest(command=command), patch.object(m, 'execute', side_effect=self.replies()) as execute, \
+                    patch('sys.stdout', new_callable=io.StringIO) as stdout:
+                m.Profile(self.config).run(command)
+                output = stdout.getvalue()
+                self.assertIn('Verified 3 replicas on v1.2.3', output)
+                self.assertIn(IMAGE.split('@')[1], output)
+                for replica in self.ids:
+                    self.assertIn(replica[:12], output)
+                for call in execute.call_args_list:
+                    argv = call.args[0]
+                    self.assertIn(argv[1], ['ps', 'inspect', 'image'])
+                    self.assertNotIn('.Env', ' '.join(argv))
+                    if argv[1] == 'image':
+                        self.assertEqual((argv[2], argv[-1]), ('inspect', IMAGE))
+
+    def test_bad_release_metadata_never_reaches_docker(self):
+        m = manage.services
+        with patch.object(m, 'execute') as execute:
+            for change in [dict(image='app:latest'), dict(image='https://user:fixture@invalid/rsctf'),
+                           dict(image='--help'), dict(version='latest'), dict(revision='short'),
+                           dict(replicas={}), dict(replicas={'missing': 1}), dict(replicas={'web': True}),
+                           dict(replicas={'web': 0}), dict(replicas={'web': 257}), dict(extra=True)]:
+                with self.subTest(change=change), self.assertRaises(RuntimeError):
+                    m.Profile({**self.config, 'release': {**self.release, **change}})
+            with self.assertRaises(RuntimeError):
+                m.Profile({**self.config, 'services': {**self.services, 'web': dict(
+                    provider='health', host='127.0.0.1', port=12345)}})
+            execute.assert_not_called()
+
+    def test_missing_mixed_or_replaced_replicas_cannot_pass(self):
+        changed = self.ids[0] + '\n' + 'e' * 64
+        bad_rows = [
+            (0, self.ids[0]), (1, 'sha256:' + 'e' * 64), (2, IMAGE.replace('3eb2', 'feed')),
+            (2, 'sensitive-fixture'), (3, 'exited'), (4, 'unhealthy'), (4, None),
+        ]
+        cases = [(2, 'sensitive-fixture'), (2, json.dumps(self.rows[0])),
+                 (4, self.labels.replace('1.2.3', '1.2.2')),
+                 (4, self.labels.replace('f' * 40, 'e' * 40)), (6, changed)]
+        for column, value in bad_rows:
+            row = self.rows[1].copy()
+            row[column] = value
+            cases.append((2, '\n'.join(map(json.dumps, [self.rows[0], row]))))
+        for index, bad in cases:
+            replies = self.replies()
+            replies[index] = bad
+            with self.subTest(index=index, bad=bad), patch.object(manage.services, 'execute', side_effect=replies), \
+                    patch('sys.stdout', new_callable=io.StringIO) as stdout:
+                with self.assertRaises(RuntimeError) as failure:
+                    manage.services.Profile(self.config).run('doctor')
+                self.assertNotIn('Verified ', stdout.getvalue())
+                self.assertNotIn('sensitive-fixture', stdout.getvalue() + str(failure.exception))
+
+    def test_under_capacity_and_duplicate_service_aliases_fail(self):
+        m = manage.services
+        for ids in [self.ids[0], '\n'.join([self.ids[0]] * 2)]:
+            with patch.object(m, 'execute', return_value=ids) as execute:
+                profile = m.Profile(self.config)
+                with self.assertRaisesRegex(RuntimeError, 'distinct replicas'):
+                    profile.release.inspect('web', profile.services['web'])
+                execute.assert_called_once()
+        replies = self.replies()
+        replies[3], replies[5] = self.ids[0], json.dumps(self.rows[0])
+        with patch.object(m, 'execute', side_effect=replies), patch('sys.stdout', new_callable=io.StringIO) as stdout:
+            with self.assertRaises(RuntimeError):
+                m.Profile(self.config).run('doctor')
+            self.assertIn('already counted', stdout.getvalue())
+
+
 class Maintenance(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='rsctf-manage-test-')
@@ -384,6 +474,39 @@ class Maintenance(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get('RSCTF_MANAGE_DOCKER_TEST') == '1', 'opt-in isolated Docker/PostgreSQL drill')
 class DockerRestore(unittest.TestCase):
+    def test_release_inventory_for_two_replicas_on_a_disposable_project(self):
+        with tempfile.TemporaryDirectory(prefix='rsctf-replica-check-') as temporary:
+            compose = Path(temporary) / 'compose.yml'
+            project = 'rsctf-replica-check-' + manage.uuid.uuid4().hex[:12]
+            compose.write_text(json.dumps({'services': {'web': {
+                'image': IMAGE, 'network_mode': 'none', 'read_only': True,
+                'cap_drop': ['ALL'], 'mem_limit': '128m', 'cpus': 0.25, 'pids_limit': 32,
+                'entrypoint': ['python3', '-c', 'import time; time.sleep(300)'],
+                'healthcheck': {'test': ['CMD', 'python3', '-c', 'pass'], 'interval': '1s'},
+            }}}))
+            command = ['docker', 'compose', '--project-name', project, '-f', compose]
+            try:
+                manage.output([*command, 'up', '-d', '--wait', '--wait-timeout', '60', '--scale', 'web=2'])
+                # Exercise the real CLI templates with the fixture's published
+                # OCI labels. Deployment evidence must use an independent release record.
+                metadata = manage.output(['docker', 'image', 'inspect', '--format',
+                    '{{index .Config.Labels "org.opencontainers.image.version"}} '
+                    '{{index .Config.Labels "org.opencontainers.image.revision"}}', IMAGE])
+                version, revision = metadata.split()
+                profile = manage.services.Profile(dict(
+                    schemaVersion=1, name='fixture',
+                    services={'web': dict(provider='compose', project=project, service='web')},
+                    release=dict(image=IMAGE, version=version, revision=revision, replicas={'web': 2})))
+                with patch('sys.stdout', new_callable=io.StringIO) as stdout:
+                    profile.run('doctor')
+                    self.assertIn('Verified 2 replicas', stdout.getvalue())
+                manage.output([*command, 'up', '-d', '--wait', '--wait-timeout', '60', '--scale', 'web=1'])
+                with patch('sys.stdout', new_callable=io.StringIO) as stdout, self.assertRaises(RuntimeError):
+                    profile.run('doctor')
+                self.assertIn('Expected 2 distinct replicas', stdout.getvalue())
+            finally:
+                manage.output([*command, 'down', '--timeout', '5'])
+
     def test_database_files_ownership_and_new_project_restore(self):
         with tempfile.TemporaryDirectory(prefix='rsctf-manage-docker-') as temporary:
             root = Path(temporary) / 'installation'

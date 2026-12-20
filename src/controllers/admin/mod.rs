@@ -78,6 +78,10 @@ pub struct SearchModel {
 // ─── Router ──────────────────────────────────────────────────────────────────
 
 pub fn router() -> Router<SharedState> {
+    without_runtime().merge(runtime_router())
+}
+
+pub(crate) fn without_runtime() -> Router<SharedState> {
     Router::new()
         .merge(errors::router())
         // --- Diagnostics ---
@@ -93,9 +97,7 @@ pub fn router() -> Router<SharedState> {
         // --- Config ---
         .route(
             "/api/admin/config",
-            get(get_config)
-                .put(update_config)
-                .layer(DefaultBodyLimit::max(96 * 1024)),
+            put(update_config).layer(DefaultBodyLimit::max(96 * 1024)),
         )
         .route(
             "/api/admin/config/logo",
@@ -195,22 +197,14 @@ pub fn router() -> Router<SharedState> {
         // --- Teams ---
         .route("/api/admin/teams", get(teams))
         .route("/api/admin/teams/search", post(search_teams))
-        .route(
-            "/api/admin/teams/{id}",
-            put(update_team).delete(delete_team),
-        )
-        // --- Participation ---
-        .route("/api/admin/participation/{id}", put(update_participation))
+        .route("/api/admin/teams/{id}", put(update_team))
         // --- Logs ---
         .route("/api/admin/logs", get(logs))
         // --- Instances ---
-        .route("/api/admin/instances", get(instances))
         .route(
             "/api/admin/instances/filter-options",
             get(instance_filter_options),
         )
-        .route("/api/admin/instances/{id}", delete(destroy_instance))
-        .route("/api/admin/instances/{id}/stats", get(instance_stats))
         // --- Files ---
         .route("/api/admin/files", get(files))
         // --- Diagnostics: captcha / email test ---
@@ -264,22 +258,8 @@ pub fn router() -> Router<SharedState> {
         // --- Auto-build pipeline ---
         .route("/api/admin/builds", get(list_builds))
         .route("/api/admin/builds/inprogress", get(builds_in_progress))
-        .route(
-            "/api/admin/builds/images",
-            limited(Policy::Query, get(build_images)),
-        )
-        .route("/api/admin/builds/images", delete(delete_build_image))
         .route("/api/admin/builds/bulkdelete", post(bulk_delete_builds))
         .route("/api/admin/builds/prunefailed", post(prune_failed_builds))
-        .route("/api/admin/builds/pruneimages", post(prune_images))
-        .route(
-            "/api/admin/builds/storage",
-            limited(Policy::Query, get(build_storage_status)),
-        )
-        .route(
-            "/api/admin/builds/prunestorage",
-            post(cleanup_build_storage),
-        )
         .route("/api/admin/builds/{auditId}", delete(delete_build))
         .route(
             "/api/admin/builds/{auditId}/reenqueue",
@@ -287,21 +267,8 @@ pub fn router() -> Router<SharedState> {
         )
         // --- Repo bindings ---
         .route(
-            "/api/admin/repobindings",
-            get(list_repo_bindings).post(create_repo_binding),
-        )
-        .route(
             "/api/admin/repobindings/{id}",
             put(update_repo_binding).delete(delete_repo_binding),
-        )
-        .route("/api/admin/repobindings/{id}/scan", post(scan_repo_binding))
-        .route(
-            "/api/admin/repobindings/{id}/challenges/{challenge}/patch-settings/preview",
-            limited(Policy::Query, post(preview_patch_settings)),
-        )
-        .route(
-            "/api/admin/repobindings/{id}/challenges/{challenge}/patch-settings/apply",
-            limited(Policy::Concurrency, post(apply_patch_settings)),
         )
         .route(
             "/api/admin/repobindings/{id}/scans",
@@ -311,6 +278,9 @@ pub fn router() -> Router<SharedState> {
         .merge(registries::router())
         .merge(ad::router())
 }
+
+mod runtime_routes;
+pub(crate) use runtime_routes::runtime_router;
 
 #[cfg(test)]
 mod dashboard_route_admission_tests {

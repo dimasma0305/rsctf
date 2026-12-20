@@ -116,11 +116,11 @@ async fn run_lane(state: SharedState, mut shutdown: watch::Receiver<bool>, lane:
                 None
             }
         };
-        if let Some(job) = claimed {
+        if let Some(attempt) = claimed {
             if *shutdown.borrow() {
                 // No application code has run yet. Only this unstarted claim
                 // may be released immediately; fence it against a newer owner.
-                if let Err(error) = release_unstarted(state.pg(), &job).await {
+                if let Err(error) = release_unstarted(state.pg(), &attempt.job).await {
                     tracing::warn!(%error, "unstarted control-job claim retained for recovery");
                 }
                 return;
@@ -128,7 +128,7 @@ async fn run_lane(state: SharedState, mut shutdown: watch::Receiver<bool>, lane:
             // Complete already-claimed work during graceful drain. If the
             // process drain deadline aborts us, retain its durable lease: an
             // interrupted external operation must never be released early.
-            if let Err(error) = execute_one(&state, job).await {
+            if let Err(error) = execute_one(&state, attempt).await {
                 tracing::warn!(?lane, %error, "control-job completion failed; lease retained");
             }
             continue;
@@ -160,9 +160,10 @@ async fn release_unstarted(pool: &sqlx::PgPool, job: &ClaimedControlJob) -> AppR
     Ok(changed == 1)
 }
 
-async fn execute_one(state: &StateHandle, job: ClaimedControlJob) -> AppResult<()> {
+async fn execute_one(state: &StateHandle, attempt: ClaimedAttempt) -> AppResult<()> {
     use crate::services::observability as metrics;
     use std::sync::atomic::Ordering::Relaxed;
+    let job = &attempt.job;
     let id = job.model.id;
     let lease_token = job.lease_token;
     if !set_progress(state.pg(), id, lease_token, 0, 1).await? {
@@ -178,48 +179,68 @@ async fn execute_one(state: &StateHandle, job: ClaimedControlJob) -> AppResult<(
     let started = std::time::Instant::now();
     let execution = tokio::time::timeout(
         Duration::from_secs(CONTROL_JOB_EXECUTION_BUDGET_SECONDS),
-        execution::execute_claimed(state, &job),
+        execution::execute_claimed(state, job),
     )
     .await;
-    match execution {
-        Ok(Ok(result)) => {
-            if complete(state.pg(), id, lease_token, job.input_revision, result).await? {
-                metrics::CONTROL_JOB_SUCCEEDED.fetch_add(1, Relaxed);
-            }
-        }
-        Ok(Err(error)) => {
+    let outcome = match execution {
+        Ok(Ok(result)) => Ok(result),
+        failure => {
+            let error = failure.ok().and_then(Result::err);
             crate::services::error_inbox::capture::control_failure(
                 state,
-                &job,
+                job,
                 started.elapsed(),
-                Some(&error),
+                error.as_ref(),
             );
             metrics::CONTROL_JOB_FAILED.fetch_add(1, Relaxed);
-            fail(
-                state.pg(),
-                id,
-                lease_token,
-                job.input_revision,
-                &error.to_string(),
-            )
-            .await?;
+            Err(error.map_or_else(
+                || "Control-plane job exceeded its total deadline".to_owned(),
+                |error| error.to_string(),
+            ))
         }
-        Err(_) => {
-            crate::services::error_inbox::capture::control_failure(
-                state,
-                &job,
-                started.elapsed(),
-                None,
-            );
-            metrics::CONTROL_JOB_FAILED.fetch_add(1, Relaxed);
-            fail(
-                state.pg(),
-                id,
-                lease_token,
+    };
+    publish_outcome(state.pg(), &attempt, outcome).await
+}
+
+async fn publish_outcome(
+    pool: &sqlx::PgPool,
+    attempt: &ClaimedAttempt,
+    outcome: Result<Value, String>,
+) -> AppResult<()> {
+    let job = &attempt.job;
+    let succeeded = outcome.is_ok();
+    let transition = match outcome {
+        Ok(result) => {
+            transition::success(
+                pool,
+                job.model.id,
+                job.lease_token,
                 job.input_revision,
-                "Control-plane job exceeded its total deadline",
+                result,
             )
-            .await?;
+            .await?
+        }
+        Err(error) => {
+            transition::failure(
+                pool,
+                job.model.id,
+                job.lease_token,
+                job.input_revision,
+                &error,
+            )
+            .await?
+        }
+    };
+    if transition == transition::Transition::Published {
+        if succeeded {
+            crate::services::observability::CONTROL_JOB_SUCCEEDED
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        if attempt.reclaimed {
+            crate::services::observability_state::record_control_job_retry(
+                &job.model.kind,
+                succeeded,
+            );
         }
     }
     Ok(())
@@ -235,8 +256,10 @@ mod tests {
 
     #[test]
     fn builds_cannot_consume_gameplay_or_maintenance_admission() {
+        let mut exported = Vec::new();
         for lane in Lane::ALL {
             for kind in lane.kinds() {
+                exported.push(kind.as_str());
                 assert_eq!(Lane::for_kind(*kind), lane);
                 for other in Lane::ALL.into_iter().filter(|other| *other != lane) {
                     assert_ne!(lane.lock_key(), other.lock_key());
@@ -244,5 +267,9 @@ mod tests {
                 }
             }
         }
+        let mut labels = crate::services::observability_state::JOB_KINDS;
+        exported.sort_unstable();
+        labels.sort_unstable();
+        assert_eq!(exported, labels);
     }
 }

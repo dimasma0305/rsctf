@@ -335,7 +335,7 @@ async fn enroll_team_in_event(
             .await
             .map_err(|error| AppError::internal(error.to_string()))?;
     if accepted {
-        crate::controllers::team::roster_policy::lock_team_on_accept_if_enabled(
+        crate::services::team_mutations::roster_policy::lock_team_on_accept_if_enabled(
             transaction,
             team_id,
         )

@@ -11,6 +11,8 @@ import http from 'node:http'
 import net from 'node:net'
 import { setTimeout as pause } from 'node:timers/promises'
 import { rolloutShutdown } from './control-job-shutdown/rollout.mjs'
+import { waitForLease } from './control-job-shutdown/lease.mjs'
+import { readMetrics } from './metrics-contract.js'
 import { requireStateless } from './control-job-shutdown/cleanup.mjs'
 
 const execute = promisify(execFile)
@@ -21,17 +23,27 @@ assert.match(pgContainer || '', /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/, 'disposable Post
 const database = new URL(process.env.RSCTF_TEST_DATABASE_URL)
 assert.equal(database.hostname, '127.0.0.1', 'only loopback PostgreSQL is supported')
 assert.equal(process.env.RSCTF_SHUTDOWN_DISPOSABLE, '1', 'explicit disposable acknowledgement required')
-const scenario = process.env.SHUTDOWN_SCENARIO || 'all'
-assert.ok(['all', 'rollout'].includes(scenario))
-const role = process.env.SHUTDOWN_ROLE || 'control'
-assert.ok(role === 'control' || (role === 'development' && scenario === 'rollout'))
-if (process.env.CI) assert.equal(role, 'control', 'CI requires production confinement')
+const fairness = process.argv[2] === '--fairness'
+const scenario = fairness ? 'fairness' : process.env.SHUTDOWN_SCENARIO || 'all'
+if (fairness) {
+  assert.equal(process.env.RSCTF_QUEUE_DISPOSABLE, '1', 'explicit queue fixture acknowledgement required')
+  assert.equal(new URL(process.env.RSCTF_TEST_REDIS_URL).hostname, '127.0.0.1', 'disposable loopback Redis required')
+  assert.ok(path.isAbsolute(process.env.SUMMARY_JSON || ''), 'absolute SUMMARY_JSON required')
+} else assert.ok(['all', 'rollout'].includes(scenario))
+const role = fairness ? 'engine' : process.env.SHUTDOWN_ROLE || 'control'
+assert.ok(fairness || role === 'control' || (role === 'development' && scenario === 'rollout'))
+if (process.env.CI) assert.equal(role, fairness ? 'engine' : 'control', 'CI requires production confinement')
+const leaseMode = process.env.SHUTDOWN_LEASE_MODE || 'injected'
+assert.ok(['injected', 'natural'].includes(leaseMode), 'invalid lease mode')
+if (leaseMode === 'natural') assert.equal(role, 'control', 'natural expiry requires the production control role')
 const id = randomBytes(8).toString('hex')
 const name = `rsctf_shutdown_${id}`
 const network = `rsctf-shutdown-${id}`
 const subnet = `10.254.${parseInt(id.slice(0, 2), 16)}.0/24`
 const directory = await mkdtemp(path.join(tmpdir(), 'rsctf-shutdown-'))
-const reportPath = path.resolve(process.env.SHUTDOWN_REPORT || 'tests/load/results/control-job-shutdown.json')
+const reportPath = fairness ? process.env.SUMMARY_JSON + '.queue.json'
+  : path.resolve(process.env.SHUTDOWN_REPORT || 'tests/load/results/control-job-shutdown.json')
+const peers = []
 const observations = []
 const images = new Set()
 const resetOperations = new Set()
@@ -43,6 +55,7 @@ const literal = value => "'" + String(value).replaceAll("'", "''") + "'"
 const docker = args => execute('docker', ['--host=unix:///var/run/docker.sock', ...args], { timeout: 90_000, maxBuffer: 4 * 1024 * 1024 })
 const sql = async statement => (await docker(['exec', '-i', pgContainer, 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-U', decodeURIComponent(database.username), '-d', ownsDatabase ? name : 'postgres', '-qAtc', statement])).stdout.trim()
 const config = {
+  RSCTF_METRICS_TOKEN: randomBytes(32).toString('hex'),
   RSCTF_JWT_SECRET: randomBytes(32).toString('hex'),
   RSCTF_IDENTITY_HASH_KEY: randomBytes(32).toString('hex'),
   RSCTF_EVENT_VPN_CREDENTIAL_KEY: randomBytes(32).toString('hex'),
@@ -106,6 +119,13 @@ async function stop() {
   if (!app) return
   app.child.kill('SIGTERM')
   await finish()
+}
+async function startPeer(runtimeRole) {
+  await start(runtimeRole)
+  const peer = app
+  peers.push(peer)
+  app = null
+  return peer
 }
 async function enqueue(kind, challenge, input, fingerprint = 'a'.repeat(64)) {
   const job = randomUUID()
@@ -184,6 +204,38 @@ async function buildFixture(challenge) {
   const fingerprint = hash(JSON.stringify({ archive, containerImage: image, context: '.' }))
   return { image, fingerprint, gate, release() { gate.open = true; for (const response of gate.responses) response.end('continue\n') } }
 }
+async function observeOriginalLease(job, original) {
+  const deadline = literal(original.lease_expires_at_utc) + '::timestamptz'
+  return waitForLease(async () => {
+    assert.equal(app.result, null, 'replacement exited before the original lease expired')
+    const row = JSON.parse(await sql(`SELECT json_build_object(
+      'status', status, 'token', lease_token, 'operation', operation_id,
+      'remaining', EXTRACT(EPOCH FROM (${deadline} - clock_timestamp())) * 1000,
+      'sameDeadline', lease_expires_at_utc = ${deadline},
+      'early', COALESCE(finished_at_utc < ${deadline}, false))
+      FROM "ControlPlaneJobs" WHERE id='${job}'`))
+    return {
+      remainingMs: row.remaining, sameOperation: row.operation === original.operation_id,
+      originalOwner: row.status === 1 && row.token === original.lease_token,
+      sameDeadline: row.sameDeadline, prematureReceipt: row.early,
+    }
+  })
+}
+
+async function requirePublishedRetry(kind) {
+  const response = await fetch(app.base + '/metrics', {
+    redirect: 'error', headers: { Authorization: 'Bearer ' + config.RSCTF_METRICS_TOKEN },
+    signal: AbortSignal.timeout(3000),
+  })
+  assert.equal(response.status, 200)
+  const metrics = readMetrics(await response.text())
+  assert.ok(metrics, 'unexpected recovery metric set')
+  const value = name => metrics.get('control_job_' + name + '_total{kind="' + kind + '"}')
+  assert.equal(value('reclaimed'), 1)
+  assert.equal(value('retry_succeeded'), 1)
+  assert.equal(value('retry_failed'), 0)
+}
+
 async function signalWhileActive(kind, job, force, releaseWork, verify) {
   const started = performance.now()
   assert.equal((await jobState(job)).status, 1, 'job must be running before SIGTERM')
@@ -197,19 +249,35 @@ async function signalWhileActive(kind, job, force, releaseWork, verify) {
     if (force === 'deadline') await finish()
     else { assert.equal(app.child.kill('SIGKILL'), true); await finish('SIGKILL') }
     const interruptedAfterMs = performance.now() - started
+    const death = performance.now()
     const interrupted = await jobState(job)
     assert.equal(interrupted.status, 1)
     assert.ok(interrupted.lease_token && Date.parse(interrupted.lease_expires_at_utc) > Date.now(), 'crash must retain its live lease')
     await releaseWork(true)
-    // Simulate expiry only after confirmed process death. This exercises recovery
-    // without falsely reporting a fifteen-minute production lease as fast recovery.
-    await sql(`UPDATE "ControlPlaneJobs" SET lease_expires_at_utc=clock_timestamp()-interval '1 second' WHERE id='${job}';
-      UPDATE "ControlPlaneResourceLeases" SET lease_expires_at_utc=clock_timestamp()-interval '1 second' WHERE owner_job_id='${job}'`)
+    if (leaseMode === 'injected') {
+      // Accelerate only the fast fixture, after confirmed process death.
+      await sql(`UPDATE "ControlPlaneJobs" SET lease_expires_at_utc=clock_timestamp()-interval '1 second' WHERE id='${job}';
+        UPDATE "ControlPlaneResourceLeases" SET lease_expires_at_utc=clock_timestamp()-interval '1 second' WHERE owner_job_id='${job}'`)
+    }
     const recovery = performance.now()
-    await start(); await succeeded(job); await succeeded(queued)
+    await start()
+    const lease = leaseMode === 'natural' ? await observeOriginalLease(job, interrupted) : null
+    await succeeded(job)
+    const completed = performance.now()
+    const receipt = await jobState(job)
+    assert.equal(receipt.operation_id, interrupted.operation_id)
+    if (lease) {
+      assert.ok(Date.parse(receipt.finished_at_utc) >= Date.parse(interrupted.lease_expires_at_utc),
+        'replacement published before lease expiry')
+      lease.receiptAfterExpiryMs = Date.parse(receipt.finished_at_utc) - Date.parse(interrupted.lease_expires_at_utc)
+      lease.deathToObservedCompletionMs = completed - death
+    }
+    await succeeded(queued)
     await verify()
+    await requirePublishedRetry(kind)
     observations.push({ kind, scenario: force === 'deadline' ? 'sigterm-drain-deadline' : 'sigterm-then-crash',
-      interruptedAfterMs, recoveryAfterInjectedExpiryMs: performance.now() - recovery,
+      interruptedAfterMs, leaseMode, ...(lease || { recoveryAfterInjectedExpiryMs: completed - recovery }),
+      committedRetries: 1,
       productionLeaseSeconds: 900, noClaimsDuringDrain: true })
     await stop()
   } else {
@@ -226,8 +294,13 @@ async function signalWhileActive(kind, job, force, releaseWork, verify) {
 }
 try {
   await sql(`CREATE DATABASE "${name}"`); ownsDatabase = true
-  if (scenario === 'all') { await docker(['network', 'create', '--internal', '--subnet', subnet, network]); ownsNetwork = true }
-  await new Promise(resolve => gateServer.listen(0, '0.0.0.0', resolve))
+  if (scenario !== 'rollout') { await docker(['network', 'create', '--internal', '--subnet', subnet, network]); ownsNetwork = true }
+  const gateHost = fairness ? JSON.parse((await docker(['network', 'inspect', 'bridge'])).stdout)[0].IPAM.Config[0].Gateway : '0.0.0.0'
+  assert.ok(net.isIPv4(gateHost))
+  await new Promise((resolve, reject) => {
+    gateServer.once('error', reject)
+    gateServer.listen(0, gateHost, resolve)
+  })
   await start('migrate')
   let seed = await readFile(new URL('./restore-drill/seed.sql', import.meta.url), 'utf8')
   for (const [key, value] of Object.entries({ USER: randomUUID(), POSTER: 'a'.repeat(64), WRITEUP: 'b'.repeat(64), POSTER_SIZE: 1, WRITEUP_SIZE: 1 })) seed = seed.replaceAll(`:${key}:`, String(value))
@@ -282,7 +355,14 @@ try {
       })
     }
   }
-  await rolloutShutdown({ sql, start, enqueue, until, jobState, signalWhileActive })
+  if (fairness) {
+    const { measureFairness } = await import('./control-job-fairness/run.mjs')
+    await mkdir(path.dirname(reportPath), { recursive: true })
+    await measureFairness({ sql, docker, pgContainer, literal, startPeer, until, buildFixture, resetOperations,
+      resources, observations, enqueue, succeeded, token: config.RSCTF_METRICS_TOKEN })
+  } else {
+    await rolloutShutdown({ sql, start, enqueue, until, jobState, signalWhileActive })
+  }
 } catch (error) {
   failure = error
   if (ownsDatabase) {
@@ -295,8 +375,13 @@ finally {
   for (const gate of gates.values()) { gate.open = true; for (const response of gate.responses) response.end('cleanup\n') }
   await unlockCheckpoint().catch(error => { failure ||= error })
   if (app) { app.child.kill('SIGKILL'); await app.exited; logs.push(app.log()); app = null }
+  // Stop job consumers before the network process that acknowledges retirement.
+  for (const peer of peers.reverse()) {
+    app = peer
+    await stop().catch(error => { failure ||= error })
+  }
   gateServer.closeAllConnections(); await new Promise(resolve => gateServer.close(resolve))
-  for (const operation of resetOperations) for (const container of await resources(operation).catch(() => [])) {
+  for (const operation of resetOperations) for (const container of await resources(operation).catch(error => { failure ||= error; return [] })) {
     try { await requireStateless(docker, container) } catch (error) { failure ||= error; continue }
     await docker(['rm', '-f', container]).catch(error => { failure ||= error })
   }
@@ -321,10 +406,14 @@ finally {
     binarySourceRevision: process.env.ARCHITECTURE_RUNTIME_SOURCE_REVISION || process.env.GITHUB_SHA || null,
     binarySha256: hash(await readFile(binary)), harnessSha256: hash(await readFile(new URL(import.meta.url))),
     rolloutFixtureSha256: hash(await readFile(new URL('./control-job-shutdown/rollout.mjs', import.meta.url))),
+    leaseFixtureSha256: hash(await readFile(new URL('./control-job-shutdown/lease.mjs', import.meta.url))),
+    metricContractSha256: hash(await readFile(new URL('./metrics-contract.js', import.meta.url))),
     seedSha256: hash(await readFile(new URL('./restore-drill/seed.sql', import.meta.url))),
-    scope: `${scenario === 'all' ? 'Real Docker archive builds and A&D resets; ' : ''}durable rollout with injected worker observations. SIGTERM and forced process death. Crash recovery injects lease expiry after death; no production recovery-time claim. VPN disabled; no native worker reconnect.`,
+    leaseMode,
+    scope: fairness ? 'Two engines and one network owner. Docker and PostgreSQL execution measured from durable enqueue. No HTTP admission or VPN.'
+      : `${scenario === 'all' ? 'Real Docker archive builds and A&D resets. ' : ''}Durable rollout with injected worker observations. SIGTERM and forced process death with ${leaseMode} lease expiry. VPN disabled. Native worker reconnection is outside this fixture.`,
     observations, passed: !failure, failure: failure?.message }, null, 2) + '\n')
   await rm(directory, { recursive: true, force: true })
 }
 if (failure) throw failure
-console.log(`Control-job shutdown checks passed: ${reportPath}`)
+console.log(`Control-job ${fairness ? 'fairness' : 'shutdown'} checks passed: ${reportPath}`)

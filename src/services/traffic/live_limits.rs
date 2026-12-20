@@ -15,14 +15,16 @@ pub(super) struct CaptureDiskReservation {
 
 impl CaptureDiskReservation {
     pub(super) fn acquire(path: &Path, free_space_floor_bytes: u64) -> AppResult<Self> {
+        Self::reserve(path, free_space_floor_bytes, CAPTURE_WRITE_HEADROOM_BYTES)
+    }
+
+    pub(super) fn reserve(path: &Path, free_space_floor_bytes: u64, bytes: u64) -> AppResult<Self> {
         ACTIVE_CAPTURE_HEADROOM_BYTES
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
-                current.checked_add(CAPTURE_WRITE_HEADROOM_BYTES)
+                current.checked_add(bytes)
             })
             .map_err(|_| AppError::unavailable("traffic capture disk reservation overflow"))?;
-        let reservation = Self {
-            bytes: CAPTURE_WRITE_HEADROOM_BYTES,
-        };
+        let reservation = Self { bytes };
         ensure_capture_free_space(path, free_space_floor_bytes)?;
         Ok(reservation)
     }

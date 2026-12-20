@@ -462,6 +462,30 @@ RSCTF_LOCAL_CONTAINER_RESERVE_MEMORY_BYTES=1073741824 \
   | assert_local_capacity custom rsctf rsctf-control
 "${compose[@]}" "${split_docker[@]}" config --format json \
   | assert_proxy_firewall rsctf-control
+control_routed=("${split_docker[@]}" -f deploy/compose.caddy.yml -f deploy/compose.roles.runtime.yml)
+"${compose[@]}" "${control_routed[@]}" config --format json | python3 -c '
+import json, sys
+services = json.load(sys.stdin)["services"]
+web, owner, edge = [services[name] for name in ("rsctf", "rsctf-control", "caddy")]
+for role in (web, owner, edge):
+    assert role["environment"]["RSCTF_RUNTIME_ROUTING"] == "control"
+assert web["environment"]["RSCTF_CONTAINER_BACKEND"] == "none"
+assert web["environment"]["RSCTF_SHARED_DOCKER_DAEMON"] == "false"
+assert "DOCKER_HOST" not in web["environment"]
+assert not any(web.get(key) for key in ("cap_add", "devices", "ports"))
+assert set(web["networks"]) == {"default", "backend"}
+assert not (web["networks"]["default"] or {}).get("aliases")
+assert [(v["type"],v["target"]) for v in web["volumes"]] == [("volume","/data/files")]
+assert owner["environment"]["RSCTF_CONTAINER_BACKEND"] == "docker"
+assert owner["environment"]["RSCTF_SHARED_DOCKER_DAEMON"] == "true"
+assert len([v for v in owner["volumes"] if v["source"] == v["target"] == "/var/run/docker.sock"]) == 1
+assert not owner.get("ports")
+assert "rsctf-network" in owner["networks"]["default"]["aliases"]
+'
+"${compose[@]}" "${control_routed[@]}" config --format json \
+  | assert_proxy_firewall rsctf-control
+"${compose[@]}" "${control_routed[@]}" config --format json \
+  | assert_private_challenge_proxy rsctf-control
 "${compose[@]}" -f deploy/compose.yml -f deploy/compose.caddy.yml config --format json \
   | assert_bounded_logs caddy
 

@@ -93,11 +93,12 @@ test('Private HTTP development offers verified enrollment on its configured orig
 test('worker enrollment and connection status remain distinct before the first platform report', async ({ page }) => {
   let enrolled = false
   let reported = false
+  let online = false
   await page.route('**/api/**', async route => {
     const { pathname } = new URL(route.request().url())
     if (pathname === '/api/admin/workers') {
       return route.fulfill({ json: [{
-        id: uid, name: 'Enrollment QA', administrativeState: 'Enabled', online: reported,
+        id: uid, name: 'Enrollment QA', administrativeState: 'Enabled', online,
         certificateSerial: enrolled ? 'fixture-certificate' : null,
         platformOs: reported ? 'linux' : null, architecture: reported ? 'amd64' : null,
         runtimeKind: reported ? 'docker' : null,
@@ -118,9 +119,16 @@ test('worker enrollment and connection status remain distinct before the first p
   await expect(visible('Awaiting enrollment')).toHaveCount(0)
   await expect(visible('Offline')).toBeVisible()
   reported = true
+  online = true
   await page.reload()
   await expect(visible('linux/amd64')).toBeVisible()
   await expect(visible('Online')).toBeVisible()
+  await expect(visible('Enrolled · awaiting platform report')).toHaveCount(0)
+  online = false
+  await page.reload()
+  await expect(visible('linux/amd64')).toBeVisible()
+  await expect(visible('Offline')).toBeVisible()
+  await expect(visible('Awaiting enrollment')).toHaveCount(0)
   await expect(visible('Enrolled · awaiting platform report')).toHaveCount(0)
 })
 

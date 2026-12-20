@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 
 
 def run(*args):
@@ -21,7 +22,18 @@ def run(*args):
     return result.stdout
 
 
-rules = json.load(sys.stdin)
+fixture = json.load(sys.stdin)
+rules = fixture["input"]
+capture = fixture["capture"]
+
+
+def publish(state):
+    # Only the Rust fixture supplies the policy. The production gate runs in
+    # this test's fresh namespace with the existing synthetic listener.
+    subprocess.run(["ipset", "restore", "-exist"], input=capture[state],
+                   text=True, check=True, timeout=5)
+
+
 hub, peer, stranger, alternate = "10.13.42.1", "10.13.42.2", "10.13.42.3", "10.13.42.99"
 port = 2223
 client = subprocess.Popen(
@@ -60,10 +72,9 @@ try:
         listeners.append(listener)
         threading.Thread(target=serve, args=(listener,), daemon=True).start()
 
+    publish("initial")
     for name, kind in (("rsv_a_test", "hash:ip"), ("rsv_quarantine", "hash:ip"),
-                       ("rsv_transition", "hash:ip,port,ip"),
-                       ("rsv_capture_required", "hash:ip,port"),
-                       ("rsv_capture_live", "hash:ip,port")):
+                       ("rsv_transition", "hash:ip,port,ip")):
         run("ipset", "create", name, kind)
     run("ipset", "add", "rsv_a_test", peer)
     run("iptables", "-N", "RSCTF_VPN_INPUT")
@@ -102,6 +113,33 @@ except (OSError, AssertionError):
     assert not connects(), "quarantine must precede SSH admission"
     run("ipset", "del", "rsv_quarantine", peer)
     assert connects(), "removing quarantine must restore permitted SSH"
+
+    # Simulate an owner whose refresh task has stopped. Neither the durable
+    # required set nor the listening process is removed in this interval.
+    assert capture["timeoutSeconds"] == 15 and capture["waitSeconds"] == 16
+    publish("pending")
+    assert not connects(), "a missing acknowledgement must deny admission"
+    publish("live")
+    started = time.monotonic()
+    assert connects(), "fresh acknowledgement must admit the existing peer"
+    time.sleep(max(0, started + capture["waitSeconds"] - time.monotonic()))
+    checked_at = time.monotonic() - started
+    assert checked_at < 17, "expiry measurement missed its observation window"
+    assert not connects(), "kernel kept a stale live member after refresh stopped"
+    publish("pending")
+    assert not connects(), "replacement cannot admit before its own acknowledgement"
+    recovered = time.monotonic()
+    publish("live")
+    assert connects(), "replacement acknowledgement did not restore admission"
+    restored_ms = round((time.monotonic() - recovered) * 1000)
+    assert restored_ms < 5000, "acknowledged admission recovery exceeded five seconds"
+    publish("fenced")
+    assert not connects(), "emergency drain must revoke a live route"
+    publish("initial")
+    assert connects(), "listener must remain healthy after the fencing checks"
+    print(json.dumps({"event": "capture-admission", "expiryCheckMs": round(checked_at * 1000),
+                      "replacementMs": restored_ms, "emergencyFence": True}))
+
     run("ipset", "del", "rsv_a_test", peer)
     assert not connects(), "revoked peers must lose access"
     print("SSH kernel regression: old timeout reproduced; hub/custom port works; unknown, quarantined and revoked peers blocked")

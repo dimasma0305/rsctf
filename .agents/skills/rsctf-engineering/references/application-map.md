@@ -117,8 +117,9 @@ DTO/serialized body → viewer-scoped presentation.
 
 Slow mutation: authorize request → durable operation/job where implemented →
 eligible consumer/lease → runtime or repository work → durable receipt →
-invalidation/live hint → status read. Not every lifecycle operation is delegated:
-web still has direct runtime access in supported Docker profiles.
+invalidation/live hint → status read. Docker uses direct runtime access by
+default. [Control routing](../../../../docs/deploy/scaling.md#socket-free-web)
+moves lifecycle HTTP handlers off web in the opt-in split Docker topology.
 
 Live updates: commit authoritative state → feed/outbox or event bus → hub →
 recovering frontend hook → API read/backfill. A browser fixture can prove rendering;

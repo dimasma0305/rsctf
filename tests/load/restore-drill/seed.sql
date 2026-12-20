@@ -11,7 +11,8 @@ VALUES (':USER:','restore-admin','RESTORE-ADMIN','restore@example.test',
  now(),now(),now(),'','','',true);
 INSERT INTO "Files" (id,hash,upload_time_utc,file_size,name,reference_count) VALUES
  (1,':POSTER:',now(),:POSTER_SIZE:,'poster',1),
- (2,':WRITEUP:',now(),:WRITEUP_SIZE:,'writeup.pdf',1);
+ (2,':WRITEUP:',now(),:WRITEUP_SIZE:,'writeup.pdf',1),
+ (3,':CAPTURE:',now(),:CAPTURE_SIZE:,'capture.pcap',1);
 INSERT INTO "Attachments" (id,"Type",local_file_id) VALUES (1,1,2);
 INSERT INTO "Games"
  (id,title,public_key,private_key,hidden,practice_mode,poster_hash,summary,content,
@@ -37,6 +38,9 @@ VALUES (1,1,'Restored solve','',0,0,true,0,1,1,0,4,false,false,100,0.25,5,0,
  false,false,false,false);
 INSERT INTO "GameInstances" (challenge_id,participation_id,is_loaded,last_container_operation)
 VALUES (1,1,false,now());
+INSERT INTO "TrafficCaptureFiles"
+ (challenge_id,participation_id,file_name,size_bytes,modified_at_utc,closed_id,local_file_id)
+VALUES (1,1,'fixture.pcap',:CAPTURE_SIZE:,now(),':CLOSED:',3);
 INSERT INTO "Submissions"
  (answer,status,submit_time_utc,user_id,team_id,participation_id,game_id,challenge_id)
 VALUES ('restore-fixture-answer',1,now()-interval '36 hours',':USER:',1,1,1,1);

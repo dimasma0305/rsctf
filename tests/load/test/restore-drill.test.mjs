@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { blobFixture } from '../restore-drill/blobs.mjs'
+import { replayHistory, validateVersions } from '../restore-drill/history.mjs'
+import { workingFixture } from '../restore-drill/working.mjs'
 
 const script = fileURLToPath(new URL('../restore-drill.mjs', import.meta.url))
+const parser = fileURLToPath(new URL('../restore-drill/list-versions.py', import.meta.url))
 const env = {
   PATH: process.env.PATH,
   ARCHITECTURE_RUNTIME_BINARY: '/nonexistent/rsctf-restore-fixture',
@@ -18,6 +24,74 @@ test('restore object operations cannot address foreign roots, traversal hashes o
   await assert.rejects(store.read('/owned', '../outside'), /match/)
   await assert.rejects(blobFixture('/unused', '1234567890abcdef', ['/owned'], 's3',
     { RSCTF_S3_ENDPOINT: 'http://production.invalid' }), /must use loopback/)
+})
+
+async function privateTemp(t) {
+  const dir = await mkdtemp(path.join(tmpdir(), 'rsctf-restore-contract-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  return dir
+}
+
+test('S3 listing preserves delete-marker order and rejects truncated, ambiguous or foreign history', async t => {
+  const file = path.join(await privateTemp(t), 'listing.xml')
+  const allowed = new Map([['poster', 'hash']])
+  const xml = `<ListVersionsResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+    <IsTruncated>false</IsTruncated>
+    <Version><Key>owned/poster</Key><VersionId>a</VersionId><IsLatest>true</IsLatest></Version>
+    <DeleteMarker><Key>owned/poster</Key><VersionId>b</VersionId><IsLatest>false</IsLatest></DeleteMarker>
+    <Version><Key>owned/poster</Key><VersionId>c</VersionId><IsLatest>false</IsLatest></Version>
+  </ListVersionsResult>`
+  const parse = async input => {
+    await writeFile(file, input)
+    return spawnSync('python3', ['-I', parser, file], { encoding: 'utf8', timeout: 5000 })
+  }
+  const result = await parse(xml)
+  assert.equal(result.status, 0)
+  const rows = JSON.parse(result.stdout)
+  const versions = validateVersions(rows, 'owned', allowed)
+  assert.deepEqual(versions.map(v => [v.version, v.deleted]), [['a', false], ['b', true], ['c', false]])
+  for (const replacement of [
+    { key: 'owned-other/poster' }, { key: 'owned/unseen' }, { version: 'null' },
+    { version: 'c' }, { latest: 'true' }, { version: 'a&versionId=b' },
+  ]) {
+    assert.throws(() => validateVersions([rows[0], { ...rows[1], ...replacement }, rows[2]], 'owned', allowed))
+  }
+  assert.throws(() => validateVersions(Array(65).fill(rows[0]), 'owned', allowed), /bound/)
+  assert.notEqual((await parse(xml.replace('false', 'true'))).status, 0)
+  assert.notEqual((await parse('<!DOCTYPE x>' + xml)).status, 0)
+})
+
+test('an incomplete version inventory fails before any destination request', async t => {
+  const dir = await privateTemp(t)
+  await writeFile(path.join(dir, 'history.json'), '[]')
+  await assert.rejects(replayHistory({}, 'dest', ['a', 'b'], dir), /unexpected archive inventory/)
+})
+
+test('shared fixture refuses an existing run or a changed cleanup marker', async t => {
+  const parent = await privateTemp(t)
+  const config = { ...env, RESTORE_SHARED_PARENT: parent, RESTORE_SHARED_ID: '1'.repeat(32) }
+  await assert.rejects(workingFixture(parent, { ...config, RESTORE_SHARED_ID: '../bad' }), /32 hexadecimal/)
+  const fixture = await workingFixture(parent, config)
+  await assert.rejects(workingFixture(parent, config), { code: 'EEXIST' })
+  const marker = path.join(path.dirname(fixture.files), 'owner')
+  await writeFile(marker, 'reassigned')
+  await assert.rejects(fixture.cleanup(), /ownership changed/)
+  assert.equal(await readFile(marker, 'utf8'), 'reassigned')
+})
+
+test('two local clients check lock exclusion and refuse a restore missing peer data', async t => {
+  const dir = await privateTemp(t)
+  const fixture = await workingFixture(dir, env)
+  for (const root of [fixture.files, fixture.recovered]) {
+    await mkdir(path.join(root, 'repositories'), { recursive: true })
+    await writeFile(path.join(root, 'repositories', 'restore-marker'), 'mutable working state\n')
+  }
+  const observation = await fixture.verify('files')
+  assert.equal(observation.multiHost, false)
+  assert.equal(observation.lockConflict && observation.lockRecovery && observation.peerPublication, true)
+  await writeFile(path.join(fixture.recovered, 'repositories', 'peer-state'), 'wrong')
+  await assert.rejects(fixture.verify('recovered'), /Missing peer state/)
+  await fixture.cleanup()
 })
 for (const [name, overrides, expected] of [
   ['explicit disposable acknowledgement', { RSCTF_RESTORE_DISPOSABLE: '' }, /explicit disposable fixture acknowledgement/],

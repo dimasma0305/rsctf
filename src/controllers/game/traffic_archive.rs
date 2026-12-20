@@ -461,8 +461,24 @@ pub async fn get_all_traffic(
     // filesystem snapshot. A slow disk scan must not let another replica
     // reclaim this export's deployment-wide byte reservation.
     let mut lease_owner = CaptureArchiveLeaseOwner::start(st.pg().clone(), operation_id);
-    let names =
-        crate::services::traffic::inventory::archive_file_names(st.pg(), &root, cid, pid).await?;
+    let names = crate::services::traffic::inventory::archive_file_names(
+        st.pg(),
+        &root,
+        cid,
+        pid,
+        MAX_CAPTURE_ARCHIVE_SOURCE_BYTES,
+    )
+    .await?;
+    tokio::time::timeout(std::time::Duration::from_secs(120), async {
+        for name in &names {
+            lease_owner.ensure_alive()?;
+            safe_capture_name(name)?;
+            crate::services::traffic::inventory::working_path(&st, cid, pid, name).await?;
+        }
+        Ok::<_, AppError>(())
+    })
+    .await
+    .map_err(|_| AppError::unavailable("Capture recovery timed out"))??;
     lease_owner.ensure_alive()?;
     let sources = tokio::task::spawn_blocking(move || scan_capture_archive(&dir, names))
         .await
@@ -512,6 +528,7 @@ pub async fn get_all_traffic(
         StatusCode::OK,
         [
             (header::CONTENT_TYPE, "application/zip".to_string()),
+            (header::CACHE_CONTROL, "private, no-store".to_string()),
             (
                 header::CONTENT_DISPOSITION,
                 format!("attachment; filename=\"captures_{cid}_{pid}.zip\""),

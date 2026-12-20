@@ -81,13 +81,25 @@ Same-origin SSH address selection is tested in
 `same_origin_ssh_kernel_regression` runs the production INPUT rules through
 [a disposable network namespace](../../../../scripts/test-event-vpn-ssh.py):
 old-rule timeout, configured-port reachability, and unknown/quarantined/revoked
-peer rejection. Run the library test as root with Linux NET_ADMIN/SYS_ADMIN,
+peer rejection. The same fixture requires pending capture denial, timed live
+member expiry, replacement acknowledgement and emergency revocation.
+Run the library test as root with Linux NET_ADMIN/SYS_ADMIN,
 Python, iproute2, iptables and ipset; CI's runtime job runs it explicitly.
 It models decrypted traffic with a veth interface, not real WireGuard handshakes.
 
 The runtime job also runs [the BYOC listener regression](../../../../src/services/byoc_tunnel/endpoint.rs)
 in a fresh Linux network namespace. The first connection has no service route.
 After the interface gains its address, the same process binds a reachable private listener.
+The [network recovery drill](../../../../tests/load/README.md#network-recovery-drill)
+keeps a PostgreSQL ownership lock during a database partition, checks exclusion
+and measures process handoff. Record [external clients](../../../../docs/deploy/scaling.md#external-client-recovery)
+separately on the target topology. Local process readiness cannot prove a handshake.
+Run [the advisory lock takeover](../../../../src/services/ad/vpn/lease_tests.rs)
+and [cursor acknowledgments](../../../../src/services/ad/vpn/coordination.rs)
+serially on disposable PostgreSQL. Include the
+[cancelled waiter](../../../../src/services/ad/vpn/kernel_update.rs),
+[lease loss during activation](../../../../src/services/ad/vpn/firewall_atomic.rs)
+and [rule drift](../../../../src/services/ad/vpn/firewall_tests.rs) unit cases.
 
 Local Docker admission defaults and optional caps are covered by
 [capacity tests](../../../../src/services/container/capacity/tests.rs): run
@@ -96,6 +108,20 @@ PostgreSQL. [Real Docker tests](../../../../src/services/container/real_docker_t
 use `RSCTF_REAL_DOCKER_RETRY_IMAGE` and `RSCTF_TEST_DATABASE_URL` to prove launches
 beyond the former CPU budget retain individual container limits and release their
 reservations. Compose validation checks consistent settings across web/control.
+The isolated [proxy link tests](../../../../src/services/container/docker/proxy_links/tests.rs)
+require the [disposable owner](../../../../tests/fixtures/proxy-links/compose.yml)
+and the same-run binary in runtime CI. Check retained creation, rejection of
+stale addresses, slot cleanup and the [fixed-rate comparison](../../../../tests/load/README.md#docker-proxy-comparison).
+
+For the opt-in control routing mode run
+[`routed_control_recovers_the_same_instance_after_lost_replies`](../../../../src/controllers/game/containers/image_repair_start_tests/routed.rs)
+with `--ignored`, the real Docker fixtures above and
+`RSCTF_SHARED_DOCKER_DAEMON=true` in a dedicated process. Include
+[role presence](../../../../src/services/runtime_topology.rs),
+[edge routing](../../../../tests/load/test/caddy-scaling.test.mjs) and
+[rendered Compose permissions](../../../../scripts/validate-compose-security.sh).
+Restarting application state in a test does not prove proxy cutover. Measure
+that separately with isolated processes before switching traffic.
 
 Public image validation, extensionless MIME/range responses and immediate staged
 branding publication are covered by
@@ -113,26 +139,67 @@ disposable PostgreSQL database.
 For shutdown during external work, run the
 [control-job shutdown harness](../../../../tests/load/control-job-shutdown.mjs).
 Its [cleanup regression](../../../../tests/load/test/control-job-shutdown.test.mjs)
-accepts already-removed anonymous volumes while preserving real Docker errors.
+preserves containers with mounts or unknown mount state and reports failed cleanup.
 It uses the real control process and Docker builds/resets, with graceful and forced
 exit cases. Rollout cases use durable worker state with injected observations;
 they do not replace native-worker acceptance. The [load README](../../../../tests/load/README.md)
-documents required isolation and the explicitly injected crash-recovery lease expiry.
+documents required isolation, injected CI expiry and the
+[natural lease wait](../../../../tests/load/control-job-shutdown/lease.mjs).
+Both paths require a committed retry metric. A simulated worker observation
+cannot establish a native agent reconnect.
+For real execution, pair the [PostgreSQL publication regression](../../../../src/services/workload_rollouts/tests/postgres.rs)
+with [worker restart contracts](../../../../tests/load/test/worker-restart.test.mjs)
+and the [isolated native drill](../../../../tests/load/README.md#native-worker-restart).
+Require one new generation, a new worker session, no duplicate Docker creates,
+no early reclaim, a single replayable receipt and exact teardown.
+Keep [worker inventory phases](../../../../tests/load/test/worker-plane.test.mjs)
+and [connectivity](../../../../web/e2e/admin-directory.spec.mjs) distinct.
+The loopback gate checks certificate issuance before startup and the first
+report. Record [LAN and NetBird](../../../../docs/deploy/workers.md#verify-enrollment-on-lan-and-netbird)
+results, actual WireGuard handshakes and cleanup separately.
 The focused Rust regression for a partially completed drain is in
 [startup_tests.rs](../../../../src/startup_tests.rs):
 `scripts/bounded-cargo.sh test --bin rsctf drain_deadline_joins_completed_tasks_once_and_cancels_remaining_work`.
 
+For cross-game scheduling, run the [queue fairness fixture](../../../../tests/load/control-job-fairness/run.mjs)
+using the [disposable setup](../../../../tests/load/README.md#control-job-fairness).
+Its [model tests](../../../../tests/load/test/control-job-fairness.test.mjs) cover
+admission overlap, starvation, duplicate receipts and clock drift. The measured
+interval begins at durable enqueue.
+
 The [player reset regression](../../../../src/controllers/game/ad/player_reset_tests.rs)
 uses the authenticated HTTP route, PostgreSQL and Docker to check the original
 starter image after an organizer rebuild, team ownership, and current-round flag delivery.
+The [three-challenge regression](../../../../src/controllers/game/ad/player_finals_tests.rs)
+runs under the same confined Docker and registry prerequisites as the native
+ZIP test. It submits three operations to two gameplay slots, crosses the tick
+while two endpoints are withdrawn and checks that the queued operation has
+no effect until withdrawal. It resumes the checker pipeline and compares
+projected and settled scores against the expected SLA per service.
+The services use smoke images. Repeat with the
+actual manifests on the isolated event before claiming finals readiness.
 
 For backup consistency, use the
 [disposable restore drill](../../../../tests/load/restore-drill.mjs) and its
 [fixture](../../../../tests/load/restore-drill/seed.sql). The load README documents
 its acknowledgement, PostgreSQL container and tested-binary requirements.
 It restores local files and all database rows, checks score/session/downloads,
-and rejects missing or corrupt objects. Its S3 variant restores referenced contents
-under a fresh prefix; multi-host and object-version-history recovery remain separate.
+and rejects missing or corrupt objects. Check [version history](../../../../tests/load/restore-drill/history.mjs),
+[cross-host locks and publication](../../../../tests/load/restore-drill/working.py)
+and [fixture boundaries](../../../../tests/load/test/restore-drill.test.mjs).
+The CI peer is local. Require a separate two-host run for shared-volume evidence.
+
+For immutable sources cover [checker publication and cancellation](../../../../src/services/git_sync/tests/checker_publication.rs),
+[bounded cache and deletion](../../../../src/storage/source_archives/tests.rs),
+the [S3 read comparison](../../../../tests/load/README.md#source-archive-reads)
+and [cross-host checker recovery](../../../../tests/load/README.md#cross-host-checker-recovery).
+Keep [local peer results](../../../../src/services/git_sync/tests/object_peer.rs)
+separate from two-host recovery evidence.
+For captures, run `postgres_inventory_reconciles_counts_pages_and_mutations`
+including [lease loss and deletion](../../../../src/services/traffic/inventory/objects/tests.rs),
+the [cold recovery cases](../../../../src/services/traffic/inventory/restore/tests.rs)
+and the private synthetic download in the restore drill. Include both plain
+and versioned bucket evidence.
 
 | Changed boundary | Locate / run first | Broader verification |
 | --- | --- | --- |
@@ -157,6 +224,8 @@ under a fresh prefix; multi-host and object-version-history recovery remain sepa
 | Runtime profile switching and MicroVM isolation | [router/registration tests](../../../../src/services/container/profiles/tests.rs), [editor/recovery PostgreSQL tests](../../../../src/controllers/edit/challenges/runtime_profile_tests.rs), [YAML sync regressions](../../../../src/services/git_sync/tests/runtime_profile_regression.rs), [real lifecycle/capacity tests](../../../../src/services/container/profiles/real_tests.rs), [Kata wire tests](../../../../src/services/k8s/retry_tests.rs) | [test-runtime-profiles.sh](../../../../scripts/test-runtime-profiles.sh) requires real KVM/Kata and verifies all six directions; [runtime-profiles.mjs](../../../../tests/visual/runtime-profiles.mjs) checks editor confirmation and live badge geometry in both themes down to 320px |
 | Trusted worker | Agent/protocol tests and Docker integration tests | [tests/load/worker-plane-local.mjs](../../../../tests/load/worker-plane-local.mjs), [tests/load/worker-plane.mjs](../../../../tests/load/worker-plane.mjs); Linux and Windows gates |
 | BYOC / VPN / proxy | Tunnel/lease/auth tests; [tests/load/byoc.mjs](../../../../tests/load/byoc.mjs), [scripts/check-event-vpn.mjs](../../../../scripts/check-event-vpn.mjs) | Real agent connection/revocation/restart on the intended topology |
+| Live session revocation | Ignored PostgreSQL filters `durable_session_` and `services::authorization_lease::changes::tests::postgres`. See the [two-pool fixture](../../../../src/services/authorization_lease/test_support.rs) and [idle and missed-change cases](../../../../src/services/authorization_lease/changes/tests.rs) | Verify [session behavior](../../../../docs/deploy/scaling.md#live-session-authorization) with actual transports, pool pressure, reconnects and lost hints |
+| Game writer pool usage | Run the ignored [review transaction tests](../../../../src/controllers/edit/challenges/review_transaction_tests.rs) with disposable PostgreSQL. Include cancellation, commit errors, reauthorization and concurrent reads | Measure [runtime overlap](../../../../docs/deploy/scaling.md#challenge-review-and-repository-removal) separately |
 | Capture/security/evidence | Owner's real DB/runtime tests | [tests/load/cheat-acceptance.mjs](../../../../tests/load/cheat-acceptance.mjs), [tests/load/monitor-history.mjs](../../../../tests/load/monitor-history.mjs), [tests/load/monitor-evidence-inventory.mjs](../../../../tests/load/monitor-evidence-inventory.mjs) |
 | Upload/download/storage | Storage, upload, blob-reference and authorization tests | [tests/load/asset-download.mjs](../../../../tests/load/asset-download.mjs), [tests/load/image-storage.mjs](../../../../tests/load/image-storage.mjs), retention/readback checks |
 | Caches / Redis recovery | Cache tests, response-key/invalidation tests | [tests/load/redis-outage.mjs](../../../../tests/load/redis-outage.mjs), fixed-rate affected reads with correct authorization/visibility |

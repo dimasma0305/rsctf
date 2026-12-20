@@ -315,12 +315,21 @@ fn verify_graph(input: Spool, budget: Budget, starter: Option<&str>) -> Result<I
         .and_then(serde_json::Value::as_object)
         .ok_or(Failure::Image)?;
     // Do not ignore a differently cased field interpreted by a Go runtime.
-    for (_, value) in runtime
-        .iter()
-        .filter(|(key, _)| key.eq_ignore_ascii_case("Volumes"))
-    {
-        if !value.is_null() && !value.as_object().is_some_and(|v| v.is_empty()) {
+    for (key, value) in runtime {
+        if value.is_null() {
+            continue;
+        }
+        if key.eq_ignore_ascii_case("Volumes") && !value.as_object().is_some_and(|v| v.is_empty()) {
             return Err(Failure::PersistentVolumes);
+        }
+        if key.eq_ignore_ascii_case("Env") {
+            for entry in value.as_array().ok_or(Failure::Image)? {
+                if crate::services::container::stateless::declares_flag(
+                    entry.as_str().ok_or(Failure::Image)?,
+                ) {
+                    return Err(Failure::Image);
+                }
+            }
         }
     }
     if config["os"].as_str() != Some("linux")

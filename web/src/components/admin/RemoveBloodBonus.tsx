@@ -1,29 +1,70 @@
 import { Button, Group, Paper, Stack, Text } from '@mantine/core'
-import { useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SubmissionType } from '@Api'
 import { StatusAlert } from '@Components/ui/StatusAlert'
-import { type BloodPreview, bonusWait, confirmRemoval, previewRemoval } from '@Utils/BloodPreview'
+import { type BloodPreview, bonusExpired, bonusWait, confirmRemoval, previewRemoval } from '@Utils/BloodPreview'
+import { httpErrorStatus } from '@Utils/HttpError'
 import { getServerNowMilliseconds, useServerNow } from '@Utils/ServerClock'
-import { httpErrorStatus } from '@Utils/ProfileRetry'
 import { BloodBonus, showErrorMsg, showSuccessMsg } from '@Utils/Shared'
 
 interface Props {
   gameId: number
   onSaved: () => void
+  onRecheck: () => void
   setPending: (pending: boolean) => void
 }
 
-export function RemoveBloodBonus({ gameId, onSaved, setPending }: Props) {
+// A clock tick must not redraw hundreds of rows while the operator reads them.
+const StandingChanges = memo(function StandingChanges({ teams }: Pick<BloodPreview, 'teams'>) {
+  const { t } = useTranslation()
+  const rank = (value: number) => value ? `#${value}` : t('admin.bonus.unranked')
+  if (!teams.length) return <StatusAlert tone="info">{t('admin.bonus.empty')}</StatusAlert>
+  return (
+    <Stack gap="xs" role="region" tabIndex={0} aria-label={t('admin.bonus.standings')}
+      mah="40dvh" style={{ overflowY: 'auto', overflowWrap: 'anywhere' }}>
+      {teams.map(row => (
+        <Paper key={row.teamId} p="sm" withBorder>
+          <Group justify="space-between" gap="xs">
+            <Text fw={600}>{row.name}</Text>
+            <Text size="sm">{rank(row.rank)} → {rank(row.newRank)}</Text>
+          </Group>
+          <Text size="sm">
+            {t('admin.bonus.overall', { before: row.overall.toFixed(4), after: row.newOverall.toFixed(4) })}
+          </Text>
+          <Text size="sm">{t('admin.bonus.points', { before: row.points, after: row.newPoints })}</Text>
+        </Paper>
+      ))}
+    </Stack>
+  )
+})
+
+export function RemoveBloodBonus({ gameId, onSaved, onRecheck, setPending }: Props) {
   const { t } = useTranslation()
   const [preview, setPreview] = useState<BloodPreview>()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const [lastResponse, setLastResponse] = useState<number | null>(null)
-  const wait = bonusWait(lastResponse, useServerNow().valueOf())
+  const now = useServerNow().valueOf()
+  const wait = bonusWait(lastResponse, now)
+  const expired = preview && bonusExpired(preview, now)
   const guard = useRef(false)
+  const summary = useRef<HTMLParagraphElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const restoreFocus = useRef(false)
+
+  useEffect(() => {
+    // Expiry removes the focused summary, table or action. Leave focus alone
+    // if the operator already navigated to the dialog's close control.
+    if (restoreFocus.current || (expired && document.activeElement === document.body)) trigger.current?.focus()
+    else if (!expired && (preview || failed)) summary.current?.focus()
+    restoreFocus.current = false
+  }, [preview, failed, expired])
+
   const update = async (confirmation?: BloodPreview) => {
     if (guard.current || wait > 0) return
+    // Focus or a background tab can outlive the most recent clock tick.
+    if (confirmation && bonusExpired(confirmation, getServerNowMilliseconds())) return
     guard.current = true
     setPending(true)
     setBusy(true)
@@ -31,7 +72,7 @@ export function RemoveBloodBonus({ gameId, onSaved, setPending }: Props) {
     try {
       if (confirmation) {
         await confirmRemoval(gameId, confirmation.previewId)
-        showSuccessMsg(t('admin.bonus.saved', 'All three bonuses are now 0%.'))
+        showSuccessMsg(t('admin.bonus.saved'))
         onSaved()
       } else {
         setPreview(await previewRemoval(gameId))
@@ -40,6 +81,8 @@ export function RemoveBloodBonus({ gameId, onSaved, setPending }: Props) {
       if (httpErrorStatus(error) !== 429) {
         setFailed(true)
         setPreview(undefined)
+        // A lost confirmation may already have committed. Read back without replaying it.
+        if (confirmation) onRecheck()
       }
       showErrorMsg(error, t)
     } finally {
@@ -49,29 +92,38 @@ export function RemoveBloodBonus({ gameId, onSaved, setPending }: Props) {
       setPending(false)
     }
   }
+
   const rates = new BloodBonus(preview?.bloodBonus)
   const current = [SubmissionType.FirstBlood, SubmissionType.SecondBlood, SubmissionType.ThirdBlood]
     .map(tier => `${rates.getBonusNum(tier) / 10}%`).join(' / ')
-  return <Stack gap="sm">
-    <StatusAlert tone="warning">
-      {t('admin.bonus.warning', 'Removing bonuses recalculates past and future Jeopardy solves. Teams keep their solve badges. Other scoring rules stay locked.')}
-    </StatusAlert>
-    {failed && <Text role="alert" size="sm">{t('admin.bonus.retry', 'Check the current settings and preview again before applying.')}</Text>}
-    {preview ? <>
-      <Text fw={600} role="status">{t('admin.bonus.rates', 'First / second / third: {{current}} → 0% / 0% / 0%', { current })}</Text>
-      <Text size="sm">{t('admin.bonus.explain', 'Overall rank, overall score and Jeopardy points before and after removal. Preview expires in two minutes or when standings change.')}</Text>
-      {preview.teams.length === 0 && <StatusAlert tone="info">{t('admin.bonus.empty', 'No teams on the scoreboard yet.')}</StatusAlert>}
-      {preview.teams.map(row => <Paper key={row.teamId} p="sm" withBorder>
-        <Group justify="space-between" gap="xs">
-          <Text fw={600} style={{ overflowWrap: 'anywhere' }}>{row.name}</Text>
-          <Text size="sm">#{row.rank} → #{row.newRank}</Text>
-        </Group>
-        <Text size="sm">{t('admin.bonus.overall', 'Overall {{before}} → {{after}}', { before: row.overall.toFixed(4), after: row.newOverall.toFixed(4) })}</Text>
-        <Text size="sm">{t('admin.bonus.points', 'Jeopardy {{before}} → {{after}}', { before: row.points, after: row.newPoints })}</Text>
-      </Paper>)}
-      <Button color="red" disabled={wait > 0} loading={busy} onClick={() => void update(preview)}>{t('admin.bonus.apply', 'Set all three bonuses to 0%')}</Button>
-      <Button variant="subtle" disabled={busy} onClick={() => setPreview(undefined)}>{t('common.button.back', 'Back')}</Button>
-    </> : <Button loading={busy} disabled={wait > 0} onClick={() => void update()}>{t('admin.bonus.preview', 'Preview bonus removal')}</Button>}
-    {wait > 0 && <Text role="timer" size="sm">{t('admin.bonus.wait', 'Available in {{wait}}s', { wait })}</Text>}
-  </Stack>
+
+  return (
+    <Stack gap="sm">
+      <StatusAlert tone="warning">{t('admin.bonus.warning')}</StatusAlert>
+      {failed && <Text ref={summary} tabIndex={-1} role="alert" size="sm">{t('admin.bonus.retry')}</Text>}
+      {preview && !expired ? (
+        <>
+          <Text ref={summary} tabIndex={-1} fw={600} role="status">{t('admin.bonus.rates', { current })}</Text>
+          <Text size="sm">{t('admin.bonus.explain')}</Text>
+          <StandingChanges teams={preview.teams} />
+          <Button color="red" disabled={wait > 0} loading={busy} onClick={() => void update(preview)}>
+            {t('admin.bonus.apply')}
+          </Button>
+          <Button variant="subtle" disabled={busy} onClick={() => {
+            restoreFocus.current = true
+            setPreview(undefined)
+          }}>{t('common.button.back', 'Back')}</Button>
+        </>
+      ) : (
+        <>
+          {expired && <StatusAlert tone="info">{t('admin.bonus.expired')}</StatusAlert>}
+          <Button ref={trigger} data-autofocus loading={busy} aria-disabled={wait > 0} data-disabled={wait > 0 || undefined}
+            onClick={() => void update()}>
+            {t('admin.bonus.preview')}
+          </Button>
+        </>
+      )}
+      {wait > 0 && <Text role="timer" size="sm">{t('admin.bonus.wait', { wait })}</Text>}
+    </Stack>
+  )
 }

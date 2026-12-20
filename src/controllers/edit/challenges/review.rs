@@ -1,5 +1,7 @@
 use super::*;
-use crate::services::ad::koth_capability_cache::finish_game_epoch_mutation_if_any;
+use crate::services::ad::koth_capability_cache::{
+    begin_game_epoch_mutation_if, finish_game_epoch_mutation_if_any,
+};
 
 /// Newest review rows one read returns. The review page is mutation-driven
 /// (approve, reject, and delete each `mutate`), so an organizer never needs
@@ -88,6 +90,42 @@ pub async fn list_pending_challenges(
     ))
 }
 
+/// The outer runtime session is also the only connection used by this
+/// publication. Re-enter through all authorization gates after a slow build.
+async fn review_transaction<'db>(
+    st: &SharedState,
+    actor: &CurrentUser,
+    transition: &'db mut crate::utils::single_flight::PgSessionAdvisoryLock,
+    game: i32,
+    challenge: i32,
+    publish_checker: bool,
+) -> AppResult<(
+    crate::services::ad_engine::GameControlLock<'db>,
+    game_challenge::Model,
+)> {
+    let mut control =
+        crate::services::game_authorization::organizer_control(st, actor, game, Some(transition))
+            .await?;
+    let tx = control.transaction_mut();
+    if publish_checker {
+        crate::services::git_sync::try_lock_checker_publication(tx).await?;
+    }
+    sqlx::query(r#"SELECT id FROM "Games" WHERE id=$1 FOR UPDATE"#)
+        .bind(game)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(|| AppError::not_found("Game not found"))?;
+    if competition_scoring_started_locked(tx, game).await? {
+        return Err(AppError::bad_request(
+            "Challenge review state is locked after competition scoring has started.",
+        ));
+    }
+    crate::utils::scoring::lock_jeopardy_flags_exclusive(tx, challenge).await?;
+    deletion::reject_pending_mutation(&mut **tx, game, challenge).await?;
+    let current = load_challenge_locked(tx, game, challenge).await?;
+    Ok((control, current))
+}
+
 /// `POST /api/edit/games/{id}/challenges/{cId}/approve` — void.
 pub async fn approve_challenge(
     State(st): State<SharedState>,
@@ -111,24 +149,12 @@ pub async fn approve_challenge(
     // acquiring either PostgreSQL-backed publication fence. A newly prepared
     // revision is protected by the collector's age grace; an existing revision
     // is already reachable from this pending challenge. The exact challenge is
-    // revalidated after both fences are acquired below.
+    // revalidated after the runtime and publication fences are acquired below.
     let checker_path = if challenge.challenge_type.uses_ad_engine() {
         crate::services::git_sync::prepare_reviewed_checker(&st, &challenge).await?
     } else {
         challenge.ad_checker_image.clone()
     };
-    let mut checker_artifact_guard = if challenge.challenge_type.uses_ad_engine() {
-        Some(crate::services::git_sync::acquire_checker_artifact_guard(&st).await?)
-    } else {
-        None
-    };
-    // Retain the challenge-wide transition only through the short publication
-    // and later runtime/build work; no blob-store read happens while it owns a
-    // pooled connection.
-    let runtime_transition =
-        crate::services::challenge_workloads::acquire_runtime_transition_lock(st.pg(), c_id)
-            .await?;
-
     // Pending local-container imports deliberately retain the complete reviewed
     // package and do not execute Docker. Before activation, publish the valid
     // checker path while the row is still inert, then build the immutable source
@@ -157,29 +183,27 @@ pub async fn approve_challenge(
     } else {
         false
     };
-    let mut engine_control =
-        Some(crate::services::ad_engine::acquire_ad_game_lock(&st.db, id).await?);
-    let control = engine_control
-        .as_mut()
-        .expect("challenge approval holds the game control lock");
-    if competition_scoring_started_locked(control.transaction_mut(), id).await? {
-        return Err(AppError::bad_request(
-            "Challenge review state is locked after competition scoring has started.",
-        ));
-    }
-    crate::utils::scoring::lock_jeopardy_flags_exclusive(control.transaction_mut(), c_id).await?;
-    let authoritative = load_challenge_locked(control.transaction_mut(), id, c_id).await?;
-    deletion::reject_pending_mutation(&mut **control.transaction_mut(), id, c_id).await?;
+    let mut runtime_transition =
+        crate::services::challenge_workloads::acquire_runtime_transition_lock(st.pg(), c_id)
+            .await?;
+    let publish_checker = challenge.challenge_type.uses_ad_engine();
+    let (mut control, authoritative) = review_transaction(
+        &st,
+        &user,
+        &mut runtime_transition,
+        id,
+        c_id,
+        publish_checker,
+    )
+    .await?;
     if authoritative != challenge {
         return Err(AppError::conflict(
-            "Challenge changed while approval artifacts were prepared; reload and retry",
+            "Challenge changed while approval artifacts were prepared. Reload and retry.",
         ));
     }
-    challenge = authoritative;
     if needs_build {
-        let staged = if let Some(control) = engine_control.as_mut() {
-            sqlx::query(
-                r#"UPDATE "GameChallenges"
+        let staged = sqlx::query(
+            r#"UPDATE "GameChallenges"
                       SET ad_checker_image = $3,
                           build_status = $4,
                           build_image_digest = NULL
@@ -190,114 +214,72 @@ pub async fn approve_challenge(
                       AND original_archive_blob_path IS NOT DISTINCT FROM $6
                       AND container_image IS NOT DISTINCT FROM $7
                       AND build_context_subdir IS NOT DISTINCT FROM $8"#,
-            )
-            .bind(c_id)
-            .bind(id)
-            .bind(checker_path.as_deref())
-            .bind(ChallengeBuildStatus::Queued as i16)
-            .bind(ChallengeReviewStatus::Active as i16)
-            .bind(challenge.original_archive_blob_path.as_deref())
-            .bind(challenge.container_image.as_deref())
-            .bind(challenge.build_context_subdir.as_deref())
-            .execute(&mut **control.transaction_mut())
-            .await
-            .map_err(|error| AppError::internal(error.to_string()))?
-            .rows_affected()
-        } else {
-            sqlx::query(
-                r#"UPDATE "GameChallenges"
-                      SET ad_checker_image = $3,
-                          build_status = $4,
-                          build_image_digest = NULL
-                    WHERE id = $1
-                      AND game_id = $2
-                      AND deletion_pending = FALSE
-                      AND review_status <> $5
-                      AND original_archive_blob_path IS NOT DISTINCT FROM $6
-                      AND container_image IS NOT DISTINCT FROM $7
-                      AND build_context_subdir IS NOT DISTINCT FROM $8"#,
-            )
-            .bind(c_id)
-            .bind(id)
-            .bind(checker_path.as_deref())
-            .bind(ChallengeBuildStatus::Queued as i16)
-            .bind(ChallengeReviewStatus::Active as i16)
-            .bind(challenge.original_archive_blob_path.as_deref())
-            .bind(challenge.container_image.as_deref())
-            .bind(challenge.build_context_subdir.as_deref())
-            .execute(st.pg())
-            .await
-            .map_err(|error| AppError::internal(error.to_string()))?
-            .rows_affected()
-        };
+        )
+        .bind(c_id)
+        .bind(id)
+        .bind(checker_path.as_deref())
+        .bind(ChallengeBuildStatus::Queued as i16)
+        .bind(ChallengeReviewStatus::Active as i16)
+        .bind(challenge.original_archive_blob_path.as_deref())
+        .bind(challenge.container_image.as_deref())
+        .bind(challenge.build_context_subdir.as_deref())
+        .execute(&mut **control.transaction_mut())
+        .await
+        .map_err(|error| AppError::internal(error.to_string()))?
+        .rows_affected();
         if staged != 1 {
             return Err(AppError::bad_request(
-                "Challenge review state changed; reload and retry.",
+                "Challenge review state changed. Reload and retry.",
             ));
         }
-
-        challenge.ad_checker_image = checker_path.clone();
-        challenge.build_status = ChallengeBuildStatus::Queued;
-        challenge.build_image_digest = None;
-        if !defer_build {
-            // Commit checker reachability before invoking the coordinated builder,
-            // which rechecks the exact image/archive/context triple under its own
-            // cross-replica image lock. The challenge remains Pending throughout.
-            if let Some(lock) = engine_control.take() {
-                lock.release()
-                    .await
-                    .map_err(|error| AppError::internal(error.to_string()))?;
-            }
-            if let Some(guard) = checker_artifact_guard.take() {
-                guard
-                    .release()
-                    .await
-                    .map_err(|error| AppError::internal(error.to_string()))?;
-            }
-            let (outcome, _) =
-                crate::controllers::edit::run_challenge_build(&st, &challenge, "Approval", 1).await;
-            if outcome.status != ChallengeBuildStatus::Success {
-                return Err(AppError::bad_request(format!(
-                    "Challenge remains pending because its reviewed image did not build successfully: {}",
-                    outcome
-                        .log
-                        .as_deref()
-                        .unwrap_or("build did not complete successfully")
-                )));
-            }
-            challenge = load_challenge(&st, id, c_id).await?;
-            let mut control = crate::services::ad_engine::acquire_ad_game_lock(&st.db, id).await?;
-            if competition_scoring_started_locked(control.transaction_mut(), id).await? {
-                return Err(AppError::bad_request(
-                    "The challenge image was built but remains pending because competition scoring started during approval.",
-                ));
-            }
-            crate::utils::scoring::lock_jeopardy_flags_exclusive(control.transaction_mut(), c_id)
-                .await?;
-            engine_control = Some(control);
-        }
+        challenge = load_challenge_locked(control.transaction_mut(), id, c_id).await?;
     }
-
+    let mut control = if needs_build && !defer_build {
+        // Make the checker reachable and commit the inert staged row.
+        // Keep the challenge transition ordered, with no game transaction
+        // or global checker publication lock spanning the build.
+        control.release().await?;
+        let (outcome, _) =
+            crate::controllers::edit::run_challenge_build(&st, &challenge, "Approval", 1).await;
+        if outcome.status != ChallengeBuildStatus::Success {
+            let reason = outcome
+                .log
+                .as_deref()
+                .unwrap_or("build did not complete successfully");
+            return Err(AppError::bad_request(format!(
+                "Challenge remains pending because its reviewed image did not build successfully: {reason}"
+            )));
+        }
+        let (next, built) =
+            review_transaction(&st, &user, &mut runtime_transition, id, c_id, false).await?;
+        // Only the coordinated build's three result columns may change.
+        // A reviewer must never activate a different definition or digest.
+        challenge.build_status = ChallengeBuildStatus::Success;
+        challenge.build_image_digest = outcome.image_digest;
+        challenge.last_build_log = built.last_build_log.clone();
+        if challenge.build_image_digest.is_none() || challenge != built {
+            return Err(AppError::conflict(
+                "The reviewed challenge changed during its build. Reload and retry.",
+            ));
+        }
+        next
+    } else {
+        control
+    };
     let required_build_status = if defer_build {
         ChallengeBuildStatus::Queued
     } else {
         ChallengeBuildStatus::Success
     };
 
-    let cache_mutation = if challenge.challenge_type == ChallengeType::KingOfTheHill {
-        Some(
-            crate::services::ad::koth_capability_cache::begin_game_epoch_mutation(
-                st.cache.as_ref(),
-                id,
-            )
-            .await?,
-        )
-    } else {
-        None
-    };
-    let updated = if let Some(control) = engine_control.as_mut() {
-        sqlx::query(
-            r#"UPDATE "GameChallenges"
+    let cache_mutation = begin_game_epoch_mutation_if(
+        st.cache.as_ref(),
+        id,
+        challenge.challenge_type == ChallengeType::KingOfTheHill,
+    )
+    .await?;
+    let updated = sqlx::query(
+        r#"UPDATE "GameChallenges"
                   SET ad_checker_image = $3,
                       review_status = $4,
                       reviewed_at_utc = clock_timestamp()
@@ -310,50 +292,21 @@ pub async fn approve_challenge(
                   AND original_archive_blob_path IS NOT DISTINCT FROM $8
                   AND container_image IS NOT DISTINCT FROM $9
                   AND build_context_subdir IS NOT DISTINCT FROM $10"#,
-        )
-        .bind(c_id)
-        .bind(id)
-        .bind(checker_path.as_deref())
-        .bind(ChallengeReviewStatus::Active as i16)
-        .bind(requires_successful_build)
-        .bind(required_build_status as i16)
-        .bind(challenge.build_image_digest.as_deref())
-        .bind(challenge.original_archive_blob_path.as_deref())
-        .bind(challenge.container_image.as_deref())
-        .bind(challenge.build_context_subdir.as_deref())
-        .execute(&mut **control.transaction_mut())
-        .await
-        .map(|result| result.rows_affected())
-        .map_err(|error| AppError::internal(error.to_string()))
-    } else {
-        sqlx::query(
-            r#"UPDATE "GameChallenges"
-                  SET review_status = $3,
-                      reviewed_at_utc = clock_timestamp()
-                WHERE id = $1
-                  AND game_id = $2
-                  AND deletion_pending = FALSE
-                  AND review_status <> $3
-                  AND ($4 = FALSE OR (build_status = $5
-                       AND build_image_digest IS NOT DISTINCT FROM $6))
-                  AND original_archive_blob_path IS NOT DISTINCT FROM $7
-                  AND container_image IS NOT DISTINCT FROM $8
-                  AND build_context_subdir IS NOT DISTINCT FROM $9"#,
-        )
-        .bind(c_id)
-        .bind(id)
-        .bind(ChallengeReviewStatus::Active as i16)
-        .bind(requires_successful_build)
-        .bind(required_build_status as i16)
-        .bind(challenge.build_image_digest.as_deref())
-        .bind(challenge.original_archive_blob_path.as_deref())
-        .bind(challenge.container_image.as_deref())
-        .bind(challenge.build_context_subdir.as_deref())
-        .execute(st.pg())
-        .await
-        .map(|result| result.rows_affected())
-        .map_err(|error| AppError::internal(error.to_string()))
-    };
+    )
+    .bind(c_id)
+    .bind(id)
+    .bind(checker_path.as_deref())
+    .bind(ChallengeReviewStatus::Active as i16)
+    .bind(requires_successful_build)
+    .bind(required_build_status as i16)
+    .bind(challenge.build_image_digest.as_deref())
+    .bind(challenge.original_archive_blob_path.as_deref())
+    .bind(challenge.container_image.as_deref())
+    .bind(challenge.build_context_subdir.as_deref())
+    .execute(&mut **control.transaction_mut())
+    .await
+    .map(|result| result.rows_affected())
+    .map_err(|error| AppError::internal(error.to_string()));
     let updated = match updated {
         Ok(updated) => updated,
         Err(error) => {
@@ -370,24 +323,11 @@ pub async fn approve_challenge(
             "Challenge review state changed; reload and retry.",
         ));
     }
-    if let Some(lock) = engine_control {
-        lock.release()
-            .await
-            .map_err(|error| AppError::internal(error.to_string()))?;
-    }
+    control.release().await?;
     finish_game_epoch_mutation_if_any(st.cache.as_ref(), id, cache_mutation).await;
-    if let Some(guard) = checker_artifact_guard.take() {
-        guard
-            .release()
-            .await
-            .map_err(|error| AppError::internal(error.to_string()))?;
-    }
+    runtime_transition.release().await?;
     flush_game_scoreboards(&st, id).await;
     crate::services::ad_vpn::ensure_hub_and_sync(&st.db).await?;
-    runtime_transition
-        .release()
-        .await
-        .map_err(|error| AppError::internal(error.to_string()))?;
     Ok(MessageResponse::ok(""))
 }
 
@@ -399,35 +339,17 @@ pub async fn reject_challenge(
     Json(model): Json<RejectChallengeModel>,
 ) -> AppResult<MessageResponse> {
     manager_or_admin(&st, &user, id).await?;
-    let runtime_transition =
+    let mut runtime_transition =
         crate::services::challenge_workloads::acquire_runtime_transition_lock(st.pg(), c_id)
             .await?;
-    let _preflight = load_challenge(&st, id, c_id).await?;
-    deletion::reject_pending_mutation(st.pg(), id, c_id).await?;
-    let mut engine_control =
-        Some(crate::services::ad_engine::acquire_ad_game_lock(&st.db, id).await?);
-    let control = engine_control
-        .as_mut()
-        .expect("challenge rejection holds the game control lock");
-    if competition_scoring_started_locked(control.transaction_mut(), id).await? {
-        return Err(AppError::bad_request(
-            "Challenge review state is locked after competition scoring has started.",
-        ));
-    }
-    crate::utils::scoring::lock_jeopardy_flags_exclusive(control.transaction_mut(), c_id).await?;
-    let challenge = load_challenge_locked(control.transaction_mut(), id, c_id).await?;
-    deletion::reject_pending_mutation(&mut **control.transaction_mut(), id, c_id).await?;
-    let cache_mutation = if challenge.challenge_type == ChallengeType::KingOfTheHill {
-        Some(
-            crate::services::ad::koth_capability_cache::begin_game_epoch_mutation(
-                st.cache.as_ref(),
-                id,
-            )
-            .await?,
-        )
-    } else {
-        None
-    };
+    let (mut control, challenge) =
+        review_transaction(&st, &user, &mut runtime_transition, id, c_id, false).await?;
+    let cache_mutation = begin_game_epoch_mutation_if(
+        st.cache.as_ref(),
+        id,
+        challenge.challenge_type == ChallengeType::KingOfTheHill,
+    )
+    .await?;
     let rejected = sqlx::query(
         r#"UPDATE "GameChallenges"
               SET review_status = $3,
@@ -456,27 +378,32 @@ pub async fn reject_challenge(
         )
         .await?;
     }
-    if let Some(lock) = engine_control {
-        lock.release()
-            .await
-            .map_err(|error| AppError::internal(error.to_string()))?;
-    }
+    control.release().await?;
     // The review state and cleared holder committed together. The token query
     // now excludes this challenge even if later runtime cleanup fails.
     finish_game_epoch_mutation_if_any(st.cache.as_ref(), id, cache_mutation).await;
     flush_game_scoreboards(&st, id).await;
-    st.byoc.disconnect_challenge(&st.db, c_id).await?;
+    let teardown = if challenge.challenge_type.is_container() {
+        Some(runtime_transition)
+    } else {
+        runtime_transition.release().await?;
+        None
+    };
+    st.byoc
+        .disconnect_challenge_deferred_vpn(&st.db, c_id)
+        .await?;
     crate::services::ad_vpn::ensure_hub_and_sync(&st.db).await?;
-    if challenge.challenge_type.is_container() {
+    if let Some(transition) = teardown {
         let _ = destroy_challenge_containers(&st, &challenge, true, false).await;
+        transition.release().await?;
     }
-    runtime_transition
-        .release()
-        .await
-        .map_err(|error| AppError::internal(error.to_string()))?;
     Ok(MessageResponse::ok(""))
 }
 
 #[cfg(test)]
 #[path = "review_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "review_transaction_tests.rs"]
+mod transaction_tests;

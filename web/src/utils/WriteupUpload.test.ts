@@ -25,7 +25,7 @@ test('writeup progress never invents a total or exceeds a percentage', () => {
 
 test('writeup errors distinguish unknown delivery, capacity, session, and deadline failures', () => {
   assert.equal(writeupFailureKind(new Error('Network Error')), 'connection')
-  for (const status of [408, 502, 504]) assert.equal(writeupFailureKind({ response: { status } }), 'connection')
+  for (const status of [408, 500, 502, 504]) assert.equal(writeupFailureKind({ response: { status } }), 'connection')
   for (const status of [429, 503]) assert.equal(writeupFailureKind({ response: { status } }), 'busy')
   assert.equal(writeupFailureKind({ response: { status: 401 } }), 'session')
   assert.equal(writeupFailureKind({ response: { status: 413 } }), 'size')

@@ -131,6 +131,10 @@ driver only in a planned maintenance window that already recreates them.
   request to arrive from the tunnel-internal address. The asset route still
   enforces membership, division, challenge state, and the live peer, generation,
   and policy revision named by the grant.
+- `compose.proxy-links.yml` is an optional two-slot Docker pilot for the
+  combined role. It requires unused private subnets, isolated gateway mode,
+  deterministic interface names and volume-free restricted Jeopardy images.
+  Keep the normal Docker overlay. Drain instances before removing links.
 - `compose.roles.yml` changes the public service to the `web` role and adds one
   checker-owning `control` owner. `web` keeps no Linux capabilities; `control`
   receives the same narrow checker/network set as `all`; the A&D VPN or capture
@@ -140,6 +144,9 @@ driver only in a planned maintenance window that already recreates them.
   `compose.roles.docker.yml` and
   `compose.roles.ad-vpn.yml` companions are manual advanced scaling options;
   read `docs/deploy/scaling.md` before using them.
+- [Socket-free web](../docs/deploy/scaling.md#socket-free-web) is an opt-in
+  split Docker arrangement. Use `compose.roles.runtime.yml` last with Caddy to
+  keep lifecycle requests and the Docker socket on the control owner.
 - `compose.workers.yml` enables the raw mTLS worker listener on a normal
   all-in-one deployment. In a split deployment, use
   `compose.roles.workers.yml` instead so only the singleton control owner gets

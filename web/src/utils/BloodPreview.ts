@@ -19,21 +19,45 @@ interface StandingChange {
 
 export interface BloodPreview {
   previewId: string
+  expiresAt: number
   bloodBonus: number
   teams: StandingChange[]
+}
+
+export function bonusExpired(preview: BloodPreview, now: number): boolean {
+  return now >= preview.expiresAt
 }
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+function nonnegative(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
+function validStanding(team: unknown): team is StandingChange {
+  return record(team) && typeof team.name === 'string' &&
+    nonnegative(team.teamId) && team.teamId > 0 &&
+    nonnegative(team.points) && nonnegative(team.newPoints) && team.newPoints <= team.points &&
+    nonnegative(team.rank) && nonnegative(team.newRank) &&
+    [team.overall, team.newOverall].every(score =>
+      typeof score === 'number' && Number.isFinite(score) && score >= 0 && score <= 100)
+}
+
 export function validPreview(value: unknown): value is BloodPreview {
-  return record(value) && typeof value.previewId === 'string' &&
-    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value.previewId) &&
-    Number.isSafeInteger(value.bloodBonus) && Array.isArray(value.teams) && value.teams.length <= 500 &&
-    value.teams.every((team: unknown) => record(team) && typeof team.name === 'string' &&
-      [team.teamId, team.points, team.newPoints, team.rank, team.newRank].every(Number.isSafeInteger) &&
-      [team.overall, team.newOverall].every(Number.isFinite))
+  if (!record(value) || typeof value.previewId !== 'string' ||
+      !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value.previewId) ||
+      !nonnegative(value.expiresAt) || value.expiresAt === 0 ||
+      !nonnegative(value.bloodBonus) || !value.bloodBonus || value.bloodBonus >= 2 ** 30 ||
+      !Array.isArray(value.teams) || value.teams.length > 500) return false
+  const seen = new Set<number>()
+  for (const team of value.teams) {
+    if (!validStanding(team) || seen.has(team.teamId) ||
+        team.rank > value.teams.length || team.newRank > value.teams.length) return false
+    seen.add(team.teamId)
+  }
+  return true
 }
 
 export async function previewRemoval(gameId: number) {

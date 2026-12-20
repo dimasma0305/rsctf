@@ -2,6 +2,7 @@
 
 use crate::app_state::SharedState;
 use crate::utils::error::{AppError, AppResult};
+use sqlx::PgConnection;
 use uuid::Uuid;
 const INVALIDATION_GAME_PAGE: i64 = 32;
 const INVALIDATION_TEAM_BATCH: i64 = 4;
@@ -11,6 +12,43 @@ struct PendingInvalidation {
     team_id: i32,
     profile_revision: i64,
     after_game_id: i32,
+}
+
+pub(crate) async fn enqueue_invalidation(
+    connection: &mut PgConnection,
+    team_id: i32,
+    profile_revision: i64,
+) -> AppResult<()> {
+    sqlx::query(
+        r#"INSERT INTO "TeamProfileInvalidations"
+               (team_id, profile_revision, after_game_id)
+           VALUES ($1, $2, 0)
+           ON CONFLICT (team_id) DO UPDATE
+             SET profile_revision = GREATEST(
+                     "TeamProfileInvalidations".profile_revision,
+                     EXCLUDED.profile_revision),
+                 after_game_id = 0,
+                 claim_id = NULL,
+                 claim_expires_at_utc = NULL,
+                 updated_at_utc = CURRENT_TIMESTAMP"#,
+    )
+    .bind(team_id)
+    .bind(profile_revision)
+    .execute(connection)
+    .await
+    .map_err(|error| AppError::internal(error.to_string()))?;
+    Ok(())
+}
+
+/// The committed invalidation remains visible to the background processor
+/// even if this best-effort pass is cancelled or cannot reach the cache.
+pub(crate) fn schedule_invalidations(state: &SharedState) {
+    let state = state.clone();
+    tokio::spawn(async move {
+        if let Err(error) = process_profile_invalidations(&state).await {
+            tracing::warn!(%error, "team profile invalidation failed");
+        }
+    });
 }
 
 /// Apply a bounded page of durable profile invalidations.

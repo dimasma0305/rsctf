@@ -787,50 +787,6 @@ pub(crate) async fn destroy_game_containers(st: &SharedState, game_id: i32) -> A
 
 pub(crate) use crate::services::container_teardown::destroy_test_container_with;
 
-/// Final test-container sweep performed while `test-containers-game:{game_id}`
-/// is held. The earlier generic teardown can race a test creation; this fresh
-/// query is the deletion barrier that catches anything published before the
-/// game-scoped gate was acquired.
-pub(crate) async fn destroy_game_test_containers_locked(
-    st: &SharedState,
-    game_id: i32,
-) -> AppResult<()> {
-    let challenges = game_challenge::Entity::find()
-        .filter(game_challenge::Column::GameId.eq(game_id))
-        .all(&st.db)
-        .await?;
-    for challenge in challenges {
-        let Some(container_id) = challenge.test_container_id else {
-            continue;
-        };
-        if let Some(container) = container::Entity::find_by_id(container_id)
-            .one(&st.db)
-            .await?
-        {
-            destroy_test_container_with(
-                st.pg(),
-                challenge.id,
-                container_id,
-                &container.container_id,
-                revoke_and_destroy_backend(st, &container.container_id),
-            )
-            .await?;
-            continue;
-        }
-        sqlx::query(
-            r#"UPDATE "GameChallenges"
-                  SET test_container_id = NULL
-                WHERE id = $1 AND test_container_id = $2"#,
-        )
-        .bind(challenge.id)
-        .bind(container_id)
-        .execute(st.pg())
-        .await
-        .map_err(|error| AppError::internal(error.to_string()))?;
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 #[path = "helpers_teardown_tests.rs"]
 mod teardown_tests;

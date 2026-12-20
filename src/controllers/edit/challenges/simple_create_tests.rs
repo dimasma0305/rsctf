@@ -55,11 +55,13 @@ async fn simple_challenge_create_is_atomic_authorized_and_retryable() {
         (id, user_name, normalized_user_name, email_confirmed, phone_number_confirmed,
          two_factor_enabled, lockout_enabled, access_failed_count, role, ip,
          last_signed_in_utc, last_visited_utc, register_time_utc, bio, real_name,
-         std_number, exercise_visible)
-        VALUES ($1, 'fixture', 'FIXTURE', TRUE, FALSE, FALSE, FALSE, 0, 1, '',
-            now(), now(), now(), '', '', '', TRUE)"#,
+         std_number, exercise_visible, security_stamp)
+        VALUES ($1, 'fixture', 'FIXTURE', TRUE, FALSE, FALSE, FALSE, 0, $2, '',
+            now(), now(), now(), '', '', '', TRUE, $3)"#,
     )
     .bind(actor.id)
+    .bind(actor.role as i16)
+    .bind(&actor.security_stamp)
     .execute(&db.pool)
     .await
     .unwrap();
@@ -101,6 +103,12 @@ async fn simple_challenge_create_is_atomic_authorized_and_retryable() {
             StatusCode::FORBIDDEN
         );
     }
+    let mut revoked = actor.clone();
+    revoked.security_stamp = "stale".into();
+    assert_eq!(
+        request(Some(revoked), payload.clone()).await.status(),
+        StatusCode::FORBIDDEN
+    );
     // A database error after challenge insertion must roll back both the row and operation receipt.
     sqlx::raw_sql(r#"CREATE FUNCTION fail_first_flag() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN RAISE EXCEPTION 'injected flag failure'; END; $$;

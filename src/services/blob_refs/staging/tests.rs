@@ -96,6 +96,7 @@ async fn expired_stage_cleanup_retains_failed_claim_and_continues_batch() {
             );
             CREATE TABLE "Attachments" (id INTEGER PRIMARY KEY, local_file_id INTEGER);
             CREATE TABLE "Participations" (id INTEGER PRIMARY KEY, writeup_id INTEGER);
+            CREATE TABLE "TrafficCaptureFiles" (local_file_id INTEGER);
             CREATE TABLE "AdServiceSnapshots" (id INTEGER PRIMARY KEY, local_file_id INTEGER);
             CREATE TABLE "AspNetUsers" (id INTEGER PRIMARY KEY, avatar_hash TEXT);
             CREATE TABLE "Teams" (id INTEGER PRIMARY KEY, avatar_hash TEXT);

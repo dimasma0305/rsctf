@@ -152,6 +152,9 @@ fn map_err(err: ObjectStoreError) -> AppError {
 
 #[async_trait]
 impl BlobStorage for S3BlobStorage {
+    fn is_object_store(&self) -> bool {
+        true
+    }
     async fn health(&self) -> AppResult<()> {
         let key = ObjectPath::from(if self.prefix.is_empty() {
             ".rsctf-health".to_string()
@@ -200,13 +203,8 @@ impl BlobStorage for S3BlobStorage {
         })
     }
 
-    async fn store_file(
-        &self,
-        name: &str,
-        file: tokio::fs::File,
-        max_bytes: u64,
-    ) -> AppResult<StoredBlob> {
-        upload::store_file(self, name, file, max_bytes).await
+    async fn store_prepared(&self, name: &str, input: super::FileUpload) -> AppResult<StoredBlob> {
+        upload::store_file(self, name, input).await
     }
 
     async fn load(&self, hash: &str) -> AppResult<Vec<u8>> {

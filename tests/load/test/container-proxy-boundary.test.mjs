@@ -9,6 +9,7 @@ const roleDockerCompose = read('../../../deploy/compose.roles.docker.yml');
 const roleCompose = read('../../../deploy/compose.roles.yml');
 const localCompose = read('../../../docker-compose.yml');
 const firewall = read('../../../scripts/docker-proxy-firewall.sh');
+const isolatedLinks = read('../../../deploy/compose.proxy-links.yml');
 const gameContainers = read('../../../src/controllers/game/containers.rs');
 const sharedGameContainers = read('../../../src/services/player_containers/shared.rs');
 const gameContainerSources = `${gameContainers}\n${sharedGameContainers}`;
@@ -27,6 +28,22 @@ test('Compose gives rsctf a private bridge target for PlatformProxy ports', () =
   }
   assert.match(roleCompose, /RSCTF_DOCKER_PROXY_BIND:/);
   assert.match(roleCompose, /^\s+challenge-proxy:\s*\{\}\s*$/m);
+});
+
+test('optional links pair each private workload with an ingress-guarded proxy interface', () => {
+  assert.equal((isolatedLinks.match(/gateway_mode_ipv4: isolated/g) || []).length, 2);
+  assert.equal((isolatedLinks.match(/internal: true/g) || []).length, 2);
+  assert.equal((isolatedLinks.match(/enable_ipv6: false/g) || []).length, 2);
+  assert.equal((isolatedLinks.match(/rsctf\.proxy-link: v1/g) || []).length, 2);
+  assert.match(isolatedLinks, /interface_name: rspx0/);
+  assert.match(isolatedLinks, /interface_name: rspx1/);
+  assert.match(isolatedLinks, /INPUT 1 -i rspx\+ -j DROP/);
+  assert.match(isolatedLinks, /--ctstate ESTABLISHED --ctdir REPLY -j ACCEPT/);
+  for (const direction of ['-i', '-o']) {
+    assert.ok(isolatedLinks.includes('FORWARD 1 ' + direction + ' rspx+ -j DROP'));
+  }
+  assert.doesNotMatch(isolatedLinks, /network_mode: host|privileged:|cap_add:|ports:/);
+  assert.doesNotMatch(baseCompose, /RSCTF_DOCKER_PROXY_LINKS/);
 });
 
 test('Docker-backed app roles are health-gated on a minimal firewall sidecar', () => {
@@ -57,4 +74,20 @@ test('legacy and aggregate Jeopardy creation both carry the proxy decision', () 
     (gameContainerSources.match(/\.create_workload\([^\n]+is_proxy\)/g) ?? []).length,
     2,
   );
+});
+
+test('load cleanup keeps the exact published instance and operation across retries', () => {
+  const lifecycle = read('../k6/lifecycle.js');
+  const worker = read('../worker-plane.mjs');
+  const playerDelete = lifecycle.slice(lifecycle.indexOf('function deleteContainerWithRetry'),
+    lifecycle.indexOf('function confirmContainerGone'));
+  assert.match(lifecycle, /responseJson\(created\)\?\.id/);
+  assert.match(lifecycle, /deleteContainerWithRetry\(createPath, ip, jwt, id\)/);
+  assert.match(playerDelete, /expectedContainerId=\$\{id\}/);
+  assert.match(playerDelete, /'X-RSCTF-Operation-Id'.*submitAttemptId[\s\S]*for \(let attempt[\s\S]*http\.del\(url, null, \{ headers/);
+  const workerDelete = worker.slice(worker.indexOf('async function destroyContainer'),
+    worker.indexOf('function backendHandles'));
+  assert.match(workerDelete, /expectedContainerId=\$\{record.container.id\}/);
+  assert.match(workerDelete, /operationId: record.deleteOperation/);
+  assert.equal((workerDelete.match(/api\('DELETE', path, options\)/g) || []).length, 2);
 });

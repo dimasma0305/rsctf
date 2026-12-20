@@ -4,20 +4,11 @@ use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::{TeamInfoModel, TeamUpdateModel, TeamUserInfoModel};
+use crate::services::team_mutations::{load_profile, write_profile, TeamProfileRow};
 use crate::utils::error::{is_unique_violation, AppError, AppResult};
 
 const PROFILE_MUTATIONS_PER_MINUTE: i64 = 8;
 const PROFILE_MUTATION_RETRY_SECONDS: u64 = 8;
-#[derive(sqlx::FromRow)]
-struct TeamProfileRow {
-    id: i32,
-    name: String,
-    bio: Option<String>,
-    avatar_hash: Option<String>,
-    locked: bool,
-    captain_id: Uuid,
-    profile_revision: i64,
-}
 
 #[derive(sqlx::FromRow)]
 struct TeamMemberRow {
@@ -34,27 +25,7 @@ fn avatar_url(hash: Option<String>) -> Option<String> {
     hash.map(|hash| format!("/assets/{hash}/avatar"))
 }
 
-async fn load_profile(
-    connection: &mut PgConnection,
-    team_id: i32,
-    lock: bool,
-) -> AppResult<TeamProfileRow> {
-    let sql = if lock {
-        r#"SELECT id, name, bio, avatar_hash, locked, captain_id, profile_revision
-             FROM "Teams" WHERE id = $1 FOR UPDATE"#
-    } else {
-        r#"SELECT id, name, bio, avatar_hash, locked, captain_id, profile_revision
-             FROM "Teams" WHERE id = $1"#
-    };
-    sqlx::query_as(sql)
-        .bind(team_id)
-        .fetch_optional(connection)
-        .await
-        .map_err(|error| AppError::internal(error.to_string()))?
-        .ok_or_else(|| AppError::not_found("Team not found"))
-}
-
-async fn load_info(
+pub(super) async fn load_info(
     connection: &mut PgConnection,
     profile: TeamProfileRow,
 ) -> AppResult<TeamInfoModel> {
@@ -88,14 +59,21 @@ async fn load_info(
     })
     .collect();
     Ok(TeamInfoModel {
+        members: Some(members),
+        ..summary(profile)
+    })
+}
+
+pub(super) fn summary(profile: TeamProfileRow) -> TeamInfoModel {
+    TeamInfoModel {
         id: profile.id,
         name: profile.name,
         bio: profile.bio,
         avatar: avatar_url(profile.avatar_hash),
         locked: profile.locked,
         profile_revision: profile.profile_revision,
-        members: Some(members),
-    })
+        members: None,
+    }
 }
 
 fn request_digest(model: &TeamUpdateModel) -> AppResult<String> {
@@ -249,32 +227,6 @@ pub(super) async fn store_avatar_operation(
     }
 }
 
-pub(super) async fn enqueue_invalidation(
-    connection: &mut PgConnection,
-    team_id: i32,
-    profile_revision: i64,
-) -> AppResult<()> {
-    sqlx::query(
-        r#"INSERT INTO "TeamProfileInvalidations"
-               (team_id, profile_revision, after_game_id)
-           VALUES ($1, $2, 0)
-           ON CONFLICT (team_id) DO UPDATE
-             SET profile_revision = GREATEST(
-                     "TeamProfileInvalidations".profile_revision,
-                     EXCLUDED.profile_revision),
-                 after_game_id = 0,
-                 claim_id = NULL,
-                 claim_expires_at_utc = NULL,
-                 updated_at_utc = CURRENT_TIMESTAMP"#,
-    )
-    .bind(team_id)
-    .bind(profile_revision)
-    .execute(connection)
-    .await
-    .map_err(|error| AppError::internal(error.to_string()))?;
-    Ok(())
-}
-
 /// Apply one captain profile edit while retaining the caller's roster transaction.
 pub(super) async fn update_locked(
     transaction: &mut Transaction<'_, Postgres>,
@@ -336,20 +288,14 @@ pub(super) async fn update_locked(
         return Ok(result);
     }
 
-    let updated = sqlx::query_as::<_, TeamProfileRow>(
-        r#"UPDATE "Teams"
-              SET name = $2, bio = $3, profile_revision = profile_revision + 1
-            WHERE id = $1 AND profile_revision = $4
-        RETURNING id, name, bio, avatar_hash, locked, captain_id, profile_revision"#,
+    let updated = write_profile(
+        transaction,
+        &current,
+        &requested_name,
+        requested_bio.as_deref(),
+        current.locked,
     )
-    .bind(team_id)
-    .bind(requested_name)
-    .bind(requested_bio)
-    .bind(model.profile_revision)
-    .fetch_optional(&mut **transaction)
-    .await
-    .map_err(|error| AppError::internal(error.to_string()))?
-    .ok_or_else(|| AppError::conflict("Team profile changed; reload and try again"))?;
+    .await?;
     let result = load_info(transaction, updated).await?;
     store_operation(
         transaction,
@@ -361,11 +307,8 @@ pub(super) async fn update_locked(
         &result,
     )
     .await?;
-    enqueue_invalidation(transaction, team_id, result.profile_revision).await?;
     Ok(result)
 }
-
-pub(crate) use crate::services::team_effects::process_profile_invalidations;
 
 #[cfg(test)]
 mod tests {

@@ -34,6 +34,7 @@ const EXERCISE_LEASE_SQL: &str = r#"SELECT EXISTS (
 )"#;
 
 pub(in crate::controllers::proxy) async fn exercise_lease_is_valid(
+    mode: super::lease_cache::LeaseCheck,
     pool: &sqlx::PgPool,
     user_id: Uuid,
     expected_security_stamp: &str,
@@ -49,7 +50,7 @@ pub(in crate::controllers::proxy) async fn exercise_lease_is_valid(
         container_id,
     };
     EXERCISE_LEASES
-        .validate(key, || {
+        .validate(mode, key, || {
             exercise_lease_is_valid_authoritative(
                 pool,
                 user_id,

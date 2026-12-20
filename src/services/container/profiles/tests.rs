@@ -180,7 +180,6 @@ fn spec(profile: Option<&str>) -> ContainerSpec {
         80,
         1,
         false,
-        "fixture".into(),
     );
     spec.runtime_profile = profile.map(str::to_owned);
     spec

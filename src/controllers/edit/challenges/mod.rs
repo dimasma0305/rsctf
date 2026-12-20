@@ -133,11 +133,8 @@ pub async fn add_challenge(
     // Every challenge kind shares the game deletion/control domain. A game
     // whose hard-delete fence committed must not gain a new child while its
     // external teardown is running.
-    let mut engine_control =
-        Some(crate::services::ad_engine::acquire_ad_game_lock(&st.db, id).await?);
-    let control = engine_control
-        .as_mut()
-        .expect("new challenge holds the game control lock");
+    let mut control =
+        crate::services::game_authorization::organizer_control(&st, &user, id, None).await?;
     let game_accepts_children = sqlx::query_scalar::<_, bool>(INSERTABLE_GAME_SQL)
         .bind(id)
         .fetch_optional(&mut **control.transaction_mut())
@@ -181,12 +178,7 @@ pub async fn add_challenge(
         .await?;
         created.id
     };
-    if let Some(control) = engine_control {
-        control
-            .release()
-            .await
-            .map_err(|error| AppError::internal(error.to_string()))?;
-    }
+    control.release().await?;
     let created = load_challenge(&st, id, challenge_id).await?;
     flush_game_scoreboards(&st, id).await;
     Ok(RequestResponse::ok(
@@ -273,7 +265,7 @@ pub async fn update_challenge(
     // shares this outer challenge fence. Cleanup may take per-runtime
     // provisioning locks, so this gate deliberately sits outside that bounded
     // semaphore. The global order is transition -> game -> definition -> runtime.
-    let runtime_transition = if workload::update_changes_runtime_definition(&model) {
+    let mut runtime_transition = if workload::update_changes_runtime_definition(&model) {
         Some(
             crate::services::challenge_workloads::acquire_runtime_transition_lock(st.pg(), c_id)
                 .await?,
@@ -281,11 +273,13 @@ pub async fn update_challenge(
     } else {
         None
     };
-    let mut engine_control =
-        Some(crate::services::ad_engine::acquire_ad_game_lock(&st.db, id).await?);
-    let control = engine_control
-        .as_mut()
-        .expect("challenge update holds the game control lock");
+    let mut control = crate::services::game_authorization::organizer_control(
+        &st,
+        &user,
+        id,
+        runtime_transition.as_mut(),
+    )
+    .await?;
     if workload::update_changes_runtime_definition(&model) {
         crate::utils::single_flight::acquire_transaction_advisory_lock(
             control.transaction_mut(),
@@ -369,6 +363,16 @@ pub async fn update_challenge(
     let was_shared_managed = update_policy::uses_shared_container(&challenge);
     let requested_final_enabled = model.is_enabled.unwrap_or(challenge.is_enabled);
     let requested_ad_self_hosted = model.ad_self_hosted.unwrap_or(was_ad_self_hosted);
+    crate::services::ad::ssh::own_flag::validate_policy(
+        ch_type,
+        requested_ad_self_hosted,
+        model
+            .ad_ssh_requires_flag
+            .unwrap_or(challenge.ad_ssh_requires_flag),
+        model
+            .ad_allow_own_flag_for_ssh_unlock
+            .unwrap_or(challenge.ad_allow_own_flag_for_ssh_unlock),
+    )?;
     let workload_update = workload::validate_update(&challenge, &model.workload_spec)?;
     let projected_workload_present = workload_update
         .as_ref()
@@ -570,7 +574,7 @@ pub async fn update_challenge(
         }
     }
 
-    if active_topology_flip {
+    let mut control = if active_topology_flip {
         // A live topology change is a durable two-phase transition. First make
         // every runtime publisher ineligible while the existing
         // transition/game/definition hierarchy is held. Release the short DB
@@ -579,10 +583,7 @@ pub async fn update_challenge(
         // or teardown failure leaves the challenge disabled, never half-old and
         // half-new while still playable.
         topology_transition::begin(
-            engine_control
-                .as_mut()
-                .expect("challenge update holds the game control lock")
-                .transaction_mut(),
+            control.transaction_mut(),
             c_id,
             id,
             user.id,
@@ -594,24 +595,30 @@ pub async fn update_challenge(
                 .expect("active topology flip has durable transition state"),
         )
         .await?;
-        if let Some(lock) = engine_control.take() {
-            crate::services::ad::koth_capability_cache::release_game_control(
-                lock,
-                st.cache.as_ref(),
-                id,
-                ch_type == ChallengeType::KingOfTheHill,
-            )
-            .await?;
-        }
+        crate::services::ad::koth_capability_cache::release_game_control(
+            control,
+            st.cache.as_ref(),
+            id,
+            ch_type == ChallengeType::KingOfTheHill,
+        )
+        .await?;
         if was_ad_self_hosted {
             st.byoc.disconnect_challenge(&st.db, c_id).await?;
         }
         destroy_challenge_containers(&st, &challenge, true, true).await?;
+        if model.replace_runtime_instances {
+            lifecycle::drain_test_container(&st, id, c_id).await?;
+        }
 
         // Re-enter the canonical transition -> game -> definition order and
         // publish the new topology together with restored eligibility below.
-        let mut reacquired_engine =
-            crate::services::ad_engine::acquire_ad_game_lock(&st.db, id).await?;
+        let mut reacquired_engine = crate::services::game_authorization::organizer_control(
+            &st,
+            &user,
+            id,
+            runtime_transition.as_mut(),
+        )
+        .await?;
         if ch_type.uses_ad_engine()
             && ad_epoch_scoring_started_locked(reacquired_engine.transaction_mut(), id).await?
             && !crate::services::ad::maintenance::editing_allowed(
@@ -625,13 +632,14 @@ pub async fn update_challenge(
             ));
         }
         if model.replace_runtime_instances {
-            crate::utils::single_flight::acquire_transaction_advisory_lock(
+            lifecycle::preview::lock_for_finalization(reacquired_engine.transaction_mut(), id)
+                .await?;
+            lifecycle::preview::require_drained(
                 reacquired_engine.transaction_mut(),
-                &format!("test-containers-game:{id}"),
+                id,
+                Some(c_id),
             )
-            .await
-            .map_err(|error| AppError::internal(error.to_string()))?;
-            lifecycle::destroy_test_container_locked(&st, c_id).await?;
+            .await?;
         }
         crate::utils::single_flight::acquire_transaction_advisory_lock(
             reacquired_engine.transaction_mut(),
@@ -639,13 +647,12 @@ pub async fn update_challenge(
         )
         .await
         .map_err(|error| AppError::internal(error.to_string()))?;
-        engine_control = Some(reacquired_engine);
-    }
+        reacquired_engine
+    } else {
+        control
+    };
 
     let update_base = if active_topology_flip {
-        let control = engine_control
-            .as_mut()
-            .expect("reacquired challenge update holds game control");
         let current = load_challenge_locked(control.transaction_mut(), id, c_id).await?;
         if current.is_enabled {
             return Err(AppError::conflict(
@@ -755,13 +762,7 @@ pub async fn update_challenge(
                  FROM "Games" WHERE id = $1 FOR SHARE"#,
         )
         .bind(id)
-        .fetch_one(
-            engine_control
-                .as_mut()
-                .expect("challenge update holds the game control lock")
-                .transaction_mut()
-                .as_mut(),
-        )
+        .fetch_one(control.transaction_mut().as_mut())
         .await
         .map_err(|error| AppError::internal(error.to_string()))?;
         if policy_frozen {
@@ -771,10 +772,7 @@ pub async fn update_challenge(
         }
     }
     let replay = crate::services::mutation_operations::claim(
-        engine_control
-            .as_mut()
-            .expect("challenge update holds the game control lock")
-            .transaction_mut(),
+        control.transaction_mut(),
         user.id,
         "challenge-update",
         &operation_scope,
@@ -788,11 +786,7 @@ pub async fn update_challenge(
                 "operationId belongs to a different challenge",
             ));
         }
-        if let Some(lock) = engine_control.take() {
-            lock.release()
-                .await
-                .map_err(|error| AppError::internal(error.to_string()))?;
-        }
+        control.release().await?;
         if let Some(lock) = runtime_transition {
             lock.release()
                 .await
@@ -809,10 +803,7 @@ pub async fn update_challenge(
         ));
     }
     let updated = definition_write::update(
-        engine_control
-            .as_mut()
-            .expect("challenge update holds the game control lock")
-            .transaction_mut(),
+        control.transaction_mut(),
         id,
         c_id,
         model.expected_revision,
@@ -828,31 +819,17 @@ pub async fn update_challenge(
         },
     )
     .await?;
-    seed_division_configs(
-        engine_control
-            .as_mut()
-            .expect("challenge update holds the game control lock")
-            .transaction_mut(),
-        id,
-        c_id,
-    )
-    .await?;
+    seed_division_configs(control.transaction_mut(), id, c_id).await?;
     if ch_type == ChallengeType::KingOfTheHill && !updated.is_enabled {
         crate::services::ad_engine::clear_challenge_control_locked(
-            &mut **engine_control
-                .as_mut()
-                .expect("challenge update holds the game control lock")
-                .transaction_mut(),
+            &mut **control.transaction_mut(),
             id,
             c_id,
         )
         .await?;
     }
     crate::services::mutation_operations::complete(
-        engine_control
-            .as_mut()
-            .expect("challenge update holds the game control lock")
-            .transaction_mut(),
+        control.transaction_mut(),
         user.id,
         "challenge-update",
         &operation_scope,
@@ -883,35 +860,20 @@ pub async fn update_challenge(
     .bind(c_id)
     .bind(updated.revision)
     .bind(effects)
-    .execute(
-        &mut **engine_control
-            .as_mut()
-            .expect("challenge update holds the game control lock")
-            .transaction_mut(),
-    )
+    .execute(&mut **control.transaction_mut())
     .await
     .map_err(|error| AppError::internal(error.to_string()))?;
     if active_topology_flip {
-        topology_transition::complete(
-            engine_control
-                .as_mut()
-                .expect("challenge update holds the game control lock")
-                .transaction_mut(),
-            c_id,
-            user.id,
-            model.operation_id,
-        )
-        .await?;
+        topology_transition::complete(control.transaction_mut(), c_id, user.id, model.operation_id)
+            .await?;
     }
-    if let Some(lock) = engine_control {
-        crate::services::ad::koth_capability_cache::release_game_control(
-            lock,
-            st.cache.as_ref(),
-            id,
-            ch_type == ChallengeType::KingOfTheHill,
-        )
-        .await?;
-    }
+    crate::services::ad::koth_capability_cache::release_game_control(
+        control,
+        st.cache.as_ref(),
+        id,
+        ch_type == ChallengeType::KingOfTheHill,
+    )
+    .await?;
     if let Some(lock) = runtime_transition {
         if let Err(error) = lock.release().await {
             tracing::warn!(%error, challenge = c_id, "post-commit runtime fence release failed");

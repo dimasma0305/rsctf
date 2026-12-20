@@ -70,6 +70,7 @@ pub(super) fn operational_fields_changed(
         || scalar!(ad_self_hosted)
         || scalar!(ad_allow_self_reset)
         || scalar!(ad_ssh_requires_flag)
+        || scalar!(ad_allow_own_flag_for_ssh_unlock)
 }
 
 /// Whether a challenge is in shared-container mode (RSCTF

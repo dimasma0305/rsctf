@@ -92,14 +92,49 @@ pub(super) async fn reconcile_once(pool: &PgPool, capture_root: &Path) -> AppRes
         .await
         .map_err(|error| AppError::internal(format!("capture inventory scan failed: {error}")))??;
 
-    sqlx::query(r#"DELETE FROM "TrafficCaptureFiles""#)
-        .execute(&mut *transaction)
-        .await
-        .map_err(database_error)?;
+    // A published object remains authoritative even after working-disk loss.
+    // Keep pending writer-close identities across scans only if their original
+    // file is still present. Rebuild live rows to reflect truncation/removal.
+    // Leave NOT EXISTS at the top level so PostgreSQL can use an anti-join
+    // instead of running an array scan for each pending close.
+    sqlx::query(
+        r#"DELETE FROM "TrafficCaptureFiles" AS existing
+        WHERE existing.local_file_id IS NULL AND NOT EXISTS (
+          SELECT 1 FROM UNNEST($1::int[], $2::int[], $3::text[], $4::bigint[], $5::timestamptz[])
+            AS disk(cid, pid, name, size, modified)
+          WHERE existing.closed_id IS NOT NULL
+            AND (disk.cid, disk.pid, disk.name, disk.size, disk.modified) =
+                (existing.challenge_id, existing.participation_id, existing.file_name,
+                 existing.size_bytes, existing.modified_at_utc)
+        )"#,
+    )
+    .bind(files.iter().map(|f| f.challenge_id).collect::<Vec<_>>())
+    .bind(files.iter().map(|f| f.participation_id).collect::<Vec<_>>())
+    .bind(
+        files
+            .iter()
+            .map(|f| f.file_name.as_str())
+            .collect::<Vec<_>>(),
+    )
+    .bind(files.iter().map(|f| f.size_bytes).collect::<Vec<_>>())
+    .bind(files.iter().map(|f| f.modified_at).collect::<Vec<_>>())
+    .execute(&mut *transaction)
+    .await
+    .map_err(database_error)?;
     sqlx::query(r#"DELETE FROM "TrafficCaptureBuckets""#)
         .execute(&mut *transaction)
         .await
         .map_err(database_error)?;
+    sqlx::query(
+        r#"INSERT INTO "TrafficCaptureBuckets"
+        (challenge_id, participation_id, file_count, total_bytes, latest_modified_at_utc)
+        SELECT challenge_id, participation_id, COUNT(*)::int, SUM(size_bytes)::bigint,
+               MAX(modified_at_utc)
+          FROM "TrafficCaptureFiles" GROUP BY challenge_id, participation_id"#,
+    )
+    .execute(&mut *transaction)
+    .await
+    .map_err(database_error)?;
     for batch in files.chunks(RECONCILE_INSERT_BATCH) {
         upsert_files_in(&mut transaction, batch).await?;
     }

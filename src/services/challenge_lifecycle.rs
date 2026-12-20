@@ -1,5 +1,6 @@
 pub(crate) mod deletion;
 pub(crate) mod hard_delete;
+pub(crate) mod preview;
 
 use crate::app_state::SharedState;
 use crate::models::data::{ad_team_service, container, game_challenge, game_instance, koth_target};
@@ -547,42 +548,30 @@ pub(crate) async fn destroy_shared_container_after_capture_fence(
     Ok(())
 }
 
-/// Caller holds `test-containers-game:{game_id}` through the subsequent challenge
-/// delete, preventing a new test backend from being published after this re-query.
-pub(crate) async fn destroy_test_container_locked(
+/// Use the existing exact-owner reaper before taking the final game lock.
+/// It commits the claim before contacting the runtime. The final transaction
+/// rechecks the pointer and rejects a concurrent replacement.
+pub(crate) async fn drain_test_container(
     st: &SharedState,
+    game_id: i32,
     challenge_id: i32,
 ) -> AppResult<()> {
-    let current_test_id = game_challenge::Entity::find_by_id(challenge_id)
-        .one(&st.db)
-        .await?
-        .and_then(|current| current.test_container_id);
-    if let Some(container_id) = current_test_id {
-        if let Some(container) = container::Entity::find_by_id(container_id)
-            .one(&st.db)
-            .await?
-        {
-            crate::services::container_teardown::destroy_test_container_with(
-                st.pg(),
+    let id = sqlx::query_scalar::<_, uuid::Uuid>(
+        r#"SELECT test_container_id FROM "GameChallenges"
+           WHERE game_id=$1 AND id=$2 AND test_container_id IS NOT NULL"#,
+    )
+    .bind(game_id)
+    .bind(challenge_id)
+    .fetch_optional(st.pg())
+    .await?;
+    if let Some(id) = id {
+        if let Some(candidate) = container::Entity::find_by_id(id).one(&st.db).await? {
+            crate::services::player_containers::reaping::destroy_preview(
+                st,
+                &candidate,
                 challenge_id,
-                container_id,
-                &container.container_id,
-                crate::services::container_teardown::revoke_and_destroy_backend(
-                    st,
-                    &container.container_id,
-                ),
             )
             .await?;
-        } else {
-            sqlx::query(
-                r#"UPDATE "GameChallenges" SET test_container_id = NULL
-                    WHERE id = $1 AND test_container_id = $2"#,
-            )
-            .bind(challenge_id)
-            .bind(container_id)
-            .execute(st.pg())
-            .await
-            .map_err(|error| AppError::internal(error.to_string()))?;
         }
     }
     Ok(())

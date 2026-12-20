@@ -1,3 +1,5 @@
+import { createUuid } from './Uuid'
+
 export interface EventVpnOverrideCreateOperation {
   kind: 'create'
   gameId: number
@@ -147,7 +149,7 @@ export const retainEventVpnOverrideCreateOperation = (
   storage: StorageLike,
   input: Omit<EventVpnOverrideCreateOperation, 'kind' | 'operationId' | 'createdAt'>,
   current: EventVpnOverrideCreateOperation | null,
-  createId: () => string = () => crypto.randomUUID(),
+  createId: () => string = createUuid,
   now: number = Date.now()
 ): EventVpnOverrideCreateOperation => {
   const stored = readEventVpnOverrideOperations(storage, input.gameId, now).create
@@ -172,7 +174,7 @@ export const retainEventVpnOverrideRevokeOperation = (
   storage: StorageLike,
   input: Omit<EventVpnOverrideRevokeOperation, 'kind' | 'operationId' | 'createdAt'>,
   current: EventVpnOverrideRevokeOperation | null,
-  createId: () => string = () => crypto.randomUUID(),
+  createId: () => string = createUuid,
   now: number = Date.now()
 ): EventVpnOverrideRevokeOperation => {
   const stored = readEventVpnOverrideOperations(storage, input.gameId, now).revokes.find(

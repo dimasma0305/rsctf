@@ -38,6 +38,7 @@ pub(super) struct ContainerReplicaPlan<'a> {
     pub(super) spec_hash: &'a str,
     pub(super) network: &'a str,
     pub(super) service: &'a ServiceSpec,
+    pub(super) flag_path: Option<&'a str>,
     pub(super) expected_replicas: usize,
     pub(super) operating_system: OperatingSystem,
 }

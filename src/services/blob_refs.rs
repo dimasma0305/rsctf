@@ -45,12 +45,12 @@ pub(crate) use seaorm::publish_staged_blob_in_seaorm_transaction;
 pub(crate) use staging::{
     discard_unpublished_stage, load_ready_upload_stage, publish_staged_blob,
     publish_staged_blob_for_owner, purge_expired_stages, scoped_operation_id, stage_blob,
-    StagedBlob,
+    stage_capture, StagedBlob,
 };
 #[cfg(test)]
 use writeups::replace_writeup;
-pub(crate) use writeups::store_and_replace_writeup;
 pub use writeups::{clear_game_writeups, ClearedWriteups};
+pub(crate) use writeups::{current_writeup, store_and_replace_writeup};
 
 const UPSERT_FILE_SQL: &str = r#"
     INSERT INTO "Files" (hash, upload_time_utc, file_size, name, reference_count)
@@ -220,6 +220,7 @@ async fn release_locked(
             r#"SELECT EXISTS(SELECT 1 FROM "Attachments" WHERE local_file_id = $1)
                    OR EXISTS(SELECT 1 FROM "Participations" WHERE writeup_id = $1)
                    OR EXISTS(SELECT 1 FROM "AdServiceSnapshots" WHERE local_file_id = $1)
+                   OR EXISTS(SELECT 1 FROM "TrafficCaptureFiles" WHERE local_file_id = $1)
                    OR EXISTS(SELECT 1 FROM "AspNetUsers" WHERE avatar_hash = $2)
                    OR EXISTS(SELECT 1 FROM "Teams" WHERE avatar_hash = $2)
                    OR EXISTS(SELECT 1 FROM "Games" WHERE poster_hash = $2)
@@ -273,7 +274,13 @@ pub async fn release_by_hash(pool: &PgPool, hash: &str) -> AppResult<ReleaseOutc
     lock_hash(&mut transaction, hash)
         .await
         .map_err(database_error)?;
-    let id = sqlx::query_scalar::<_, i32>(r#"SELECT id FROM "Files" WHERE hash = $1 FOR UPDATE"#)
+    // A generic by-hash release does not remove a capture inventory row.
+    // It may only consume a reference in excess of those private owners.
+    let id = sqlx::query_scalar::<_, i32>(r#"SELECT f.id FROM "Files" f
+        WHERE f.hash = $1 AND (
+            NOT EXISTS (SELECT 1 FROM "TrafficCaptureFiles" c WHERE c.local_file_id=f.id)
+            OR f.reference_count > (SELECT COUNT(*) FROM "TrafficCaptureFiles" c WHERE c.local_file_id=f.id)
+        ) FOR UPDATE"#)
         .bind(hash)
         .fetch_optional(&mut *transaction)
         .await
@@ -439,6 +446,11 @@ async fn hash_is_referenced(
                OR EXISTS(
                     SELECT 1 FROM "AdServiceSnapshots" snapshot
                     JOIN "Files" file ON file.id = snapshot.local_file_id
+                     WHERE file.hash = $1
+               )
+               OR EXISTS(
+                    SELECT 1 FROM "TrafficCaptureFiles" capture
+                    JOIN "Files" file ON file.id = capture.local_file_id
                      WHERE file.hash = $1
                )
                OR EXISTS(SELECT 1 FROM "AspNetUsers" WHERE avatar_hash = $1)

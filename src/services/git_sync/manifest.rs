@@ -185,6 +185,8 @@ pub(super) enum ServiceHost {
 pub(super) struct SshSettings {
     pub service_hosted_by: Option<ServiceHost>,
     pub require_recent_flag_for_ssh_access: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_own_flag_for_ssh_unlock: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, Default, serde::Serialize, Deserialize)]
@@ -259,6 +261,13 @@ impl<'de> Deserialize<'de> for AdSection {
             if let Some(ssh) = &ad.ssh {
                 ad.self_hosted = Some(matches!(ssh.service_hosted_by, Some(ServiceHost::Team)));
                 ad.ssh_requires_flag = ssh.require_recent_flag_for_ssh_access;
+                if ssh.allow_own_flag_for_ssh_unlock == Some(true)
+                    && (ad.self_hosted == Some(true) || ad.ssh_requires_flag != Some(true))
+                {
+                    return Err(serde::de::Error::custom(
+                        "allowOwnFlagForSshUnlock requires platform hosting and requireRecentFlagForSshAccess: true",
+                    ));
+                }
             }
         }
         Ok(ad)

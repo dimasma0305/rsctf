@@ -170,9 +170,9 @@ FROM alpine:3.21
 
 RUN apk add --no-cache socat
 
-# Hosted mode uses /flag. BYOC supplies /shared/flag and sets RSCTF_FLAG_FILE
-# accordingly. A creation-time RSCTF_FLAG value goes stale after rotation.
-RUN echo 'flag{warmup-no-round-yet}' > /flag && chmod 0666 /flag
+# Start with an empty file. Hosted mode uses /flag and BYOC overrides
+# RSCTF_FLAG_FILE with /shared/flag. The first delivery happens after startup.
+RUN : > /flag && chmod 0666 /flag
 ENV RSCTF_FLAG_FILE=/flag
 
 COPY serve.sh /serve.sh
@@ -593,8 +593,8 @@ export async function buildDynamicContainerTemplate(): Promise<Blob> {
 }
 
 /**
- * Attack & Defense template — a persistent per-team service plus a
- * process checker. The platform expands `flagTemplate`, writes the fresh
+ * Attack & Defense template — a stateless per-team service plus a
+ * process checker. The platform writes the fresh
  * value to `RSCTF_FLAG_FILE` every tick, and passes it to the checker. Ships
  * the source-built service under `src/`, a pinned Python checker under
  * `checker/`, and an exploit stub under `solver/`.

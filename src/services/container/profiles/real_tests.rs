@@ -231,6 +231,8 @@ async fn real_docker_profiles_share_the_installation_owned_competitive_network()
             let mut spec = request(&image, profile, profile);
             spec.game_kind = rsctf_worker_protocol::GameKind::AttackDefense;
             spec.ad_network = Some(network.clone());
+            spec.flag = None;
+            spec.env = vec![("RSCTF_FLAG_FILE".into(), "/flag".into())];
             spec.allow_egress = false;
             let instance = router.create(spec.clone()).await?;
             owned.push(instance.id.clone());
@@ -251,6 +253,13 @@ async fn real_docker_profiles_share_the_installation_owned_competitive_network()
             assert_eq!(instance.ip, ip);
             ready(&router, &instance.id).await?;
             let replay = router.create_with_ad_ip(spec, address).await?;
+            let verified = router.exec(&replay.id, vec![
+                "sh".into(), "-c".into(),
+                r#"test -z "${RSCTF_FLAG+x}" && test "$RSCTF_FLAG_FILE" = /flag && printf ok"#.into(),
+            ]).await?;
+            if verified != "ok" {
+                return Err(AppError::conflict("Replacement did not use file-only flag delivery"));
+            }
             assert_eq!((replay.id, replay.ip), (instance.id, ip));
         }
         Ok(())

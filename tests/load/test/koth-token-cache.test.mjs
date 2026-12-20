@@ -200,9 +200,12 @@ test('deterministic no-write edit exits restore the cache epoch', () => {
   const rejected = deletion.indexOf('return Err(error)', restore);
   assert.ok(fenceFailure >= 0 && restore > fenceFailure && rejected > restore);
 
-  const approvalCommit = approval.indexOf('lock.release()', approval.indexOf('if updated != 1'));
+  const approvalCommit = approval.indexOf('control.release()', approval.indexOf('if updated != 1'));
   const approvalPublish = approval.indexOf('finish_game_epoch_mutation_if_any', approvalCommit);
   assert.ok(approvalCommit >= 0 && approvalPublish > approvalCommit);
+  const rejection = challengeReview.slice(challengeReview.indexOf('pub async fn reject_challenge'));
+  const rejectCommit = rejection.indexOf('control.release()', rejection.indexOf('clear_challenge_control_locked'));
+  assert.ok(rejectCommit >= 0 && rejection.indexOf('finish_game_epoch_mutation_if_any', rejectCommit) > rejectCommit);
   const deletionCommit = deletion.indexOf('engine_control\n        .release()');
   const deletionPublish = deletion.indexOf('finish_game_epoch_mutation_if_any', deletionCommit);
   assert.ok(deletionCommit >= 0 && deletionPublish > deletionCommit);

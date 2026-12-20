@@ -62,16 +62,107 @@ Running-instance pools are not enabled by these options. They require separate
 admission budgets and safe per-team secret assignment and consume idle RAM/disk;
 image pre-pull and smoke-start preflight remain the default startup preparation.
 
+### Reopening a shared challenge
+
+Apply migration `m0410_shared_open_receipts` before upgrading the web replicas.
+The first open after upgrade or after five seconds without a verified owner
+checks the backend and refreshes its lease. Reopening preserves any longer
+extension. Within that window eligible players reuse the publication under
+shared locks. Each new operation gets a durable receipt. An exact retry
+uses the original receipt without extending the observation window.
+
+Launch admission, replacement and teardown remain coordinated across
+replicas. While a reaper or configuration writer has exclusive access, the
+client may receive a retry delay. Retry the same operation ID. Measure with
+the [shared instance load check](../../tests/load/README.md#shared-instance-reopen-and-retry)
+after all web replicas have upgraded.
+
+### Team profile and membership changes
+
+Apply migration `m0411_team_removal_leases` with the other forward migrations.
+Drain membership changes and BYOC setup downloads during a mixed-version
+upgrade. Resume both after every replica serving these requests has upgraded.
+Older replicas do not check the new lease.
+
+Admin and captain profile edits share one revision counter. A change commits
+its scoreboard invalidation in the same transaction. A stale captain edit
+requires a reload. Repeating an unchanged admin edit keeps the same revision.
+
+When someone leaves or a captain removes a member, RSCTF rotates the invite
+and pauses new BYOC setup downloads for that team while it revokes the old
+peer and disconnects tunnels. It releases the roster transaction during this
+wait. Before removing the member it checks the lease, account, captaincy,
+membership, event registrations and scoring rules again. API keys, SSH keys
+and KoTH access are revoked with the membership change.
+
+A failure leaves the member on the roster. The team may still need a fresh
+invitation or BYOC bundle. Check network-owner health and retry the change.
+The external wait is capped at 60 seconds. An interrupted request can hold
+BYOC downloads for up to 90 seconds from lease acquisition. Expired owners
+cannot finish a removal. No manual database cleanup is required.
+
+### Challenge preview teardown
+
+Drain administrator preview changes, challenge topology changes and deletions
+during a rolling upgrade. Resume after all writers honor preview teardown
+claims. Deletion and topology changes hand preview shutdown to the managed
+container reaper before taking the final game lock. If a preview was created
+during that interval or cleanup is still pending, the operation returns a
+retryable error. Wait for the indicated delay, reload the preview and retry.
+Repeated failures warrant checking runtime and capture health. Leave the
+container record and cleanup claim in place for recovery.
+
+### Challenge review and repository removal
+
+After gaining game control, organizer writes recheck the current role and
+security stamp. For a manager the transaction also locks the game assignment
+until commit. A removed organizer must regain access before retrying. After
+releasing control for a build, the reviewer must pass these checks again.
+
+The game writer uses the runtime transition's existing database session for
+review, topology and challenge deletion transactions. Checker publication
+uses a nonblocking lock in that transaction. A busy publication or game
+writer returns a temporary error. Wait for the retry interval and reload
+the challenge before approving it again.
+
+An immediate build commits the pending definition first. Approval checks
+the organizer's current authority, the scoring lock, the reviewed definition
+and the published digest again after the build. A failed or superseded build
+leaves the challenge pending. Repository removal checks for missing
+definitions, disables eligible challenges and clears hill ownership on the
+same game transaction. A conflicting definition edit rolls back the batch.
+
+The runtime session stays reserved during a build or container teardown.
+Allow additional pool capacity for those operations and normal event reads.
+The single-connection regression covers the protected SQL and attachment
+review path only. It does not establish a production pool size.
+
 ## Supported roles
+
+![Choose all, web with control, or web and engine with a single network owner. The role matrix below lists the responsibilities.](/diagrams/rsctf-architecture.svg)
+
+[Open the role diagram](/diagrams/rsctf-architecture.svg) ·
+[Download the Mermaid architecture source](/diagrams/rsctf-architecture.mmd)
+
+Each column is a separate deployment choice. `N` means one or more replicas.
+Only the [socket-free web](#socket-free-web) overlay moves the named Docker
+lifecycle requests from web to control. In direct mode web still handles
+these requests. Keep the network owner reachable for the player proxy,
+interactive sessions and trusted agent connections in either mode.
+The [isolated proxy link pilot](#isolated-docker-proxy-links) requires a
+single owner for Docker placement and player proxy connections. Use
+`all` or a `control` process that owns runtime routing. Keep event VPN off
+for that installation.
 
 | Role | Replicas | Responsibilities |
 | --- | ---: | --- |
-| `all` | Exactly 1 | API, React client, hubs, maintenance, all A&D/KotH rounds, VPN/BYOC/SSH, packet capture, and migrations |
-| `web` | 1 or more | Public API, React client, and hubs; no round or deployment-maintenance ownership |
-| `control` | Exactly 1 | Stateful BYOC/container-exec API, maintenance, all round processing, VPN/BYOC/SSH, packet capture; no migrations |
-| `engine` | 1 or more | Health/metrics endpoints, durable jobs, maintenance, and managed-container A&D/KotH rounds |
-| `network` | Exactly 1 | Stateful BYOC/container-exec API, VPN/BYOC/SSH, packet capture, and rounds for games containing BYOC services |
+| `all` | Exactly 1 | API, React client, hubs, maintenance, all A&D/KotH rounds, VPN/BYOC/SSH, packet capture, migrations and optional Docker proxy links |
+| `web` | 1 or more | Public API, React client, hubs and direct-mode runtime handlers. Excludes lifecycle handlers in control routing mode |
+| `control` | Exactly 1 | Stateful BYOC/container-exec API, optional lifecycle handlers and Docker proxy links, maintenance, all round processing, VPN/BYOC/SSH, session authorization and packet capture |
+| `engine` | 1 or more | Health and metrics, durable jobs, maintenance and rounds for games without BYOC or trusted-worker A&D services |
+| `network` | Exactly 1 | Stateful BYOC/container-exec API, VPN/BYOC/SSH, session authorization, packet capture and rounds for games with BYOC or trusted-worker A&D services |
 | `migrate` | One-shot | Apply PostgreSQL migrations and exit |
+| `development` | Local only | API preview, migrations and durable jobs. No production round engine or network owner |
 
 `control` is the simple split companion for `web`. The advanced topology replaces
 it with `engine` plus `network`; never run `control` alongside those roles.
@@ -81,19 +172,43 @@ WireGuard, firewall rules, SSH listeners, and live yamux tunnels are process-loc
 
 The composition-root worker registry (`src/runtime_workers.rs`) assigns challenge
 imports, revision effects, repository pushes/scans, mutation retention, mail
-delivery, and control jobs to `all`, `control`, `engine`, and `development`.
+delivery, native ZIP patch builds and control jobs to `all`, `control`, `engine`, and `development`.
 Neither `web` nor `network` consumes those queues. PostgreSQL claims coordinate
 multiple eligible engine replicas; process-local wakeups are hints, backed by
 polling. The advanced topology therefore has consumers for the same durable
 work as the simple split deployment.
 
-Control jobs have deployment-wide admission limits: two gameplay jobs
-(`AdReset`, `AdReconcile`), two build jobs, and one maintenance job
-(`VariantGeneration`, `SecurityDerivation`). Adding web or engine replicas does
-not raise those limits. Within a lane, games without running work take priority,
-then the oldest queued job runs. Supervised workers stop claiming on shutdown.
-An unstarted claim can be returned immediately; an interrupted external operation
+Control job limits apply across the deployment.
+
+| Queue | Concurrent jobs | Work |
+| --- | ---: | --- |
+| Gameplay | 2 | Reset, rollback, activation and A&D reconciliation |
+| Build | 2 | Challenge build, batch build, workload rollout and image preflight |
+| Maintenance | 1 | Competition resume, variant generation and security derivation |
+
+Within each queue, games with fewer running jobs take priority. The oldest
+eligible job breaks ties. Adding engine replicas does not raise these limits.
+Compare per-game completion times with both build slots occupied before tuning
+capacity. The disposable benchmark is documented under **Control job fairness**
+in `tests/load/README.md`. Supervised workers stop claiming on shutdown.
+An unstarted claim can be returned immediately. An interrupted external operation
 retains its lease until the existing 15-minute crash-recovery window expires.
+
+A hosted A&D reset, rollback or activation retains its operation ID across
+executor recovery. A replacement may already exist while its endpoint is
+withdrawn. Publication checks the current job lease, service, round, image
+and backend together. An expired executor cannot finish that job or publish
+its endpoint. Let the next owner resume the operation. Do not remove the
+candidate manually. Drain earlier executors before relying on this behavior.
+
+For trusted worker rollouts, each workload generation, resource reservation
+and proxy handle commit together under the job lease. A reclaim can republish
+a matching handle left one generation behind by an older executor. It cannot
+skip generations or overwrite a replaced handle. Both changed and unchanged
+definitions wait for the assigned generation on a live worker session before
+they count as ready. Inspect the per-workload outcome counts on the receipt.
+Use the [native worker restart drill](../../tests/load/README.md#native-worker-restart)
+to measure readiness, reconnection and lease recovery separately.
 
 Ended A&D/KotH workloads have a separate cleanup supervisor. A pass claims at most
 16 individual rows and has a 270-second budget, with a 240-second per-item budget.
@@ -105,10 +220,14 @@ chain's accepted-participation recovery.
 
 See [monitoring](monitoring.md) for authenticated metrics on every serving role.
 
-Scheduler ownership is per game, not per service. If any A&D service in a game
-is BYOC/self-hosted, the network role owns that whole game's rounds; engine
-replicas do not split the managed services from that same game. Put independently
-scalable managed and self-hosted services in separate games.
+Scheduler ownership applies to the whole game. In the advanced layout, an
+enabled, approved A&D challenge makes the game the network role's responsibility
+if it is self-hosted or has a team service with a trusted-worker backend.
+The rule includes the game's other A&D services and KotH hills. A worker
+profile alone does not establish placement. An engine can prepare the game
+before the first worker-backed service appears. The round transaction checks
+ownership again when placement changes. See the
+[event handover procedure](operations.md#hand-over-a-temporary-event-web-process).
 
 ```text
 small                         split                       advanced
@@ -129,7 +248,9 @@ Every long-running split role must share:
   distributed API rate limits;
 - the same JWT secret and public URL;
 - one storage namespace and configuration;
-- the same container backend and challenge namespace/daemon view.
+- one routing mode and one challenge namespace. Runtime owners must use
+  the same backend and daemon view. With [control routing](#socket-free-web)
+  web uses the `none` backend and only control has daemon access.
 
 Treat those resources as one installation boundary. Independent rsctf
 installations must not share a Redis logical database or Kubernetes
@@ -201,8 +322,7 @@ S3 operators must configure an `AbortIncompleteMultipartUpload` bucket lifecycle
 rule (for example, after one day) for the configured blob prefix. Normal errors
 and cancellation attempt an abort, but a terminated process or a lost initiate
 reply cannot guarantee it. Do not apply object-expiration rules to referenced
-blobs: reference-aware RSCTF retention owns their deletion. These upload primitives
-do not yet offload captures or remove the shared-filesystem requirement.
+blobs. RSCTF retention checks references before deleting content.
 
 Large static challenge downloads can bypass application bandwidth only when
 the operator explicitly sets `RSCTF_ASSET_SIGNED_URL_TTL_SECS=30..3600` with
@@ -214,6 +334,76 @@ lookup and keep the origin bucket private; never strip or ignore signed query
 parameters at an unauthenticated edge. Objects default to `private, no-store`;
 shared edge caching requires an explicit provider-specific override after that
 signature gate and must not outlive the signed authorization window.
+
+### Immutable repository sources
+
+For new trusted imports outside the live scoring window, RSCTF prepares a
+process checker from the exact staged source object. A registry-only challenge
+that needs no full build archive retains just the checker tree, including its
+dependency pins. This leaves registry pulls unchanged. PostgreSQL publishes
+the checker revision path and archive reference together, comparing both
+previous values. A failed publication keeps the old pair. Existing imports
+have no automatic backfill. Preserve their working files and use a normal
+approved import outside scoring to refresh them.
+
+Internal builds and checker preparation share verified source bytes per
+process. Allow up to 80 MiB of retained payload across eight entries, plus
+active readers and two concurrent fills of up to 72 MiB each. A cold read
+checks the content hash. Reuse lasts at most 120 seconds from insertion.
+Every hit verifies the stored size and fails closed on missing or truncated
+objects. A same-size substitution cannot supply new bytes through a warm
+entry. The next cold read detects corruption. Live patch policy comparison and
+new checker publication always reread the body. Reads time out after 45 seconds.
+Private source downloads still authorize and stream directly. Prepared Python
+environments and their execution locks remain on shared working storage.
+
+### Closed capture storage
+
+Leave `RSCTF_CAPTURE_PUBLISH_CLOSED=false` through migration
+`m0413_capture_objects` and until **all** processes run the upgraded binary.
+Older inventory rebuilds discard object references. Coordinate any downgrade
+before enabling publication. Back up PostgreSQL, working files and all referenced
+objects together. Never run an older reconciler against a published inventory.
+
+Enable this only on a private S3-compatible installation approved to store
+capture data. Set `RSCTF_CAPTURE_PUBLISH_CLOSED=true` on capture owners
+(`trafficCapture.publishClosed` in Helm). Keep identical storage configuration
+on readers and maintenance. This does not enable packet collection. A local
+backend retains only the existing working files. Disabling the setting stops
+new publication. Existing references still support recovery and retention.
+
+- Only explicit writer closes of files up to 512 MiB qualify. Set the capture
+  file limit accordingly. Legacy, open, oversized and interrupted files without
+  a recorded close stay on disk. A full writer queue or a failed close write
+  can leave a working-only copy. Scans cannot infer that a writer has stopped.
+- Each eligible process takes one three-minute lease at a time and limits
+  publication to two minutes. The blob store has an additional 45-second
+  transfer timeout. A lost lease leaves the working file eligible for retry
+  until rotation or deletion. New uploads share normal blob admission.
+- Keep the shared filesystem. Closed files remain as a bounded working copy
+  until rotation. The monitor's existing download, archive and inspection routes
+  can recover a missing copy. They never redirect to the bucket. A cold read
+  checks length and SHA-256, then rechecks ownership before creating a hard link.
+  The capture tree must support hard links within one filesystem and advisory
+  locks. Allow two concurrent fills per process with a 120-second transfer
+  deadline. A recovery respects the free-space floor and participation budget.
+  It cannot evict a different file. Warm reads use the local copy.
+- Explicit deletion, rotation and game expiry release inventory references.
+  Maintenance reclaims unreferenced blobs and abandoned temporary files.
+  A versioned bucket may retain older versions and delete markers. Set their
+  retention to meet your privacy and disaster recovery requirements.
+
+On a disposable installation, check aggregate counts before and after a
+rotation, a simulated interruption and a restore. Investigate pending rows
+that persist across multiple lease periods. Keep filenames and hashes private.
+
+```sql
+SELECT count(*) FILTER (WHERE closed_id IS NULL) AS working_only,
+       count(*) FILTER (WHERE closed_id IS NOT NULL AND local_file_id IS NULL) AS pending,
+       count(local_file_id) AS published,
+       coalesce(sum(size_bytes) FILTER (WHERE local_file_id IS NOT NULL), 0) AS published_bytes
+FROM "TrafficCaptureFiles";
+```
 
 ## Keeping browser tabs working during updates
 
@@ -269,9 +459,10 @@ updates need no seed.
 
 ## Container backend constraint
 
-Roles are a startup boundary, not an internal RPC boundary. Public API handlers
-still perform synchronous container operations. Consequently, each API role that
-serves those endpoints must be able to address the same backend:
+The default, `RSCTF_RUNTIME_ROUTING=direct`, serves synchronous container
+operations on API replicas. Each role that serves those endpoints must reach
+the same backend. For split Docker an opt-in [socket-free web](#socket-free-web)
+configuration moves these handlers to control.
 
 - On one Docker host, replicas may share the same Docker socket.
 - A remote `DOCKER_HOST` may be shared if it is secured and all containers are
@@ -290,9 +481,9 @@ Persisted challenge build archives are a narrower Docker-only seam: the build
 uses a tag as a staging name, then records and provisions only Docker's immutable
 image ID. A split role therefore refuses to run an archive build unless the
 resolved backend is Docker and
-`RSCTF_SHARED_DOCKER_DAEMON=true`. Set that acknowledgement only when every web
-replica and every container owner addresses the same daemon; the maintained
-single-host Compose Docker override does so. Kubernetes and independent Docker
+`RSCTF_SHARED_DOCKER_DAEMON=true`. Set that acknowledgement only on the roles
+that build and run containers and only when they address the same daemon.
+Kubernetes and independent Docker
 daemons must use images built and pushed outside rsctf. A mutable registry tag
 can be resolved to a repository digest only when the build role can reach Docker;
 otherwise configure `registry/name@sha256:...` directly. Runtime Pods and
@@ -304,24 +495,112 @@ repository digest are adopted without rewriting that identity. Complete this
 upgrade and rebuild pass before official KotH scoring starts, because its hill
 image snapshot is intentionally immutable for the event.
 
+### Socket-free web
+
+This opt-in topology targets a single Docker host, one `control`, one or more
+`web` replicas, and the bundled Caddy ingress. Keep direct routing until the
+new mode has passed your isolated lifecycle and capacity checks. It excludes
+A&D VPN, hybrid workers, named runtime profiles and engine/network splits.
+Use Docker Compose 2.24.4 or newer. The last overlay replaces inherited web
+mounts and network attachments. Preserve this order in the deployment directory.
+
+```dotenv
+COMPOSE_FILE=compose.yml:compose.roles.yml:compose.docker.yml:compose.roles.docker.yml:compose.caddy.yml:compose.roles.runtime.yml
+```
+
+Before start, inspect the rendered services privately. Web should have only
+the shared files volume, the application and database networks, no exposed
+host ports or added capabilities, `RSCTF_CONTAINER_BACKEND=none`, no Docker
+socket and no `DOCKER_HOST`. Web startup rejects a socket at either standard
+path. Control alone gets the daemon socket, the challenge proxy bridge and the
+shared daemon acknowledgement. Keep the firewall sidecar. A Docker socket
+confers host-level authority. Restrict direct connections to control and keep
+the proxy trust range limited to the ingress network.
+
+The [Caddy matchers](../../deploy/Caddyfile) send the original request directly
+to the [owner router](../../src/server.rs). They cover player and exercise
+containers, A&D reset, rollback, candidate verification and snapshots, runtime
+administration, and deletion paths that tear down workloads. Authentication,
+CSRF, Event VPN checks, rate limits, receipts and capacity admission still run
+on the owner. No service identity or forwarded administrator authority is
+issued. Wrong-tier requests fail closed. Control refuses lifecycle requests
+during startup, capture restoration or loss of its singleton lease. Web
+readiness requires the same source build and routing mode on control.
+
+Keep the public URLs and operation headers unchanged. After a lost reply retry
+the same request with its original operation ID and expected instance ID.
+A completed create or extension replayed after retirement returns 409 while
+its receipt is retained (24 hours). Refresh and issue a new action if needed.
+Ordinary failed starts remain retryable. Never configure an ingress to replay
+mutations automatically.
+
+Recreate the edge, control and web together when changing modes. With a
+disposable event, compare direct and routed operation latency at identical
+arrival rates and capacity. Interrupt control between runtime creation and
+receipt publication, then after commit before returning the response. Check
+one runtime, one reservation, the same receipt and a clean teardown. Include
+A&D reset and rollback across lease recovery. Inspect both web replicas for
+unexpected access and confirm stale operations fail after replacement. Return
+to the previous overlays together if verification fails.
+
 ### Host-port publishing cost
 
-Every non-VPN Docker challenge publishes one random host port, and the Docker
-daemon's default userland proxy forks one `docker-proxy` process per published
-port. At a few hundred concurrent containers that becomes daemon CPU,
-ephemeral-port, and iptables pressure. The platform proxy still needs the
-published address, so the publish itself cannot be removed yet, but the
-per-port process can: set `"userland-proxy": false` in
-`/etc/docker/daemon.json` on challenge hosts and restart Docker in a planned
-window. Kernel NAT then serves the published ports without a helper process.
+Open Docker challenges normally publish one random host port. With Docker's
+userland proxy enabled, each published port also uses a helper process. Measure
+daemon CPU, connection tracking and port pressure before changing host policy.
+Setting `"userland-proxy": false` in `/etc/docker/daemon.json` applies to the
+whole daemon and requires a planned restart. Private bind protection is still
+required for kernel NAT.
 Do not share one bridge across mutually untrusted challenges to save networks.
+
+### Isolated Docker proxy links
+
+For a disposable pilot, append `deploy/compose.proxy-links.yml` after the
+base and Docker files on the combined role. Use a local Linux Docker 28+
+daemon and Compose with `interface_name` support. Reserve the two unused
+private /29 subnets shown in the overlay or change both subnets and both
+owner addresses together. Keep the same Compose project name on restart.
+The existing private bind and host firewall remain required for Open services.
+
+- Each network has one owner interface (`rspx0`, `rspx1`, in list order)
+  at subnet offset 2 and one restricted workload at offset 3. Both bridges
+  are internal, IPv4-only, labelled `rsctf.proxy-link=v1` and use Docker's
+  isolated gateway mode. There is no host bridge address. Never add peers.
+- The entrypoint drops inbound connections and forwarded packets on these
+  interfaces inside the owner's private namespace. It admits established
+  replies to owner connections. Startup checks these rules, each interface
+  address and MAC, IPv6 disablement, owner identity and existing membership.
+  Launch checks the firewall again. Treat firewall drift as an incident.
+- Use Jeopardy, PlatformProxy, Isolated networking, no egress or callbacks,
+  and a volume-free image labelled `org.rsctf.security-profile=restricted-v1`.
+  A stable operation ID is required. A busy pool returns temporary unavailability.
+  A retained CREATED instance reserves its slot for the same operation.
+  Disabled or incompatible links never cause an isolated workload to publish.
+- Private identifiers in `Containers.ip` start with `@rsctf-link-`. After
+  normal proxy authorization the owner checks the exact runtime, port, bridge
+  and endpoint generation around the TCP connection. Only then can the
+  stream carry player traffic. The public entry stays a proxy UUID.
+
+The pilot excludes event VPN, runtime profiles, remote daemons and worker
+placement. A custom split configuration must place links and the namespace
+guard exclusively on the singleton control role using control routing.
+Never add the combined example to a split web service. The pool accepts
+1–64 named links. Count each as a dedicated network and allow for the extra
+Docker inspections on connect. Keep the default until the
+[fixed-rate comparison](../../tests/load/README.md#docker-proxy-comparison)
+and authenticated proxy checks pass. Drain active and retained workloads
+before adding or removing the overlay or changing names, addresses or order.
+Retries reject a change in placement or link identity. Keep the original
+network until each in-flight operation finishes or its owner retires it.
+No database migration is needed.
 
 ## Migration ownership
 
 The `all` role can migrate an empty or already-quiesced installation at startup;
 that is not authorization for an overlapping upgrade. Split roles never
-migrate. Migrations 0089–0091 require a stop-the-world maintenance cutover:
-drain and stop the old application, take the database and file backup, run one
+migrate. Migrations 0089–0091, 0395 and 0407 require an exclusive
+[maintenance cutover](./operations.md#update-docker-compose).
+Drain and stop the old application, take the database and file backup, run one
 `migrate` process from the pinned new digest, and require it to succeed before
 starting any new long-running role. Do not run these migrations underneath the
 old binary. The migrator also checks PostgreSQL activity, but that point-in-time
@@ -457,12 +736,6 @@ available for previously downloaded bundles. The included Caddy configuration
 routes both forms. New bundles use the fixed `/api/stateful` namespace so a
 portable Kubernetes Prefix rule does not capture unrelated game APIs.
 
-Authorization mutations publish an immediate cross-replica disconnect hint,
-but PostgreSQL remains authoritative. Every established BYOC tunnel revalidates
-its team, game window, challenge, service, and token at least every 15 seconds;
-therefore a lost Redis hint can delay revocation by no more than that lease
-interval. Size operational response procedures around this explicit bound.
-
 The included Compose files move the stable `rsctf-network` DNS alias from the
 all-in-one process to `rsctf-control` when the role overlay is enabled. Caddy
 resolves both that singleton alias and the web service dynamically, so recreated
@@ -472,6 +745,37 @@ to 500 milliseconds, leaving enough of the three-second retry budget to select a
 surviving replica. For another proxy,
 use an equivalent regex/path rule, preserve WebSocket upgrades, refresh service
 discovery during scale changes, and give agent connections a long idle timeout.
+
+### Live session authorization
+
+Apply `m0412_session_authorization` before upgrading the servers. Its triggers
+publish permission changes in the same transaction as each write. Existing
+BYOC disconnect hints still run. All replicas must use the same writable
+PostgreSQL database. Keep triggers enabled on live writes and drain active
+sessions before restoring data. Older binaries retain their polling intervals
+until they exit.
+
+Each process with an active player proxy, SSH shell or BYOC tunnel shares a
+single reader. It samples 512 generation counters one second after each read
+and returns changed buckets. It releases the connection between samples and
+stops when the last session leaves. Each writing transaction uses one slot
+and up to 32 numeric routing hints. If all slots are locked, PostgreSQL
+rejects the writer with a serialization failure. Retry the full operation
+under its normal replay rules.
+
+Every new session still passes its normal admission checks. A change wakes
+the affected sessions for fresh checks against PostgreSQL. Missed generations
+or overflow trigger a full recheck. Game start, game end and VPN override
+expiry also wake the relevant checks without a database write. Each process
+allows 16 concurrent rechecks within the existing 64-query authorization
+budget. A sample timeout of two seconds, an invalid feed or a sample age of
+four seconds closes affected sessions. An individual check has three seconds
+including queue time, capped by the remaining sample lifetime.
+
+If users disconnect together, inspect PostgreSQL pool waits and the
+`session authorization feed unavailable` warning. Restore database access
+before reconnecting. This reader bounds idle permission checks. Traffic
+accounting, source collection and other transport work have separate budgets.
 
 ## Helm: one release per role
 
@@ -685,6 +989,12 @@ has VPN disabled and cannot establish that bound. Directly published challenge
 ports outside the managed VPN/internal A&D network bypass this policy and are
 unsupported for mandatory capture.
 
+The refresh task requires current network ownership both before loading the
+database snapshot and immediately before handing it to ipset. It discards
+snapshots that take five seconds or more to prepare. If multiple service
+identities share one endpoint, each needs its own live acknowledgement.
+These checks cannot cancel a kernel write already in progress.
+
 PostgreSQL generations are the acknowledgement boundary; notifications only
 reduce wake-up latency. The owner polls pending generations every five seconds
 and also recomputes the complete policy fingerprint every 30 seconds without
@@ -792,6 +1102,16 @@ monitor exit or loss of proof terminates the process; readiness also rejects an
 expired owner without waiting for the monitor task to run. These process bounds
 do not establish kernel route withdrawal or external-agent reconnection bounds.
 
+Network reconciliation keeps a local lock until each blocking kernel update
+finishes, even if its caller disconnects. The owner rechecks its lease before
+publishing changes and removing temporary blocks. It reads the generation
+and acknowledges it on the reconciliation lock's transaction. It waits until
+kernel work finishes to lock the cursor row, then checks that PostgreSQL still
+shows the original owner session holding the singleton lock. An interrupted
+update can leave blocks in place for the next reconciliation. A command already
+running in the kernel may still finish after ownership expires. Verify
+namespace teardown independently.
+
 Each long-running split process registers a unique PostgreSQL heartbeat every
 five seconds with its exact build/protocol fingerprint. Presence expires after
 roughly 15 seconds, and an incompatible build never counts as a peer. `web` requires both
@@ -805,3 +1125,32 @@ does not cut off that bounded drain; the supplied Compose and Helm defaults do.
 WebSockets reconnect to a ready replica. Never scale network below one while
 VPN/BYOC is in use, and never scale every engine/control owner to zero during a
 live A&D/KotH event.
+
+### External client recovery
+
+Use a disposable event, isolated namespaces and dedicated test clients on
+a second host. Record the build digest, role layout, client versions and
+monotonic elapsed times. Run the [process and kernel checks](../../tests/load/README.md#network-recovery-drill)
+first. Exercise owner loss, loss of database replies with the session held
+open, and graceful replacement separately. Keep the old namespace alive in
+one run, then repeat with namespace teardown. Use the supported singleton
+handoff during a rollout. Never run two active owners.
+
+1. Confirm one advisory lock and one ready network owner. Record a successful
+   WireGuard exchange, authorized SSH session, BYOC heartbeat, authenticated
+   proxy response and trusted worker report. Use only synthetic data.
+2. Record the last valid owner proof and last acknowledged refresh. Fail on
+   overlapping owners, admission through a revoked route or a stale assignment
+   update. Require loss of process readiness within 10 seconds of the last
+   proof and denial of capture-required traffic by 16 seconds after the final
+   applied refresh. Include a suspended refresh command in a separate run.
+3. After restoring connectivity and releasing the old session, allow 50 seconds
+   for network and web readiness on an idle deployment. Allow 90 seconds for
+   an idle planned handoff from the start of drain. Record time spent waiting
+   for database session release separately. A dead session can outlast either
+   target. Do not override ownership to meet a deadline.
+4. Within 90 seconds of readiness require a fresh WireGuard exchange, successful
+   SSH reconnect, BYOC heartbeat, proxy response and accepted worker report.
+   Check the exact service assignment and one running workload per operation.
+   Store only aggregate timings and pass counts. Investigate any missing
+   observation before enabling the topology.

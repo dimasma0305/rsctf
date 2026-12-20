@@ -619,6 +619,20 @@ export const EDIT_OPERATIONS = Object.freeze([
     params: { id: "adGameId" },
     responseKind: "ad-reset-jobs",
   }),
+  operation("edit_ad_history", "GET", "/api/edit/games/{id}/ad/Services/{adTeamServiceId}/History", {
+    params: service,
+    responseKind: "ad-history",
+  }),
+  operation("edit_ad_sla_preview", "POST", "/api/edit/games/{id}/ad/Services/{adTeamServiceId}/History/{round}/Sla/Preview", {
+    params: { ...service, round: "reviewRound" },
+    mutation: true,
+    responseKind: "ad-sla-preview",
+  }),
+  operation("edit_ad_sla_apply", "POST", "/api/edit/games/{id}/ad/Services/{adTeamServiceId}/History/{round}/Sla/Apply", {
+    params: { ...service, round: "reviewRound" },
+    mutation: true,
+    responseKind: "message",
+  }),
   operation(
     "edit_maintenance_get",
     "GET",
@@ -1423,6 +1437,24 @@ export function validateEditResponse(operationOrId, response) {
         !Number.isSafeInteger(body.serverTime)
       ) {
         throw new Error(`${item.id} invalid operator-engine metadata`);
+      }
+      break;
+    case "ad-history":
+      object();
+      if (!Array.isArray(body.rounds) || body.rounds.length > 20 ||
+          !body.rounds.every(row => Number.isSafeInteger(row.number) && typeof row.verdict === "string"
+            && typeof row.excluded === "boolean" && typeof row.canReviewSla === "boolean"
+            && Array.isArray(row.changes) && row.changes.length <= 5)) {
+        throw new Error(`${item.id} invalid A&D service history`);
+      }
+      break;
+    case "ad-sla-preview":
+      object();
+      if (!Number.isSafeInteger(body.round) || !Number.isSafeInteger(body.serviceId) ||
+          body.excluded !== true || body.previouslyExcluded !== false ||
+          body.confirmation?.reason !== "CheckerFault" || !Number.isSafeInteger(body.confirmation.expiresAt) ||
+          typeof body.confirmation.previewId !== "string" || !body.confirmation.previewId) {
+        throw new Error(`${item.id} invalid A&D review preview`);
       }
       break;
     case "ad-reset-jobs":

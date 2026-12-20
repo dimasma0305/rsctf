@@ -92,14 +92,7 @@ async fn generator_source_matches(
     else {
         return Ok(false);
     };
-    let archive = match st
-        .storage
-        .load_bounded(
-            archive_path,
-            crate::utils::upload::SOURCE_ARCHIVE_BLOB_BYTES,
-        )
-        .await
-    {
+    let archive = match st.source_archives.load(archive_path).await {
         Ok(archive) => archive,
         Err(_) => return Ok(false),
     };

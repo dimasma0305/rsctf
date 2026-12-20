@@ -1,4 +1,5 @@
 //! Shared policy for changing an existing team roster.
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 
 use sqlx::PgConnection;
 
@@ -114,7 +115,7 @@ fn reject_frozen_state(
 /// Cheap early rejection before reading a multipart profile body. This is only
 /// an optimisation: callers must repeat [`ensure_roster_change_allowed`] under
 /// the canonical roster and ordered game fences before publishing a mutation.
-pub(super) async fn preflight_roster_change_allowed(
+pub(crate) async fn preflight_roster_change_allowed(
     connection: &mut PgConnection,
     team_id: i32,
 ) -> AppResult<()> {
@@ -129,6 +130,23 @@ pub(crate) async fn ensure_roster_change_allowed(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     team_id: i32,
 ) -> AppResult<()> {
+    check_locked(transaction, team_id, false).await
+}
+
+/// Permit a new teammate during official scoring without changing the stable
+/// participation/service roster. An explicitly locked team remains immutable.
+pub(crate) async fn ensure_roster_addition_allowed(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    team_id: i32,
+) -> AppResult<()> {
+    check_locked(transaction, team_id, true).await
+}
+
+async fn check_locked(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    team_id: i32,
+    allow_scoring_addition: bool,
+) -> AppResult<()> {
     let state = load_roster_state(transaction, team_id).await?;
     let Some(game_id) = state.3 else {
         return Ok(());
@@ -142,27 +160,10 @@ pub(crate) async fn ensure_roster_change_allowed(
     // The blocker can end while its fence is being acquired. Re-evaluate at
     // the mutation's linearization point; a concurrent activation that starts
     // after this point is ordered after the completed profile mutation.
-    reject_frozen_state(load_roster_state(transaction, team_id).await?, false)
-}
-
-/// Permit a new teammate during official scoring without changing the stable
-/// participation/service roster. An explicitly locked team remains immutable.
-/// The shared game fence orders the insert with a concurrent lock transition.
-pub(crate) async fn ensure_roster_addition_allowed(
-    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    team_id: i32,
-) -> AppResult<()> {
-    let state = load_roster_state(transaction, team_id).await?;
-    let Some(game_id) = state.3 else {
-        return Ok(());
-    };
-    crate::utils::single_flight::acquire_transaction_advisory_lock(
-        transaction,
-        &crate::services::ad_engine::game_lock_key(game_id),
+    reject_frozen_state(
+        load_roster_state(transaction, team_id).await?,
+        allow_scoring_addition,
     )
-    .await
-    .map_err(|error| AppError::internal(error.to_string()))?;
-    reject_frozen_state(load_roster_state(transaction, team_id).await?, true)
 }
 
 #[cfg(test)]

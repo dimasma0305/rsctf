@@ -40,7 +40,9 @@ export const useChallengePolling = <T>({
   slowRecoveryMs,
   recoverInterruptedRead = false,
 }: ChallengePollingOptions<T>) => {
-  const requestOwner = useMemo(createChallengePollOwner, [])
+  // SWR starts a new key in a layout effect, before the previous passive
+  // cleanup runs. Each key must cancel only the requests it started.
+  const requestOwner = useMemo(createChallengePollOwner, [key])
   const localRecoveryOwner = useMemo(createChallengeRecoveryOwner, [])
   const recoveryOwner = sharedRecoveryOwner ?? localRecoveryOwner
   const ownedRecoveryKey = recoveryKey ?? key ?? 'inactive-challenge-read'

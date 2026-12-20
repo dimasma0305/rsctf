@@ -5,6 +5,8 @@ use crate::controllers::game::{preview_zero_bonus, BonusImpact};
 use crate::services::admin_accounts::require_actor;
 use std::time::Duration;
 
+const PREVIEW_SECONDS: u32 = 120;
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(in crate::controllers::edit) struct Confirmation {
@@ -14,9 +16,24 @@ pub(in crate::controllers::edit) struct Confirmation {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(in crate::controllers::edit) struct Preview {
+    #[serde(flatten)]
+    standings: Standings,
+    #[serde(with = "crate::utils::datetime::millis")]
+    expires_at: DateTime<Utc>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Standings {
     preview_id: Uuid,
     blood_bonus: i64,
     teams: Vec<BonusImpact>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Ticket {
+    digest: String,
+    expires_at: DateTime<Utc>,
 }
 
 fn require_super(role: Role) -> AppResult<()> {
@@ -39,7 +56,7 @@ async fn snapshot(
     actor: &CurrentUser,
     id: i32,
     preview_id: Uuid,
-) -> AppResult<(game::Model, Preview, String, String)> {
+) -> AppResult<(game::Model, Standings, String, String)> {
     require_super(actor.role)?;
     let game = {
         let mut conn = st.pg().acquire().await.map_err(database)?;
@@ -56,12 +73,12 @@ async fn snapshot(
     if game.blood_bonus_value == 0 {
         return Err(AppError::conflict("All three bonuses are already zero."));
     }
-    let preview = Preview {
+    let preview = Standings {
         preview_id,
         blood_bonus: game.blood_bonus_value,
         teams: preview_zero_bonus(st, &game).await?,
     };
-    let key = format!("live-bonus:{id}:{}", actor.id);
+    let key = format!("live-bonus:v2:{id}:{}", actor.id);
     let payload = serde_json::to_vec(&(
         &key,
         game.configuration_revision,
@@ -82,27 +99,45 @@ pub(in crate::controllers::edit) async fn preview_bonus(
     actor: CurrentUser,
     Path(id): Path<i32>,
 ) -> AppResult<RequestResponse<Preview>> {
-    let (_, preview, key, digest) = snapshot(&st, &actor, id, Uuid::new_v4()).await?;
+    let (_, standings, key, digest) = snapshot(&st, &actor, id, Uuid::new_v4()).await?;
+    let expires_at = Utc::now() + chrono::Duration::seconds(i64::from(PREVIEW_SECONDS));
+    let ticket = serde_json::to_vec(&Ticket { digest, expires_at })
+        .map_err(|error| AppError::internal(error.to_string()))?;
     st.cache
-        .set(&key, digest.as_bytes(), Some(Duration::from_secs(120)))
+        .set(
+            &key,
+            &ticket,
+            Some(Duration::from_secs(u64::from(PREVIEW_SECONDS))),
+        )
         .await;
-    Ok(RequestResponse::ok(preview))
+    Ok(RequestResponse::ok(Preview {
+        standings,
+        expires_at,
+    }))
 }
 
 async fn write_change(
     db: &mut sqlx::PgConnection,
     actor: &CurrentUser,
     game: &game::Model,
-    digest: &str,
+    ticket: &Ticket,
 ) -> AppResult<()> {
     require_super(actor.role)?;
     require_actor(db, actor).await?;
+    // Cache TTL alone cannot fence a confirmation that waited on the event or row lock.
+    sqlx::query(r#"SELECT id FROM "Games" WHERE id=$1 FOR UPDATE"#)
+        .bind(game.id)
+        .fetch_optional(&mut *db)
+        .await
+        .map_err(database)?
+        .ok_or_else(stale)?;
     let revision: i64 = sqlx::query_scalar(
         r#"UPDATE "Games" SET blood_bonus_value=0,
         configuration_revision=configuration_revision+1,
         challenge_configuration_revision=challenge_configuration_revision+1
         WHERE id=$1 AND configuration_revision=$2 AND challenge_configuration_revision=$3
         AND blood_bonus_value=$4 AND blood_bonus_value<>0 AND NOT deletion_pending
+        AND clock_timestamp() < $5
         AND start_time_utc<=clock_timestamp() AND end_time_utc>clock_timestamp()
         AND (freeze_time_utc IS NULL OR freeze_time_utc>clock_timestamp())
         RETURNING configuration_revision"#,
@@ -111,6 +146,7 @@ async fn write_change(
     .bind(game.configuration_revision)
     .bind(game.challenge_configuration_revision)
     .bind(game.blood_bonus_value)
+    .bind(ticket.expires_at)
     .fetch_optional(&mut *db)
     .await
     .map_err(database)?
@@ -121,8 +157,8 @@ async fn write_change(
     )
     .bind(&actor.name)
     .bind(format!(
-        "actor={} game={} blood_bonus={} -> 0 preview_digest={digest}",
-        actor.id, game.id, game.blood_bonus_value
+        "actor={} game={} blood_bonus={} -> 0 preview_digest={}",
+        actor.id, game.id, game.blood_bonus_value, ticket.digest
     ))
     .execute(&mut *db)
     .await
@@ -137,11 +173,16 @@ pub(in crate::controllers::edit) async fn remove_bonus(
     Json(input): Json<Confirmation>,
 ) -> AppResult<RequestResponse<JsonValue>> {
     let (game, _, key, digest) = snapshot(&st, &actor, id, input.preview_id).await?;
-    if st.cache.get(&key).await.as_deref() != Some(digest.as_bytes()) {
-        return Err(stale());
-    }
+    let ticket = st
+        .cache
+        .get(&key)
+        .await
+        .as_deref()
+        .and_then(|bytes| serde_json::from_slice::<Ticket>(bytes).ok())
+        .filter(|ticket| ticket.digest == digest && ticket.expires_at > Utc::now())
+        .ok_or_else(stale)?;
     let mut control = crate::services::ad_engine::acquire_ad_game_lock(&st.db, id).await?;
-    write_change(control.transaction_mut(), &actor, &game, &digest).await?;
+    write_change(control.transaction_mut(), &actor, &game, &ticket).await?;
     control
         .release()
         .await
@@ -187,18 +228,57 @@ mod tests {
             .bind(actor.role as i16)
             .execute(&mut *tx)
             .await?;
+        let mut ticket = Ticket {
+            digest: "sample".into(),
+            expires_at: Utc::now() + chrono::Duration::minutes(2),
+        };
         assert!(matches!(
-            write_change(&mut tx, &actor, &event, "sample").await,
+            write_change(&mut tx, &actor, &event, &ticket).await,
             Err(AppError::Forbidden)
         ));
         actor.security_stamp = "new".into();
         event.configuration_revision = 1;
-        assert!(write_change(&mut tx, &actor, &event, "sample")
+        assert!(write_change(&mut tx, &actor, &event, &ticket)
             .await
             .is_err());
         event.configuration_revision = 0;
-        write_change(&mut tx, &actor, &event, "sample").await?;
-        assert!(write_change(&mut tx, &actor, &event, "sample")
+        event.challenge_configuration_revision = 1;
+        assert!(write_change(&mut tx, &actor, &event, &ticket)
+            .await
+            .is_err());
+        event.challenge_configuration_revision = 0;
+        ticket.expires_at = Utc::now() - chrono::Duration::minutes(1);
+        assert!(write_change(&mut tx, &actor, &event, &ticket)
+            .await
+            .is_err());
+        ticket.expires_at = Utc::now() + chrono::Duration::minutes(2);
+        sqlx::query(r#"UPDATE "Games" SET freeze_time_utc=now()"#)
+            .execute(&mut *tx)
+            .await?;
+        assert!(write_change(&mut tx, &actor, &event, &ticket)
+            .await
+            .is_err());
+        sqlx::query(r#"UPDATE "Games" SET freeze_time_utc=NULL"#)
+            .execute(&mut *tx)
+            .await?;
+
+        // A failed audit must roll back the score change too.
+        let mut rejected = tx.begin().await?;
+        sqlx::query(r#"ALTER TABLE "Logs" ADD CONSTRAINT no_writes CHECK (false)"#)
+            .execute(&mut *rejected)
+            .await?;
+        assert!(write_change(&mut rejected, &actor, &event, &ticket)
+            .await
+            .is_err());
+        rejected.rollback().await?;
+        let original: i64 =
+            sqlx::query_scalar(r#"SELECT blood_bonus_value FROM "Games" WHERE id=1"#)
+                .fetch_one(&mut *tx)
+                .await?;
+        assert_eq!(original, event.blood_bonus_value);
+
+        write_change(&mut tx, &actor, &event, &ticket).await?;
+        assert!(write_change(&mut tx, &actor, &event, &ticket)
             .await
             .is_err());
         let result: (i64, i64, i64, bool, bool) = sqlx::query_as(
@@ -209,6 +289,17 @@ mod tests {
         .fetch_one(&mut *tx)
         .await?;
         assert_eq!(result, (0, 1, 1, true, false));
+        let audit: (String, String) = sqlx::query_as(
+            r#"SELECT user_name,message FROM "Logs" WHERE logger='BloodBonus' AND status='Success'"#,
+        ).fetch_one(&mut *tx).await?;
+        assert_eq!(audit.0, actor.name);
+        assert_eq!(
+            audit.1,
+            format!(
+                "actor={} game=1 blood_bonus=52459530 -> 0 preview_digest=sample",
+                actor.id
+            )
+        );
         tx.rollback().await?;
         Ok(())
     }

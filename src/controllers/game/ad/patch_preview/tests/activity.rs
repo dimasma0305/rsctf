@@ -1,6 +1,8 @@
 use super::*;
 use serde_json::{json, Value};
 
+mod finals;
+
 async fn body(response: Response) -> Value {
     assert_eq!(response.status(), StatusCode::OK);
     serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap()
@@ -40,6 +42,26 @@ async fn prepare(pool: &PgPool) {
     }
 }
 
+async fn other_team(pool: &PgPool, user: &CurrentUser) -> CurrentUser {
+    let viewer = CurrentUser {
+        id: Uuid::new_v4(),
+        ..user.clone()
+    };
+    for sql in [
+        r#"INSERT INTO "Teams"(id,captain_id,name) VALUES(5,$1,'Finches')"#,
+        r#"INSERT INTO "AspNetUsers" VALUES ($1,1,true,'stamp')"#,
+        r#"INSERT INTO "UserParticipations" VALUES ($1,1,5,6)"#,
+        r#"INSERT INTO "IdentityObservations" VALUES ($1,1,5,6,now())"#,
+    ] {
+        sqlx::query(sql)
+            .bind(viewer.id)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+    viewer
+}
+
 #[tokio::test]
 #[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
 async fn finalized_rounds_release_automatic_zips_without_team_permission() {
@@ -58,22 +80,7 @@ async fn finalized_rounds_release_automatic_zips_without_team_permission() {
         INSERT INTO "AdPatchUnlocks" VALUES(24);
         INSERT INTO "AdRounds" SELECT 1,n,now()-make_interval(mins=>31-n),now()-make_interval(mins=>30-n),n<>11
           FROM generate_series(1,11) n"#).execute(pool).await.unwrap();
-    let viewer = CurrentUser {
-        id: Uuid::new_v4(),
-        ..user.clone()
-    };
-    for sql in [
-        r#"INSERT INTO "Teams"(id,captain_id,name) VALUES(5,$1,'Finches')"#,
-        r#"INSERT INTO "AspNetUsers" VALUES ($1,1,true,'stamp')"#,
-        r#"INSERT INTO "UserParticipations" VALUES ($1,1,5,6)"#,
-        r#"INSERT INTO "IdentityObservations" VALUES ($1,1,5,6,now())"#,
-    ] {
-        sqlx::query(sql)
-            .bind(viewer.id)
-            .execute(pool)
-            .await
-            .unwrap();
-    }
+    let viewer = other_team(pool, &user).await;
     let saved = body(history::save(&player, &user, 0, &zip(true)).await).await;
     sqlx::query(r#"INSERT INTO "ControlPlaneJobs"(id,scope_key,operation_id,fingerprint,game_id,challenge_id,kind,status,created_at_utc,finished_at_utc,result,input)
         SELECT gen_random_uuid(),gen_random_uuid()::text,gen_random_uuid(),repeat('a',64),1,10,k,s,

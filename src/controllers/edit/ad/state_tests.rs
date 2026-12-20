@@ -106,6 +106,284 @@ async fn operator_test_pool() -> sqlx::PgPool {
     pool
 }
 
+async fn sla_audit_fixture() -> (
+    crate::services::ad::scoring::test_fixture::AdScoringFixture,
+    SharedState,
+    uuid::Uuid,
+) {
+    let fixture = crate::services::ad::scoring::test_fixture::ad_scoring_fixture().await;
+    let actor = uuid::Uuid::from_u128(0x11);
+    sqlx::query(r#"UPDATE "AspNetUsers" SET security_stamp=$2, role=$3 WHERE id=$1"#)
+        .bind(actor)
+        .bind(ordinary_user(actor).security_stamp)
+        .bind(Role::User as i16)
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
+    sqlx::query(r#"INSERT INTO "GameManagers"(game_id,user_id) VALUES (900001,$1)"#)
+        .bind(actor)
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        r#"UPDATE "AdCheckResults" SET status=2, flag_verified=FALSE,
+        sla_credit=0, message='private-checker-error' WHERE id=902042"#,
+    )
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+    let st = operator_state(fixture.pool.clone());
+    (fixture, st, actor)
+}
+
+async fn original_checks(pool: &sqlx::PgPool) -> Value {
+    sqlx::query_scalar(r#"SELECT jsonb_agg(to_jsonb(x) ORDER BY id) FROM "AdCheckResults" x"#)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn sla_review_is_reversible_preserves_all_verdicts_and_rebuilds_live_and_settled_standings() {
+    use crate::services::ad::scoring::{build_ad_scoreboard, AdScoreboard};
+    use axum::http::StatusCode;
+    let (fixture, st, actor) = sla_audit_fixture().await;
+    let scope = (900001, 900042, 4);
+    let preview = |reason: &str| {
+        ad_preview_sla(
+            State(st.clone()),
+            ordinary_user(actor),
+            Path(scope),
+            axum::Json(serde_json::from_value(serde_json::json!({"reason":reason})).unwrap()),
+        )
+    };
+    let apply = |input: &Value| {
+        ad_apply_sla(
+            State(st.clone()),
+            ordinary_user(actor),
+            Path(scope),
+            axum::Json(serde_json::from_value(input.clone()).unwrap()),
+        )
+    };
+    let now = chrono::Utc::now();
+    let live = now - chrono::Duration::minutes(2);
+    let board = |at| build_ad_scoreboard(&fixture.pool, fixture.game_id, false, at);
+    let team_sla = |b: &AdScoreboard, id| {
+        b.teams
+            .iter()
+            .find(|t| t.participation_id == id)
+            .unwrap()
+            .sla_rate
+    };
+    let checks = original_checks(&fixture.pool).await;
+    let start = board(live).await.unwrap();
+    let settled = board(now).await.unwrap();
+    assert!(settled.fully_settled);
+    assert_eq!(team_sla(&start, 900022), 6.5 / 8.0);
+    assert_eq!(team_sla(&settled, 900022), 6.5 / 8.0);
+    let proposed = serde_json::to_value(preview("PlatformOutage").await.unwrap().data).unwrap();
+    assert!(!proposed.to_string().contains("private-checker"));
+    assert_eq!(proposed["excluded"], true);
+    assert_eq!(proposed["previouslyExcluded"], false);
+    assert_eq!(proposed["verdict"], "Offline");
+    assert_eq!(proposed["participationId"], 900022);
+    assert_eq!(proposed["challengeId"], 900031);
+    assert_eq!(team_sla(&board(now).await.unwrap(), 900022), 6.5 / 8.0);
+    let token = &proposed["confirmation"];
+    let (first, second) = tokio::join!(apply(token), apply(token));
+    assert_ne!(first.is_ok(), second.is_ok(), "{first:?} {second:?}");
+    assert_eq!(
+        apply(token).await.unwrap_err().status(),
+        StatusCode::CONFLICT
+    );
+    let history = ad_service_history(
+        State(st.clone()),
+        ordinary_user(actor),
+        Path((900001, 900042)),
+        axum::extract::Query(serde_json::from_value(serde_json::json!({})).unwrap()),
+    )
+    .await
+    .unwrap()
+    .data;
+    let history = serde_json::to_value(history).unwrap();
+    let round = &history["rounds"][4];
+    assert_eq!(round["number"], 4);
+    assert_eq!(round["verdict"], "Offline");
+    assert_eq!(round["exclusionReason"], "PlatformOutage");
+    assert_eq!(round["excluded"], true);
+    let mut admin = ordinary_user(uuid::Uuid::from_u128(0x12));
+    admin.role = Role::Admin;
+    sqlx::query(r#"UPDATE "AspNetUsers" SET role=$1,security_stamp=$2 WHERE id=$3"#)
+        .bind(admin.role as i16)
+        .bind(&admin.security_stamp)
+        .bind(admin.id)
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
+    let verdict = AdOverrideCheckModel {
+        new_status: "Ok".into(),
+        note: None,
+    };
+    assert_eq!(
+        ad_override_check(
+            State(st.clone()),
+            AdminUser(admin),
+            Path((900001, 902042)),
+            axum::Json(verdict)
+        )
+        .await
+        .unwrap_err()
+        .status(),
+        StatusCode::CONFLICT
+    );
+    for at in [live, now] {
+        let corrected = board(at).await.unwrap();
+        assert_eq!(team_sla(&corrected, 900022), 1.0);
+        assert_eq!(team_sla(&corrected, 900021), team_sla(&start, 900021));
+        assert_eq!(
+            serde_json::to_value(corrected.evidence).unwrap(),
+            serde_json::to_value(&settled.evidence).unwrap()
+        );
+    }
+    assert_eq!(original_checks(&fixture.pool).await, checks);
+    let restore = serde_json::to_value(preview("ReviewReversed").await.unwrap().data).unwrap();
+    assert_eq!(restore["previouslyExcluded"], true);
+    assert_eq!(restore["excluded"], false);
+    apply(&restore["confirmation"]).await.unwrap();
+    assert_eq!(original_checks(&fixture.pool).await, checks);
+    assert_eq!(team_sla(&board(live).await.unwrap(), 900022), 6.5 / 8.0);
+    assert_eq!(
+        serde_json::to_value(board(now).await.unwrap().teams).unwrap(),
+        serde_json::to_value(settled.teams).unwrap()
+    );
+    let audit: Vec<(i64, bool, String)> = sqlx::query_as(
+        r#"
+        SELECT revision,excluded,reason FROM "AdSlaDecisions" d
+         JOIN "AdCheckResults" x USING (round_id,team_service_id)
+         WHERE x.id=902042 AND actor_id=$1 AND original_status=x.status
+           AND d.checked_at=x.checked_at AND d.sla_credit=x.sla_credit
+           AND d.flag_verified=x.flag_verified AND d.delivered AND d.attempts=1
+         ORDER BY revision"#,
+    )
+    .bind(actor)
+    .fetch_all(&fixture.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        audit,
+        vec![
+            (1, true, "PlatformOutage".into()),
+            (2, false, "ReviewReversed".into())
+        ]
+    );
+    fixture.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn sla_review_refuses_wrong_scope_stale_proof_player_downtime_and_revoked_organizer() {
+    use axum::http::StatusCode;
+    let (fixture, st, actor) = sla_audit_fixture().await;
+    let scope = (900001, 900042, 4);
+    let preview = |path| {
+        ad_preview_sla(
+            State(st.clone()),
+            ordinary_user(actor),
+            Path(path),
+            axum::Json(
+                serde_json::from_value(serde_json::json!({"reason":"CheckerFault"})).unwrap(),
+            ),
+        )
+    };
+    let apply = |input: &Value| {
+        ad_apply_sla(
+            State(st.clone()),
+            ordinary_user(actor),
+            Path(scope),
+            axum::Json(serde_json::from_value(input.clone()).unwrap()),
+        )
+    };
+    assert_eq!(
+        preview((900002, 900042, 4)).await.unwrap_err().status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        preview((900001, 900099, 4)).await.unwrap_err().status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        preview((900001, 900041, 4)).await.unwrap_err().status(),
+        StatusCode::CONFLICT
+    );
+    let proposal = serde_json::to_value(preview(scope).await.unwrap().data).unwrap();
+    let token = &proposal["confirmation"];
+    let mut altered = token.clone();
+    altered["reason"] = serde_json::json!("DeliveryFault");
+    assert_eq!(
+        apply(&altered).await.unwrap_err().status(),
+        StatusCode::CONFLICT
+    );
+    sqlx::query(r#"UPDATE "AdCheckResults" SET message='changed' WHERE id=902042"#)
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        apply(token).await.unwrap_err().status(),
+        StatusCode::CONFLICT
+    );
+    for (status, message, credit) in [
+        (2, "player service replacement in progress", Some(0.0)),
+        (4, "automatic", Some(0.0)),
+        (3, "pending", None),
+    ] {
+        sqlx::query(
+            r#"UPDATE "AdCheckResults" SET status=$1,message=$2,sla_credit=$3 WHERE id=902042"#,
+        )
+        .bind(status as i16)
+        .bind(message)
+        .bind(credit)
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            preview(scope).await.unwrap_err().status(),
+            StatusCode::CONFLICT
+        );
+    }
+    sqlx::query(
+        r#"UPDATE "AdCheckResults" SET status=2,message=NULL,sla_credit=0 WHERE id=902042"#,
+    )
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+    let fresh = serde_json::to_value(preview(scope).await.unwrap().data).unwrap();
+    sqlx::query(r#"UPDATE "AspNetUsers" SET security_stamp='revoked' WHERE id=$1"#)
+        .bind(actor)
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        apply(&fresh["confirmation"]).await.unwrap_err().status(),
+        StatusCode::FORBIDDEN
+    );
+    sqlx::query(r#"DELETE FROM "GameManagers" WHERE user_id=$1"#)
+        .bind(actor)
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        apply(&fresh["confirmation"]).await.unwrap_err().status(),
+        StatusCode::FORBIDDEN
+    );
+    let count: i64 = sqlx::query_scalar(r#"SELECT COUNT(*) FROM "AdSlaDecisions""#)
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+    fixture.cleanup().await;
+}
+
 async fn seed_live_projection(pool: &sqlx::PgPool) {
     sqlx::raw_sql(
         r#"INSERT INTO "Games" VALUES (
@@ -230,6 +508,108 @@ fn ordinary_user(id: uuid::Uuid) -> CurrentUser {
         name: "operator-read-test".to_string(),
         security_stamp: "operator-read-test-stamp".to_string(),
     }
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn service_history_is_scoped_paginated_and_redacts_checker_and_job_text() {
+    let fixture = crate::services::ad::scoring::test_fixture::ad_scoring_fixture().await;
+    let pool = &fixture.pool;
+    let st = operator_state(pool.clone());
+    let actor = uuid::Uuid::new_v4();
+    let read = |role, game, service, before: Option<i32>| {
+        let mut user = ordinary_user(actor);
+        user.role = role;
+        ad_service_history(
+            State(st.clone()),
+            user,
+            Path((game, service)),
+            axum::extract::Query(
+                serde_json::from_value(serde_json::json!({"beforeRound":before})).unwrap(),
+            ),
+        )
+    };
+    assert_eq!(
+        read(Role::User, 900001, 900041, None)
+            .await
+            .unwrap_err()
+            .status(),
+        axum::http::StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        read(Role::Admin, 900002, 900041, None)
+            .await
+            .unwrap_err()
+            .status(),
+        axum::http::StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        read(Role::Admin, 900001, 900041, Some(0))
+            .await
+            .unwrap_err()
+            .status(),
+        axum::http::StatusCode::BAD_REQUEST
+    );
+
+    sqlx::raw_sql(r#"
+        UPDATE "AdCheckResults" SET status=1,message='private-checker-text'
+          WHERE team_service_id=900041 AND round_id=900108;
+        UPDATE "AdCheckResults" SET status=4,sla_credit=0.0,flag_verified=FALSE
+          WHERE team_service_id=900041 AND round_id=900107;
+        UPDATE "AdCheckResults" SET sla_credit=NULL,flag_verified=FALSE
+          WHERE team_service_id=900041 AND round_id=900106;
+        INSERT INTO "ControlPlaneJobs"
+          (id,operation_id,kind,game_id,challenge_id,scope_key,fingerprint,status,input,error,
+           created_at_utc,finished_at_utc)
+        SELECT gen_random_uuid(),gen_random_uuid(),action,900001,900031,'ad-service:900041','fixture',
+               3,'{"info":"private-operation-input"}','private-runtime-error',
+               start_time_utc + offset_seconds * interval '1 second',
+               start_time_utc + (offset_seconds+4) * interval '1 second'
+          FROM "AdRounds" CROSS JOIN (VALUES ('AdActivate',-1), ('AdRollback',8), ('AdReset',17))
+               AS x(action,offset_seconds) WHERE id=900108;
+    "#).execute(pool).await.unwrap();
+    let history = read(Role::Admin, 900001, 900041, None).await.unwrap().data;
+    let serialized = serde_json::to_string(&history).unwrap();
+    assert!(!serialized.contains("private-"));
+    let history = serde_json::to_value(history).unwrap();
+    let rows = history["rounds"].as_array().unwrap();
+    assert_eq!(rows[0]["reason"], "UnexpectedResponse");
+    assert_eq!(rows[0]["canReviewSla"], true);
+    assert_eq!(rows[1]["canReviewSla"], false);
+    assert_eq!(rows[2]["canReviewSla"], false);
+    assert_eq!(rows[0]["changes"][0]["kind"], "AdReset");
+    assert_eq!(rows[0]["changes"][1]["kind"], "AdRollback");
+    assert_eq!(rows[0]["changes"][2]["kind"], "AdActivate");
+    assert!(rows[0]["changes"][2]["finishedAt"].is_i64());
+    assert_eq!(rows[1]["changes"].as_array().unwrap().len(), 1);
+    assert_eq!(rows[1]["excluded"], true);
+    assert_eq!(rows[2]["verdict"], "Checking");
+    assert!(rows[2]["checkedAt"].is_null());
+    let peer =
+        serde_json::to_value(read(Role::Admin, 900001, 900042, None).await.unwrap().data).unwrap();
+    assert_eq!(peer["rounds"][0]["changes"], serde_json::json!([]));
+    assert_eq!(peer["rounds"][0]["verdict"], "Ok");
+    assert_eq!(peer["rounds"][0]["canReviewSla"], false);
+    sqlx::raw_sql(r#"
+        INSERT INTO "AdRounds"(id,game_id,number,start_time_utc,end_time_utc,finalized)
+        SELECT 900100+n,900001,n,now()+(n-40)*interval '1 minute',now()+(n-39)*interval '1 minute',TRUE
+        FROM generate_series(9,25) n;
+    "#).execute(pool).await.unwrap();
+    let first =
+        serde_json::to_value(read(Role::Admin, 900001, 900041, None).await.unwrap().data).unwrap();
+    assert_eq!(first["rounds"].as_array().unwrap().len(), 20);
+    assert_eq!(first["beforeRound"], 6);
+    let rest = serde_json::to_value(
+        read(Role::Admin, 900001, 900041, Some(6))
+            .await
+            .unwrap()
+            .data,
+    )
+    .unwrap();
+    assert_eq!(rest["rounds"][0]["number"], 5);
+    assert!(rest["beforeRound"].is_null());
+    drop(st);
+    fixture.cleanup().await;
 }
 
 #[tokio::test]

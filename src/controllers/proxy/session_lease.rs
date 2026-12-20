@@ -6,15 +6,17 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
+use super::authorization::lease_cache::LeaseCheck;
 use super::authorization::{
     exercise_lease_is_valid, game_proxy_session_is_valid, GameProxyTargetIdentity,
 };
-use crate::services::authorization_lease::LeaseGenerationCache;
+use crate::services::authorization_lease::{AuthorizationFeed, Grant, LeaseGenerationCache, Topic};
 use crate::services::live_roster::LiveParticipationIdentity;
 use crate::utils::enums::Role;
 
 #[derive(Clone)]
 pub(super) struct InstanceLease {
+    pub(super) feed: Arc<AuthorizationFeed>,
     pub(super) pool: sqlx::PgPool,
     pub(super) user_id: Uuid,
     pub(super) security_stamp: String,
@@ -44,6 +46,7 @@ pub(super) enum LeaseOwner {
 
 #[derive(Clone, Eq, Hash, PartialEq)]
 struct LeaseGenerationKey {
+    replica: Uuid,
     user_id: Uuid,
     security_stamp: String,
     owner: LeaseOwner,
@@ -53,8 +56,8 @@ static LEASE_GENERATIONS: LazyLock<Arc<LeaseGenerationCache<LeaseGenerationKey>>
     LazyLock::new(LeaseGenerationCache::new);
 
 pub(super) async fn wait_for_revocation(lease: InstanceLease) {
-    let jitter = Duration::from_millis(u64::from(lease.user_id.as_bytes()[0]) * 4);
     let key = LeaseGenerationKey {
+        replica: lease.feed.id,
         user_id: lease.user_id,
         security_stamp: lease.security_stamp.clone(),
         owner: lease.owner.clone(),
@@ -62,10 +65,10 @@ pub(super) async fn wait_for_revocation(lease: InstanceLease) {
     let (mut subscription, owner) = LEASE_GENERATIONS.subscribe(key);
     if let Some(owner) = owner {
         drop(tokio::spawn(owner.drive(
-            Duration::from_secs(5) + jitter,
+            lease.feed.subscribe(&lease.pool),
             move || {
                 let lease = lease.clone();
-                async move { lease_is_valid(&lease).await }
+                async move { refresh_grant(&lease).await }
             },
         )));
     }
@@ -73,6 +76,52 @@ pub(super) async fn wait_for_revocation(lease: InstanceLease) {
 }
 
 pub(super) async fn lease_is_valid(lease: &InstanceLease) -> bool {
+    validate(lease, LeaseCheck::Admission(lease.feed.id)).await
+}
+
+async fn refresh_grant(lease: &InstanceLease) -> Option<Grant> {
+    let account = Topic::Account(lease.user_id);
+    let grant = match &lease.owner {
+        LeaseOwner::Game {
+            game_id,
+            team_id,
+            participation_id,
+            challenge_id,
+            target_identity,
+            ..
+        } => {
+            // Read deadlines first. A boundary crossed during validation
+            // either changes the decision or immediately wakes this grant.
+            let _permit = crate::services::authorization_lease::try_query_permit()?;
+            Grant::new([
+                account,
+                Topic::Peer(lease.user_id),
+                Topic::Game(*game_id),
+                Topic::Team(*team_id),
+                Topic::Participation(*participation_id),
+                Topic::Challenge(*challenge_id),
+                Topic::Container(target_identity.container_id),
+            ])
+            .game_deadline(&lease.pool, *game_id)
+            .await?
+        }
+        LeaseOwner::Exercise {
+            exercise_id,
+            container_id,
+            ..
+        } => Grant::new([
+            account,
+            Topic::Exercise(*exercise_id),
+            Topic::Container(*container_id),
+        ]),
+        LeaseOwner::Preview { container_id } => {
+            Grant::new([account, Topic::Container(*container_id)])
+        }
+    };
+    validate(lease, LeaseCheck::Refresh).await.then_some(grant)
+}
+
+async fn validate(lease: &InstanceLease, mode: LeaseCheck) -> bool {
     match &lease.owner {
         LeaseOwner::Game {
             game_id,
@@ -84,6 +133,7 @@ pub(super) async fn lease_is_valid(lease: &InstanceLease) -> bool {
             bypass_event_vpn,
         } => {
             game_proxy_session_is_valid(
+                mode,
                 &lease.pool,
                 LiveParticipationIdentity {
                     user_id: lease.user_id,
@@ -105,6 +155,7 @@ pub(super) async fn lease_is_valid(lease: &InstanceLease) -> bool {
             container_id,
         } => {
             exercise_lease_is_valid(
+                mode,
                 &lease.pool,
                 lease.user_id,
                 &lease.security_stamp,
@@ -172,6 +223,72 @@ async fn preview_lease_is_valid(
 #[cfg(test)]
 mod tests {
     use super::PREVIEW_LEASE_SQL;
+
+    #[tokio::test]
+    #[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+    async fn durable_session_proxy_revokes_reassigned_target_and_reconnects() {
+        use super::{wait_for_revocation, GameProxyTargetIdentity, InstanceLease, LeaseOwner};
+        use crate::services::authorization_lease::test_support::{
+            live_fixture, replica_revocation,
+        };
+        use uuid::Uuid;
+
+        let fixture = live_fixture().await;
+        let db = &fixture.pool;
+        let user_id = Uuid::from_u128(0x11);
+        let container_id = Uuid::new_v4();
+        sqlx::query(
+            r#"INSERT INTO "UserParticipations"(user_id,game_id,team_id,participation_id)
+               VALUES ($1,900001,900011,900021)"#,
+        )
+        .bind(user_id)
+        .execute(db)
+        .await
+        .unwrap();
+        sqlx::query(r#"INSERT INTO "IdentityObservations"
+               (user_id,game_id,team_id,participation_id,kind,value_hash,value_hint,source)
+               VALUES ($1,900001,900011,900021,'Fingerprint',decode(repeat('00',32),'hex'),'fixture','GameJoin')"#)
+            .bind(user_id).execute(db).await.unwrap();
+        sqlx::query(r#"INSERT INTO "Containers"
+               (id, image, container_id, status, started_at, expect_stop_at, is_proxy, ip, port)
+               VALUES ($1,'fixture','original',1,now(),now()+interval '1 hour',true,'127.0.0.1',8080)"#)
+            .bind(container_id).execute(db).await.unwrap();
+        sqlx::query(r#"UPDATE "GameChallenges" SET shared_container_id=$1 WHERE id=900031"#)
+            .bind(container_id)
+            .execute(db)
+            .await
+            .unwrap();
+        replica_revocation(
+            db,
+            |st| {
+                wait_for_revocation(InstanceLease {
+                    feed: st.authorization_changes.clone(),
+                    pool: st.pg().clone(),
+                    user_id,
+                    security_stamp: "live-stamp".into(),
+                    owner: LeaseOwner::Game {
+                        game_id: 900001,
+                        team_id: 900011,
+                        participation_id: 900021,
+                        challenge_id: 900031,
+                        target_identity: GameProxyTargetIdentity {
+                            container_id,
+                            runtime_id: "original".into(),
+                            ip: "127.0.0.1".into(),
+                            port: 8080,
+                            game_instance_id: None,
+                        },
+                        event_vpn_source: None,
+                        bypass_event_vpn: false,
+                    },
+                })
+            },
+            r#"UPDATE "Containers" SET container_id='moved' WHERE container_id='original'"#,
+            r#"UPDATE "Containers" SET container_id='original' WHERE container_id='moved'"#,
+        )
+        .await;
+        fixture.cleanup().await;
+    }
 
     #[test]
     fn preview_lease_rechecks_identity_role_and_exact_unowned_container() {

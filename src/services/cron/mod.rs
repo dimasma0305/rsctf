@@ -45,6 +45,21 @@ mod round_finish;
 pub(crate) use round_finish::publish_round_flags;
 mod scheduler;
 
+/// Exercise the same resumed publication and checker path as a scheduler
+/// that observes a prepared tick after a runtime replacement has committed.
+#[cfg(test)]
+pub(crate) async fn finish_prepared_tick_for_test(
+    state: &SharedState,
+    game: &crate::models::data::game::Model,
+    round_id: i32,
+) -> AppResult<bool> {
+    Ok(matches!(
+        round_finish::drive_round_pipeline(state, game, round_id, None, StdDuration::from_secs(90))
+            .await?,
+        round_finish::PipelineDrive::Finished
+    ))
+}
+
 /// Cache key for cross-replica maintenance ownership.
 ///
 /// Round ownership deliberately does not use a deployment-wide Redis leader:
@@ -285,6 +300,12 @@ async fn run_jobs(state: &SharedState) {
         Err(e) => tracing::warn!("cron: deferred blob purge failed: {e}"),
     }
 
+    if crate::services::traffic::inventory::cleanup_restores(state)
+        .await
+        .is_err()
+    {
+        tracing::warn!("cron: capture restore cleanup deferred");
+    }
     match state.storage.purge_abandoned_uploads().await {
         Ok(n) if n > 0 => tracing::info!(n, "cron: removed abandoned file uploads"),
         Ok(_) => {}

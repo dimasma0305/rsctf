@@ -73,14 +73,15 @@ async fn exact_replay_and_stale_phase_recovery_are_durable() {
         .options([("search_path", schema.as_str())]);
     let pool = PgPoolOptions::new()
         .max_connections(1)
-        .connect_with(options)
+        .connect_with(options.clone())
         .await
         .unwrap();
     sqlx::raw_sql(
         r#"
             CREATE TABLE "Containers" (
                 id UUID PRIMARY KEY, status SMALLINT NOT NULL,
-                container_id TEXT NOT NULL
+                container_id TEXT NOT NULL,
+                expect_stop_at TIMESTAMPTZ NOT NULL DEFAULT (clock_timestamp()+interval '30 minutes')
             );
             CREATE TABLE "GameInstances" (
                 id INTEGER PRIMARY KEY, participation_id INTEGER NOT NULL,
@@ -100,6 +101,10 @@ async fn exact_replay_and_stale_phase_recovery_are_durable() {
         .await
         .unwrap();
     sqlx::raw_sql(crate::migrations::PLAYER_OPERATION_RECOVERY_SQL)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql(crate::migrations::m0410_shared_open_receipts::UP_SQL)
         .execute(&pool)
         .await
         .unwrap();
@@ -349,6 +354,24 @@ async fn exact_replay_and_stale_phase_recovery_are_durable() {
     assert_ne!(retried.publication_id, replacement.publication_id);
     assert_ne!(retried.publication_id, old_publication);
 
+    complete(&pool, &retried, &()).await.unwrap();
+    // The launch succeeded, but that publication has since disappeared.
+    // Even repeated delivery of its original command cannot create it anew.
+    for _ in 0..2 {
+        assert!(matches!(
+            replacement_claim().await,
+            Err(AppError::Conflict(_))
+        ));
+    }
+    let receipt: (String, Uuid) = sqlx::query_as(
+        r#"SELECT state,publication_id FROM "PlayerContainerOperations" WHERE operation_id=$1"#,
+    )
+    .bind(replacement_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(receipt, ("Succeeded".to_owned(), retried.publication_id));
+
     // Opening an already-live shared container records its actual public ID,
     // even though admission reserved a different ID in case launch was needed.
     let shared = Uuid::new_v4();
@@ -383,13 +406,20 @@ async fn exact_replay_and_stale_phase_recovery_are_durable() {
         panic!("first shared opener must be owned");
     };
     assert_ne!(opened.publication_id, shared);
-    let receipt = serde_json::json!({"id": shared});
+    let receipt = serde_json::json!({"id": shared, "entry": shared.to_string()});
     complete(&pool, &opened, &receipt).await.unwrap();
     for operation_id in [shared_operation, Uuid::new_v4()] {
         assert!(matches!(open_shared(operation_id).await.unwrap(),
             ClaimOutcome::Recovered(value) if value == receipt));
     }
 
+    let readers = PgPoolOptions::new()
+        .max_connections(4)
+        .connect_with(options)
+        .await
+        .unwrap();
+    concurrent_shared_reopens(&readers, shared, shared_operation, &receipt).await;
+    readers.close().await;
     pool.close().await;
     sqlx::query(&format!(r#"DROP SCHEMA "{schema}" CASCADE"#))
         .execute(&admin)
@@ -404,6 +434,103 @@ fn operation_budgets_and_deadlines_are_finite() {
     assert!((1..=16).contains(&MAX_LOCAL_OPERATIONS));
     assert!(OPERATION_DEADLINE <= Duration::from_secs(5 * 60));
     const { assert!(MAX_LOCAL_RESULT_KEYS <= 512) };
+}
+
+async fn concurrent_shared_reopens(
+    pool: &sqlx::PgPool,
+    shared: Uuid,
+    original: Uuid,
+    receipt: &serde_json::Value,
+) {
+    use crate::utils::single_flight::{
+        acquire_transaction_advisory_lock, acquire_transaction_advisory_lock_shared,
+    };
+    let open = |actor, id| {
+        claim::<serde_json::Value>(
+            pool,
+            id,
+            "shared:16",
+            actor,
+            1,
+            None,
+            16,
+            Intent::Create,
+            Some(shared),
+            Some("runtime:shared"),
+            false,
+        )
+    };
+    // No capacity or exclusive lifecycle lock is available. Three independent
+    // callers must still complete without claiming a new runtime.
+    let mut guard = pool.begin().await.unwrap();
+    claim_capacity_lock(&mut guard).await.unwrap();
+    acquire_transaction_advisory_lock_shared(&mut guard, "shared-container:16")
+        .await
+        .unwrap();
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    let c = Uuid::new_v4();
+    let operation = Uuid::new_v4();
+    let results = tokio::time::timeout(Duration::from_secs(2), async {
+        tokio::join!(
+            open(a, operation),
+            open(b, Uuid::new_v4()),
+            open(c, Uuid::new_v4())
+        )
+    })
+    .await
+    .expect("shared opens cannot queue behind the held locks");
+    for result in [results.0, results.1, results.2] {
+        assert!(matches!(result.unwrap(), ClaimOutcome::Recovered(value) if &value==receipt));
+    }
+    assert!(
+        matches!(open(a,operation).await.unwrap(),ClaimOutcome::Recovered(value) if &value==receipt)
+    );
+    assert!(open(b, operation).await.is_err());
+    let counts: (i64, i64) = sqlx::query_as(
+        r#"
+        SELECT COUNT(*),COUNT(shared_verified_at_utc) FROM "PlayerContainerOperations"
+        WHERE scope_key='shared:16' AND state='Succeeded'"#,
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(counts, (5, 1));
+    guard.rollback().await.unwrap();
+    assert!(matches!(
+        open(b, operation).await,
+        Err(AppError::Conflict(_))
+    ));
+    let mut reaper = pool.begin().await.unwrap();
+    acquire_transaction_advisory_lock(&mut reaper, "shared-container:16")
+        .await
+        .unwrap();
+    assert!(matches!(
+        open(c, Uuid::new_v4()).await,
+        Err(AppError::RetryableUnavailable { .. })
+    ));
+    reaper.rollback().await.unwrap();
+
+    // Simulate elapsed time on the sole owner observation. The new receipts
+    // must not perpetually postpone the next probe or lease refresh.
+    sqlx::query(
+        r#"UPDATE "PlayerContainerOperations" SET shared_verified_at_utc=now()-interval '6 seconds'
+                   WHERE operation_id=$1"#,
+    )
+    .bind(original)
+    .execute(pool)
+    .await
+    .unwrap();
+    let reopened = open(a, Uuid::new_v4()).await.unwrap();
+    assert!(matches!(reopened, ClaimOutcome::Owned(_)));
+    let active: i64 = sqlx::query_scalar(
+        r#"SELECT COUNT(*) FROM "PlayerContainerOperations"
+        WHERE scope_key='shared:16' AND state='Running'"#,
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(active, 1);
 }
 
 #[test]

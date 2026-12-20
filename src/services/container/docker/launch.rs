@@ -51,6 +51,7 @@ impl DockerContainerManager {
             stateless::check_image(&inspected_image, &spec.image)?;
         }
         let restricted_profile = image_requests_restricted_profile(&inspected_image);
+        super::proxy_links::validate_image(&spec, &inspected_image, restricted_profile)?;
 
         // 2. Environment: caller-supplied vars plus the dynamic flag contract.
         let mut env: Vec<String> = spec.env.iter().map(|(k, v)| format!("{k}={v}")).collect();
@@ -61,16 +62,18 @@ impl DockerContainerManager {
             }
         }
 
-        // 3. Port publishing: expose the challenge port. For a normal container we
-        // bind it to host port "0" so the daemon picks a free ephemeral port. For
-        // an A&D-over-VPN container (`ad_network`) we publish NO host port — the
-        // service is reachable only via its in-VPN IP over the tunnel.
+        // 3. Managed VPN and isolated proxy links never publish a host port.
         let port_key = format!("{}/tcp", spec.expose_port);
         let exposed_ports = spec
             .publish_port
             .then(|| HashMap::from([(port_key.clone(), HashMap::new())]));
+        let bind = if super::proxy_links::selected(&spec) {
+            None
+        } else {
+            docker::published_bind_ip(&spec, self.proxy_bind)?
+        };
         let port_bindings: Option<HashMap<String, Option<Vec<PortBinding>>>> =
-            docker::published_bind_ip(&spec, self.proxy_bind)?.map(|host_ip| {
+            bind.map(|host_ip| {
                 HashMap::from([(
                     port_key.clone(),
                     Some(vec![PortBinding {
@@ -83,7 +86,7 @@ impl DockerContainerManager {
         // 4. Resource limits: memory (MB → bytes), CPU quota (whole cores →
         // nano-cpus), a pids cap to blunt fork bombs, and an init process so a
         // forking PID 1 cannot accumulate zombies.
-        let host_config =
+        let mut host_config =
             docker::challenge_host_config(&spec, restricted_profile, storage_opt, port_bindings);
 
         let mut labels = scoped_managed_labels(&self.scope);
@@ -94,12 +97,31 @@ impl DockerContainerManager {
             labels.insert(OPERATION_LABEL.to_string(), operation_id.clone());
         }
 
+        // Check ordinary port and VPN prerequisites before discovery, which
+        // can retire a terminal holder of an exact operation.
+        if let Some(net) = spec.ad_network.as_ref() {
+            let services_cidr = crate::services::ad_vpn::services_cidr();
+            self.ensure_network(net, services_cidr.as_str()).await?;
+        }
+        // An exact retry must reclaim its original link, including CREATED
+        // workloads that do not yet appear in the bridge endpoint inventory.
+        let discovered = discover_operation_container(
+            docker,
+            &self.scope,
+            &spec,
+            &launch_fingerprint,
+            restricted_profile,
+            storage_quota_enforced,
+        )
+        .await?;
+        let link = super::proxy_links::prepare(self, &spec, discovered.as_deref()).await?;
+
         // A&D-over-VPN always attaches only to the internal services bridge.
         // Docker allowEgress is rejected above: adding a shared external bridge
         // would permit cross-workload, private-network, and metadata access.
-        let networking_config = if let Some(net) = spec.ad_network.as_ref() {
-            let services_cidr = crate::services::ad_vpn::services_cidr();
-            self.ensure_network(net, services_cidr.as_str()).await?;
+        let networking_config = if let Some(link) = &link {
+            Some(link.configure(&mut host_config, &mut labels, spec.expose_port))
+        } else if let Some(net) = spec.ad_network.as_ref() {
             let endpoint = EndpointSettings {
                 ipam_config: address.map(|ip| bollard::models::EndpointIpamConfig {
                     ipv4_address: Some(ip.to_string()),
@@ -132,15 +154,6 @@ impl DockerContainerManager {
         // an ownership proof it may be another user's live challenge container.
         let scoped_operation = scoped_operation_id(&self.scope, spec.operation_id.as_deref());
         let mut name = container_name(&spec.image, &spec.env, scoped_operation.as_deref());
-        let discovered = discover_operation_container(
-            docker,
-            &self.scope,
-            &spec,
-            &launch_fingerprint,
-            restricted_profile,
-            storage_quota_enforced,
-        )
-        .await?;
         let (id, adopted) = if let Some(id) = discovered {
             (id, true)
         } else {
@@ -201,13 +214,20 @@ impl DockerContainerManager {
                 }
             }
         };
+        if let Some(link) = &link {
+            let current = self
+                .inspect_scoped_container(docker, &id)
+                .await?
+                .ok_or_else(|| AppError::conflict("Isolated workload disappeared before start"))?;
+            link.check(&current, &id, spec.expose_port, false)?;
+        }
         if hosted {
             // Reinspect exact-operation adoptions too, before starting anything.
             let current = self
                 .inspect_scoped_container(docker, &id)
                 .await?
                 .ok_or_else(|| AppError::conflict(stateless::MOUNT))?;
-            stateless::check_container(&current)?;
+            stateless::check_launch(&current, &spec)?;
         }
 
         // 6. Start, reconciling an adopter that won the concurrent start race.
@@ -221,9 +241,19 @@ impl DockerContainerManager {
             .map_err(|e| AppError::internal(format!("failed to inspect container: {e}")))?;
 
         if hosted {
-            stateless::check_container(&info)?;
+            stateless::check_launch(&info, &spec)?;
         }
         let status = map_status(info.state.as_ref().and_then(|s| s.status));
+
+        if let Some(link) = &link {
+            let ip = link.check(&info, &id, spec.expose_port, true)?;
+            return Ok(ContainerInfo {
+                id,
+                ip,
+                port: spec.expose_port,
+                status: status.to_string(),
+            });
+        }
 
         // A&D-over-VPN: the endpoint is the container's in-VPN IP + internal port,
         // not a published host port. Read the Docker-assigned IP back from the net.

@@ -2,11 +2,14 @@ pub mod blob_storage;
 mod file_upload;
 pub mod local_blob_storage;
 pub mod s3_blob_storage;
+mod source_archives;
+pub(crate) use source_archives::SourceArchives;
 
 use std::str::FromStr;
 use std::sync::Arc;
 
 pub use blob_storage::{BlobByteStream, BlobStorage, StoredBlob};
+pub use file_upload::FileUpload;
 pub use local_blob_storage::LocalBlobStorage;
 pub use s3_blob_storage::S3BlobStorage;
 

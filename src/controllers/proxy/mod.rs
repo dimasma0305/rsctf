@@ -44,7 +44,6 @@ use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::Router;
 use sea_orm::EntityTrait;
-use tokio::net::TcpStream;
 use uuid::Uuid;
 
 use crate::app_state::SharedState;
@@ -252,6 +251,7 @@ async fn proxy_for_instance(
                                 return;
                             }
                             let lease = InstanceLease {
+                                feed: st_log.authorization_changes.clone(),
                                 pool: st_log.pg().clone(),
                                 user_id: a.accessing_user_id,
                                 security_stamp: a.accessing_security_stamp.clone(),
@@ -283,6 +283,7 @@ async fn proxy_for_instance(
                                 return;
                             };
                             let lease = InstanceLease {
+                                feed: st_log.authorization_changes.clone(),
                                 pool: st_log.pg().clone(),
                                 user_id: a.accessing_user_id,
                                 security_stamp: a.accessing_security_stamp.clone(),
@@ -357,6 +358,7 @@ async fn proxy_for_noinstance(
         None
     };
     let lease = principal.map(|principal| InstanceLease {
+        feed: st.authorization_changes.clone(),
         pool: st.pg().clone(),
         user_id: principal.id,
         security_stamp: principal.security_stamp,
@@ -699,18 +701,17 @@ async fn run_or_close(
     // Whole session is bounded; player sessions additionally lose their pump as
     // soon as live account/participation ownership is revoked.
     match target {
-        ProxyTarget::Tcp(target) => {
-            let stream =
-                match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(&target)).await {
-                    Ok(Ok(stream)) => stream,
-                    _ => {
-                        if let Some(fence) = open_fence {
-                            fence.rollback().await;
-                        }
-                        let _ = socket.send(endpoint_unavailable_close()).await;
-                        return;
+        direct @ (ProxyTarget::Tcp(_) | ProxyTarget::DockerLink { .. }) => {
+            let stream = match tokio::time::timeout(CONNECT_TIMEOUT, direct.open_tcp()).await {
+                Ok(Some(stream)) => stream,
+                _ => {
+                    if let Some(fence) = open_fence {
+                        fence.rollback().await;
                     }
-                };
+                    let _ = socket.send(endpoint_unavailable_close()).await;
+                    return;
+                }
+            };
             if let Some(fence) = open_fence {
                 if !fence.release().await {
                     let _ = socket.send(endpoint_unavailable_close()).await;

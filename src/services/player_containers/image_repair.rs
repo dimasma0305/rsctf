@@ -265,10 +265,17 @@ mod tests {
         let prepare = create
             .find("prepare_image_before_admission")
             .expect("player create must materialize or repair its image before admission");
-        let claim = create
-            .find("operations::claim_create")
-            .expect("player create must claim its durable operation");
-        assert!(prepare < claim);
+        let admission = create
+            .find("operations::admit_create(")
+            .expect("player create must use the shared admission path");
+        assert!(prepare < admission);
+        let operations = include_str!("operations.rs");
+        let (_, admit) = operations.split_once("async fn admit_create(").unwrap();
+        let (admit, _) = admit.split_once("async fn claim_create(").unwrap();
+        assert!(
+            admit.contains("claim_create("),
+            "admission must claim fresh launches"
+        );
     }
 
     #[test]

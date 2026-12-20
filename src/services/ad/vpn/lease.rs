@@ -7,7 +7,8 @@ use crate::utils::error::{AppError, AppResult};
 mod proof;
 use proof::{LeaseProof, QUERY_TIMEOUT_MS};
 
-const VPN_INSTANCE_LOCK: i64 = 0x5253_4354_4656_504e;
+pub(super) const VPN_INSTANCE_LOCK: i64 = 0x5253_4354_4656_504e;
+static OWNER_PID: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 const RECHECK_INTERVAL: Duration = Duration::from_secs(3);
 static PROOF: LazyLock<LeaseProof> = LazyLock::new(LeaseProof::default);
 static CLOCK: LazyLock<Instant> = LazyLock::new(Instant::now);
@@ -54,9 +55,9 @@ pub async fn acquire_instance_lease(db: &DatabaseConnection) -> AppResult<()> {
     // cheap to close on every exit (including a clean explicit unlock).
     connection.close_on_drop();
     let started = monotonic_millis();
-    let acquired: bool = tokio::time::timeout(
+    let (acquired, pid): (bool, i32) = tokio::time::timeout(
         std::time::Duration::from_secs(5),
-        sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
+        sqlx::query_as("SELECT pg_try_advisory_lock($1), pg_backend_pid()")
             .bind(VPN_INSTANCE_LOCK)
             .fetch_one(&mut *connection),
     )
@@ -74,6 +75,7 @@ pub async fn acquire_instance_lease(db: &DatabaseConnection) -> AppResult<()> {
         ));
     }
     *slot = Some(connection);
+    OWNER_PID.store(pid, std::sync::atomic::Ordering::Release);
     PROOF.grant(started, wall_seconds());
     Ok(())
 }
@@ -129,6 +131,19 @@ pub async fn release_instance_lease() -> AppResult<()> {
 /// without being allowed to touch another process's WireGuard namespace.
 pub fn owns_instance_lease() -> bool {
     PROOF.valid_at(monotonic_millis())
+}
+
+pub(super) fn require_owner() -> Result<(), String> {
+    if owns_instance_lease() {
+        Ok(())
+    } else {
+        Err("A&D network ownership expired during reconciliation".into())
+    }
+}
+
+pub(super) fn owner_pid() -> AppResult<i32> {
+    require_owner().map_err(AppError::unavailable)?;
+    Ok(OWNER_PID.load(std::sync::atomic::Ordering::Acquire))
 }
 
 async fn refresh_proof() -> bool {

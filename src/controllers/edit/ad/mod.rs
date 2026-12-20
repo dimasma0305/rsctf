@@ -13,10 +13,12 @@ pub(super) mod patch_starter;
 mod provision;
 mod provision_recovery;
 mod state;
+mod timeline;
 pub use inspector::*;
 pub use provision::*;
 pub(crate) use provision_recovery::*;
 pub use state::*;
+pub use timeline::*;
 
 use crate::services::ad::desired_state::{decide_desired_state, DesiredStateDecision};
 
@@ -32,17 +34,7 @@ pub struct AdAdvanceRoundResult {
     pub ends_at: DateTime<Utc>,
 }
 
-/// Human label for a stored `AdCheckStatus` numeric (matches the `AdCheckStatus`
-/// string enum the React console keys its status colours off of).
-pub(super) fn ad_check_status_label(status: i16) -> &'static str {
-    match status {
-        0 => "Ok",
-        1 => "Mumble",
-        2 => "Offline",
-        4 => "AdminReset",
-        _ => "InternalError",
-    }
-}
+use crate::services::ad::review::ad_check_status_label;
 
 /// `POST /api/edit/games/{id}/ad/AdvanceRound` -> `AdAdvanceRoundResult`.
 ///
@@ -96,7 +88,8 @@ pub async fn ad_scoring_pause(
     // Checker result persistence takes the same lock. A pass that committed first
     // stays committed; a pass already running when pause wins may still land in
     // the unchanged current round, and no new pass starts while paused.
-    let mut control = crate::services::ad_engine::acquire_ad_game_lock(&st.db, game_id).await?;
+    let mut control =
+        crate::services::game_authorization::organizer_control(&st, &user, game_id, None).await?;
     let tx = control.transaction_mut();
     let (was_paused, paused_at, revision): (bool, Option<DateTime<Utc>>, i64) = sqlx::query_as(
         r#"SELECT ad_scoring_paused, ad_scoring_paused_at, ad_control_revision
@@ -209,17 +202,20 @@ pub async fn ad_toggle_challenge(
     // Enabled-state transitions and their slow runtime cleanup are one ordered
     // operation across replicas. The outer transition must precede the game
     // control lock, matching the general challenge update/delete path.
-    let runtime_transition = crate::services::challenge_workloads::acquire_runtime_transition_lock(
-        st.pg(),
-        challenge_id,
+    let mut runtime_transition =
+        crate::services::challenge_workloads::acquire_runtime_transition_lock(
+            st.pg(),
+            challenge_id,
+        )
+        .await?;
+    let mut engine_control = crate::services::game_authorization::organizer_control(
+        &st,
+        &user,
+        game_id,
+        Some(&mut runtime_transition),
     )
     .await?;
-    let mut engine_control =
-        Some(crate::services::ad_engine::acquire_ad_game_lock(&st.db, game_id).await?);
-    let tx = engine_control
-        .as_mut()
-        .expect("engine challenge holds the game control lock")
-        .transaction_mut();
+    let tx = engine_control.transaction_mut();
     let (challenge_type, is_enabled, revision, deletion_pending): (i16, bool, i64, bool) =
         sqlx::query_as(
             r#"SELECT "Type", is_enabled, ad_control_revision, deletion_pending
@@ -250,8 +246,6 @@ pub async fn ad_toggle_challenge(
     )?;
     if decision == DesiredStateDecision::AlreadyCurrent {
         engine_control
-            .take()
-            .expect("engine control lock exists")
             .release()
             .await
             .map_err(|error| AppError::internal(error.to_string()))?;
@@ -317,11 +311,18 @@ pub async fn ad_toggle_challenge(
             return Err(AppError::internal(error.to_string()));
         }
     }
-    if let Some(lock) = engine_control {
-        lock.release()
-            .await
-            .map_err(|error| AppError::internal(error.to_string()))?;
-    }
+    let disabled = if command.enabled {
+        None
+    } else {
+        match load_challenge_locked(tx, game_id, challenge_id).await {
+            Ok(challenge) => Some(challenge),
+            Err(error) => {
+                finish_game_epoch_mutation_if_any(st.cache.as_ref(), game_id, cache_mutation).await;
+                return Err(error);
+            }
+        }
+    };
+    engine_control.release().await?;
     // Commit acknowledgement is the publication point. An uncertain commit
     // deliberately leaves the marker fail-closed; known rollback paths above
     // restore the epoch immediately.
@@ -330,11 +331,7 @@ pub async fn ad_toggle_challenge(
     // Flush after either engine-backed toggle so KotH eligibility and board
     // caches do not wait for their TTL on the writer replica.
     flush_ad_scoreboard(&st, game_id).await;
-    let challenge = game_challenge::Entity::find_by_id(challenge_id)
-        .one(&st.db)
-        .await?
-        .ok_or_else(|| AppError::not_found("Challenge not found"))?;
-    if !command.enabled {
+    if let Some(challenge) = disabled {
         st.byoc.disconnect_challenge(&st.db, challenge_id).await?;
         let _ =
             crate::controllers::edit::destroy_challenge_containers(&st, &challenge, true, false)
@@ -426,97 +423,23 @@ pub struct AdOverrideCheckModel {
     pub note: Option<String>,
 }
 
-/// Map an `AdCheckStatus` wire string to its stored numeric, or `None` if it
-/// isn't one of the four known verdicts (rejected as a 400 rather than silently
-/// stored as `InternalError`).
-fn ad_check_status_from_label(s: &str) -> Option<i16> {
-    match s {
-        "Ok" => Some(0),
-        "Mumble" => Some(1),
-        "Offline" => Some(2),
-        "InternalError" => Some(3),
-        _ => None,
-    }
-}
-
-/// `POST /api/edit/games/{id}/ad/Checks/{checkId}/Override` -> void.
-///
-/// Port of `AdAdminController.OverrideCheck`: a judge corrects a recorded SLA
-/// verdict (e.g. a transient glitch made a healthy service read Offline). Load
-/// the check, scope it to this game via its round (`check -> ad_round ->
-/// game_id`), overwrite the verdict, and stamp an override note.
-///
-/// Official epoch scoring derives SLA evidence from the ordered status history,
-/// so correcting this status automatically ripples through later recovery
-/// credit. An override does not claim the checker verified a flag.
+/// `POST /api/edit/games/{id}/ad/Checks/{checkId}/Override`.
 pub async fn ad_override_check(
     State(st): State<SharedState>,
-    _admin: AdminUser,
+    AdminUser(actor): AdminUser,
     Path((game_id, check_id)): Path<(i32, i32)>,
     Json(model): Json<AdOverrideCheckModel>,
 ) -> AppResult<MessageResponse> {
-    let new_status = ad_check_status_from_label(&model.new_status)
-        .ok_or_else(|| AppError::bad_request("Unknown check status"))?;
-
-    let mut control = crate::services::ad_engine::acquire_ad_game_lock(&st.db, game_id).await?;
-    crate::services::ad::scoring::lock_epoch_rollups(&mut *control.transaction_mut(), game_id)
-        .await?;
-    let (previous_status, round_number, completion): (i16, i32, Option<f64>) = sqlx::query_as(
-        r#"SELECT result.status, round.number, result.sla_credit
-             FROM "AdCheckResults" result
-             JOIN "AdRounds" round ON round.id = result.round_id
-            WHERE result.id = $1 AND round.game_id = $2
-            FOR UPDATE OF result"#,
-    )
-    .bind(check_id)
-    .bind(game_id)
-    .fetch_optional(&mut **control.transaction_mut())
-    .await
-    .map_err(|error| AppError::internal(error.to_string()))?
-    .ok_or_else(|| AppError::not_found("Check result not found"))?;
-    if completion.is_none() {
-        return Err(AppError::conflict(
-            "The checker result is still pending. Retry after the pass completes.",
-        ));
-    }
-
-    let previous = ad_check_status_label(previous_status);
-    let message = model
-        .note
-        .filter(|note| !note.trim().is_empty())
-        .map(|note| {
-            format!(
-                "[admin override: {previous} -> {}] {note}",
-                model.new_status
-            )
-        });
-    // NULL identifies an unresolved round-preparation placeholder. The epoch
-    // scorer recomputes credit from ordered statuses, so zero is only the
-    // explicit completion marker and never the final score for this override.
-    sqlx::query(
-        r#"UPDATE "AdCheckResults"
-              SET status = $2, sla_credit = 0.0,
-                  message = COALESCE($3, message)
-            WHERE id = $1"#,
-    )
-    .bind(check_id)
-    .bind(new_status)
-    .bind(message)
-    .execute(&mut **control.transaction_mut())
-    .await
-    .map_err(|error| AppError::internal(error.to_string()))?;
-    crate::services::ad::scoring::invalidate_rollups_from_round(
-        &mut *control.transaction_mut(),
-        game_id,
-        round_number,
+    use crate::services::ad::review::{override_check, CheckId, GameId};
+    override_check(
+        &st,
+        &actor,
+        GameId(game_id),
+        CheckId(check_id),
+        model.new_status,
+        model.note,
     )
     .await?;
-    control
-        .release()
-        .await
-        .map_err(|error| AppError::internal(error.to_string()))?;
-    flush_ad_scoreboard(&st, game_id).await;
-
     Ok(MessageResponse::ok(""))
 }
 

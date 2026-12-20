@@ -248,6 +248,13 @@ jobs:
             RSCTF_DOCKER_PROXY_BIND="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')" \
             RSCTF_REAL_DOCKER_RETRY_IMAGE="rsctf-server-smoke:ci" \
             cargo test --locked first_start_publishes_repaired_image_without_a_retry -- --nocapture
+          set -o pipefail
+          cargo test --locked --lib routed_control_recovers_the_same_instance_after_lost_replies -- --ignored --list | grep -Ex '1 test, 0 benchmarks'
+          RSCTF_DOCKER_SCOPE="ci-routed-ownership" \
+            RSCTF_DOCKER_PROXY_BIND="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')" \
+            RSCTF_REAL_DOCKER_RETRY_IMAGE="rsctf-server-smoke:ci" \
+            RSCTF_SHARED_DOCKER_DAEMON=true \
+            cargo test --locked --lib routed_control_recovers_the_same_instance_after_lost_replies -- --ignored --nocapture
 
       - name: Build a registry-pinned hosted ZIP, activate, check and roll back
         env:
@@ -266,6 +273,9 @@ jobs:
           export RSCTF_DOCKER_PROXY_BIND="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')"
           cargo test --all-features --locked --lib native_starter_export_verifies_the_config_not_the_manifest -- --ignored --nocapture
           cargo test --all-features --locked --lib native_repository_starter_build_activate_check_and_rollback -- --ignored --nocapture
+          set -o pipefail
+          cargo test --all-features --locked --lib finals_concurrent_zip_replacements_across_one_tick -- --ignored --list | grep -Ex '1 test, 0 benchmarks'
+          cargo test --all-features --locked --lib finals_concurrent_zip_replacements_across_one_tick -- --ignored --nocapture
           docker network rm "$RSCTF_AD_VPN_SERVICES_NETWORK"
 
       - name: Validate bundled challenge repository with rsctf
@@ -1435,7 +1445,14 @@ jobs:
 
       - name: Verify private VPN SSH routing and peer fences
         run: |
-          sudo ./ci-artifacts/rsctf-tests same_origin_ssh_kernel_regression --ignored --test-threads=1 --nocapture
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/architecture-runtime"
+          for filter in same_origin_ssh_kernel_regression byoc_listener_recovers_after_services_route_appears; do
+            ./ci-artifacts/rsctf-tests "$filter" --ignored --list | grep -Eq '^1 test, 0 benchmarks$'
+          done
+          sudo ./ci-artifacts/rsctf-tests same_origin_ssh_kernel_regression --ignored --test-threads=1 --nocapture \
+            | tee "$RUNNER_TEMP/architecture-runtime/kernel-routes.log"
+          grep -q '"event": "capture-admission"' "$RUNNER_TEMP/architecture-runtime/kernel-routes.log"
           sudo unshare --net ./ci-artifacts/rsctf-tests byoc_listener_recovers_after_services_route_appears --ignored --test-threads=1 --nocapture
 
       - name: Recover imports, checker publication and Docker snapshots
@@ -1461,12 +1478,26 @@ jobs:
             real_redis_l1_fill_shares_payload_and_preserves_authoritative_operations
             real_redis_interruption_bounds_staleness_and_fails_closed_for_credentials_and_fences
             services::control_jobs::supervisor::pg_tests
+            durable_session_proxy_revokes_reassigned_target_and_reconnects
+            durable_session_byoc_revokes_token_and_reconnects
+            durable_session_ssh_revokes_rotated_keys_and_reconnects
+            services::authorization_lease::changes::tests::postgres
+            durable_gauges_exclude_disabled_certificates_and_reset_empty_kinds
+            postgres_inventory_reconciles_counts_pages_and_mutations
+            postgres_ticket_notify_and_snapshot_ack_are_durable
+            live_bonus_is_audited_and_revision_fenced
+            writeup_lost_reply_reuses_one_published_reference
             services::challenge_builds::repair::tests::postgres
             rollout_diagnostics_distinguish_resources_and_only_suppress_draining
             exact_session_proof_detects_unlock_disconnect_and_preserves_graceful_drain
             readiness_rechecks_ownership_and_shutdown_after_waiting_for_dependencies
             docker_bootstrap_reuses_pending_code_and_stops_after_registration
             simple_challenge_create_is_atomic_authorized_and_retryable
+            review_and_review_cleanup_share_the_transition_checkout
+            worker_rollout_recovery_fences_publication_and_observation
+            organizer_control_holds_membership_and_denies_removed_manager
+            game_control_cancellation_and_commit_failure_release_the_transition
+            repository_removal_uses_its_control_transaction_and_rolls_back_with_it
             starter_http_scope_replay_and_concurrent_registration
             finalized_rounds_release_only_opted_in_challenge_counts
             player_download_preview_and_revocation_during_upload
@@ -1477,6 +1508,12 @@ jobs:
             pressure_cleanup_retains_pinned_revisions_and_reclaims_only_abandoned_outputs
             byoc_source_history_coalesces_samples_and_bounds_private_retention
             resetting_a_hosted_service_checkpoints_the_exact_retirement_atomically
+            admin_reset_exempts_only_an_interrupted_operator_check
+            interrupted_capture_parks_one_job_and_voids_only_its_undelivered_tick
+            normal_player_deployment_across_a_tick_keeps_offline_credit
+            worker_reset_checks_the_owner_before_retirement_checkpoint_and_publication
+            scheduler_handoff_reuses_the_open_round_and_its_single_finish_lease
+            remote_round_publication_binds_team_generation_round_and_readback
             orphan_sweep_respects_reclaimable_ad_reset_receipts
             missing_reset_image_preserves_live_endpoint_and_scoring
             player_reset_restores_the_registered_starter_after_an_organizer_rebuild
@@ -1498,6 +1535,30 @@ jobs:
             ./ci-artifacts/rsctf-tests "$filter" --ignored --list | grep -Eq '^[1-9][0-9]* tests?, 0 benchmarks$'
             ./ci-artifacts/rsctf-tests "$filter" --ignored --test-threads=1
           done
+
+      - name: Exercise isolated Docker proxy link ownership and address reuse
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          filter=docker_isolated_proxy_links_recover_and_reject_reused_addresses
+          ./ci-artifacts/rsctf-tests "$filter" --ignored --list | grep -Eq '^1 test, 0 benchmarks$'
+          project="rsctf-px-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          export RSCTF_LINK_TEST_BINARY="$PWD/ci-artifacts/rsctf-tests"
+          docker build --label "rsctf.test.proxy=$project" --tag "$project:service" \
+            -f tests/fixtures/proxy-links/service.Dockerfile tests/fixtures/proxy-links
+          export RSCTF_LINK_TEST_IMAGE="$(docker image inspect "$project:service" --format '{{.Id}}')"
+          compose=(docker compose -p "$project" -f tests/fixtures/proxy-links/compose.yml -f deploy/compose.proxy-links.yml)
+          cleanup() {
+            docker ps -aq --filter "label=rsctf.test.proxy=$project" \
+              --filter "ancestor=$RSCTF_LINK_TEST_IMAGE" | xargs -r docker rm --force
+            "${compose[@]}" down --volumes --timeout 10
+          }
+          trap cleanup EXIT
+          "${compose[@]}" build rsctf
+          "${compose[@]}" up --wait --wait-timeout 65 database
+          "${compose[@]}" run --rm --no-deps -T rsctf /usr/local/bin/rsctf-tests \
+            "$filter" --ignored --test-threads=1 --nocapture
+          test -z "$(docker ps -aq --filter "label=rsctf.test.proxy=$project")"
 
       - name: Restore disposable database, files and secrets
         env:
@@ -1528,6 +1589,7 @@ jobs:
           RSCTF_S3_ACCESS_KEY: architecture-test
           RSCTF_S3_SECRET_KEY: architecture-test-only-password
         run: |
+          set -euo pipefail
           docker run --detach --rm --name rsctf-restore-s3 --cpus 1 --memory 1g \
             --publish 127.0.0.1:59000:9000 \
             --env RUSTFS_ACCESS_KEY=architecture-test \
@@ -1541,7 +1603,37 @@ jobs:
             --max-time 2 --retry-max-time 60 --request PUT \
             --aws-sigv4 aws:amz:us-east-1:s3 --user architecture-test:architecture-test-only-password \
             http://127.0.0.1:59000/rsctf-restore
+          for filter in s3_round_trip source_archive_s3_peer_eviction_delete_and_restore; do
+            ./ci-artifacts/rsctf-tests "$filter" --ignored --list | grep -Eq '^1 test, 0 benchmarks$'
+            RSCTF_S3_PREFIX=archive-fixture ./ci-artifacts/rsctf-tests "$filter" --ignored --nocapture \
+              | tee "$RUNNER_TEMP/architecture-runtime/$filter.log"
+          done
+          (
+            filter=checker_archive_peer_publication_and_recovery
+            ./ci-artifacts/rsctf-tests "$filter" --ignored --list | grep -Eq '^1 test, 0 benchmarks$'
+            nonce="$(openssl rand -hex 16)"
+            export RSCTF_S3_PREFIX="checker-peer-$nonce" RSCTF_ARCHIVE_SCOPE=local
+            RSCTF_ARCHIVE_ROLE=publisher timeout 320 ./ci-artifacts/rsctf-tests "$filter" --ignored --nocapture \
+              >"$RUNNER_TEMP/architecture-runtime/checker-publisher.log" 2>&1 &
+            publisher=$!
+            trap 'kill "$publisher" 2>/dev/null || true' EXIT
+            RSCTF_ARCHIVE_ROLE=reader timeout 320 ./ci-artifacts/rsctf-tests "$filter" --ignored --nocapture \
+              | tee "$RUNNER_TEMP/architecture-runtime/checker-reader.log"
+            wait "$publisher"
+            trap - EXIT
+            cat "$RUNNER_TEMP/architecture-runtime/checker-publisher.log"
+          )
           node tests/load/restore-drill.mjs
+          # Only this disposable bucket is reconfigured. Keep the plain S3
+          # restore above as a separate required run.
+          xml='<VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Status>Enabled</Status></VersioningConfiguration>'
+          checksum="$(printf %s "$xml" | openssl dgst -md5 -binary | openssl base64 -A)"
+          curl --fail --silent --show-error --max-time 10 --request PUT \
+            --aws-sigv4 aws:amz:us-east-1:s3 --user architecture-test:architecture-test-only-password \
+            --header "Content-MD5: $checksum" --header 'Content-Type: application/xml' --data-binary "$xml" \
+            'http://127.0.0.1:59000/rsctf-restore?versioning='
+          RESTORE_S3_VERSIONED=1 RESTORE_REPORT="${RUNNER_TEMP}/architecture-runtime/restore-versioned-report.json" \
+            node tests/load/restore-drill.mjs
 
       - name: Exercise role startup, SIGTERM, exclusion and lease-loss recovery
         env:

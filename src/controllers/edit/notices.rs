@@ -239,7 +239,8 @@ pub async fn add_notice(
         _ => now,
     };
     let values = serde_json::json!([content]);
-    let mut control = crate::services::ad_engine::acquire_ad_game_lock(&st.db, id).await?;
+    let mut control =
+        crate::services::game_authorization::organizer_control(&st, &user, id, None).await?;
     require_game_mutable(control.transaction_mut(), id).await?;
     if let Some(replayed) =
         claim_operation(control.transaction_mut(), id, operation_id, fingerprint).await?
@@ -300,7 +301,8 @@ pub async fn update_notice(
         return Err(AppError::bad_request("operationId must be opaque"));
     }
     let fingerprint = operation_fingerprint(1, Some(notice_id), &content, &model.publish_at);
-    let mut control = crate::services::ad_engine::acquire_ad_game_lock(&st.db, id).await?;
+    let mut control =
+        crate::services::game_authorization::organizer_control(&st, &user, id, None).await?;
     require_game_mutable(control.transaction_mut(), id).await?;
     if let Some(replayed) =
         claim_operation(control.transaction_mut(), id, operation_id, fingerprint).await?
@@ -385,7 +387,8 @@ pub async fn delete_notice(
     Path((id, notice_id)): Path<(i32, i32)>,
 ) -> AppResult<MessageResponse> {
     manager_or_admin(&st, &user, id).await?;
-    let mut control = crate::services::ad_engine::acquire_ad_game_lock(&st.db, id).await?;
+    let mut control =
+        crate::services::game_authorization::organizer_control(&st, &user, id, None).await?;
     require_game_mutable(control.transaction_mut(), id).await?;
     let notice_type = sqlx::query_scalar::<_, i16>(
         r#"SELECT "Type" FROM "GameNotices"

@@ -3,6 +3,29 @@
 use super::*;
 use crate::utils::enums::{ParticipationStatus, Role};
 
+/// A membership cache can outlive a writeup publication or removal. Read the
+/// current pointer and file together so a retry on any replica sees the commit.
+pub(crate) async fn current_writeup(
+    pool: &PgPool,
+    game_id: i32,
+    participation_id: i32,
+    team_id: i32,
+) -> AppResult<Option<(String, i64)>> {
+    sqlx::query_as(
+        r#"SELECT f.name, f.file_size
+             FROM "Participations" p
+             JOIN "Files" f ON f.id = p.writeup_id
+            WHERE p.game_id = $1 AND p.id = $2 AND p.team_id = $3 AND p.status = $4"#,
+    )
+    .bind(game_id)
+    .bind(participation_id)
+    .bind(team_id)
+    .bind(ParticipationStatus::Accepted as i16)
+    .fetch_optional(pool)
+    .await
+    .map_err(database_error)
+}
+
 #[derive(Debug, Default)]
 pub struct ClearedWriteups {
     pub revoked_hashes: Vec<String>,
@@ -248,9 +271,6 @@ pub(super) async fn replace_writeup(
     Ok(deleted_hash)
 }
 
-/// Store and atomically replace a participation writeup under the distributed
-/// content-hash lock. The final eligibility snapshot and reference swap share
-/// the game-to-participation lock order used by hard deletion.
 fn writeup_operation_root(name: &str) -> Option<uuid::Uuid> {
     let stem = name.strip_suffix(".pdf")?;
     let suffix = stem.as_bytes().get(stem.len().checked_sub(36)?..)?;
@@ -285,13 +305,24 @@ where
     Ok(())
 }
 
+#[derive(Debug)]
+pub(crate) struct WriteupPublication {
+    pub blob: StoredBlob,
+    pub revoked_hash: Option<String>,
+    pub deleted_hash: Option<String>,
+    pub replayed: bool,
+}
+
+/// Store and atomically replace a participation writeup under the distributed
+/// content-hash lock. The final eligibility snapshot and reference swap share
+/// the game-to-participation lock order used by hard deletion.
 pub(crate) async fn store_and_replace_writeup(
     pool: &PgPool,
     storage: &dyn BlobStorage,
     caller: crate::services::live_roster::LiveParticipationIdentity<'_>,
     name: &str,
     bytes: &[u8],
-) -> AppResult<(StoredBlob, Option<String>, Option<String>)> {
+) -> AppResult<WriteupPublication> {
     // Reject an already-ineligible caller before immutable storage work. This
     // point-in-time preflight intentionally retains no transaction over object
     // storage; the roster-fenced transaction below remains authoritative for
@@ -340,19 +371,29 @@ pub(crate) async fn store_and_replace_writeup(
     } else {
         old.as_ref().map(|(_, hash)| hash.clone())
     };
-    let deleted_hash = if same_content {
-        staged
-            .consume_with_existing_reference(&mut transaction)
-            .await?;
-        None
+    let (deleted_hash, replayed) = if same_content {
+        let receipt = staging::consume_staged_blob_with_existing_reference_as(
+            &mut transaction,
+            &staged,
+            &staged.owner_scope,
+        )
+        .await?;
+        (None, receipt.replayed)
     } else {
         let new_id = publish_staged_blob(&mut transaction, &staged).await?;
-        replace_writeup_locked(&mut transaction, caller.participation_id, old, new_id)
-            .await
-            .map_err(database_error)?
+        let deleted =
+            replace_writeup_locked(&mut transaction, caller.participation_id, old, new_id)
+                .await
+                .map_err(database_error)?;
+        (deleted, false)
     };
     transaction.commit().await.map_err(database_error)?;
-    Ok((staged.blob, revoked_hash, deleted_hash))
+    Ok(WriteupPublication {
+        blob: staged.blob,
+        revoked_hash,
+        deleted_hash,
+        replayed,
+    })
 }
 
 #[cfg(test)]

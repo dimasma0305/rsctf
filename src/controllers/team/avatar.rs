@@ -294,7 +294,8 @@ pub async fn avatar(
         &result_url,
     )
     .await?;
-    super::profile::enqueue_invalidation(roster.transaction_mut(), id, revision).await?;
+    crate::services::team_effects::enqueue_invalidation(roster.transaction_mut(), id, revision)
+        .await?;
     if let Some(old_hash) = old_hash.as_deref() {
         crate::services::blob_refs::release_direct_hash_locked(roster.transaction_mut(), old_hash)
             .await?;
@@ -326,12 +327,7 @@ pub async fn avatar(
     )
     .await;
 
-    let effects_state = st.clone();
-    tokio::spawn(async move {
-        if let Err(error) = super::profile::process_profile_invalidations(&effects_state).await {
-            tracing::warn!(%error, "team avatar invalidation failed");
-        }
-    });
+    crate::services::team_effects::schedule_invalidations(&st);
 
     Ok(RequestResponse::ok(result_url))
 }

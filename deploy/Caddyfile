@@ -10,6 +10,26 @@
 	header_up -Forwarded
 }
 
+(runtime_owner) {
+	reverse_proxy {
+		import upstream_client_identity
+		dynamic a {$RSCTF_NETWORK_UPSTREAM_HOST:rsctf-network} {$RSCTF_NETWORK_UPSTREAM_PORT:8080} {
+			refresh 1s
+			resolvers 127.0.0.11
+			versions ipv4
+		}
+		lb_try_duration 3s
+		lb_try_interval 100ms
+		transport http {
+			dial_timeout 500ms
+			# Stateful traffic is low-volume or long-lived. A fresh upstream
+			# connection prevents stale pooled sockets from turning its POST
+			# mutations into proxy-generated 502s.
+			keepalive off
+		}
+	}
+}
+
 {$RSCTF_DOMAIN} {
 	encode zstd gzip
 
@@ -28,23 +48,46 @@
 	@hubBearer path /hub/*
 	log_skip @hubBearer
 	handle @network {
-		reverse_proxy {
-			import upstream_client_identity
-			dynamic a {$RSCTF_NETWORK_UPSTREAM_HOST:rsctf-network} {$RSCTF_NETWORK_UPSTREAM_PORT:8080} {
-				refresh 1s
-				resolvers 127.0.0.11
-				versions ipv4
-			}
-			lb_try_duration 3s
-			lb_try_interval 100ms
-			transport http {
-				dial_timeout 500ms
-				# Stateful traffic is low-volume or long-lived. A fresh upstream
-				# connection prevents stale pooled sockets from turning its POST
-				# mutations into proxy-generated 502s.
-				keepalive off
-			}
-		}
+		import runtime_owner
+	}
+	# In control mode, bypass the web pool only for named lifecycle handlers.
+	# The owner checks the original request. Never replay a lost mutation here.
+	@playerRuntime {
+		expression `"{$RSCTF_RUNTIME_ROUTING:direct}" == "control"`
+		path_regexp playerRuntime ^/api/(?:game/[0-9]+/(?:container/[0-9]+(?:/extend)?|ad/challenges/[0-9]+/patch-revisions/[0-9]+/(?:build|activate))|exercise/[0-9]+/container|Game/[0-9]+/Ad/(?:Services/[0-9]+/(?:Reset|Rollback|Snapshot)|Byoc/(?:Setup|Compose)/[0-9]+))$
+	}
+	handle @playerRuntime {
+		import runtime_owner
+	}
+	@editRuntime {
+		expression `"{$RSCTF_RUNTIME_ROUTING:direct}" == "control"`
+		path_regexp editRuntime ^/api/edit/games/[0-9]+/(?:purge|challenges(?:/(?:bulk|[0-9]+(?:/(?:approve|reject|patch-starter|workload/rollout|container))?))?|ad/(?:Challenges/[0-9]+/Toggle|Services/[0-9]+/(?:File|Inspector(?:/[a-fA-F0-9-]+)?|Restart|Snapshot(?:/Changes|Diff|s)?)))$
+	}
+	handle @editRuntime {
+		import runtime_owner
+	}
+	@adminRuntime {
+		expression `"{$RSCTF_RUNTIME_ROUTING:direct}" == "control"`
+		path_regexp adminRuntime ^/api/admin/(?:participation/[0-9]+|instances(?:/[0-9a-fA-F-]+(?:/stats)?)?|builds/(?:images|storage|prunestorage|pruneimages)|repobindings(?:/[0-9]+/(?:scan|challenges/[0-9]+/patch-settings/(?:preview|apply)))?)$
+	}
+	handle @adminRuntime {
+		import runtime_owner
+	}
+	@readRuntime {
+		expression `"{$RSCTF_RUNTIME_ROUTING:direct}" == "control"`
+		method GET HEAD
+		path_regexp readRuntime ^/api/admin/config$
+	}
+	handle @readRuntime {
+		import runtime_owner
+	}
+	@deleteRuntime {
+		expression `"{$RSCTF_RUNTIME_ROUTING:direct}" == "control"`
+		method DELETE
+		path_regexp deleteRuntime ^/api/(?:team|admin/teams|edit/games)/[0-9]+$
+	}
+	handle @deleteRuntime {
+		import runtime_owner
 	}
 	# Go safely retries idempotent reads when an HTTP/1.1 upstream closes a
 	# pooled idle connection, but deliberately returns 502 for mutations because

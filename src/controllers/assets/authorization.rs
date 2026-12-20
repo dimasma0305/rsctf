@@ -1,9 +1,9 @@
 #[cfg(test)]
 use crate::services::asset_invalidation::decode_generation;
 pub(crate) use crate::services::asset_invalidation::invalidate_asset_gate;
-use crate::services::asset_invalidation::{
-    asset_gate_cache_key, asset_gate_generation, asset_gate_window, valid_content_hash,
-};
+use crate::services::asset_invalidation::{asset_gate_window, valid_content_hash, AssetGateSlot};
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -13,6 +13,8 @@ use uuid::Uuid;
 
 use crate::app_state::SharedState;
 use crate::middlewares::privilege_authentication::CurrentUser;
+use crate::services::cache::Cache;
+use crate::services::observability as metrics;
 use crate::utils::enums::{ChallengeReviewStatus, GamePermission, ParticipationStatus};
 use crate::utils::error::{AppError, AppResult};
 
@@ -246,8 +248,15 @@ SELECT m.is_public, m.file_size, t.game_id, t.source_team, t.challenge_id
  LIMIT $2
 "#;
 
-fn decode_asset_gate(bytes: &[u8]) -> Option<AssetGate> {
-    serde_json::from_slice(bytes).ok()
+// This full identity is used only in bounded local single-flight and inside
+// the slot value. A colliding hash must never join the same in-flight request.
+fn asset_gate_identity(hash: &str, generation: &str, window: u64) -> String {
+    format!("{hash}:{generation}:{window:016x}")
+}
+
+fn decode_asset_gate(bytes: &[u8], expected: &str) -> Option<AssetGate> {
+    let (identity, gate): (&str, AssetGate) = serde_json::from_slice(bytes).ok()?;
+    (identity == expected).then_some(gate)
 }
 
 pub(super) async fn query_asset_gate(pool: &sqlx::PgPool, hash: &str) -> AppResult<AssetGate> {
@@ -291,85 +300,93 @@ pub(super) async fn query_asset_gate(pool: &sqlx::PgPool, hash: &str) -> AppResu
     }
 }
 
-async fn cached_asset_gate(st: &SharedState, hash: &str) -> AppResult<AssetGate> {
-    if !valid_content_hash(hash) {
+pub(super) async fn cached_asset_gate(
+    pool: &sqlx::PgPool,
+    cache: &Arc<dyn Cache>,
+    hash: &str,
+) -> AppResult<AssetGate> {
+    let Some(slot) = AssetGateSlot::for_hash(hash) else {
         return Ok(AssetGate::Private { file_size: None });
-    }
+    };
 
-    let generation = asset_gate_generation(st, hash).await;
-    let key = asset_gate_cache_key(hash, &generation, asset_gate_window());
-    if let Some(bytes) = st.cache.get(&key).await {
-        if let Some(gate) = decode_asset_gate(&bytes) {
+    let generation = slot.generation(cache.as_ref()).await;
+    let identity = asset_gate_identity(hash, &generation, asset_gate_window());
+    let key = slot.data_key();
+    if let Some(bytes) = cache.get(&key).await {
+        if let Some(gate) = decode_asset_gate(&bytes, &identity) {
+            metrics::ASSET_GATE_HITS.fetch_add(1, Relaxed);
             return Ok(gate);
         }
     }
 
-    let state = st.clone();
-    let fill_key = key.clone();
+    let pool = pool.clone();
+    let cache = cache.clone();
+    let fill_identity = identity.clone();
     let fill_hash = hash.to_string();
-    let fill_generation = generation;
     let encoded = ASSET_GATE_SINGLE_FLIGHT
         .run_with_limit(
-            &key,
+            &identity,
             Duration::from_secs(15),
             MAX_ASSET_GATE_FILL_KEYS,
             move || async move {
-            if asset_gate_generation(&state, &fill_hash).await != fill_generation {
-                return None;
-            }
-            if let Some(bytes) = state.cache.get(&fill_key).await {
-                if decode_asset_gate(&bytes).is_some() {
-                    return Some(bytes);
-                }
-            }
-
-            // Charge only the coalesced leader. `run_with_limit` bounds local
-            // distinct keys before this closure starts; this deployment-wide
-            // budget bounds the authorization queries that actually follow.
-            if crate::middlewares::rate_limiter::admit_asset_gate_miss()
-                .await
-                .is_err()
-            {
-                return None;
-            }
-
-            let gate = match query_asset_gate(state.pg(), &fill_hash).await {
-                Ok(gate) => gate,
-                Err(error) => {
-                    tracing::warn!(hash = %fill_hash, %error, "asset authorization cache fill failed");
+                let cache = cache.as_ref();
+                if slot.generation(cache).await != generation {
                     return None;
                 }
-            };
-            let bytes = match serde_json::to_vec(&gate) {
-                Ok(bytes) => bytes,
-                Err(error) => {
-                    tracing::warn!(hash = %fill_hash, %error, "asset authorization encoding failed");
+                if let Some(bytes) = cache.get(&key).await {
+                    if decode_asset_gate(&bytes, &fill_identity).is_some() {
+                        metrics::ASSET_GATE_HITS.fetch_add(1, Relaxed);
+                        return Some(bytes);
+                    }
+                }
+
+                // Charge only the coalesced leader. `run_with_limit` bounds local
+                // distinct keys before this closure starts; this deployment-wide
+                // budget bounds the authorization queries that actually follow.
+                if crate::middlewares::rate_limiter::admit_asset_gate_miss()
+                    .await
+                    .is_err()
+                {
                     return None;
                 }
-            };
-            if asset_gate_generation(&state, &fill_hash).await != fill_generation {
-                return None;
-            }
-            state
-                .cache
-                .set(&fill_key, &bytes, Some(ASSET_GATE_TTL))
-                .await;
-            if asset_gate_generation(&state, &fill_hash).await != fill_generation {
-                state.cache.remove(&fill_key).await;
-                return None;
-            }
-            Some(Bytes::from(bytes))
+
+                metrics::ASSET_GATE_QUERIES.fetch_add(1, Relaxed);
+                let gate = match query_asset_gate(&pool, &fill_hash).await {
+                    Ok(gate) => gate,
+                    Err(error) => {
+                        tracing::warn!(hash = %fill_hash, %error, "asset authorization cache fill failed");
+                        return None;
+                    }
+                };
+                let bytes = match serde_json::to_vec(&(&fill_identity, &gate)) {
+                    Ok(bytes) => bytes,
+                    Err(error) => {
+                        tracing::warn!(hash = %fill_hash, %error, "asset authorization encoding failed");
+                        return None;
+                    }
+                };
+                if slot.generation(cache).await != generation {
+                    return None;
+                }
+                cache.set(&key, &bytes, Some(ASSET_GATE_TTL)).await;
+                if slot.generation(cache).await != generation {
+                    // A different fill may already own the slot.
+                    cache.compare_and_remove(&key, &bytes).await;
+                    return None;
+                }
+                Some(Bytes::from(bytes))
             },
         )
         .await
         .ok_or_else(|| {
+            metrics::ASSET_GATE_UNAVAILABLE.fetch_add(1, Relaxed);
             AppError::overloaded(
                 "Asset authorization capacity is busy; retry in a moment",
                 1,
             )
         })?;
 
-    decode_asset_gate(&encoded)
+    decode_asset_gate(&encoded, &identity)
         .ok_or_else(|| AppError::internal("invalid cached asset authorization"))
 }
 
@@ -847,7 +864,7 @@ pub(super) async fn authorize_asset_download(
     hash: &str,
     user: &Option<CurrentUser>,
 ) -> AppResult<AuthorizedAsset> {
-    let gate = cached_asset_gate(st, hash).await?;
+    let gate = cached_asset_gate(st.pg(), &st.cache, hash).await?;
     let mut authorization = delivery_for_gate(&gate);
 
     match gate {

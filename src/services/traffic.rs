@@ -467,7 +467,7 @@ fn capture_live_inner(
                         .map_err(|e| pcap_err("flush capture rotation", e))?;
                     drop(savefile);
                     if let Some(reporter) = &reporter {
-                        reporter.upsert_path(&current_path);
+                        reporter.closed(&current_path);
                     }
                     let directory = current_path
                         .parent()
@@ -529,8 +529,9 @@ fn capture_live_inner(
                 savefile.flush().map_err(|flush_error| {
                     pcap_err("flush failed capture savefile", flush_error)
                 })?;
+                drop(savefile);
                 if let Some(reporter) = &reporter {
-                    reporter.upsert_path(&current_path);
+                    reporter.closed(&current_path);
                 }
                 return Err(pcap_err("read packet", e));
             }
@@ -541,8 +542,9 @@ fn capture_live_inner(
     savefile
         .flush()
         .map_err(|e| pcap_err("flush capture savefile", e))?;
+    drop(savefile);
     if let Some(reporter) = &reporter {
-        reporter.upsert_path(&current_path);
+        reporter.closed(&current_path);
     }
 
     Ok(packet_count)

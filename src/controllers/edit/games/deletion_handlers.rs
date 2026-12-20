@@ -315,8 +315,8 @@ async fn delete_game_with_policy(
     let mut deletion_locks =
         super::deletion_locks::acquire_game_test_deletion_locks(&st.db, id, deletion_admission)
             .await?;
-    destroy_game_test_containers_locked(&st, id).await?;
     let tx = deletion_locks.game_transaction_mut();
+    crate::services::challenge_lifecycle::preview::require_drained(tx, id, None).await?;
     // A concurrent administrative/runtime writer may have committed while slow
     // backend teardown held no game lock. Re-fence before the first evidence
     // delete; a conflict leaves every durable competition row intact.

@@ -1,29 +1,27 @@
 import { Button, Group, Stack, Text, Tooltip } from '@mantine/core'
-import { showNotification } from '@mantine/notifications'
 import { mdiConsole, mdiDownload, mdiRefresh, mdiRestart, mdiServerNetwork } from '@mdi/js'
 import { Icon } from '@mdi/react'
-import { FC, useCallback, useEffect, useId, useRef, useState } from 'react'
+import dayjs from 'dayjs'
+import { FC, useCallback, useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import useSWR, { type KeyedMutator, useSWRConfig } from 'swr'
+import useSWR, { type KeyedMutator } from 'swr'
 import { SnapshotDownloadButton } from '@Components/SnapshotDownloadButton'
 import { VpnAvailability } from '@Components/VpnAvailability'
-import { invalidateServiceBuilds } from '@Components/competition/AdPatchBuildAction'
 import { AdPatchPreviewPanel, type PatchDrafts, type PatchUnlockResult } from '@Components/competition/AdPatchPreviewPanel'
 import { ByocSourceHistory } from '@Components/competition/ByocSourceHistory'
 import { CompetitionPanelHeader } from '@Components/competition/CompetitionPanelHeader'
 import { CompetitionValue } from '@Components/competition/CompetitionValue'
 import { FlagDeliveryNotice } from '@Components/competition/FlagDeliveryNotice'
 import { AdSshProof } from '@Components/competition/AdSshProof'
-import { CooldownDescription, ServiceCooldown } from '@Components/competition/ServiceCooldown'
+import { ServiceCooldown } from '@Components/competition/ServiceCooldown'
+import { DeploymentContext, useServiceReplacement } from '@Components/competition/ServiceReplacement'
 import { LoadingState } from '@Components/ui/LoadingState'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { serviceAddress } from '@Utils/AdServiceAddress'
 import { sshCommand } from '@Utils/AdSshEndpoint'
 import { downloadBlob } from '@Utils/ApiHelper'
 import { assertJsonResponse, isChallengePollRetryable } from '@Utils/ChallengePolling'
-import { createOperationId, recoverAdServiceJob, waitForControlJob } from '@Utils/ControlJobs'
 import { httpErrorStatus } from '@Utils/ProfileRetry'
-import { showErrorMsg } from '@Utils/Shared'
 import { useChallengePolling } from '@Hooks/useChallengePolling'
 import { useConfig } from '@Hooks/useConfig'
 import api, {
@@ -203,7 +201,6 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
   focusAfterPatchUnlock,
 }) => {
   const { t } = useTranslation()
-  const { mutate } = useSWRConfig()
   const stateRequest = useCallback(
     async (signal: AbortSignal) => {
       const response = await api.game.gameAdState(gameId, { signal })
@@ -234,29 +231,32 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
     refreshInterval: 30_000,
     request: sshRequest,
   })
-  const [resetting, setResetting] = useState<'starter' | 'previous' | null>(null)
-  const resetPromiseRef = useRef<Promise<void> | null>(null)
-  const resetAbortRef = useRef<AbortController | null>(null)
-  useEffect(() => () => resetAbortRef.current?.abort(), [])
-
-  // The shared service poll sees replacements made in another tab or by a
-  // teammate. Ready builds stop polling, so refresh them on that transition
-  // and when the cooldown expires. Local resets already refresh on completion.
   const serviceId = service?.adTeamServiceId
-  const replacedAt = service?.lastResetAt ?? null
-  const cooling = !selfHosted && !service?.selfHosted && (service?.resetCooldownSecondsRemaining ?? 0) > 0
+  const isSelfHosted = selfHosted || service?.selfHosted === true
+  const endpointKey = active && !snapshotOnly && service
+    ? `${stateOwner?.patchDrafts?.scope ?? gameId}:${challengeId}:${service.adTeamServiceId}`
+    : null
+  const patchKey = isSelfHosted ? null : endpointKey
+  const cooling = !isSelfHosted && (service?.resetCooldownSecondsRemaining ?? 0) > 0
+  const deployAt = service?.deployAvailableAt ?? null
   const timerId = useId()
+  const deployTimerId = useId()
+  const pendingId = useId()
   const cooldownId = cooling ? timerId : undefined
-  const canReset = service?.canReset === true && !cooling
-  const previousService = useRef<{ id: number; replacedAt: number | null; canReset: boolean; cooling: boolean } | null>(null)
-  useEffect(() => {
-    const previous = previousService.current
-    previousService.current = serviceId == null ? null : { id: serviceId, replacedAt, canReset, cooling }
-    if (serviceId == null || previous?.id !== serviceId || resetting) return
-    if (previous.replacedAt !== replacedAt || (!previous.canReset && canReset) || (previous.cooling && !cooling)) {
-      void invalidateServiceBuilds(mutate, gameId, challengeId, serviceId).catch(() => {})
-    }
-  }, [serviceId, replacedAt, canReset, cooling, resetting, mutate, gameId, challengeId])
+  // Older servers expose only the shared cooldown during a rolling upgrade.
+  const legacy = service?.deployAvailableAt === undefined
+  const deployCooldown = deployAt !== null ? deployTimerId : legacy ? cooldownId : undefined
+  const { replacing, replace } = useServiceReplacement({
+    gameId,
+    challengeId,
+    serviceId,
+    scope: patchKey,
+    replacedAt: service?.lastReplacedAt ?? service?.lastResetAt ?? null,
+    blocked: !!service?.replacementPending || !!deployCooldown,
+    refresh: mutateState,
+  })
+  const pending = service?.replacementPending === true || replacing !== null
+  const canReset = service?.canReset === true && !cooling && !pending
 
   // One bounded read of the shared board (deduped with the scoreboard page) so the
   // panel can show this service's current field-best scoring multiplier.
@@ -266,23 +266,35 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
     { revalidateOnFocus: false, dedupingInterval: 60_000 }
   )
   const serviceNormalization = adScoreboard?.challenges?.find((c) => c.challengeId === challengeId)
-  const isSelfHosted = selfHosted || service?.selfHosted === true
   const address = serviceAddress(service)
-  const patchKey = active && !snapshotOnly && !isSelfHosted && service
-    ? `${stateOwner?.patchDrafts?.scope ?? gameId}:${challengeId}:${service.adTeamServiceId}`
-    : null
+  const snapshot = adState?.snapshotAt == null ? null : dayjs(adState.snapshotAt)
   // Wait for the first complete endpoint. A replacement can temporarily
   // withdraw it without changing the service that owns the selected ZIP.
-  const [lastEndpoint, setLastEndpoint] = useState<{ key: string; address: string } | null>(null)
+  const [lastEndpoint, setLastEndpoint] = useState<{ key: string; address: string; changed: boolean } | null>(null)
   useEffect(() => {
-    if (!patchKey) setLastEndpoint(null)
-    else if (address) setLastEndpoint({ key: patchKey, address })
-    else {
+    if (!endpointKey) setLastEndpoint(null)
+    else if (address) {
+      setLastEndpoint(previous => ({
+        key: endpointKey,
+        address,
+        changed: previous?.key === endpointKey && previous.address !== address,
+      }))
+    } else {
       const timeout = window.setTimeout(() => setLastEndpoint(null), 60_000)
       return () => window.clearTimeout(timeout)
     }
-  }, [address, patchKey])
-  const previousAddress = lastEndpoint?.key === patchKey ? lastEndpoint.address : undefined
+  }, [address, endpointKey])
+  const previousAddress = lastEndpoint?.key === endpointKey ? lastEndpoint.address : undefined
+  const addressChanged = !!address && previousAddress === address && lastEndpoint?.changed
+  useEffect(() => {
+    if (!addressChanged) return
+    const timeout = window.setTimeout(() => {
+      setLastEndpoint(previous => previous?.key === endpointKey && previous.address === address
+        ? { ...previous, changed: false }
+        : previous)
+    }, 60_000)
+    return () => window.clearTimeout(timeout)
+  }, [addressChanged, address, endpointKey])
 
   // ZIP-only services cannot create SSH reports. Preserve access to real
   // historical reports after an organizer changes the editing mode.
@@ -330,7 +342,7 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
           {adState
             ? t(
                 'game.content.ad.state_refresh_error',
-                'The A&D service information could not be refreshed. Showing the last available data.'
+                'The A&D service information could not be refreshed. Retry to confirm the current address and access.'
               )
             : httpErrorStatus(stateError) === 401
               ? t(
@@ -350,7 +362,7 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
             variant="default"
             leftSection={<Icon path={mdiRefresh} size={0.7} aria-hidden="true" />}
             aria-label={t('game.button.ad.retry_state', 'Retry A&D state')}
-            onClick={() => void mutateState()}
+            onClick={() => void mutateState().catch(() => undefined)}
           >
             {t('common.button.retry', 'Retry')}
           </Button>
@@ -398,7 +410,7 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
           >
             <span className={panel.row}>
               <Icon path={mdiConsole} size={0.7} aria-hidden="true" />
-              SSH
+              {t('game.ad.ssh.gateway', 'SSH gateway')}
             </span>
           </Tooltip>
         }
@@ -408,69 +420,6 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
         : t('game.tooltip.ad.ssh_not_ready', 'Register an SSH key in the Toolkit first')}</Text>
       </Stack>
     )
-  }
-
-  const onReset = async (target: 'starter' | 'previous') => {
-    if (!service) return
-    if (resetPromiseRef.current) return resetPromiseRef.current
-    const operationId = createOperationId()
-    const controller = new AbortController()
-    resetAbortRef.current?.abort()
-    resetAbortRef.current = controller
-    setResetting(target)
-    const request = (async () => {
-      try {
-        let job
-        try {
-          const submit = target === 'previous' ? api.game.gameAdRollbackService : api.game.gameAdResetService
-          job = (
-            await submit(gameId, service.adTeamServiceId, operationId, {
-              signal: controller.signal,
-            })
-          ).data
-        } catch (error) {
-          job = await recoverAdServiceJob(
-            error,
-            gameId,
-            service.adTeamServiceId,
-            operationId,
-            target === 'previous' ? 'AdRollback' : 'AdReset',
-            controller.signal
-          )
-        }
-        const completed = await waitForControlJob(
-          job,
-          controller.signal,
-          async (jobId, signal) => (await api.game.gameAdResetJob(gameId, jobId, { signal })).data
-        )
-        showNotification({
-          color: 'teal',
-          icon: <Icon path={mdiRestart} size={1} />,
-          title:
-            target === 'previous'
-              ? t('game.notification.ad.rollback_finished', 'Rollback finished')
-              : t('game.notification.ad.reset_finished.title', 'Reset finished'),
-          message:
-            completed.result?.reset === false
-              ? t(
-                  'game.notification.ad.reset_finished.already_replaced',
-                  'Another operation already replaced your service.'
-                )
-              : t('game.notification.ad.reset_finished.message', 'Your service has been rebuilt.'),
-        })
-        await Promise.all([mutateState(), invalidateServiceBuilds(mutate, gameId, challengeId, service.adTeamServiceId)])
-      } catch (e) {
-        if (!(e instanceof DOMException && e.name === 'AbortError')) showErrorMsg(e, t)
-      }
-    })()
-    resetPromiseRef.current = request
-    try {
-      await request
-    } finally {
-      if (resetPromiseRef.current === request) resetPromiseRef.current = null
-      if (resetAbortRef.current === controller) resetAbortRef.current = null
-      setResetting(null)
-    }
   }
 
   if (!adState) {
@@ -488,7 +437,11 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
 
   const patchTools = service && patchKey && (address || previousAddress) ? (
     <div key={patchKey} className={panel.patchTools} hidden={!address || Boolean(stateFailure)}>
-      <CooldownDescription.Provider value={cooldownId}>
+      <DeploymentContext.Provider value={{
+        blockedBy: pending ? pendingId : deployCooldown,
+        activatingRevision: replacing?.kind === 'AdActivate' ? replacing.revision : undefined,
+        deploy: (revision, attempt) => replace({ kind: 'AdActivate', revision, attempt }),
+      }}>
         <AdPatchPreviewPanel
           currentRound={adState.currentRound}
           gameId={gameId}
@@ -499,7 +452,7 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
           onUnlockResult={onPatchUnlockResult}
           focusAfterUnlock={focusAfterPatchUnlock}
         />
-      </CooldownDescription.Provider>
+      </DeploymentContext.Provider>
       {(!service.zipPatchEnabled || reports?.exists) && (
         <div className={panel.row}>
           <ByocSourceHistory hostedSsh gameId={gameId} challengeId={challengeId} />
@@ -576,10 +529,10 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
                 <Button
                   size="xs"
                   variant="default"
-                  loading={resetting === 'previous'}
-                  aria-describedby={cooldownId}
-                  disabled={Boolean(stateFailure) || !canReset || resetting !== null}
-                  onClick={() => void onReset('previous')}
+                  loading={replacing?.kind === 'AdRollback'}
+                  aria-describedby={pending ? pendingId : legacy ? cooldownId : undefined}
+                  disabled={Boolean(stateFailure) || pending || (legacy && !canReset)}
+                  onClick={() => void replace({ kind: 'AdRollback' })}
                 >
                   {t('game.button.ad.rollback_previous', 'Restore previous image')}
                 </Button>
@@ -595,10 +548,10 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
                   variant="default"
                   aria-label={t('game.button.ad.reset', 'Reset')}
                   leftSection={<Icon path={mdiRestart} size={0.75} aria-hidden="true" />}
-                  loading={resetting === 'starter'}
-                  aria-describedby={cooldownId}
-                  disabled={Boolean(stateFailure) || !canReset || resetting !== null}
-                  onClick={() => void onReset('starter')}
+                  loading={replacing?.kind === 'AdReset'}
+                  aria-describedby={pending ? pendingId : cooldownId}
+                  disabled={Boolean(stateFailure) || !canReset}
+                  onClick={() => void replace({ kind: 'AdReset' })}
                 >
                   {t('game.button.ad.reset', 'Reset')}
                 </Button>
@@ -606,8 +559,12 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
             </div>
           )}
         </CompetitionPanelHeader>
+        {pending && <Text size="sm" role="status" id={pendingId}>
+          {t('game.ad.patch.replacing', 'A service change is in progress.')}
+        </Text>}
+        {deployAt !== null && <ServiceCooldown id={deployTimerId} deployAt={deployAt} />}
         {cooldownId && (
-          <ServiceCooldown id={cooldownId} resetAt={replacedAt} remaining={service.resetCooldownSecondsRemaining ?? 0} />
+          <ServiceCooldown id={cooldownId} resetAt={service.lastResetAt ?? null} remaining={service.resetCooldownSecondsRemaining ?? 0} />
         )}
 
         {isSelfHosted && (
@@ -617,14 +574,25 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
             state={adServicePresentationState(service, true) as ByocEnrollmentProps['state']}
           />
         )}
-        {address && (
+        {address && !stateFailure && addressChanged && (
+          <StatusAlert tone="info" role="status">
+            {t('game.content.ad.service_address_changed', 'Your service address changed. Copy the new address before reconnecting.')}
+          </StatusAlert>
+        )}
+        {address && !stateFailure && (
           <CompetitionValue
+            key={address}
             label={t('game.content.ad.service_address', 'IP and port')}
             value={address}
             copyLabel={t('game.tooltip.copy.ip_port', 'Copy IP:port')}
           />
         )}
-        {!adState.flagsReady && adState.currentRound > 0 && (
+        {address && snapshot?.isValid() && (
+          <Text size="xs" c="dimmed">
+            {t('game.content.ad.service_updated', 'Last updated {{time}}', { time: snapshot.format('HH:mm:ss') })}
+          </Text>
+        )}
+        {!stateFailure && !adState.flagsReady && adState.currentRound > 0 && (
           <LoadingState
             variant="inline"
             showLabel
@@ -635,12 +603,12 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
             )}
           />
         )}
-        {adState.flagsReady && adState.flagDeliveryFailures > 0 && (
+        {!stateFailure && adState.flagsReady && adState.flagDeliveryFailures > 0 && (
           <StatusAlert tone="warning" role="status">
             <FlagDeliveryNotice count={adState.flagDeliveryFailures} round={adState.currentRound} />
           </StatusAlert>
         )}
-        {adState.flagsReady && service.currentFlag && (
+        {!stateFailure && adState.flagsReady && !service.allowOwnFlagForSshUnlock && service.currentFlag && (
           <CompetitionValue
             sensitive
             label={t('game.content.ad.flag_to_defend', 'Defending')}
@@ -649,13 +617,14 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
           />
         )}
 
-        {!isSelfHosted && !service.zipPatchEnabled && renderSshHint()}
-        {active && !snapshotOnly && !isSelfHosted && !service.zipPatchEnabled && service.sshRequiresFlag && (
+        {!stateFailure && !isSelfHosted && !service.zipPatchEnabled && renderSshHint()}
+        {active && !snapshotOnly && !isSelfHosted && !service.zipPatchEnabled && (
           <AdSshProof
-            key={`${gameId}:${challengeId}:${service.adTeamServiceId}`}
+            key={`${endpointKey}:${service.sshRequiresFlag === true}:${service.allowOwnFlagForSshUnlock === true}`}
             gameId={gameId}
             service={service}
             state={adState}
+            stale={Boolean(stateFailure)}
             hasKey={sshKey?.exists}
             available={!sshError && !!sshKey && !!sshCommand(challengeId, sshKey.jumpHost)}
             refresh={() => Promise.all([mutateState(), refreshKey()])}

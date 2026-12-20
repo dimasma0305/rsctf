@@ -6,6 +6,7 @@ import { Icon } from '@mdi/react'
 import { FC, type MutableRefObject, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
+import { createUuid } from '@Utils/Uuid'
 import { showErrorMsg } from '@Utils/Shared'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import api, { GameInfoModel } from '@Api'
@@ -41,7 +42,7 @@ const retainCloneOperation = (ownerRef: MutableRefObject<CloneOperationOwner | n
   } catch {
     // Privacy-restricted browsers still retain the in-memory owner.
   }
-  owner ??= { scope, operationId: crypto.randomUUID() }
+  owner ??= { scope, operationId: createUuid() }
   ownerRef.current = owner
   try {
     sessionStorage.setItem(CLONE_OPERATION_KEY, JSON.stringify(owner))

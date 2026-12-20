@@ -2,6 +2,9 @@
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 use super::*;
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BonusImpact {
@@ -47,13 +50,20 @@ pub(crate) async fn preview_zero_bonus(
     st: &SharedState,
     game: &game::Model,
 ) -> AppResult<Vec<BonusImpact>> {
-    let mut board = build_scoreboard(st, game, true).await?;
+    let board = build_scoreboard(st, game, true).await?;
     if board.items.len() > 500 {
         return Err(AppError::bad_request(
             "This live preview supports up to 500 teams.",
         ));
     }
     let project = projector(st, game, true, &board).await?;
+    project_changes(board, project)
+}
+
+fn project_changes(
+    mut board: ScoreboardModel,
+    project: impl Fn(&ScoreboardModel) -> CombinedScoreboardModel,
+) -> AppResult<Vec<BonusImpact>> {
     let before = project(&board);
     remove_rewards(&mut board);
     let after: HashMap<_, _> = project(&board)

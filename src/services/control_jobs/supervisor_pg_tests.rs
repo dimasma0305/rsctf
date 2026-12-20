@@ -696,6 +696,84 @@ async fn shutdown_releases_only_unstarted_current_claim_and_preserves_cancellati
 
 #[tokio::test]
 #[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL; run database regressions serially"]
+async fn only_published_reclaimed_outcomes_count_as_retries() {
+    use crate::services::observability_state::{RETRY_FAILED, RETRY_SUCCEEDED};
+    use std::sync::atomic::Ordering::Relaxed;
+    let db = fixture().await;
+    let kind = ControlJobKind::BuildBatch;
+    let counts = || {
+        (
+            RETRY_SUCCEEDED[3].load(Relaxed),
+            RETRY_FAILED[3].load(Relaxed),
+        )
+    };
+    let (ok, failed) = counts();
+    for outcome in ["ordinary", "cancelled", "requeued", "success", "failure"] {
+        let id = queue(&db.pool, kind, 1).await;
+        let claim = || async {
+            claim_matching(&db.pool, Lane::Build, &[kind], Duration::from_secs(30))
+                .await
+                .unwrap()
+                .unwrap()
+        };
+        let first = claim().await;
+        assert!(!first.reclaimed);
+        if outcome == "ordinary" {
+            publish_outcome(&db.pool, &first, Ok(serde_json::json!({})))
+                .await
+                .unwrap();
+            assert_eq!(counts(), (ok, failed));
+            continue;
+        }
+        sqlx::query(r#"UPDATE "ControlPlaneJobs" SET lease_expires_at_utc=clock_timestamp()-interval '1 second' WHERE id=$1"#)
+            .bind(id).execute(&db.pool).await.unwrap();
+        let retry = claim().await;
+        assert!(retry.reclaimed);
+        match outcome {
+            "cancelled" => {
+                request_cancellation(&db.pool, id).await.unwrap();
+            }
+            "requeued" => {
+                sqlx::query(
+                    r#"UPDATE "ControlPlaneJobs" SET input_revision=input_revision+1 WHERE id=$1"#,
+                )
+                .bind(id)
+                .execute(&db.pool)
+                .await
+                .unwrap();
+            }
+            _ => {}
+        }
+        let result = if outcome == "failure" {
+            Err("fixture failure".to_owned())
+        } else {
+            Ok(serde_json::json!({}))
+        };
+        publish_outcome(&db.pool, &retry, result).await.unwrap();
+        // Retrying a publication with its original lease cannot count twice.
+        publish_outcome(&db.pool, &retry, Err("stale reply".to_owned()))
+            .await
+            .unwrap();
+        match outcome {
+            "requeued" => {
+                assert_eq!(counts(), (ok, failed));
+                let next = claim().await;
+                assert!(!next.reclaimed);
+                publish_outcome(&db.pool, &next, Ok(serde_json::json!({})))
+                    .await
+                    .unwrap();
+            }
+            "cancelled" => assert_eq!(counts(), (ok, failed)),
+            "success" => assert_eq!(counts(), (ok + 1, failed)),
+            "failure" => assert_eq!(counts(), (ok + 1, failed + 1)),
+            _ => unreachable!(),
+        }
+    }
+    db.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL; run database regressions serially"]
 async fn retry_counter_counts_committed_expired_claims_and_keeps_stale_writes_fenced() {
     use crate::services::observability_state::RECLAIMED;
     use std::sync::atomic::Ordering::Relaxed;

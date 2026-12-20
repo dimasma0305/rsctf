@@ -53,7 +53,14 @@ const Challenges: FC = () => {
     return { hasAdChallenges: a, hasKothChallenges: k, hasAdEngine: a || k }
   }, [teamInfo])
 
-  const { adState, error: adStateError, isValidating, mutate: mutateAdState } = useAdState(numId, hasAdEngine && !archived)
+  const { adState: cachedState, error: adStateError, isValidating, mutate: mutateAdState } = useAdState(
+    numId,
+    hasAdEngine && !archived
+  )
+  // SWR retains the last response on failure. Revoke it for every consumer,
+  // including dialogs mounted outside the service panel.
+  const accessLost = !!adStateError && !isChallengePollRetryable(adStateError)
+  const adState = accessLost ? undefined : cachedState
   const patchChallenges = useMemo(() => {
     if (archived || adStateError || !teamInfo?.challenges) return []
     const hosted = new Set(
@@ -69,7 +76,7 @@ const Challenges: FC = () => {
   const draftScope = `${numId}:${user?.userId}:${teamInfo?.rank?.id}`
   const patchDrafts = usePatchDrafts(draftScope, !!user?.userId && teamInfo?.rank?.id != null)
   useEffect(() => {
-    if (archived || (adStateError && !isChallengePollRetryable(adStateError))) {
+    if (archived || accessLost) {
       patchDrafts.flags.clear()
       patchDrafts.uploads.clear()
       return
@@ -79,7 +86,7 @@ const Challenges: FC = () => {
     for (const store of [patchDrafts.flags, patchDrafts.uploads]) {
       for (const id of store.keys()) if (!services.has(id)) store.delete(id)
     }
-  }, [adState, adStateError, archived, patchDrafts])
+  }, [adState, adStateError, accessLost, archived, patchDrafts])
   const adStateOwner = useMemo(
     () => ({ data: adState, error: adStateError, mutate: mutateAdState, patchDrafts }),
     [adState, adStateError, mutateAdState, patchDrafts]

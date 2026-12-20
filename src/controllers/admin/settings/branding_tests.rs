@@ -81,6 +81,7 @@ async fn branding_delete_atomically_tombstones_once_and_retry_purges() {
           upload_time_utc TIMESTAMPTZ NOT NULL, file_size BIGINT NOT NULL,
           name TEXT NOT NULL, reference_count BIGINT NOT NULL
         );
+        CREATE TABLE "TrafficCaptureFiles" (local_file_id INTEGER);
         CREATE TABLE "AdServiceSnapshots" (
           id BIGSERIAL PRIMARY KEY, local_file_id INTEGER NOT NULL
         );

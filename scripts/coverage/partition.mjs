@@ -37,11 +37,16 @@ export const databaseExclusions = Object.freeze([
   'native_builder_reads_private_tmpfs_output', // Rust CI supplies Docker and the pinned builder image.
   'native_starter_export_verifies_the_config_not_the_manifest', // Rust CI pushes the approved starter to its loopback registry.
   'native_repository_starter_build_activate_check_and_rollback', // Same registry and cgroup-enforced native builder.
+  'finals_concurrent_zip_replacements_across_one_tick', // Rust CI runs the confined builder with a registry-pinned fixture.
+  'routed_control_recovers_the_same_instance_after_lost_replies', // Rust CI uses a shared daemon with a dedicated installation scope.
   'large_approved_image_streams_through_verification_and_import', // Rust CI runs the 5 GiB disk regression once.
   'native_client_profiles_keep_teammates_independent', // Privileged native-vpn fixture CI gate.
   'same_origin_ssh_kernel_regression', // Privileged network namespace gate runs in runtime CI.
   'byoc_listener_recovers_after_services_route_appears', // Requires a fresh network namespace.
-  's3_round_trip',
+  's3_round_trip', // Runtime CI runs both against a disposable RustFS bucket.
+  'source_archive_s3_peer_eviction_delete_and_restore',
+  'checker_archive_peer_publication_and_recovery', // Runtime CI starts the publisher and reader together under one disposable prefix.
+  'docker_isolated_proxy_links_recover_and_reject_reused_addresses', // Dedicated two-bridge Compose owner in runtime CI.
   'stale_conditional_delete_cannot_destroy_a_real_replacement_runtime',
   'real_docker_large_file_and_fifo_are_bounded_without_exec',
   'services::container::profiles::real_tests::', // Docker/Kata lifecycle gates run in normal CI.

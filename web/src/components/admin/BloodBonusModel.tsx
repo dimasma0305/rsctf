@@ -1,4 +1,4 @@
-import { Button, Group, Modal, ModalProps, NumberInput, Stack, Text } from '@mantine/core'
+import { Button, Group, NumberInput, Stack, Text } from '@mantine/core'
 import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
@@ -7,6 +7,9 @@ import { OnceSWRConfig } from '@Hooks/useConfig'
 import api, { Role, SubmissionType } from '@Api'
 import { useUser } from '@Hooks/useUser'
 import { useServerNow } from '@Utils/ServerClock'
+import { AccessibleModal, type AccessibleModalProps } from '@Components/AccessibleModal'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { StatusAlert } from '@Components/ui/StatusAlert'
 import { RemoveBloodBonus } from './RemoveBloodBonus'
 import {
   buildGameInfoUpdatePayload,
@@ -22,10 +25,10 @@ const toNumber = (value: string | number) => {
   return value
 }
 
-export const BloodBonusModel: FC<ModalProps> = (props) => {
+export const BloodBonusModel: FC<AccessibleModalProps> = (props) => {
   const { id } = useParams()
   const numId = parseInt(id ?? '-1')
-  const { data: gameSource, mutate } = api.edit.useEditGetGame(numId, OnceSWRConfig)
+  const { data: gameSource, error, mutate } = api.edit.useEditGetGame(numId, OnceSWRConfig)
   const [disabled, setDisabled] = useState(false)
   const [firstBloodBonus, setFirstBloodBonus] = useState(0)
   const [secondBloodBonus, setSecondBloodBonus] = useState(0)
@@ -35,7 +38,18 @@ export const BloodBonusModel: FC<ModalProps> = (props) => {
   const { t } = useTranslation()
   const { user } = useUser()
   const now = useServerNow().valueOf()
-  const live = gameSource && gameSource.start <= now && now < gameSource.end
+  const refresh = () => void mutate().catch(() => undefined)
+  const canRemove = Boolean(props.opened && user?.role === Role.SuperAdmin && gameSource?.bloodBonus &&
+    gameSource.start <= now && now < gameSource.end && (gameSource.freeze == null || now < gameSource.freeze))
+  const wasEditable = useRef(false)
+  const readOnlyStatus = useRef<HTMLParagraphElement>(null)
+
+  useEffect(() => {
+    if (props.opened && wasEditable.current && !canRemove && document.activeElement === document.body) {
+      readOnlyStatus.current?.focus()
+    }
+    wasEditable.current = canRemove
+  }, [canRemove, props.opened])
 
   useEffect(() => {
     if (gameSource) {
@@ -76,16 +90,22 @@ export const BloodBonusModel: FC<ModalProps> = (props) => {
   }
 
   return (
-    <Modal {...props} onClose={() => { if (!disabled) props.onClose() }}>
-      {live ? <Stack>
+    <AccessibleModal {...props} onClose={() => { if (!disabled) props.onClose() }}>
+      {error ? (
+        <StatusAlert tone="error" action={<Button onClick={refresh}>{t('common.button.retry', 'Retry')}</Button>}>
+          {t('admin.bonus.unavailable')}
+        </StatusAlert>
+      ) : !gameSource ? <LoadingState showLabel /> : gameSource.start <= now ? <Stack>
         <Text>{t('admin.bonus.current', 'First / second / third blood bonuses')}</Text>
         <Text fw={600}>{firstBloodBonus / 10}% / {secondBloodBonus / 10}% / {thirdBloodBonus / 10}%</Text>
-        {props.opened && user?.role === Role.SuperAdmin && !!gameSource.bloodBonus && (!gameSource.freeze || now < gameSource.freeze)
-          ? <RemoveBloodBonus key={numId} gameId={numId} setPending={setDisabled} onSaved={() => {
+        {canRemove
+          ? <RemoveBloodBonus key={numId} gameId={numId} setPending={setDisabled} onRecheck={refresh} onSaved={() => {
               void mutate({ ...gameSource, bloodBonus: 0 }).catch(() => undefined)
               props.onClose()
             }} />
-          : <Text size="sm">{t('admin.bonus.locked', 'Scoring settings are locked during play.')}</Text>}
+          : <Text ref={readOnlyStatus} tabIndex={-1} role="status" size="sm">
+              {t(gameSource.bloodBonus ? 'admin.bonus.locked' : 'admin.bonus.saved')}
+            </Text>}
       </Stack> :
       <Stack>
         <Text>{t('admin.content.games.challenges.bonus.description')}</Text>
@@ -131,6 +151,6 @@ export const BloodBonusModel: FC<ModalProps> = (props) => {
           </Button>
         </Group>
       </Stack>}
-    </Modal>
+    </AccessibleModal>
   )
 }

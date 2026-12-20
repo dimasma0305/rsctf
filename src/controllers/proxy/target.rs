@@ -34,10 +34,36 @@ pub(super) async fn resolve_noinstance_target(st: &SharedState, id: Uuid) -> Opt
 #[derive(Clone)]
 pub(super) enum ProxyTarget {
     Tcp(String),
+    DockerLink { id: String, name: String, port: i32 },
     Worker(WorkerHandle),
 }
 
+impl ProxyTarget {
+    pub(super) async fn open_tcp(self) -> Option<tokio::net::TcpStream> {
+        match self {
+            Self::Tcp(target) => tokio::net::TcpStream::connect(target).await.ok(),
+            Self::DockerLink { id, name, port } => {
+                crate::services::container::open_proxy_link(&id, &name, port)
+                    .await
+                    .ok()
+            }
+            Self::Worker(_) => None,
+        }
+    }
+}
+
 pub(super) fn proxy_target(container: &container::Model) -> Option<ProxyTarget> {
+    if let Some(name) = container
+        .ip
+        .strip_prefix(crate::services::container::LINK_PREFIX)
+    {
+        return (container.is_proxy && !name.is_empty() && (1..=65535).contains(&container.port))
+            .then(|| ProxyTarget::DockerLink {
+                id: container.container_id.clone(),
+                name: name.into(),
+                port: container.port,
+            });
+    }
     if let Some(handle) = parse_worker_handle(&container.container_id) {
         return Some(ProxyTarget::Worker(handle));
     }
@@ -57,10 +83,10 @@ pub(super) fn game_proxy_target_identity(
     }
 }
 
-/// Build the `ip:port` the proxy should dial. Container persistence stores the
-/// host-reachable published address in these columns for the Docker backend.
+/// Only ordinary endpoints may take the DNS/TCP path. Private Docker link
+/// markers require a live owner and exact endpoint verification.
 pub(super) fn target_endpoint(container: &container::Model) -> Option<String> {
-    if container.ip.trim().is_empty() || container.port <= 0 {
+    if container.ip.trim().is_empty() || container.ip.contains('@') || container.port <= 0 {
         return None;
     }
     Some(format!("{}:{}", container.ip, container.port))

@@ -29,7 +29,7 @@ test('writeup deadline errors have a stable client classification', () => {
   assert.equal(isWriteupDeadlineError({ response: { data: { status: 400, title: 'Invalid PDF' } } }), false)
 })
 
-test('writeup selection is explicit, retains failed uploads, and confirms saving only after acknowledgement', async () => {
+test('writeup selection retains the PDF across preparation and delivery errors until acknowledged', async (context) => {
   const browser = new Window({ url: 'https://rsctf.test/games/1/challenges' })
   const restoreDom = installTestDom(browser)
   const i18n = i18next.createInstance()
@@ -37,12 +37,14 @@ test('writeup selection is explicit, retains failed uploads, and confirms saving
   const originalHook = api.game.useGameGetWriteup
   const originalSubmit = api.game.gameSubmitWriteup
   const calls: Parameters<typeof api.game.gameSubmitWriteup>[] = []
+  let statusReads = 0
   let resolveUpload: () => void = () => undefined
   let rejectUpload: (reason: unknown) => void = () => undefined
   api.game.useGameGetWriteup = (() => ({
     data: { submitted: false },
     // Refresh failures must not erase a successful upload acknowledgement.
     mutate: async () => {
+      statusReads++
       throw new Error('status refresh unavailable')
     },
   })) as typeof originalHook
@@ -82,11 +84,11 @@ test('writeup selection is explicit, retains failed uploads, and confirms saving
       )
     )
     const submit = () => browser.document.querySelector<HTMLButtonElement>('button[type="submit"]')
-    const select = async (name: string, type: string) => {
+    const select = async (name: string, type: string, content = '%PDF-1.7') => {
       const input = browser.document.querySelector<HTMLInputElement>('input[type="file"]')!
       Object.defineProperty(input, 'files', {
         configurable: true,
-        value: [new browser.File(['%PDF-1.7'], name, { type })],
+        value: [new browser.File([content], name, { type, lastModified: 1000 })],
       })
       await act(async () => input.dispatchEvent(new browser.Event('change', { bubbles: true })))
     }
@@ -103,12 +105,30 @@ test('writeup selection is explicit, retains failed uploads, and confirms saving
     await select('team-writeup.pdf', 'application/pdf')
     assert.equal(calls.length, 0, 'file selection is not a submission')
     assert.equal(submit()?.disabled, false)
+    const statusButton = () =>
+      Array.from(browser.document.querySelectorAll('button')).find(
+        (button) => button.textContent === 'Check submission status'
+      )
+    const secureRandom = globalThis.crypto.getRandomValues.bind(globalThis.crypto)
+    let prepared = false
+    context.mock.getter(globalThis, 'crypto', () => (prepared ? { getRandomValues: secureRandom } : undefined))
+    await send()
+    assert.equal(calls.length, 0)
+    assert.match(browser.document.body.textContent, /Nothing was sent/)
+    assert.match(browser.document.body.textContent, /team-writeup.pdf/)
+    assert.equal(statusButton(), undefined)
+    prepared = true
     await send()
     await send()
     assert.equal(calls.length, 1, 'duplicate submit events are single-flight')
     await act(async () => rejectUpload({ response: { status: 502 } }))
     assert.match(browser.document.body.textContent, /could not confirm/)
     assert.match(browser.document.body.textContent, /team-writeup.pdf/)
+    const check = statusButton()
+    assert.ok(check)
+    await act(async () => check.click())
+    assert.equal(statusReads, 1)
+    assert.equal(calls.length, 1, 'checking status must never resubmit the PDF')
     assert.equal(submit()?.disabled, false)
     await send()
     assert.equal(calls[1][2], calls[0][2], 'retry uses the same stable operation identity')
@@ -124,7 +144,11 @@ test('writeup selection is explicit, retains failed uploads, and confirms saving
     await select('revised-writeup.pdf', 'application/pdf')
     await send()
     assert.notEqual(calls[2][2], calls[1][2])
-    const signal = calls[2][3]?.signal
+    await act(async () => rejectUpload({ response: { status: 502 } }))
+    await select('revised-writeup.pdf', 'application/pdf', '%PDF-1.6')
+    await send()
+    assert.notEqual(calls[3][2], calls[2][2], 'new PDF bytes with matching metadata require a new operation')
+    const signal = calls[3][3]?.signal
     await act(async () => root.unmount())
     assert.equal(signal?.aborted, true, 'leaving the event cancels the obsolete client request')
     await act(async () => resolveUpload())

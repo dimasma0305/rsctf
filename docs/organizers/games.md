@@ -52,8 +52,8 @@ Score behavior also comes from each challenge: initial score, minimum score,
 decay method, and blood bonuses. RSCTF locks these inputs, challenge scoring
 eligibility, accepted flags and dynamic flag templates,
 schedule/practice/blood settings, and format cadence at the competition
-boundary. Configure and rehearse them before start; there is no formula-version
-selector or live scoring-policy override.
+boundary. Configure and rehearse them before start. The only live exception
+is the audited removal of all three Jeopardy blood bonuses.
 
 When at least two formats are active, the scoreboard opens on **Overall**.
 By default the split is dynamic. Three approved, enabled A&D challenges and one
@@ -68,6 +68,24 @@ zero weight, the dynamic split applies.
 Weights affect only the [Overall scoreboard](../players/overall-scoreboard).
 Each format contributes its score out of 100. Jeopardy uses the team's attainable
 division score, including blood bonuses. A&D and KotH use settled epoch scores.
+
+### Remove blood bonuses during play
+
+While the event is live and unfrozen, a Super Admin can open **Challenges →
+More actions → Triple Blood Bonus → Preview bonus removal**. The preview
+supports up to 500 teams. Compare Jeopardy points, Overall scores and ranks.
+Teams keep their solve badges. Even a team without a bonus can move because
+the maximum attainable score changes.
+
+Use **Set all three bonuses to 0%** only after reviewing the changes. Preview
+and confirmation share a ten-second request limit. The preview expires after
+two minutes. Changes to the standings or event configuration require a fresh
+preview. The server checks the deadline again after acquiring the event lock.
+
+Removal affects earlier and future solves. The action records the operator,
+event, prior rates and preview digest in the audit log. The live control cannot
+restore the bonuses. If the response is lost, check the saved rates before
+trying again. A score of 0% for all three bonuses needs no further action.
 
 ## Back up and restore competition data
 
@@ -106,6 +124,10 @@ Restore semantics:
   values for reference.
 - VPN telemetry, build records, challenge variants, solve-receipt audit rows,
   and flag-delivery results are exported for reference but not restored.
+- A&D SLA decisions follow their original round and team service on restore.
+  Historical organizer IDs confer no permissions. Older archives have no
+  decisions. Restore archives containing `adSlaDecisions` on a version with
+  migration `m0409_ad_sla_decisions` or later.
 - Live hill indicators on the KotH board (current container, latest checker
   verdict, reset phase) are not restored because container references are
   never archived; every score, epoch, and rollup is.

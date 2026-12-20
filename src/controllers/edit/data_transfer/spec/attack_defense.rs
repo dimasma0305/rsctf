@@ -98,6 +98,31 @@ pub(super) const ATTACK_DEFENSE: &[TableSpec] = &[
         ],
         restore: rows(None, false, &[ROUND, TEAM_SERVICE]),
     },
+    // The actor is historical attribution. Never grant the imported identity
+    // any organizer rights or require it to belong to the player roster.
+    TableSpec {
+        name: "adSlaDecisions",
+        table: "AdSlaDecisions",
+        from: None,
+        scope: VIA_AD_ROUND,
+        order: "t.round_id,t.team_service_id,t.revision",
+        columns: &[
+            "round_id",
+            "team_service_id",
+            "revision",
+            "excluded",
+            "reason",
+            "actor_id",
+            "decided_at",
+            "original_status",
+            "checked_at",
+            "sla_credit",
+            "flag_verified",
+            "delivered",
+            "attempts",
+        ],
+        restore: rows(None, false, &[ROUND, TEAM_SERVICE]),
+    },
     TableSpec {
         name: "adEpochRollups",
         table: "AdEpochRollups",

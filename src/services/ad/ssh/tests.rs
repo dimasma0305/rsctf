@@ -1,5 +1,24 @@
 use super::*;
 
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn durable_session_ssh_revokes_rotated_keys_and_reconnects() {
+    use crate::services::authorization_lease::test_support::{live_fixture, replica_revocation};
+    let fixture = live_fixture().await;
+    sqlx::query(r#"INSERT INTO "AdSshKeys"
+          (id, participation_id, algorithm, public_key, fingerprint, platform_generated, created_at_utc)
+          VALUES (1,900021,'ssh-ed25519','fixture','original',false,now())"#)
+        .execute(&fixture.pool).await.unwrap();
+    replica_revocation(
+        &fixture.pool,
+        |st| wait_for_ssh_revocation(st, 1, 900021, 900031, "original".into()),
+        r#"UPDATE "AdSshKeys" SET fingerprint='changed' WHERE id=1"#,
+        r#"UPDATE "AdSshKeys" SET fingerprint='original' WHERE id=1"#,
+    )
+    .await;
+    fixture.cleanup().await;
+}
+
 #[test]
 fn live_ssh_lease_is_one_bounded_roster_aware_query() {
     assert!(!SSH_ACCESS_SQL.contains(';'));

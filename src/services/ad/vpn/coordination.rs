@@ -4,11 +4,12 @@
 //! authoritative across listener disconnects, process crashes, and lost
 //! `NOTIFY` messages.
 
-use std::time::Duration;
+use std::{sync::atomic::Ordering::Relaxed, time::Duration};
 
 use sea_orm::DatabaseConnection;
 use sqlx::postgres::PgListener;
 
+use crate::services::observability as metrics;
 use crate::utils::error::{AppError, AppResult};
 
 pub(super) const NOTIFY_CHANNEL: &str = "rsctf_ad_network_reconcile";
@@ -45,7 +46,7 @@ impl Cursor {
     }
 }
 
-async fn load_cursor(pool: &sqlx::PgPool) -> AppResult<Cursor> {
+async fn load_cursor<'a>(pool: impl sqlx::PgExecutor<'a>) -> AppResult<Cursor> {
     sqlx::query_as::<_, Cursor>(
         r#"SELECT requested_generation, applied_generation
              FROM "AdNetworkReconcileState"
@@ -86,6 +87,7 @@ pub(super) async fn request(db: &DatabaseConnection) -> AppResult<Generation> {
         .execute(pool)
         .await
     {
+        metrics::NETWORK_NOTIFY_ERRORS.fetch_add(1, Relaxed);
         tracing::warn!(
             %error,
             generation = generation.value(),
@@ -95,38 +97,107 @@ pub(super) async fn request(db: &DatabaseConnection) -> AppResult<Generation> {
     Ok(generation)
 }
 
-/// Snapshot the highest generation visible before an owner starts kernel work.
-/// An acknowledgement must use this exact value, never a post-apply reload.
-pub(super) async fn pending_snapshot(db: &DatabaseConnection) -> AppResult<Option<Generation>> {
-    Ok(load_cursor(db.get_postgres_connection_pool())
-        .await?
-        .pending_snapshot())
+/// Keep the requested generation and its owner together. All cursor reads and
+/// writes use the reconciliation lock's connection. Do not take a row lock
+/// until the kernel update has finished, so new requests can still commit.
+pub(super) struct OwnerSnapshot {
+    guard: crate::utils::single_flight::PgAdvisoryLock,
+    owner: i32,
+    pending: Option<Generation>,
 }
 
-/// Acknowledge only the generation captured before kernel activation.
-///
-/// `requested_generation` may have advanced while the owner was applying the
-/// snapshot. In that case `applied_generation` advances only to `generation`,
-/// leaving the newer request pending for the next pass.
-pub(super) async fn acknowledge(db: &DatabaseConnection, generation: Generation) -> AppResult<()> {
-    let updated = sqlx::query(
-        r#"UPDATE "AdNetworkReconcileState"
-              SET applied_generation = GREATEST(applied_generation, $1),
-                  applied_at = clock_timestamp()
-            WHERE id = 1
-              AND requested_generation >= $1"#,
-    )
-    .bind(generation.value())
-    .execute(db.get_postgres_connection_pool())
-    .await
-    .map_err(|error| AppError::internal(error.to_string()))?;
-    if updated.rows_affected() != 1 {
-        return Err(AppError::internal(format!(
-            "A&D network reconcile generation {} could not be acknowledged",
-            generation.value()
-        )));
+impl OwnerSnapshot {
+    pub(super) async fn acquire(db: &DatabaseConnection) -> AppResult<Self> {
+        let owner = super::lease::owner_pid()?;
+        let mut guard = crate::utils::single_flight::PgAdvisoryLock::acquire(
+            db.get_postgres_connection_pool(),
+            "ad-vpn-kernel-reconcile",
+        )
+        .await
+        .map_err(|error| AppError::internal(format!("lock VPN kernel reconciliation: {error}")))?;
+        let pending = load_cursor(&mut **guard.transaction_mut())
+            .await?
+            .pending_snapshot();
+        let snapshot = Self {
+            guard,
+            owner,
+            pending,
+        };
+        snapshot.confirm_owner()?;
+        Ok(snapshot)
     }
-    Ok(())
+
+    pub(super) fn pending(&self) -> Option<Generation> {
+        self.pending
+    }
+
+    fn confirm_owner(&self) -> AppResult<()> {
+        if self.owner != super::lease::owner_pid()? {
+            return Err(AppError::unavailable(
+                "A&D network owner changed during publication",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Advance only the generation read before applying the policy. A newer
+    /// request remains pending. Count an acknowledgement only after commit.
+    pub(super) async fn acknowledge(mut self) -> AppResult<()> {
+        let changed = match self.pending {
+            Some(generation) => self.advance(generation).await?,
+            None => false,
+        };
+        self.confirm_owner()?;
+        self.guard
+            .release()
+            .await
+            .map_err(|error| AppError::internal(error.to_string()))?;
+        if changed {
+            metrics::NETWORK_ACKNOWLEDGED.fetch_add(1, Relaxed);
+        }
+        Ok(())
+    }
+
+    async fn advance(&mut self, generation: Generation) -> AppResult<bool> {
+        self.confirm_owner()?;
+        let database_error = |error: sqlx::Error| AppError::internal(error.to_string());
+        let cursor = sqlx::query_as::<_, Cursor>(
+            r#"SELECT requested_generation, applied_generation FROM "AdNetworkReconcileState"
+               WHERE id = 1 FOR UPDATE"#,
+        )
+        .fetch_one(&mut **self.guard.transaction_mut())
+        .await
+        .map_err(database_error)?;
+        self.confirm_owner()?;
+        if cursor.has_applied(generation) {
+            return Ok(false);
+        }
+        // Local proof can still be fresh for a few seconds after the lease
+        // connection dies. Require that exact session in PostgreSQL as well.
+        let lock = super::lease::VPN_INSTANCE_LOCK;
+        let updated = sqlx::query(
+            r#"UPDATE "AdNetworkReconcileState"
+                  SET applied_generation = $1, applied_at = clock_timestamp()
+                WHERE id = 1 AND requested_generation >= $1 AND applied_generation < $1
+                  AND EXISTS (SELECT 1 FROM pg_locks
+                    WHERE locktype = 'advisory' AND pid = $2 AND granted AND mode = 'ExclusiveLock'
+                      AND classid::bigint = $3 AND objid::bigint = $4 AND objsubid = 1
+                      AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))"#,
+        )
+        .bind(generation.value())
+        .bind(self.owner)
+        .bind(lock >> 32)
+        .bind(lock & 0xffff_ffff)
+        .execute(&mut **self.guard.transaction_mut())
+        .await
+        .map_err(database_error)?;
+        if updated.rows_affected() != 1 {
+            return Err(AppError::unavailable(
+                "A&D network ownership or generation could not be confirmed",
+            ));
+        }
+        Ok(true)
+    }
 }
 
 /// Wait until the owner acknowledges this caller's committed mutation.
@@ -154,6 +225,7 @@ async fn wait_until_applied_with(
         }
         let elapsed = started.elapsed();
         if elapsed >= timeout {
+            metrics::NETWORK_WAIT_TIMEOUTS.fetch_add(1, Relaxed);
             return Err(AppError::unavailable(format!(
                 "timed out waiting for A&D network reconcile generation {}",
                 generation.value()
@@ -202,6 +274,7 @@ pub(crate) fn start_owner_listener(
             "cron: A&D network reconcile listener started"
         );
 
+        let mut connected_before = false;
         loop {
             let listener = tokio::select! {
                 changed = shutdown.changed() => {
@@ -228,19 +301,21 @@ pub(crate) fn start_owner_listener(
             let mut listener = match listener {
                 Ok(Ok(listener)) => listener,
                 Ok(Err(error)) => {
+                    metrics::NETWORK_LISTENER_ERRORS.fetch_add(1, Relaxed);
                     tracing::warn!(%error, "cron: A&D network reconcile listener connect failed");
-                    run_owner_pass(&state, "listener unavailable recovery").await;
+                    run_owner_pass(&state, OwnerWake::ListenerUnavailable).await;
                     if wait_for_listener_retry(&state, &mut shutdown, &mut safety_audit).await {
                         return;
                     }
                     continue;
                 }
                 Err(_) => {
+                    metrics::NETWORK_LISTENER_ERRORS.fetch_add(1, Relaxed);
                     tracing::warn!(
                         timeout_seconds = LISTENER_CONNECT_TIMEOUT.as_secs(),
                         "cron: A&D network reconcile listener connect timed out"
                     );
-                    run_owner_pass(&state, "listener timeout recovery").await;
+                    run_owner_pass(&state, OwnerWake::ListenerUnavailable).await;
                     if wait_for_listener_retry(&state, &mut shutdown, &mut safety_audit).await {
                         return;
                     }
@@ -251,7 +326,12 @@ pub(crate) fn start_owner_listener(
             // LISTEN is active before this recovery read. A request committed
             // before subscription is found here; one committed afterward also
             // queues a notification, closing the startup/reconnect race.
-            run_owner_pass(&state, "listener startup/reconnect").await;
+            if connected_before {
+                run_owner_pass(&state, OwnerWake::Reconnected).await;
+            } else {
+                connected_before = true;
+                run_owner_pass(&state, OwnerWake::Startup).await;
+            }
             recovery.reset();
 
             loop {
@@ -277,6 +357,7 @@ pub(crate) fn start_owner_listener(
                         // the durable requested/applied cursor immediately.
                         Ok(None) => Some(OwnerWake::Reconnected),
                         Err(error) => {
+                            metrics::NETWORK_LISTENER_ERRORS.fetch_add(1, Relaxed);
                             tracing::warn!(%error, "cron: A&D network reconcile listener failed");
                             None
                         }
@@ -286,17 +367,10 @@ pub(crate) fn start_owner_listener(
                     break;
                 };
                 match wake {
-                    OwnerWake::Recovery => run_owner_pass(&state, "periodic recovery").await,
                     OwnerWake::SafetyAudit => {
                         run_owner_audit(&state, "periodic safety audit").await
                     }
-                    OwnerWake::Notification => {
-                        run_owner_pass(&state, "database notification").await
-                    }
-                    OwnerWake::Reconnected => {
-                        tracing::warn!("cron: A&D network reconcile listener reconnected");
-                        run_owner_pass(&state, "listener reconnect").await;
-                    }
+                    wake => run_owner_pass(&state, wake).await,
                 }
             }
 
@@ -307,19 +381,31 @@ pub(crate) fn start_owner_listener(
     })
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum OwnerWake {
+    Startup,
+    ListenerUnavailable,
     Notification,
     Recovery,
     Reconnected,
     SafetyAudit,
 }
 
-async fn run_owner_pass(state: &crate::app_state::SharedState, wake: &'static str) {
+async fn run_owner_pass(state: &crate::app_state::SharedState, wake: OwnerWake) {
+    if wake == OwnerWake::Reconnected {
+        metrics::NETWORK_RECONNECTS.fetch_add(1, Relaxed);
+        tracing::warn!("cron: A&D network reconcile listener reconnected");
+    }
     match super::reconcile_pending_for_owner(&state.db).await {
-        Ok(true) => tracing::debug!(wake, "cron: applied pending A&D network generation"),
+        Ok(true) => {
+            if wake != OwnerWake::Notification {
+                metrics::NETWORK_RECOVERED.fetch_add(1, Relaxed);
+            }
+            tracing::debug!(?wake, "cron: applied pending A&D network generation");
+        }
         Ok(false) => {}
         Err(error) => {
-            tracing::warn!(%error, wake, "cron: A&D VPN capability reconciliation failed")
+            tracing::warn!(%error, ?wake, "cron: A&D VPN capability reconciliation failed")
         }
     }
 }
@@ -455,14 +541,46 @@ mod tests {
         assert_eq!(notification.channel(), NOTIFY_CHANNEL);
         assert_eq!(notification.payload(), first.value().to_string());
 
-        let snapshot = pending_snapshot(&db).await.unwrap().unwrap();
+        assert!(OwnerSnapshot::acquire(&db).await.is_err());
+        super::super::acquire_instance_lease(&db).await.unwrap();
+        let owner = OwnerSnapshot::acquire(&db).await.unwrap();
+        let snapshot = owner.pending().unwrap();
         let newer = request(&db).await.unwrap();
-        acknowledge(&db, snapshot).await.unwrap();
+        let before = metrics::NETWORK_ACKNOWLEDGED.load(Relaxed);
+        let timeouts = metrics::NETWORK_WAIT_TIMEOUTS.load(Relaxed);
+
+        // Listener, lease, reconciliation and this blocker exhaust the pool.
+        let blocker = pool.acquire().await.unwrap();
+        assert_eq!(pool.size(), 4);
+        assert_eq!(pool.num_idle(), 0);
+        tokio::time::timeout(Duration::from_secs(2), owner.acknowledge())
+            .await
+            .unwrap()
+            .unwrap();
+        drop(blocker);
+        let mut replay = OwnerSnapshot::acquire(&db).await.unwrap();
+        assert_eq!(replay.pending(), Some(newer));
+        replay.pending = Some(snapshot);
+        replay.acknowledge().await.unwrap();
+        assert_eq!(metrics::NETWORK_ACKNOWLEDGED.load(Relaxed), before + 1);
         let cursor = load_cursor(&pool).await.unwrap();
         assert!(cursor.has_applied(snapshot));
         assert_eq!(cursor.pending_snapshot(), Some(newer));
+        assert!(
+            wait_until_applied_with(&db, newer, Duration::ZERO, Duration::ZERO)
+                .await
+                .is_err()
+        );
+        assert_eq!(metrics::NETWORK_WAIT_TIMEOUTS.load(Relaxed), timeouts + 1);
 
-        acknowledge(&db, newer).await.unwrap();
+        OwnerSnapshot::acquire(&db)
+            .await
+            .unwrap()
+            .acknowledge()
+            .await
+            .unwrap();
+        super::super::release_instance_lease().await.unwrap();
+        assert_eq!(metrics::NETWORK_ACKNOWLEDGED.load(Relaxed), before + 2);
         wait_until_applied_with(
             &db,
             newer,

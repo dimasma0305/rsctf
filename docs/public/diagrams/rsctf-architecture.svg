@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 910" role="img" aria-labelledby="title desc">
+  <title id="title">RSCTF runtime roles and shared dependencies</title>
+  <desc id="desc">Choose a single all process, web with one control, or web and engine with one network owner. In the last layout the network role runs all rounds of any game with BYOC or trusted-worker A&amp;D services. Engines run other games. In Docker control routing mode the web tier has no Docker socket. PostgreSQL holds receipts, worker generations and leases. Split replicas require Redis and a shared working filesystem. With event VPN off, all or a control routing owner can use a private Docker bridge per restricted Jeopardy instance.</desc>
+  <defs>
+    <style>
+      svg { color-scheme: light dark; --page: #f5f7fa; --ink: #162739; --muted: #44576b; --paper: #fff;
+            --line: #b9c7d6; --public: #1b548e; --network: #12604f; --jobs: #734e9c;
+            --bluebg: #edf5ff; --greenbg: #e3f6ef; --violetbg: #f5effc }
+      @media (prefers-color-scheme: dark) {
+        svg { --page: #111923; --ink: #f3f7fc; --muted: #c7d4e3; --paper: #182534;
+              --line: #496179; --public: #99cbff; --network: #80debf; --jobs: #d0acff;
+              --bluebg: #192f48; --greenbg: #123833; --violetbg: #312549 }
+      }
+      text { font-family: system-ui, sans-serif; font-size: 18px; fill: var(--ink) }
+      .heading { font-weight: 720; font-size: 30px }
+      .label { font-weight: 690; font-size: 21px }
+      .role { font-family: ui-monospace, monospace; font-size: 22px; font-weight: 700 }
+      .body { fill: var(--muted) }
+      .card { fill: var(--paper); stroke: var(--line); stroke-width: 1.5 }
+      .blue { fill: var(--bluebg); stroke: var(--public) }
+      .green { fill: var(--greenbg); stroke: var(--network) }
+      .violet { fill: var(--violetbg); stroke: var(--jobs) }
+      .link { fill: none; stroke: var(--line); stroke-width: 2 }
+    </style>
+  </defs>
+  <rect width="1200" height="910" rx="20" fill="var(--page)"/>
+  <text x="36" y="54" class="heading">One RSCTF image, three deployment options</text>
+  <text x="36" y="87" class="body">Ingress sends public and stateful requests to their owners. Choose one column.</text>
+  <path class="link" d="M214 514V546 M600 514V546 M986 514V546 M214 546H986 M600 546V570"/>
+  <g transform="translate(36 120)">
+    <rect class="card" width="356" height="394" rx="15"/>
+    <text class="label" x="22" y="41">Single process</text>
+    <rect x="18" y="64" width="320" height="172" rx="10" class="green"/>
+    <text x="36" y="100" class="role">all × 1</text>
+    <text x="36" y="135">Public and stateful routes</text>
+    <text x="36" y="164">All rounds and durable jobs</text>
+    <text x="36" y="193">Sessions and maintenance</text>
+    <text x="22" y="287" class="label">Default installation</text>
+    <text x="22" y="320" class="body">The same process handles</text>
+    <text x="22" y="347" class="body">requests and background work.</text>
+  </g>
+  <g transform="translate(422 120)">
+    <rect class="card" width="356" height="394" rx="15"/>
+    <text class="label" x="22" y="41">Web and control</text>
+    <rect x="18" y="64" width="320" height="81" rx="10" class="blue"/>
+    <text x="36" y="98" class="role">web × N</text>
+    <text x="36" y="127">Public API, UI and hubs</text>
+    <rect x="18" y="156" width="320" height="116" rx="10" class="green"/>
+    <text x="36" y="190" class="role">control × 1</text>
+    <text x="36" y="222">Stateful routes and sessions</text>
+    <text x="36" y="250">All rounds and durable jobs</text>
+    <text x="22" y="307" class="label">Optional Docker routing</text>
+    <text x="22" y="338" class="body">Control owns runtime requests.</text>
+    <text x="22" y="365" class="body">Web has no Docker socket.</text>
+  </g>
+  <g transform="translate(808 120)">
+    <rect class="card" width="356" height="394" rx="15"/>
+    <text class="label" x="22" y="41">Web, engine and network</text>
+    <rect x="18" y="64" width="320" height="81" rx="10" class="blue"/>
+    <text x="36" y="98" class="role">web × N</text>
+    <text x="36" y="127">Public API, UI and hubs</text>
+    <rect x="18" y="156" width="320" height="103" rx="10" class="violet"/>
+    <text x="36" y="187" class="role">engine × N</text>
+    <text x="36" y="217">Rounds for other games</text>
+    <text x="36" y="243">Durable jobs and maintenance</text>
+    <rect x="18" y="270" width="320" height="107" rx="10" class="green"/>
+    <text x="36" y="301" class="role">network × 1</text>
+    <text x="36" y="331">Stateful routes and sessions</text>
+    <text x="36" y="358">BYOC or worker A&amp;D games</text>
+  </g>
+  <rect x="36" y="570" width="1128" height="196" rx="15" class="card"/>
+  <text x="60" y="610" class="label">Shared dependencies</text>
+  <path class="link" d="M60 630H1140 M327 652V743 M600 652V743 M877 652V743"/>
+  <g transform="translate(60 674)">
+    <text class="label">PostgreSQL</text>
+    <text class="body" y="31">Scores, leases, receipts</text>
+    <text class="body" y="57">and worker generations</text>
+  </g>
+  <g transform="translate(350 674)">
+    <text class="label">Redis</text>
+    <text class="body" y="31">Cache and events</text>
+    <text class="body" y="57">across split roles</text>
+  </g>
+  <g transform="translate(622 674)">
+    <text class="label">Working files</text>
+    <text class="body" y="31">Shared POSIX storage</text>
+    <text class="body" y="57">across split roles</text>
+  </g>
+  <g transform="translate(900 674)">
+    <text class="label">Immutable blobs</text>
+    <text class="body" y="31">Assets and sources</text>
+    <text class="body" y="57">Optional S3 captures</text>
+  </g>
+  <rect x="36" y="786" width="1128" height="92" rx="15" class="card"/>
+  <text x="60" y="821" class="label">Optional Docker proxy links · all or control with control routing</text>
+  <text x="60" y="853" class="body">One proxy and one restricted Jeopardy instance per bridge. No published workload port. Event VPN stays off.</text>
+</svg>

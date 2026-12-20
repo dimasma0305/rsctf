@@ -421,6 +421,34 @@ pub(super) async fn seed_event(st: &SharedState, pool: &sqlx::PgPool, admin: Uui
     .await
     .unwrap();
     sqlx::query(
+        r#"INSERT INTO "AdFlags" (round_id,team_service_id,flag,planted_at,checker_qualified,service_weight)
+           VALUES ($1,$2,$3,$4,FALSE,1.0)"#,
+    )
+    .bind(rounds[1])
+    .bind(service)
+    .bind(format!("flag{{{}}}", "b".repeat(32)))
+    .bind(now - chrono::Duration::minutes(160))
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        r#"WITH original AS (
+            INSERT INTO "AdCheckResults" (round_id, team_service_id, status, checked_at, sla_credit, flag_verified)
+            VALUES ($1, $2, 2, $3, 0.0, FALSE) RETURNING *
+        )
+        INSERT INTO "AdSlaDecisions" (round_id,team_service_id,revision,excluded,reason,actor_id,
+            original_status,checked_at,sla_credit,flag_verified)
+        SELECT round_id,team_service_id,1,TRUE,'PlatformOutage',$4,status,checked_at,sla_credit,flag_verified
+        FROM original"#,
+    )
+    .bind(rounds[1])
+    .bind(service)
+    .bind(now - chrono::Duration::minutes(159))
+    .bind(admin)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
         r#"INSERT INTO "AdEpochRollups"
              (game_id, epoch, start_round, end_round, round_count, epoch_weight, finalized_round,
               eligible_flags, captured_flags, accepted_captures, defense_opportunities,

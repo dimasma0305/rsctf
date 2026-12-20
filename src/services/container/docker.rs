@@ -21,6 +21,7 @@ use crate::utils::error::{AppError, AppResult};
 mod construct;
 mod image;
 pub(super) mod network;
+pub(crate) mod proxy_links;
 mod retry;
 pub(super) mod stats;
 pub(super) mod storage;
@@ -247,9 +248,12 @@ pub(super) fn append_snapshot_chunk(
 }
 
 pub(super) fn validate_docker_container_spec(spec: &ContainerSpec) -> AppResult<()> {
-    if spec.network_mode == crate::utils::enums::NetworkMode::Isolated && spec.publish_port {
+    if spec.network_mode == crate::utils::enums::NetworkMode::Isolated
+        && spec.publish_port
+        && !proxy_links::selected(spec)
+    {
         return Err(AppError::bad_request(
-            "Docker cannot publish challenge ports on an Isolated network. Use Open networking with PlatformProxy for player access, or keep Isolated for exec-only workloads. Kubernetes supports isolated published services through NetworkPolicy.",
+            "Docker cannot publish challenge ports on an Isolated network. Configure isolated proxy links for restricted Jeopardy workloads, use Open networking with PlatformProxy for player access, or keep Isolated for exec-only workloads. Kubernetes supports isolated published services through NetworkPolicy.",
         ));
     }
     if spec.allow_egress

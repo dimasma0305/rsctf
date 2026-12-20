@@ -447,6 +447,11 @@ async fn resolve_byoc(
 ) -> AppResult<ByocContext> {
     let part = resolve_participation(st, user, game_id).await?;
     let mut roster_access = super::vpn::acquire_roster_access(st, user, &part).await?;
+    crate::services::team_mutations::removal::require_bundle_available(
+        roster_access.transaction_mut(),
+        crate::services::team_mutations::TeamId(part.team_id),
+    )
+    .await?;
     let grant = super::byoc_authorization::load_byoc_grant_on(
         roster_access.transaction_mut(),
         game_id,

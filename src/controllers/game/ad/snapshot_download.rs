@@ -365,6 +365,7 @@ mod tests {
               id BIGINT PRIMARY KEY, hash TEXT NOT NULL, name TEXT NOT NULL,
               file_size BIGINT NOT NULL, reference_count INTEGER NOT NULL
             );
+            CREATE TABLE "TrafficCaptureFiles" (local_file_id INTEGER);
             CREATE TABLE "AdServiceSnapshots" (
               id BIGINT PRIMARY KEY, team_service_id INTEGER NOT NULL,
               local_file_id BIGINT NOT NULL, expires_at_utc TIMESTAMPTZ,

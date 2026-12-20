@@ -106,81 +106,28 @@ pub async fn update_team(
     Path(id): Path<i32>,
     Json(model): Json<AdminTeamModel>,
 ) -> AppResult<MessageResponse> {
-    let mut roster = crate::controllers::team::acquire_roster_mutation(st.pg(), id).await?;
-    crate::controllers::team::require_team_mutable(roster.transaction_mut(), id).await?;
-    let t = team::Entity::find_by_id(id)
-        .one(&st.db)
-        .await?
-        .ok_or_else(|| AppError::not_found("Team not found"))?;
-    let old_name = t.name.clone();
-
-    let mut am: team::ActiveModel = t.into();
-    let normalized_name = model.name.as_deref().map(str::trim);
-    crate::controllers::team::validate_team_profile(normalized_name, model.bio.as_deref())?;
-    if let Some(name) = model.name {
-        let name = name.trim().to_string();
-        am.name = Set(name);
-    }
-    if let Some(bio) = model.bio {
-        am.bio = Set(Some(bio));
-    }
-    if let Some(locked) = model.locked {
-        am.locked = Set(locked);
-    }
-    let updated = am.update(&st.db).await?;
-    roster.release().await?;
-    if updated.name != old_name {
-        crate::controllers::team::flush_scoreboard_for_team(&st, updated.id).await?;
+    if crate::services::team_mutations::admin_edit(
+        st.pg(),
+        crate::services::team_mutations::TeamId(id),
+        model.name.as_deref(),
+        model.bio.as_deref(),
+        model.locked,
+    )
+    .await?
+    {
+        crate::services::team_effects::schedule_invalidations(&st);
     }
     Ok(MessageResponse::ok(""))
 }
 
-/// `DELETE /api/admin/teams/{id}` — remove a team (best-effort), returning the
+/// `DELETE /api/admin/teams/{id}` — remove a team after teardown, returning the
 /// team id as a string (RSCTF `string` success).
 pub async fn delete_team(
     State(st): State<SharedState>,
-    _admin: AdminUser,
+    admin: AdminUser,
     Path(id): Path<i32>,
 ) -> AppResult<RequestResponse<String>> {
-    let roster_key = format!("team-roster:{id}");
-    let mut initial = crate::controllers::team::acquire_roster_mutation(st.pg(), id).await?;
-    let team = team::Entity::find_by_id(id)
-        .one(&st.db)
-        .await?
-        .ok_or_else(|| AppError::not_found("Team not found"))?;
-    let affected_game_ids = crate::controllers::team::team_game_ids(&st, team.id).await?;
-
-    crate::controllers::team::mark_team_participations_revoked(initial.advisory_mut(), team.id)
-        .await?;
-    // The suspension is the durable authorization fence. Commit it before
-    // capability teardown takes independent game/VPN locks.
-    let _roster_guard = initial.release_for_external().await?;
-    let Some(deletion_lease) =
-        crate::controllers::team::TeamDeletionLease::acquire(st.pg(), &roster_key, team.id).await?
-    else {
-        return Ok(RequestResponse::ok(id.to_string()));
-    };
-    // Make the durable suspension visible to cached session reads before the
-    // slower external teardown begins.
-    crate::controllers::game::ad::flush_team_participation_cache(&st, team.id).await;
-    // Revoke team-shared API/SSH/VPN/BYOC capabilities before their ownership
-    // rows disappear. These tables are not all FK-cascaded, and live network
-    // sessions otherwise outlive an admin deletion.
-    crate::controllers::team::revoke_team_shared_capabilities(&st, team.id).await?;
-
-    // RSCTF `TeamRepository.DeleteTeam` (both admin and non-admin delete route
-    // through it): reap the team's live per-team containers and evict the affected
-    // games' scoreboard caches BEFORE the cascade drops the participation/instance
-    // rows the teardown keys off — otherwise the containers leak until the reaper
-    // and the deleted team lingers on the cached board. Reuses the team-controller
-    // helpers so the two delete paths stay in step. Runtime teardown is fail-closed;
-    // cache eviction remains best-effort because the cache is not authoritative.
-    crate::controllers::team::destroy_team_containers(&st, team.id).await?;
-    crate::controllers::team::flush_scoreboard_for_team(&st, team.id).await?;
-
-    let avatar_hash = deletion_lease.finalize(team.id).await?;
-    crate::controllers::team::cleanup_deleted_team_avatar(&st, avatar_hash).await;
-    crate::controllers::team::flush_scoreboards_for_games(&st, &affected_game_ids).await;
+    crate::controllers::team::delete_as_admin(&st, admin, id).await?;
     Ok(RequestResponse::ok(id.to_string()))
 }
 

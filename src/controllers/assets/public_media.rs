@@ -15,6 +15,7 @@ pub(super) async fn content_type(
     }
     // Read the signature independently of the requested download range. Never
     // collect the whole blob or trust a caller-selected filename/MIME type.
+    super::ASSET_STORAGE_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut stream = st.storage.stream_range(hash, 0..size.min(32)).await?;
     let mut prefix = Vec::with_capacity(32);
     while let Some(chunk) = stream

@@ -29,6 +29,7 @@ import { FC, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { KeyedMutator } from 'swr'
 import { ScrollingText } from '@Components/ScrollingText'
+import { createUuid } from '@Utils/Uuid'
 import { showErrorMsg, tryGetErrorMsg } from '@Utils/Shared'
 import { IMAGE_MIME_TYPES } from '@Utils/Shared'
 import api, { TeamInfoModel, TeamUserInfoModel } from '@Api'
@@ -304,7 +305,7 @@ export const TeamEditModal: FC<TeamEditModalProps> = (props) => {
     const generation = ++inviteRequestGeneration.current
     const targetTeamId = team.id
     const observedRevision = inviteRevision
-    const operationId = inviteOperationId.current ?? crypto.randomUUID()
+    const operationId = inviteOperationId.current ?? createUuid()
     inviteOperationId.current = operationId
     try {
       const response = await api.team.teamUpdateInviteToken(targetTeamId, {
@@ -347,7 +348,7 @@ export const TeamEditModal: FC<TeamEditModalProps> = (props) => {
     const profileRevision = teamInfo.profileRevision ?? 0
     const digest = `${avatarFile.name}:${avatarFile.size}:${avatarFile.lastModified}:${profileRevision}`
     if (avatarOperation.current?.digest !== digest) {
-      avatarOperation.current = { digest, id: crypto.randomUUID() }
+      avatarOperation.current = { digest, id: createUuid() }
     }
     const operationId = avatarOperation.current?.id
     if (!operationId) return
@@ -426,7 +427,7 @@ export const TeamEditModal: FC<TeamEditModalProps> = (props) => {
     const profileRevision = teamInfo.profileRevision ?? 0
     const digest = JSON.stringify({ name, bio, profileRevision })
     if (profileOperation.current?.digest !== digest) {
-      profileOperation.current = { digest, id: crypto.randomUUID() }
+      profileOperation.current = { digest, id: createUuid() }
     }
     const operationId = profileOperation.current?.id
     if (!operationId) return

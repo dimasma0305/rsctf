@@ -56,6 +56,10 @@ async fn eligible_exercise_flag(
 }
 
 pub fn router() -> Router<SharedState> {
+    without_runtime().merge(runtime_router())
+}
+
+pub(crate) fn without_runtime() -> Router<SharedState> {
     Router::new()
         .route("/api/exercise", limited(Policy::Query, get(list)))
         .route(
@@ -65,13 +69,16 @@ pub fn router() -> Router<SharedState> {
                     .layer(DefaultBodyLimit::max(MAX_EXERCISE_SUBMIT_BODY_BYTES)),
             ),
         )
-        .route(
-            "/api/exercise/{id}/container",
-            limited(
-                Policy::Container,
-                axum::routing::post(create_container).delete(destroy_container),
-            ),
-        )
+}
+
+pub(crate) fn runtime_router() -> Router<SharedState> {
+    Router::new().route(
+        "/api/exercise/{id}/container",
+        limited(
+            Policy::Container,
+            axum::routing::post(create_container).delete(destroy_container),
+        ),
+    )
 }
 
 #[derive(Serialize)]

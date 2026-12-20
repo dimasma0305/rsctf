@@ -7,12 +7,16 @@
 
 use std::collections::BTreeSet;
 
+use crate::services::team_mutations::{self, roster_policy, TeamId};
+pub(crate) use crate::services::team_mutations::{
+    acquire_profile_mutation, acquire_roster_mutation, require_team_mutable, validate_team_profile,
+    MAX_TEAM_NAME_CHARS,
+};
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use chrono::Utc;
-use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde::Deserialize;
 use std::net::SocketAddr;
 use uuid::Uuid;
@@ -32,9 +36,9 @@ mod models;
 mod profile;
 mod reads;
 mod revocation;
-pub(crate) mod roster_policy;
 mod scoreboard_invalidation;
 mod signature;
+use crate::services::team_mutations::removal::{self, Removal, SuspendedTeam};
 #[cfg(test)]
 use account_lifecycle::create_team_rows;
 use account_lifecycle::ensure_player_team_creation_allowed;
@@ -44,12 +48,10 @@ pub use invite::{invite_code, update_invite_token};
 pub use models::*;
 use reads::{load_team_selector, load_user_team_infos};
 pub(crate) use revocation::{
-    acquire_profile_mutation, acquire_roster_mutation, cleanup_deleted_team_avatar,
-    invalidate_removed_membership_cache, mark_team_participations_revoked, require_team_mutable,
-    revoke_participation_capabilities, revoke_team_shared_capabilities, TeamDeletionLease,
+    cleanup_deleted_team_avatar, invalidate_removed_membership_cache,
+    mark_team_participations_revoked, revoke_participation_capabilities, TeamDeletionLease,
 };
-use revocation::{remove_membership, revoke_team_shared_capabilities_locked};
-pub(crate) use roster_policy::{ensure_roster_addition_allowed, ensure_roster_change_allowed};
+use roster_policy::{ensure_roster_addition_allowed, ensure_roster_change_allowed};
 pub(crate) use scoreboard_invalidation::{flush_scoreboard_for_user, flush_scoreboards_for_users};
 pub use signature::verify_signature;
 
@@ -57,26 +59,6 @@ pub use signature::verify_signature;
 pub(crate) const MAX_TEAMS_ALLOWED: u64 = 3;
 /// Defensive roster bound; per-game limits remain authoritative for participation.
 pub(crate) const MAX_TEAM_MEMBERS: u64 = 100;
-pub(crate) const MAX_TEAM_NAME_CHARS: usize = 128;
-pub(crate) const MAX_TEAM_BIO_CHARS: usize = 4_096;
-
-pub(crate) fn validate_team_profile(name: Option<&str>, bio: Option<&str>) -> AppResult<()> {
-    if let Some(name) = name {
-        let length = name.chars().count();
-        if !(1..=MAX_TEAM_NAME_CHARS).contains(&length) {
-            return Err(AppError::bad_request(format!(
-                "Team name must be between 1 and {MAX_TEAM_NAME_CHARS} characters"
-            )));
-        }
-    }
-    if bio.is_some_and(|bio| bio.chars().count() > MAX_TEAM_BIO_CHARS) {
-        return Err(AppError::bad_request(format!(
-            "Team bio cannot exceed {MAX_TEAM_BIO_CHARS} characters"
-        )));
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod profile_tests {
     use super::*;
@@ -91,13 +73,18 @@ mod profile_tests {
 }
 
 pub fn router() -> Router<SharedState> {
+    without_runtime().merge(runtime_router())
+}
+
+pub(crate) fn runtime_router() -> Router<SharedState> {
+    Router::new().route("/api/team/{id}", axum::routing::delete(delete_team))
+}
+
+pub(crate) fn without_runtime() -> Router<SharedState> {
     Router::new()
         .route("/api/team", get(get_teams_info).post(create_team))
         .route("/api/team/selector", get(get_team_selector))
-        .route(
-            "/api/team/{id}",
-            get(get_basic_info).put(update_team).delete(delete_team),
-        )
+        .route("/api/team/{id}", get(get_basic_info).put(update_team))
         .route(
             "/api/team/{id}/invite",
             get(invite_code).put(update_invite_token),
@@ -244,12 +231,7 @@ pub async fn update_team(
     require_team_mutable(roster.transaction_mut(), id).await?;
     let info = profile::update_locked(roster.transaction_mut(), id, user.id, model).await?;
     roster.release().await?;
-    let effects_state = st.clone();
-    tokio::spawn(async move {
-        if let Err(error) = profile::process_profile_invalidations(&effects_state).await {
-            tracing::warn!(%error, "team profile invalidation failed");
-        }
-    });
+    crate::services::team_effects::schedule_invalidations(&st);
     Ok(RequestResponse::ok(info))
 }
 
@@ -259,58 +241,68 @@ pub async fn delete_team(
     user: CurrentUser,
     Path(id): Path<i32>,
 ) -> AppResult<RequestResponse<TeamInfoModel>> {
-    let roster_key = format!("team-roster:{id}");
-    let mut initial = acquire_roster_mutation(st.pg(), id).await?;
-    let team = load_team(&st, id).await?;
-    require_captain(&team, &user)?;
-    let affected_game_ids = team_game_ids(&st, team.id).await?;
-    let info = to_info(&st, &team, false).await?;
-
-    if !team.deletion_pending && team.locked && any_active_game(&st, team.id).await? {
-        return Err(AppError::bad_request("Team is locked by an active game"));
-    }
-
-    mark_team_participations_revoked(initial.advisory_mut(), team.id).await?;
-    // Commit the fail-closed suspension and release the per-team transaction
-    // before capability teardown acquires its own game/VPN locks.
-    let _roster_guard = initial.release_for_external().await?;
-    let Some(deletion_lease) = TeamDeletionLease::acquire(st.pg(), &roster_key, team.id).await?
-    else {
-        // A cross-replica duplicate completed while this request waited for the
-        // external lease. Its teardown and cascade are already authoritative.
-        return Ok(RequestResponse::ok(info));
-    };
-    // Drop accepted-participation cache entries as soon as the suspension is
-    // durable, rather than waiting for the slower container/network teardown.
-    crate::controllers::game::ad::flush_team_participation_cache(&st, team.id).await;
-    revoke_team_shared_capabilities(&st, team.id).await?;
-
-    // Reap the team's live containers before the cascade drops their retry
-    // identities. A failed capture fence/backend destroy aborts finalization;
-    // deletion remains durably suspended and exactly retryable.
-    destroy_team_containers(&st, team.id).await?;
-
-    // Evict the scoreboard caches for every game the team was in *before* the
-    // cascade drops the participation rows those game ids are read from —
-    // otherwise the deleted team's row lingers on the cached board for up to
-    // 7 days (RSCTF `DeleteTeam` → `FlushScoreboardsForGames`). Best-effort.
-    flush_scoreboard_for_team(&st, team.id).await?;
-
-    let avatar_hash = deletion_lease.finalize(team.id).await?;
-    cleanup_deleted_team_avatar(&st, avatar_hash).await;
-    flush_scoreboards_for_games(&st, &affected_game_ids).await;
-
-    // RSCTF `Team_Deleted` — "Delete team {name}" (TeamController, Success).
+    let info = delete_with_authority(&st, id, DeleteAuthority::Captain(user.id)).await?;
     crate::services::audit::info(
         &st,
         "TeamController",
         Some(user.name.clone()),
         None,
-        format!("Delete team {}", team.name),
+        format!("Delete team {}", info.name),
     )
     .await;
-
     Ok(RequestResponse::ok(info))
+}
+
+enum DeleteAuthority {
+    Captain(Uuid),
+    Administrator,
+}
+
+pub(crate) async fn delete_as_admin(
+    st: &SharedState,
+    _admin: crate::middlewares::privilege_authentication::AdminUser,
+    id: i32,
+) -> AppResult<()> {
+    delete_with_authority(st, id, DeleteAuthority::Administrator).await?;
+    Ok(())
+}
+
+async fn delete_with_authority(
+    st: &SharedState,
+    id: i32,
+    authority: DeleteAuthority,
+) -> AppResult<TeamInfoModel> {
+    let mut initial = acquire_roster_mutation(st.pg(), id).await?;
+    let team = team_mutations::load_profile(initial.transaction_mut(), id, false).await?;
+    if let DeleteAuthority::Captain(actor) = authority {
+        if actor != team.captain_id {
+            return Err(AppError::Forbidden);
+        }
+        if !team.deletion_pending
+            && team.locked
+            && team_mutations::has_active_game(initial.transaction_mut(), TeamId(id)).await?
+        {
+            return Err(AppError::bad_request("Team is locked by an active game"));
+        }
+    }
+    let affected = mark_team_participations_revoked(initial.advisory_mut(), id).await?;
+    let parts = SuspendedTeam::prepare(initial.transaction_mut(), TeamId(id)).await?;
+    // Suspend access and commit the evidence checks before external work.
+    let _roster_guard = initial.release_for_external().await?;
+    let info = profile::summary(team);
+    let Some(lease) = TeamDeletionLease::acquire(st.pg(), &format!("team-roster:{id}"), id).await?
+    else {
+        // A different replica already completed the cascade.
+        return Ok(info);
+    };
+    crate::controllers::game::ad::flush_team_participation_cache(st, id).await;
+    parts.reconcile(st).await?;
+    destroy_team_containers(st, id).await?;
+    flush_scoreboards_for_games(st, &affected).await;
+    let avatar_hash = lease.finalize(id).await?;
+    cleanup_deleted_team_avatar(st, avatar_hash).await;
+    flush_scoreboards_for_games(st, &affected).await;
+    Ok(info)
 }
 
 /// `POST /api/team/accept` — join a team via its invite code (`name:id:token`).
@@ -331,30 +323,7 @@ pub struct TeamAcceptIdentityModel {
     pub fingerprint_proof: Option<String>,
 }
 
-async fn lock_live_roster_account(
-    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    user_id: Uuid,
-    expected_security_stamp: &str,
-) -> AppResult<()> {
-    let account = sqlx::query_as::<_, (bool, i16, Option<String>)>(
-        r#"SELECT email_confirmed, role, security_stamp
-             FROM "AspNetUsers"
-            WHERE id = $1
-            FOR SHARE"#,
-    )
-    .bind(user_id)
-    .fetch_optional(&mut **transaction)
-    .await
-    .map_err(|error| AppError::internal(error.to_string()))?;
-    if account.is_none_or(|(confirmed, role, stamp)| {
-        !confirmed
-            || role == crate::utils::enums::Role::Banned as i16
-            || stamp.as_deref() != Some(expected_security_stamp)
-    }) {
-        return Err(AppError::Forbidden);
-    }
-    Ok(())
-}
+use crate::services::team_mutations::lock_live_roster_account;
 
 pub async fn accept(
     State(st): State<SharedState>,
@@ -551,32 +520,11 @@ pub async fn leave(
     user: CurrentUser,
     Path(id): Path<i32>,
 ) -> AppResult<StatusCode> {
-    let mut roster = acquire_roster_mutation(st.pg(), id).await?;
-    require_team_mutable(roster.transaction_mut(), id).await?;
-    let team = load_team(&st, id).await?;
-
-    if team.captain_id == user.id {
-        return Err(AppError::bad_request(
-            "Team captain must transfer captaincy before leaving",
-        ));
-    }
-    let members = member_ids(&st, &team).await?;
-    if !members.contains(&user.id) {
-        return Err(AppError::bad_request("You are not in this team"));
-    }
-    // Captaincy is stable now; the shared policy fences the remaining mutable
-    // roster state before credential revocation and membership deletion.
-    ensure_roster_change_allowed(roster.transaction_mut(), team.id).await?;
-
-    // Keep the roster lock until every copied team credential is invalidated.
-    // If external cleanup fails, membership remains intact and the same leave
-    // request can be retried without creating an unauthorized credential gap.
-    let (parts, koth_cache_invalidation) =
-        revoke_team_shared_capabilities_locked(&st, roster.transaction_mut(), team.id).await?;
-    remove_membership(roster.transaction_mut(), team.id, user.id).await?;
-    roster.release().await?;
-    koth_cache_invalidation.apply(st.cache.as_ref()).await;
-    invalidate_removed_membership_cache(&st, user.id, &parts).await?;
+    let change = removal::stage(&st, TeamId(id), &user, Removal::Leave).await?;
+    change.roster.release().await?;
+    change.invalidation.apply(st.cache.as_ref()).await;
+    invalidate_removed_membership_cache(&st, user.id, &change.games).await;
+    let team = change.profile;
 
     // RSCTF `Team_UserLeft` — "Left the team {name}" (TeamController, Success).
     crate::services::audit::info(
@@ -599,24 +547,11 @@ pub async fn kick_user(
     user: CurrentUser,
     Path((id, target)): Path<(i32, Uuid)>,
 ) -> AppResult<RequestResponse<TeamInfoModel>> {
-    let mut roster = acquire_roster_mutation(st.pg(), id).await?;
-    require_team_mutable(roster.transaction_mut(), id).await?;
-    let team = load_team(&st, id).await?;
-    require_captain(&team, &user)?;
-
-    ensure_roster_change_allowed(roster.transaction_mut(), team.id).await?;
-    if target == team.captain_id {
-        return Err(AppError::bad_request("Cannot kick the team captain"));
-    }
-    if !member_ids(&st, &team).await?.contains(&target) {
-        return Err(AppError::bad_request("User is not in this team"));
-    }
-    let (parts, koth_cache_invalidation) =
-        revoke_team_shared_capabilities_locked(&st, roster.transaction_mut(), team.id).await?;
-    remove_membership(roster.transaction_mut(), team.id, target).await?;
-    roster.release().await?;
-    koth_cache_invalidation.apply(st.cache.as_ref()).await;
-    invalidate_removed_membership_cache(&st, target, &parts).await?;
+    let mut change = removal::stage(&st, TeamId(id), &user, Removal::Kick(target)).await?;
+    let info = profile::load_info(change.roster.transaction_mut(), change.profile).await?;
+    change.roster.release().await?;
+    change.invalidation.apply(st.cache.as_ref()).await;
+    invalidate_removed_membership_cache(&st, target, &change.games).await;
 
     // RSCTF `Team_MemberRemoved` — "Kick {kicked} from Team {name}" (TeamController,
     // Success). Resolve the kicked user's name for the message (best-effort read).
@@ -632,11 +567,10 @@ pub async fn kick_user(
         "TeamController",
         Some(user.name.clone()),
         None,
-        format!("Kick {} from Team {}", kicked_name, team.name),
+        format!("Kick {} from Team {}", kicked_name, info.name),
     )
     .await;
 
-    let info = to_info(&st, &team, true).await?;
     Ok(RequestResponse::ok(info))
 }
 
@@ -672,13 +606,6 @@ async fn load_team(st: &SharedState, id: i32) -> AppResult<team::Model> {
         .one(&st.db)
         .await?
         .ok_or_else(|| AppError::not_found("Team not found"))
-}
-
-fn require_captain(team: &team::Model, user: &CurrentUser) -> AppResult<()> {
-    if team.captain_id != user.id {
-        return Err(AppError::Forbidden);
-    }
-    Ok(())
 }
 
 /// Distinct member ids for a team: captain plus everyone on the roster join table.
@@ -737,31 +664,6 @@ async fn to_info(
     })
 }
 
-/// Distinct ids of the games the team has (or had) a participation in.
-pub(crate) async fn team_game_ids(st: &SharedState, team_id: i32) -> AppResult<Vec<i32>> {
-    let mut ids: Vec<i32> = participation::Entity::find()
-        .filter(participation::Column::TeamId.eq(team_id))
-        .all(&st.db)
-        .await?
-        .into_iter()
-        .map(|p| p.game_id)
-        .collect();
-    ids.sort_unstable();
-    ids.dedup();
-    Ok(ids)
-}
-
-/// Evict the live scoreboard renderings for every game the team is in — RSCTF
-/// `FlushScoreboardsForGames`. We drop the full key family (standard + frozen,
-/// A&D + KotH) per game unconditionally: removing an absent key is a no-op, and
-/// this keeps us in step with `edit::flush_scoreboard`. Best-effort by design —
-/// the cache is a soft dependency, so a miss never fails the request.
-pub(crate) async fn flush_scoreboard_for_team(st: &SharedState, team_id: i32) -> AppResult<()> {
-    let game_ids = team_game_ids(st, team_id).await?;
-    flush_scoreboards_for_games(st, &game_ids).await;
-    Ok(())
-}
-
 pub(crate) use crate::services::scoreboard_invalidation::flush_scoreboards_for_games;
 
 /// Fail-closed teardown of every live container the team owns. Durable service,
@@ -797,27 +699,6 @@ pub(crate) async fn destroy_team_containers(st: &SharedState, team_id: i32) -> A
         }
     }
     Ok(())
-}
-
-/// Whether the team is currently registered for a game that has not yet ended.
-async fn any_active_game(st: &SharedState, team_id: i32) -> AppResult<bool> {
-    let game_ids: Vec<i32> = participation::Entity::find()
-        .filter(participation::Column::TeamId.eq(team_id))
-        .all(&st.db)
-        .await?
-        .into_iter()
-        .map(|p| p.game_id)
-        .collect();
-    if game_ids.is_empty() {
-        return Ok(false);
-    }
-    let now = Utc::now();
-    let active = crate::models::data::game::Entity::find()
-        .filter(crate::models::data::game::Column::Id.is_in(game_ids))
-        .filter(crate::models::data::game::Column::EndTimeUtc.gt(now))
-        .count(&st.db)
-        .await?;
-    Ok(active > 0)
 }
 
 #[cfg(test)]

@@ -108,6 +108,9 @@ test('coverage keeps the established environment-only exclusions and complete in
   const worker = workflow.split('  worker-plane-linux:\n')[1].split('\n  worker-plane-windows:\n')[0]
   assert.match(worker, /live_remote_agent_publishes_two_team_round_receipts[\s\S]*rsctf-tests --ignored --exact "\$name" --nocapture/)
   assert.match(workflow, /sudo unshare --net \.\/ci-artifacts\/rsctf-tests byoc_listener_recovers_after_services_route_appears --ignored/)
+  assert.match(workflow, /for filter in s3_round_trip source_archive_s3_peer_eviction_delete_and_restore; do[\s\S]*RSCTF_S3_PREFIX=archive-fixture \.\/ci-artifacts\/rsctf-tests "\$filter" --ignored --nocapture/)
+  assert.match(workflow, /postgres_inventory_reconciles_counts_pages_and_mutations/)
+  assert.match(workflow, /filter=docker_isolated_proxy_links_recover_and_reject_reused_addresses[\s\S]+deploy\/compose\.proxy-links\.yml[\s\S]+run --rm --no-deps -T rsctf \/usr\/local\/bin\/rsctf-tests/)
   assert.match(workflow, /Verify pinned repository import on Docker 28[\s\S]*cargo test --lib --all-features --locked docker28_imports_pinned_example_and_runs_deterministic_generator -- --ignored/)
   assert.deepEqual(databaseExclusions, [
     'docker28_imports_pinned_example_and_runs_deterministic_generator',
@@ -118,11 +121,16 @@ test('coverage keeps the established environment-only exclusions and complete in
     'native_builder_reads_private_tmpfs_output',
     'native_starter_export_verifies_the_config_not_the_manifest',
     'native_repository_starter_build_activate_check_and_rollback',
+    'finals_concurrent_zip_replacements_across_one_tick',
+    'routed_control_recovers_the_same_instance_after_lost_replies',
     'large_approved_image_streams_through_verification_and_import',
     'native_client_profiles_keep_teammates_independent',
     'same_origin_ssh_kernel_regression',
     'byoc_listener_recovers_after_services_route_appears',
     's3_round_trip',
+    'source_archive_s3_peer_eviction_delete_and_restore',
+    'checker_archive_peer_publication_and_recovery',
+    'docker_isolated_proxy_links_recover_and_reject_reused_addresses',
     'stale_conditional_delete_cannot_destroy_a_real_replacement_runtime',
     'real_docker_large_file_and_fifo_are_bounded_without_exec',
     'services::container::profiles::real_tests::',
@@ -141,6 +149,9 @@ test('coverage keeps the established environment-only exclusions and complete in
   assert.match(workflow, /cargo test --all-features --locked --lib native_builder_reads_private_tmpfs_output -- --ignored --nocapture/)
   assert.match(workflow, /export RSCTF_NATIVE_PATCH_TEST_DIGEST=[\s\S]*cargo test --all-features --locked --lib native_starter_export_verifies_the_config_not_the_manifest -- --ignored --nocapture/)
   assert.match(workflow, /cargo test --all-features --locked --lib native_repository_starter_build_activate_check_and_rollback -- --ignored --nocapture/)
+  assert.match(workflow, /RSCTF_NATIVE_PATCH_TEST_DIGEST=[\s\S]*cargo test --all-features --locked --lib finals_concurrent_zip_replacements_across_one_tick -- --ignored --nocapture/)
+  assert.match(workflow, /RSCTF_SHARED_DOCKER_DAEMON=true[\s\S]*cargo test --locked --lib routed_control_recovers_the_same_instance_after_lost_replies -- --ignored --nocapture/)
+  assert.match(workflow, /filter=checker_archive_peer_publication_and_recovery[\s\S]*RSCTF_ARCHIVE_ROLE=publisher[^\n]*"\$filter" --ignored[\s\S]*RSCTF_ARCHIVE_ROLE=reader[^\n]*"\$filter" --ignored[\s\S]*wait "\$publisher"/)
   assert.match(workflow, /cargo test --all-features --locked --lib large_approved_image_streams_through_verification_and_import -- --ignored --nocapture/)
   assert.match(workflow, /export RSCTF_PATCH_PULL_TEST="\$pull_test"[\s\S]*test_stage_registry\.py[\s\S]*"\$RSCTF_NATIVE_PATCH_TEST_OUTPUT" "\$manifest" "\$config" --docker-pull/)
   const registryTest = readFileSync(new URL('../../../scripts/ad-patch-builder/test_stage_registry.py', import.meta.url), 'utf8')

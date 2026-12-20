@@ -42,7 +42,7 @@ function run(spawnCommand, command, args, options) {
   }
 }
 
-function parseDockerStats(stdout, scope) {
+export function parseDockerStats(stdout, scope) {
   const containers = [];
   const errors = [];
   for (const line of String(stdout || '').split('\n').filter((value) => value.trim())) {

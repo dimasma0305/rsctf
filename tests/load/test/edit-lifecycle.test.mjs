@@ -166,6 +166,7 @@ const context = Object.freeze({
   adGameId: 12,
   adChallengeId: 33,
   serviceId: 34,
+  reviewRound: 4,
   checkId: 35,
   inspectorId: "0123456789abcdef",
   kothGameId: 13,
@@ -325,6 +326,11 @@ function objectBody(kind) {
         end: Date.now() + 1,
         serverTime: Date.now(),
       };
+    case "ad-history":
+      return { rounds: [{ number: 4, verdict: "Offline", excluded: false, canReviewSla: true, changes: [] }] };
+    case "ad-sla-preview":
+      return { round: 4, serviceId: 34, excluded: true, previouslyExcluded: false,
+        confirmation: { reason: "CheckerFault", previewId: "1b158983-a972-4cd4-81ac-b70e822ad760", expiresAt: Date.now() + 1000 } };
     case "ad-reset-jobs":
       return { jobs: [], hasMore: false };
     case "ad-live":
@@ -406,34 +412,34 @@ function sampleResponse(operation) {
   };
 }
 
-test("catalog has exactly all 101 edit method/path operations", () => {
-  assert.equal(EDIT_OPERATIONS.length, 101);
-  assert.equal(new Set(EDIT_OPERATION_IDS).size, 101);
+test("catalog has exactly all 104 edit method/path operations", () => {
+  assert.equal(EDIT_OPERATIONS.length, 104);
+  assert.equal(new Set(EDIT_OPERATION_IDS).size, 104);
   assert.equal(
     new Set(EDIT_OPERATIONS.map(({ method, path }) => `${method} ${path}`))
       .size,
-    101,
+    104,
   );
   assert.deepEqual(
     EDIT_OPERATIONS.reduce((counts, operation) => {
       counts[operation.method] = (counts[operation.method] || 0) + 1;
       return counts;
     }, {}),
-    { GET: 37, POST: 44, PUT: 8, PATCH: 1, DELETE: 11 },
+    { GET: 38, POST: 46, PUT: 8, PATCH: 1, DELETE: 11 },
   );
   assert.deepEqual(
     EDIT_OPERATIONS.reduce((counts, operation) => {
       counts[operation.auth] = (counts[operation.auth] || 0) + 1;
       return counts;
     }, {}),
-    { manager: 81, admin: 16, "super-admin": 2, "managed-list": 1, "user-submit": 1 },
+    { manager: 84, admin: 16, "super-admin": 2, "managed-list": 1, "user-submit": 1 },
   );
 });
 
 test("catalog and every production controller source have exact bidirectional coverage", () => {
   const sources = controllerSources();
-  assert.deepEqual(assertEditRouterCoverage(sources), { operations: 101 });
-  assert.equal(parseEditRouterOperations(sources).length, 101);
+  assert.deepEqual(assertEditRouterCoverage(sources), { operations: 104 });
+  assert.equal(parseEditRouterOperations(sources).length, 104);
 });
 
 test("bonus operations require Super Admin and never accept an Admin write", () => {
@@ -633,8 +639,8 @@ test("every declared response contract has an accepting and rejecting unit sampl
 
 test("coverage accounting rejects missing, duplicate, and unknown operation ids", () => {
   assert.deepEqual(assertCompleteEditCoverage(EDIT_OPERATION_IDS), {
-    covered: 101,
-    required: 101,
+    covered: 104,
+    required: 104,
   });
   assert.throws(
     () => assertCompleteEditCoverage(EDIT_OPERATION_IDS.slice(1)),
@@ -660,7 +666,7 @@ test("the disposable orchestrator has one explicit positive call for every catal
     "utf8",
   );
   const invoked = positiveCallExpressions(source).map(({ id }) => id);
-  assert.equal(invoked.length, 101);
+  assert.equal(invoked.length, 104);
   assert.deepEqual(new Set(invoked), new Set(EDIT_OPERATION_IDS));
   assert.equal(
     new Set(invoked).size,

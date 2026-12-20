@@ -415,14 +415,14 @@ pub async fn add_flags(
     // Global order is game-control -> challenge definition -> JFLG. The game
     // lock prevents an A&D/KotH first round from crossing the policy check;
     // JFLG provides the corresponding first-Jeopardy-solve fence.
-    let mut game_control = match crate::services::ad_engine::acquire_ad_game_lock(&st.db, id).await
-    {
-        Ok(lock) => lock,
-        Err(error) => {
-            rollback_prepared_flag_import(&st, c_id, request.operation_id, lease_token).await;
-            return Err(error);
-        }
-    };
+    let mut game_control =
+        match crate::services::game_authorization::organizer_control(&st, &user, id, None).await {
+            Ok(lock) => lock,
+            Err(error) => {
+                rollback_prepared_flag_import(&st, c_id, request.operation_id, lease_token).await;
+                return Err(error);
+            }
+        };
     if let Err(error) = crate::utils::single_flight::acquire_transaction_advisory_lock(
         game_control.transaction_mut(),
         &crate::services::challenge_workloads::definition_lock_key(id, c_id),
@@ -864,7 +864,8 @@ pub async fn remove_flag(
     Path((id, c_id, f_id)): Path<(i32, i32, i32)>,
 ) -> AppResult<RequestResponse<String>> {
     manager_or_admin(&st, &user, id).await?;
-    let mut game_control = crate::services::ad_engine::acquire_ad_game_lock(&st.db, id).await?;
+    let mut game_control =
+        crate::services::game_authorization::organizer_control(&st, &user, id, None).await?;
     crate::utils::single_flight::acquire_transaction_advisory_lock(
         game_control.transaction_mut(),
         &crate::services::challenge_workloads::definition_lock_key(id, c_id),

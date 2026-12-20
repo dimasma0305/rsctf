@@ -49,18 +49,28 @@ container registry references in `ad.checkerImage`. For SSH, replace the ZIP blo
 ```yaml
 ad:
   ssh:
-    serviceHostedBy: team
+    serviceHostedBy: platform
     requireRecentFlagForSshAccess: true
+    allowOwnFlagForSshUnlock: true
 ```
 
 `serviceHostedBy` accepts `platform` (default) or `team`. Toolkit SSH
 authenticates the team's registered key. With `requireRecentFlagForSshAccess: true`,
-the team must also have an accepted submission for this challenge through the
-ordinary flag submission form. The flag must still be within the game's flag
-lifetime. Open SSH sessions recheck access periodically. This applies to both
-platform-hosted and team-hosted services accessed through Toolkit SSH.
-The nested mode settings
-are applied through a trusted Repository Binding.
+an accepted capture from another team on the same challenge unlocks SSH for
+the whole team. Access lasts for the remaining lifetime of the captured flag.
+Open SSH sessions recheck access periodically.
+
+For platform-hosted SSH challenges, enable `allowOwnFlagForSshUnlock` to give
+teams a way to unlock SSH even when every opponent has patched. It requires
+`requireRecentFlagForSshAccess: true` and defaults to `false`. Players recover a
+recent flag from their own service and submit it on the challenge card. This
+proof grants no points and follows the same expiration rule. RSCTF withholds
+the team's defense flag from player state even after unlock. Only flags from
+rounds that start after the option is enabled qualify.
+
+Use a trusted Repository Binding or set **Team patching → SSH access** in
+the challenge editor. Apply changes before scoring starts or during an
+authorized maintenance window. ZIP patching disables player SSH.
 
 With `zip` selected, each team unlocks ZIP patching by submitting a recent
 flag recovered from its own service in **Patch your service**. The unlock applies
@@ -239,8 +249,7 @@ source is written. The command only prepares the input for a build.
 Saving a valid private revision automatically queues a build in RSCTF. Players
 see preparation, compilation, verification, and a safe failure reason in their
 revision history. They can retry a failed attempt or deploy a verified candidate.
-Building never changes the running service. Deployment and rollback use the
-service's existing controls and cooldown.
+Building never changes the running service. The team chooses when to deploy.
 
 The normal Docker installation runs one build at a time across cooperating
 RSCTF replicas. Each build uses a disposable rootless BuildKit container: two
@@ -371,21 +380,65 @@ limits, reset and rollback keep the live service online. Adjust the settings
 and retry. On Kubernetes, a missing or invalid Kata RuntimeClass also stops
 replacement before RSCTF removes the existing Pod.
 A stopped service's address is withdrawn so it cannot route
-players to a different workload. Before publishing the replacement endpoint,
-RSCTF writes the current round's flag to the replacement's
-`RSCTF_FLAG_FILE` and reads it back before advertising the endpoint. This also
-applies to automatic repairs during a round. Existing scoring receipts keep
-their original backend identity. RSCTF records the container ID on the reset job and the service in one
+players to a different workload.
+
+Hosted A&D services receive `RSCTF_FLAG_FILE=/flag`. Start without a flag,
+allow the runtime to write the file and read it again on each request.
+The file may be empty or absent until the first delivery. Keep `RSCTF_FLAG`
+out of service images and launch scripts. RSCTF rejects images that declare
+that variable. The separate A&D checker still receives it.
+
+RSCTF checks the runtime environment again on creation and retry. The
+service must have exactly one configured flag path. On Kubernetes, use
+an explicit path on the challenge container and avoid `envFrom` there.
+RSCTF cannot verify the contents of those sources. For existing deployments
+follow the [file-only upgrade steps](../deploy/operations.md#upgrade-hosted-flag-delivery).
+
+During a round, RSCTF writes the current flag to the replacement's file and
+reads it back before publishing the endpoint. Automatic repair uses the same
+check. Existing scoring receipts keep their original backend identity.
+RSCTF records the container ID on the reset job and the service in one
 transaction. If that worker stops, its successor can publish the same container
-with its files intact. A round change during launch makes RSCTF
-discard the stale replacement. Existing services begin recording history at
+with its files intact. If the round changes during launch, RSCTF verifies
+the current flag on that same replacement before publishing its address.
+Existing services begin recording history at
 their next publication. Keep portable digests available in your own registry.
 
 If an organizer resets a service while its check is pending, A&D Ops shows
-**SLA exempt**. That check counts neither for nor against the team. The next
+**SLA exempt**. That check counts neither for nor against the team. If the
+next round opens while the same restart still holds the service offline,
+its pending check is also exempt. After service returns, the next
 check uses the last completed verdict to calculate recovery credit. A reset
 leaves completed checks intact. Player resets still count as downtime when
 they interrupt a check.
+
+In **A&D Ops**, open **Service history** in a team’s challenge cell to
+compare verdicts with the timing of ZIP deployments, rollbacks and resets.
+The view shows 20 rounds per page and up to five recent operations per
+round. An operation spanning two rounds appears in both. Times refer to the
+request and completion of each job. **SLA exempt** identifies excluded checks.
+History uses the retained job records and omits private runtime and checker
+output. Select **Refresh** for the latest results.
+
+### Review a single SLA exemption
+
+An event manager or platform administrator can open **Review round SLA**
+on a completed, unsuccessful check in **Service history**. Confirm the
+platform incident independently, then choose the platform, checker or
+delivery fault. Healthy checks, pending rounds, automatic exemptions and
+recorded player replacements are ineligible.
+
+Choose **Preview change** to see the original verdict and whether this
+team's check will count. Confirm **Exclude from SLA** within two minutes.
+To undo the decision, review the exemption and preview **Count in SLA**.
+Refresh history if the response is lost. A new preview replaces your
+previous one for the event. A change to the evidence, another decision or
+loss of organizer access invalidates the confirmation.
+
+Both actions record the organizer, reason, time and original check and
+delivery evidence. The scorer recalculates SLA and recovery credit from the
+affected epoch onward. Raw verdicts, captures and flag qualification stay
+unchanged. Reverse the exemption before making a separate verdict correction.
 
 Open **A&D Ops → Reset jobs** to check a reset before trying again.
 Queued and running requests appear first. Search the current page by team,
@@ -408,9 +461,11 @@ and recreate the service from a stateless starter. Follow the
 For a hosted challenge with player resets enabled, **Restore previous image**
 selects the last different image that actually served that team. The platform
 pins the selection in its rollback job and verifies the current service before
-retiring it. The starter and previous image actions share one cooldown and
-one active replacement per service. Deploying a staged ZIP revision uses
-the same cooldown and replacement queue.
+retiring it. Each team's service can run one replacement at a time.
+A successful ZIP deployment starts a 30-second wait before the next ZIP
+deployment. Starter resets have their own cooldown, five minutes by default
+with a 30-second minimum. Rollback is available as soon as the active
+operation finishes and leaves both timers unchanged.
 
 ### Optional registry export
 
@@ -703,10 +758,13 @@ depends on those kernel features.
 Regular Kubernetes challenges use NodePort services. Private registry credentials are not currently injected into generated challenge Pods. Bring Your Own Container (BYOC) and several build, terminal, and snapshot paths remain Docker-only or incomplete. Test your exact mode in the target cluster.
 :::
 
-For player-facing Docker challenges, use **Open** networking with
-**PlatformProxy**. Docker **Isolated** networking supports exec-only workloads;
-Docker does not publish ports on its internal-only bridge. RSCTF rejects that
-combination before creating a container and keeps the requested isolation intact.
+The default Docker deployment supports **Open** networking with
+**PlatformProxy** for player-facing challenges. **Isolated** networking
+normally supports exec-only workloads. On deployments with
+[isolated proxy links](../deploy/scaling.md#isolated-docker-proxy-links),
+Jeopardy services can also use **Isolated** with **PlatformProxy** and a
+volume-free `restricted-v1` image. Confirm capacity with the administrator
+before selecting this mode. Isolated services never publish a Docker host port.
 
 ## A&D challenge checks
 

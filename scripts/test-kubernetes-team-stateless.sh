@@ -46,7 +46,7 @@ ARG BASE
 FROM ${BASE}
 COPY --chown=10000:10000 --chmod=0600 flag /flag
 USER 10000:10000
-CMD ["sh", "-ec", "printf %s \"$RSCTF_FLAG\" > /flag && exec python -m http.server 6379 --directory /tmp"]
+CMD ["python", "-m", "http.server", "6379", "--directory", "/tmp"]
 ARG REVISION
 ENV RSCTF_TEST_REVISION=${REVISION}
 DOCKERFILE

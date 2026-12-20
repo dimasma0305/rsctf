@@ -25,6 +25,7 @@ import {
   auditRequiredResourceSamples,
   canCleanupComposeProject,
   canRemoveDaemonSentinel,
+  expectFirstWorkerReport,
   isolatedComposeEnvironment,
   requireMatchingSha256,
   validateIsolatedProject,
@@ -53,6 +54,12 @@ function positiveInteger(value, label) {
 }
 
 const FLEET = positiveInteger(process.env.FLEET || process.env.N || 5, 'FLEET');
+const restart = process.argv[2] === '--native-restart';
+if (restart && (process.env.WORKER_RESTART_DISPOSABLE !== '1' || !process.env.SUMMARY_JSON ||
+    (process.env.E2E_DOCKER_CONTEXT || 'default') !== 'default' || process.env.E2E_PROJECT ||
+    process.platform !== 'linux')) {
+  throw new Error('worker-restart requires disposable Linux Docker, a generated project, WORKER_RESTART_DISPOSABLE=1 and SUMMARY_JSON');
+}
 const WORKLOAD_SERVICE_COUNT = 2;
 const WORKLOAD_REPLICA_COUNT = 3;
 const SCALED_WORKLOAD_REPLICA_COUNT = 5;
@@ -290,11 +297,12 @@ function startAgent() {
   ];
   const child = spawn(AGENT_BINARY, args, {
     cwd: REPOSITORY_ROOT,
-    env: { ...process.env, RUST_LOG: process.env.E2E_AGENT_LOG || 'info' },
+    env: { ...DOCKER_ENVIRONMENT, RUST_LOG: process.env.E2E_AGENT_LOG || 'info' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const relay = (stream, destination) => {
     stream.on('data', (chunk) => {
+      if (restart) return;
       const text = chunk.toString();
       destination.write(text);
       tail.push(text);
@@ -308,13 +316,13 @@ function startAgent() {
 }
 
 async function stopAgent() {
-  if (!agentProcess || agentProcess.exitCode !== null) return;
+  if (!agentProcess || agentProcess.exitCode !== null || agentProcess.signalCode !== null) return;
   agentProcess.kill('SIGTERM');
   const exited = Promise.race([
     once(agentProcess, 'exit'),
     new Promise((resolveWait) => setTimeout(() => resolveWait(false), 5_000)),
   ]);
-  if ((await exited) === false && agentProcess.exitCode === null) {
+  if ((await exited) === false && agentProcess.exitCode === null && agentProcess.signalCode === null) {
     agentProcess.kill('SIGKILL');
     await once(agentProcess, 'exit');
   }
@@ -528,6 +536,9 @@ async function main() {
     'pre-build',
   );
   preflightIsolatedProject();
+  if (restart && command('docker', ['context', 'inspect', 'default', '--format', '{{.Endpoints.docker.Host}}']) !== 'unix:///var/run/docker.sock') {
+    throw new Error('worker-restart requires the local Docker socket');
+  }
   await buildArtifacts();
   assertRepositorySourceFingerprints(
     REPOSITORY_ROOT,
@@ -595,7 +606,7 @@ async function main() {
   try {
     compose(['up', '--detach', '--wait', '--wait-timeout', '180']);
   } catch (error) {
-    printFailureDiagnostics();
+    if (!restart) printFailureDiagnostics();
     throw error;
   }
   const pgContainer = `${PROJECT}-db-1`;
@@ -620,7 +631,8 @@ async function main() {
 
   // `lib.mjs` and the delegated gate invoke Docker directly. Pin them to the
   // same audited context as Compose instead of inheriting an ambient daemon.
-  for (const key of ['DOCKER_HOST', 'DOCKER_CONFIG', 'DOCKER_TLS_VERIFY', 'DOCKER_CERT_PATH']) {
+  for (const key of ['DOCKER_HOST', 'DOCKER_CONFIG', 'DOCKER_TLS_VERIFY', 'DOCKER_CERT_PATH',
+    'RSCTF_LOAD_DATABASE_URL', 'ADMIN_TOKEN', 'PLAYER_TOKENS']) {
     delete process.env[key];
   }
   process.env.DOCKER_CONTEXT = DOCKER_CONTEXT;
@@ -651,6 +663,13 @@ async function main() {
     body: { name: `${PROJECT}-agent` },
   });
   workerId = String(created.worker.id);
+  const inventory = async () => {
+    const workers = await api(target, 'GET', '/api/admin/workers', { token: adminToken });
+    const rows = workers.filter((worker) => worker.id === workerId);
+    if (rows.length !== 1) throw new Error('expected one inventory row for the fixture worker');
+    return rows[0];
+  };
+  const awaitingEnrollment = await inventory();
   daemonSentinelPreexisting = command(
     'docker',
     ['volume', 'ls', '--quiet', '--filter', 'name=^rsctf-worker-owner$'],
@@ -667,26 +686,29 @@ async function main() {
     ],
     {
       cwd: REPOSITORY_ROOT,
-      env: { ...process.env, RUST_LOG: process.env.E2E_AGENT_LOG || 'info' },
+      env: { ...DOCKER_ENVIRONMENT, RUST_LOG: process.env.E2E_AGENT_LOG || 'info' },
       input: `${enrollmentToken}\n`,
       encoding: 'utf8',
-      stdio: ['pipe', 'inherit', 'inherit'],
+      stdio: restart ? ['pipe', 'ignore', 'ignore'] : ['pipe', 'inherit', 'inherit'],
     },
   );
   if (enrollment.status !== 0) {
     throw new Error(`worker enrollment failed with exit code ${enrollment.status}`);
   }
+  const enrolled = await inventory();
+  const verifyReport = expectFirstWorkerReport(awaitingEnrollment, enrolled);
   agentProcess = startAgent();
   agentProcess.once('error', (error) => {
     console.error(`worker agent process error: ${error.message}`);
   });
-  await waitFor(async () => {
+  const reported = await waitFor(async () => {
     if (agentProcess.exitCode !== null) {
       throw new Error(`worker agent exited early (${agentProcess.exitCode})`);
     }
-    const workers = await api(target, 'GET', '/api/admin/workers', { token: adminToken });
-    return workers.find((worker) => worker.id === workerId && worker.online === true);
+    const row = await inventory();
+    return row.online && row.platformOs && row.architecture && row.runtimeKind && row;
   }, 45_000, 'native worker to become online');
+  const workerInventory = verifyReport(reported);
   requireMatchingSha256('worker agent path', expectedAgentSha256, sha256File(AGENT_BINARY));
   const agentSha256 = requireMatchingSha256(
     'running worker agent',
@@ -785,7 +807,7 @@ async function main() {
         `${WORKLOAD_SERVICE_COUNT}/${WORKLOAD_REPLICA_COUNT}`,
     );
   }
-  A.seedCohort(gameId, FLEET);
+  const cohort = A.seedCohort(gameId, FLEET);
 
   console.log(
     `isolated worker gate → project=${PROJECT} game=${gameId} challenge=${challengeId} ` +
@@ -833,6 +855,29 @@ async function main() {
     EXPECTED_SOURCE_FINGERPRINTS,
     'pre-measurement',
   );
+  if (restart) {
+    const { runNativeRestart } = await import('./control-job-shutdown/native.mjs');
+    const evidence = await runNativeRestart({
+      project: PROJECT,
+      docker: args => command('docker', args, { timeout: 15_000 }),
+      agent: agentProcess,
+      interrupted: () => interruptedSignal,
+      worker: reported,
+      server: rsctfContainer,
+      serverImage: rsctfImageId,
+      gameId, challengeId, baseWorkloadSpec, scaledWorkloadSpec,
+      admin: { jwt: adminToken },
+      player: { jwt: L.mintJwt(cohort.userIds[0], undefined, 1) },
+    });
+    assertRepositorySourceFingerprints(REPOSITORY_ROOT, EXPECTED_SOURCE_FINGERPRINTS, 'post-recovery');
+    const destination = resolve(LOAD_ROOT, process.env.SUMMARY_JSON);
+    mkdirSync(dirname(destination), { recursive: true });
+    writeFileSync(destination, JSON.stringify({
+      schemaVersion: 1, source: preMeasurementSource, rsctfImageId, agentSha256, fixtureImageId,
+      postgresImageId, redisImageId, enrollmentThenFirstReport: true, workerInventory, ...evidence,
+    }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+    return;
+  }
   await runWorkerGate(childEnvironment, {
     rsctfImage: RSCTF_IMAGE,
     rsctfImageId,
@@ -842,6 +887,7 @@ async function main() {
     redisImageId,
     agentBinary: AGENT_BINARY,
     agentSha256,
+    workerInventory,
     fixture: workerImage,
     sourceFingerprints: preMeasurementSource,
   });
@@ -853,8 +899,8 @@ main()
   })
   .catch((error) => {
     console.error(`error: ${error.message}`);
-    printFailureDiagnostics();
-    if (agentProcess?.logTail?.length) {
+    if (!restart) printFailureDiagnostics();
+    if (!restart && agentProcess?.logTail?.length) {
       console.error(`worker log tail:\n${agentProcess.logTail.join('')}`);
     }
     process.exitCode = 1;

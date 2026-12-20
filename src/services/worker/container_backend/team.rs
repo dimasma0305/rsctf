@@ -1,5 +1,7 @@
 use super::*;
 use crate::services::ad::service_lifecycle::service_lock_key;
+use crate::services::container::{FLAG_ENV, FLAG_FILE_ENV, FLAG_FILE_PATH};
+use crate::services::worker_store::DefinitionUpdateOutcome;
 
 impl WorkerContainerManager {
     /// Keep the durable assignment and private listener
@@ -36,6 +38,11 @@ impl WorkerContainerManager {
         let service = &mut spec.services[0];
         service.image = image;
         service.stateless = true;
+        // A definition saved before file-only delivery may still have a bootstrap value.
+        service.environment.remove(FLAG_ENV);
+        service
+            .environment
+            .insert(FLAG_FILE_ENV.into(), FLAG_FILE_PATH.into());
         service
             .environment
             .insert("RSCTF_PATCH_OPERATION".into(), operation.to_string());
@@ -72,8 +79,8 @@ impl WorkerContainerManager {
         self.team_endpoint(next, participant, challenge).await
     }
 
-    /// Called under the normal team publication lock. Only organizer image
-    /// configuration selects placement and only a registered team mount is kept.
+    /// Called under the normal team publication lock. The definition contains
+    /// the delivery path only. The worker receives each flag separately.
     pub(crate) async fn place_team_service(
         &self,
         spec: &ContainerSpec,
@@ -123,12 +130,10 @@ impl WorkerContainerManager {
             },
             flag_target: Some(FlagTarget {
                 service: "challenge".into(),
-                path: "/flag".into(),
+                path: FLAG_FILE_PATH.into(),
             }),
         })
         .map_err(|e| AppError::bad_request(e.to_string()))?;
-        let workload =
-            crate::services::challenge_workloads::with_flag(workload, spec.flag.clone())?;
         let handle = self
             .place_owned(
                 &workload,

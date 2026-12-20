@@ -401,7 +401,8 @@ pub async fn create_division(
         model.default_permissions,
         model.challenge_configs.as_deref(),
     )?;
-    let mut control = crate::services::ad_engine::acquire_ad_game_lock(&st.db, id).await?;
+    let mut control =
+        crate::services::game_authorization::organizer_control(&st, &user, id, None).await?;
     require_game_mutable(control.transaction_mut(), id).await?;
     if competition_scoring_started_locked(control.transaction_mut(), id).await? {
         return Err(AppError::bad_request(
@@ -483,7 +484,8 @@ pub async fn update_division(
         serde_json::to_vec(&model).map_err(|error| AppError::internal(error.to_string()))?,
     )
     .to_vec();
-    let mut control = crate::services::ad_engine::acquire_ad_game_lock(&st.db, id).await?;
+    let mut control =
+        crate::services::game_authorization::organizer_control(&st, &user, id, None).await?;
     let stored = sqlx::query_as::<_, (Uuid, Vec<u8>, JsonValue)>(
         r#"SELECT actor_user_id, request_digest, result_snapshot
              FROM "DivisionUpdateOperations"
@@ -656,7 +658,8 @@ pub async fn delete_division(
     Path((id, division_id)): Path<(i32, i32)>,
 ) -> AppResult<MessageResponse> {
     manager_or_admin(&st, &user, id).await?;
-    let mut control = crate::services::ad_engine::acquire_ad_game_lock(&st.db, id).await?;
+    let mut control =
+        crate::services::game_authorization::organizer_control(&st, &user, id, None).await?;
     require_game_mutable(control.transaction_mut(), id).await?;
     if competition_scoring_started_locked(control.transaction_mut(), id).await? {
         return Err(AppError::bad_request(

@@ -838,11 +838,19 @@ const GameChallengeEdit: FC = () => {
             savedByoc={!!challenge.adSelfHosted}
             byoc={!!challengeInfo.adSelfHosted}
             requiresFlag={!!challengeInfo.adSshRequiresFlag}
+            allowOwnFlag={!!challengeInfo.adAllowOwnFlagForSshUnlock}
             started={eventSecurityFrozen}
             settingsDisabled={disabled || operationalLocked}
             uploadDisabled={disabled || dirty}
-            onByocChange={(adSelfHosted) => setChallengeInfo({ ...challengeInfo, adSelfHosted })}
-            onFlagChange={(adSshRequiresFlag) => setChallengeInfo({ ...challengeInfo, adSshRequiresFlag })}
+            onByocChange={(adSelfHosted) => setChallengeInfo({
+              ...challengeInfo, adSelfHosted,
+              adAllowOwnFlagForSshUnlock: !adSelfHosted && !!challengeInfo.adAllowOwnFlagForSshUnlock,
+            })}
+            onFlagChange={(adSshRequiresFlag) => setChallengeInfo({
+              ...challengeInfo, adSshRequiresFlag,
+              adAllowOwnFlagForSshUnlock: adSshRequiresFlag && !!challengeInfo.adAllowOwnFlagForSshUnlock,
+            })}
+            onOwnFlagChange={(adAllowOwnFlagForSshUnlock) => setChallengeInfo({ ...challengeInfo, adAllowOwnFlagForSshUnlock })}
           />
         )}
         <Paper withBorder p="md" radius="lg" className={editorStyles.editorPanel}>

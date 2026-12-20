@@ -17,10 +17,11 @@ pub(super) fn io_error(error: std::io::Error) -> AppError {
     AppError::internal(format!("blob file upload: {error}"))
 }
 
-pub(super) struct FileUpload {
+/// An admitted, hashed file. Only the storage layer can construct it.
+pub struct FileUpload {
     file: tokio::fs::File,
-    pub(super) hash: String,
-    pub(super) size: u64,
+    pub(crate) hash: String,
+    pub(crate) size: u64,
     written: u64,
     digest: Sha256,
     verified: bool,
@@ -28,7 +29,7 @@ pub(super) struct FileUpload {
 }
 
 impl FileUpload {
-    pub(super) async fn prepare(file: tokio::fs::File, max_bytes: u64) -> AppResult<Self> {
+    pub(crate) async fn prepare(file: tokio::fs::File, max_bytes: u64) -> AppResult<Self> {
         let permit = UPLOAD_SLOTS
             .clone()
             .try_acquire_owned()

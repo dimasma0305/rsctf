@@ -184,6 +184,15 @@ impl Fixture {
 #[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
 async fn accepted_insert_returns_metadata_and_scopes_sequential_first_blood_to_the_victim() {
     let fixture = Fixture::create().await;
+    sqlx::raw_sql(
+        r#"INSERT INTO "AdTeamServices" (id, game_id, participation_id, challenge_id)
+             VALUES (203, 1, 10, 100);
+           INSERT INTO "AdFlags" (id, round_id, team_service_id) VALUES (407, 300, 203);"#,
+    )
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+    assert!(fixture.insert(203, 407).await.is_none());
 
     let first = fixture.insert(200, 400).await.unwrap();
     assert!(first.broadcast_ok);

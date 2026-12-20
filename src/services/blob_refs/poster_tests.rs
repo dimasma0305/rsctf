@@ -77,6 +77,7 @@ async fn game_delete_releases_and_purges_its_poster_reference_atomically() {
           upload_time_utc TIMESTAMPTZ NOT NULL, file_size BIGINT NOT NULL,
           name TEXT NOT NULL, reference_count BIGINT NOT NULL
         );
+        CREATE TABLE "TrafficCaptureFiles" (local_file_id INTEGER);
         CREATE TABLE "AdServiceSnapshots" (
           id BIGSERIAL PRIMARY KEY, local_file_id INTEGER NOT NULL
         );

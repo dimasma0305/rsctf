@@ -5,6 +5,7 @@
 //! a short owner/reference transaction that can safely run under those fences.
 
 use crate::app_state::SharedState;
+use crate::models::data::game_challenge;
 use crate::utils::error::{AppError, AppResult};
 
 pub(super) enum ArchiveIntent {
@@ -46,24 +47,21 @@ pub(super) async fn stage_archive(
 
 pub(super) async fn publish_archive(
     st: &SharedState,
-    challenge_id: i32,
+    challenge: &game_challenge::Model,
     intent: &ArchiveIntent,
+    checker: Option<&str>,
 ) -> AppResult<ArchivePostCommit> {
-    let ArchiveIntent::Keep = intent else {
-        return publish_archive_mutation(st, challenge_id, intent).await;
-    };
-    Ok(ArchivePostCommit::default())
-}
-
-async fn publish_archive_mutation(
-    st: &SharedState,
-    challenge_id: i32,
-    intent: &ArchiveIntent,
-) -> AppResult<ArchivePostCommit> {
+    let challenge_id = challenge.id;
     let expected_hash = match intent {
         ArchiveIntent::Staged(stage) => Some(stage.blob.hash.as_str()),
+        ArchiveIntent::Clear if checker.is_some() => {
+            return Err(AppError::internal(
+                "A checker requires a retained source archive",
+            ));
+        }
         ArchiveIntent::Clear => None,
-        ArchiveIntent::Keep => unreachable!("keep is handled before publication"),
+        // Live repairs have their own scoring-window fence in replace_checker.
+        ArchiveIntent::Keep => return Ok(ArchivePostCommit::default()),
     };
     let owner_scope = format!("challenge-archive:{challenge_id}");
     let mut transaction = crate::utils::database::begin_sqlx_transaction(st.pg())
@@ -71,16 +69,20 @@ async fn publish_archive_mutation(
         .map_err(|error| AppError::internal(error.to_string()))?;
     let operation: AppResult<Option<String>> = async {
         let old_hash = sqlx::query_scalar::<_, Option<String>>(
-            r#"SELECT original_archive_blob_path
-                  FROM "GameChallenges"
-                 WHERE id = $1
+            r#"SELECT original_archive_blob_path FROM "GameChallenges"
+                 WHERE id = $1 AND game_id = $2 AND NOT deletion_pending
+                   AND original_archive_blob_path IS NOT DISTINCT FROM $3
+                   AND ad_checker_image IS NOT DISTINCT FROM $4
                  FOR UPDATE"#,
         )
         .bind(challenge_id)
+        .bind(challenge.game_id)
+        .bind(challenge.original_archive_blob_path.as_deref())
+        .bind(challenge.ad_checker_image.as_deref())
         .fetch_optional(&mut *transaction)
         .await
         .map_err(|error| AppError::internal(error.to_string()))?
-        .ok_or_else(|| AppError::not_found("Challenge not found"))?;
+        .ok_or_else(|| AppError::conflict("Challenge artifacts changed during import"))?;
 
         crate::services::blob_refs::lock_direct_hashes_locked(
             &mut transaction,
@@ -88,35 +90,38 @@ async fn publish_archive_mutation(
         )
         .await?;
 
-        if old_hash.as_deref() == expected_hash {
-            if let ArchiveIntent::Staged(stage) = intent {
+        let same_source = old_hash.as_deref() == expected_hash;
+        if let ArchiveIntent::Staged(stage) = intent {
+            if same_source {
                 stage
                     .consume_with_existing_reference_as(&mut transaction, &owner_scope)
                     .await?;
+            } else {
+                crate::services::blob_refs::publish_staged_blob_for_owner(
+                    &mut transaction,
+                    stage,
+                    &owner_scope,
+                )
+                .await?;
             }
+        }
+        if same_source && challenge.ad_checker_image.as_deref() == checker {
             return Ok(None);
         }
 
-        if let ArchiveIntent::Staged(stage) = intent {
-            crate::services::blob_refs::publish_staged_blob_for_owner(
-                &mut transaction,
-                stage,
-                &owner_scope,
-            )
-            .await?;
-        }
         sqlx::query(
             r#"UPDATE "GameChallenges"
-                  SET original_archive_blob_path = $2
+                  SET original_archive_blob_path = $2, ad_checker_image = $3
                 WHERE id = $1"#,
         )
         .bind(challenge_id)
         .bind(expected_hash)
+        .bind(checker)
         .execute(&mut *transaction)
         .await
         .map_err(|error| AppError::internal(error.to_string()))?;
 
-        let Some(old_hash) = old_hash else {
+        let Some(old_hash) = old_hash.filter(|_| !same_source) else {
             return Ok(None);
         };
         let released =

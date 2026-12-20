@@ -121,7 +121,6 @@ async fn docker_stateless_two_team_repair_and_image_gate() {
         8080,
         900011,
         false,
-        String::new(),
     );
     let mut tx = pool.begin().await.unwrap();
     sqlx::query("SET LOCAL rsctf.maintenance_writer='on'")

@@ -19,12 +19,25 @@ async fn save_to(
     expected: i32,
     zip: &[u8],
 ) -> Response {
-    let mut req = Request::post("/api/game/1/ad/challenges/10/patch-revisions")
-        .header(header::CONTENT_TYPE, "application/zip")
-        .header("x-rsctf-expected-revision", expected)
-        .header("x-rsctf-expected-service", service)
-        .body(Body::from(zip.to_vec()))
-        .unwrap();
+    save_for_challenge(router, user, 10, service, expected, zip).await
+}
+
+pub(super) async fn save_for_challenge(
+    router: &Router,
+    user: &CurrentUser,
+    challenge: i32,
+    service: i32,
+    expected: i32,
+    zip: &[u8],
+) -> Response {
+    let mut req = Request::post(format!(
+        "/api/game/1/ad/challenges/{challenge}/patch-revisions"
+    ))
+    .header(header::CONTENT_TYPE, "application/zip")
+    .header("x-rsctf-expected-revision", expected)
+    .header("x-rsctf-expected-service", service)
+    .body(Body::from(zip.to_vec()))
+    .unwrap();
     signed_in(&mut req, user);
     router.clone().oneshot(req).await.unwrap()
 }

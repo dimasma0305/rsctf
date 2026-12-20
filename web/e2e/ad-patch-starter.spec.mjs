@@ -83,7 +83,99 @@ test('closed hosted challenge shows paged file statuses on a narrow screen', asy
   })).violations.map(issue => issue.id))).toEqual([])
 })
 
+test('hosted SSH accepts the team’s own flag as a temporary unscored proof', async ({ page }) => {
+  test.setTimeout(100000)
+  const game = createCompetitionFixture()
+  game.challenges[0].type = 'AttackDefense'
+  Object.assign(game.responses['/api/game/901/challenges/9001'], { type: 'AttackDefense', adSelfHosted: false })
+  const service = {
+    adTeamServiceId: 91, challengeId: 9001, selfHosted: false, deliveryState: 'Managed',
+    containerIp: '192.0.2.7', containerPort: 8080, sshRequiresFlag: true,
+    allowOwnFlagForSshUnlock: true, sshProofExpiresAtRound: null, currentFlag: null,
+  }
+  const submissions = []
+  let currentRound = 7
+  let unavailable = false
+  const key = { exists: true, jumpHost: '192.0.2.1:2222', platformGenerated: false }
+  await page.route('**/api/**', async route => {
+    const req = route.request()
+    const url = new URL(req.url())
+    const path = url.pathname.toLowerCase()
+    if (path === '/api/game/901/ad/state' && unavailable) {
+      return route.fulfill({ status: 503, json: { message: 'Temporarily unavailable' } })
+    }
+    if (path === '/api/game/901/ad/state') return route.fulfill({ json: {
+      flagsReady: true, currentRound, services: [service], scoringPaused: false,
+      roundStartedAt: Date.now() - 1000, roundEndsAt: Date.now() + 59000,
+    } })
+    if (path === '/api/game/901/ad/ssh/key') return route.fulfill({ json: key })
+    if (path === '/api/game/901/ad/submit') {
+      submissions.push(req.postDataJSON())
+      service.sshProofExpiresAtRound = 9
+      return route.fulfill({ json: { acceptedCount: 0, results: [{ status: 'ssh_proof' }] } })
+    }
+    const result = game.fixture(url.pathname + url.search, req.method())
+    return route.fulfill({ status: result.status ?? 200, json: result.body ?? null })
+  })
+  await page.goto(server.origin + '/games/901/challenges#9001')
+  await expect(page.getByText('SSH locked', { exact: true })).toBeVisible()
+  await expect(page.getByText(/Submit a recent flag from your own service/)).toBeVisible()
+  await expect(page.getByText('Defending', { exact: true })).toHaveCount(0)
+  const input = page.locator('form input[type=password]').filter({ visible: true })
+  await input.fill('fixture-proof')
+  await input.press('Enter')
+  await expect(page.getByText('SSH unlocked', { exact: true })).toBeVisible()
+  await expect(page.getByRole('timer').filter({ hasText: 'expires at round 9' })).toBeVisible()
+  await expect(input).toHaveValue('')
+  expect(submissions).toEqual([{ flags: ['fixture-proof'], sshChallengeId: 9001 }])
+  await input.fill('unsent-fixture')
+  unavailable = true
+  const retry = page.getByRole('button', { name: 'Retry A&D state' })
+  await expect(retry).toBeVisible({ timeout: 25000 })
+  await expect(page.getByText('SSH unlocked', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Copy IP:port' })).toHaveCount(0)
+  await expect(input).toHaveCount(0)
+  unavailable = false
+  await retry.press('Enter')
+  await expect(input).toHaveValue('unsent-fixture')
+  await expect(page.getByText('SSH unlocked', { exact: true })).toBeVisible()
+  expect(submissions).toHaveLength(1)
+  currentRound = 9
+  service.sshProofExpired = true
+  service.sshProofExpiresAtRound = null
+  await expect(page.getByText('Team SSH proof expired. Submit a fresh flag.')).toBeVisible({ timeout: 25000 })
+  await expect(page.getByRole('timer').filter({ hasText: 'expires at round' })).toHaveCount(0)
+  // A teammate submits from another session. The open card must catch up by polling.
+  service.sshProofExpired = false
+  service.sshProofExpiresAtRound = 11
+  await expect(page.getByText('SSH unlocked', { exact: true })).toBeVisible({ timeout: 25000 })
+  await expect(page.getByRole('timer').filter({ hasText: 'expires at round 11' })).toBeVisible()
+  expect(submissions).toHaveLength(1)
+  key.exists = false
+  await page.reload()
+  await expect(page.getByText(/Flag accepted. Register a team SSH key/)).toBeVisible()
+  key.exists = true
+  key.jumpHost = null
+  service.allowOwnFlagForSshUnlock = false
+  await page.reload()
+  await expect(page.getByText(/SSH gateway unavailable/)).toBeVisible()
+  await expect(page.getByText('SSH unlocked', { exact: true })).toHaveCount(0)
+  await expect(page.getByText(/Submit another team’s flag from this challenge/)).toBeVisible()
+  await expect(page.getByText(/Submit a recent flag from your own service/)).toHaveCount(0)
+  // An older response omits the expiry. It cannot tell us the team is locked.
+  key.jumpHost = '192.0.2.1:2222'
+  delete service.sshProofExpiresAtRound
+  delete service.sshProofExpired
+  await page.reload()
+  await expect(page.getByText(/Live unlock status is unavailable/)).toBeVisible()
+  await expect(page.getByText(/^SSH (unlocked|locked)$/)).toHaveCount(0)
+  await expect(page.getByRole('timer').filter({ hasText: 'expires at round' })).toHaveCount(0)
+  expect(submissions).toHaveLength(1)
+})
+
 test('hosted service waits for a complete address before offering player controls', async ({ page }, info) => {
+  test.setTimeout(75000)
+  let snapshotAt = 1_777_000_000_123
   const game = createCompetitionFixture()
   game.challenges[0].type = 'AttackDefense'
   Object.assign(game.responses['/api/game/901/challenges/9001'], { type: 'AttackDefense', adSelfHosted: false })
@@ -96,7 +188,7 @@ test('hosted service waits for a complete address before offering player control
     const path = url.pathname.toLowerCase()
     if (!path.startsWith('/api/') && !path.startsWith('/hub')) return route.continue()
     if (path === '/api/game/901/ad/state') return route.fulfill({ json: {
-      flagsReady: true, currentRound: 1, services: [service],
+      snapshotAt, flagsReady: true, currentRound: 1, services: [service],
     } })
     const result = game.fixture(url.pathname + url.search, req.method())
     return route.fulfill({ status: result.status ?? 200, json: result.body ?? null })
@@ -125,10 +217,23 @@ test('hosted service waits for a complete address before offering player control
   await expect(copy).toHaveText('[2001:db8::7]:8080', { timeout: 25000 })
   await expect(waiting).toHaveCount(0)
   await expect(reset).toBeEnabled()
+  const changed = page.getByRole('status').filter({ hasText: 'Your service address changed' })
+  const updated = page.getByText(/^Last updated \d{2}:\d{2}:\d{2}$/)
+  await expect(changed).toHaveCount(0)
+  await expect(updated).toBeVisible()
+  const firstRead = await updated.textContent()
   await audit(page.getByRole('group', { name: 'IP and port' }), 'service-ready')
   await page.evaluate(() => { navigator.clipboard.writeText = async text => { window.copied = text } })
   await copy.press('Enter')
   expect(await page.evaluate(() => window.copied)).toBe('[2001:db8::7]:8080')
+  snapshotAt += 10_000
+  service.containerPort = 8081
+  await expect(changed).toBeVisible({ timeout: 25000 })
+  await expect(copy).toHaveText('[2001:db8::7]:8081')
+  expect(await updated.textContent()).not.toBe(firstRead)
+  await audit(changed, 'service-address-changed')
+  await copy.press('Enter')
+  expect(await page.evaluate(() => window.copied)).toBe('[2001:db8::7]:8081')
 })
 
 test('closing a patch drawer keeps the ZIP and comparison and cancels deferred retries', async ({ page }) => {
@@ -247,7 +352,7 @@ test('closing a patch drawer keeps the ZIP and comparison and cancels deferred r
   expect(attempts).toHaveLength(4)
 })
 
-test('deployment preserves a 503 when no job exists and recovers a lost receipt', async ({ page }) => {
+test('deployment preserves a 503 and owns the recovered job across revision switches', async ({ page }) => {
   const game = createCompetitionFixture()
   game.challenges[0].type = 'AttackDefense'
   Object.assign(game.responses['/api/game/901/challenges/9001'], { type: 'AttackDefense', adSelfHosted: false })
@@ -255,6 +360,12 @@ test('deployment preserves a 503 when no job exists and recovers a lost receipt'
   const attempts = []
   let deployed = false
   let cooling = true
+  let releaseReceipt
+  const receipt = new Promise(resolveReceipt => { releaseReceipt = resolveReceipt })
+  let releaseHistory
+  const history = new Promise(resolveHistory => { releaseHistory = resolveHistory })
+  let refreshingHistory = false
+  let nextDeployAt = null
   const resetAt = Date.now()
   await page.route('**/*', async route => {
     const req = route.request()
@@ -264,8 +375,10 @@ test('deployment preserves a 503 when no job exists and recovers a lost receipt'
     if (!path.startsWith('/api/') && !path.startsWith('/hub')) return route.continue()
     if (path === '/api/game/901/ad/state') return route.fulfill({ json: {
       flagsReady: true, currentRound: 1, services: [{ adTeamServiceId: 91, challengeId: 9001,
-        canReset: !cooling, previousImageAvailable: true, lastResetAt: resetAt,
-        resetCooldownSecondsRemaining: cooling ? 300 : null,
+        canReset: attempts.length > 0, previousImageAvailable: true, lastResetAt: resetAt,
+        resetCooldownSecondsRemaining: attempts.length ? null : 300, replacementPending: false,
+        lastReplacedAt: deployed ? nextDeployAt - 30000 : resetAt,
+        deployAvailableAt: cooling ? resetAt + 30000 : nextDeployAt,
         zipPatchEnabled: true, deliveryState: 'Managed', containerIp: '10.13.40.8', containerPort: 8080 }],
     } })
     if (path === root + '/ssh-source') return route.fulfill({ json: { events: [], before: null } })
@@ -274,8 +387,19 @@ test('deployment preserves a 503 when no job exists and recovers a lost receipt'
     } })
     if (path === root + '/patch-activity') return route.fulfill({ json: [] })
     if (path === root + '/patch-revisions') return route.fulfill({ json: [
+      { revision: 2, commitId: '2'.repeat(64), treeId: 'c'.repeat(64), createdAt: 1700000001000 },
       { revision: 1, commitId: '1'.repeat(64), treeId: 'b'.repeat(64), createdAt: 1700000000000 },
     ] })
+    if (path === root + '/patch-revisions/2/changes') return route.fulfill({ json: [{ path: 'second.txt', kind: 'Added' }] })
+    if (path === root + '/patch-revisions/2/build') {
+      if (deployed) {
+        refreshingHistory = true
+        await history
+      }
+      return route.fulfill({ json: {
+        available: true, status: 'Ready', staged: true, attempt: 'b'.repeat(32), active: false, canActivate: !deployed,
+      } })
+    }
     if (path === root + '/patch-revisions/1/changes') return route.fulfill({ json: [{ path: 'note.txt', kind: 'Added' }] })
     if (path === root + '/patch-revisions/1/build') return route.fulfill({ json: {
       available: true, status: 'Ready', staged: true, attempt: 'a'.repeat(32), active: deployed, canActivate: !deployed,
@@ -289,8 +413,12 @@ test('deployment preserves a 503 when no job exists and recovers a lost receipt'
     if (path.startsWith('/api/game/901/ad/resetjobs/operations/')) {
       expect(path.split('/').at(-1)).toBe(attempts.at(-1))
       if (attempts.length === 1) return route.fulfill({ status: 404, json: { title: 'Reset job not found' } })
+      await receipt
       deployed = true
-      return route.fulfill({ json: { gameId: 901, scopeKey: 'ad-service:91', kind: 'AdActivate', status: 'Succeeded' } })
+      nextDeployAt = Date.now() + 30000
+      return route.fulfill({ json: {
+        gameId: 901, scopeKey: 'ad-service:91', kind: 'AdActivate', status: 'Succeeded', result: { reset: true },
+      } })
     }
     const result = game.fixture(url.pathname + url.search, req.method())
     return route.fulfill({ status: result.status ?? 200, json: result.body ?? null })
@@ -299,16 +427,21 @@ test('deployment preserves a 503 when no job exists and recovers a lost receipt'
   await page.getByText('Team revision history', { exact: true }).click()
   await page.getByRole('button', { name: 'Changes in revision 1' }).click()
   const deploy = page.getByRole('button', { name: 'Deploy revision 1' })
-  await expect(page.getByText(/Image verified\. Wait for the service cooldown/)).toBeVisible()
+  await expect(page.getByText(/Image verified\. Deploy when the service is ready/)).toBeVisible()
   await expect(page.getByText(/ready to deploy/i)).toHaveCount(0)
-  for (const action of [deploy, page.getByRole('button', { name: 'Reset', exact: true }),
-    page.getByRole('button', { name: 'Restore previous image' })]) {
-    await expect(action).toBeDisabled()
-    await expect(action).toHaveAccessibleDescription(/on cooldown for \d+s/)
-  }
+  const reset = page.getByRole('button', { name: 'Reset', exact: true })
+  const rollback = page.getByRole('button', { name: 'Restore previous image' })
+  await expect(deploy).toBeDisabled()
+  await expect(deploy).toHaveAccessibleDescription(/Next ZIP deployment in \d+s/)
+  await expect(reset).toBeDisabled()
+  await expect(reset).toHaveAccessibleDescription(/Next starter reset in \d+s/)
+  await expect(rollback).toBeEnabled()
+  await expect(rollback).not.toHaveAttribute('aria-describedby')
   await expect(page.getByRole('button', { name: /SSH edit history|Compare ZIP with last SSH report/ })).toHaveCount(0)
   cooling = false
   await expect(deploy).toBeEnabled({ timeout: 25000 })
+  await expect(reset).toBeDisabled()
+  await expect(rollback).toBeEnabled()
   const publish = page.getByRole('checkbox', { name: 'Share this ZIP after 10 completed ticks' })
   await expect(publish).toHaveCount(0)
   await expect(page.getByText(/this ZIP is automatically shared after 10 completed ticks/)).toBeVisible()
@@ -316,7 +449,34 @@ test('deployment preserves a 503 when no job exists and recovers a lost receipt'
   await expect(page.getByText(/Deployment temporarily unavailable/)).toBeVisible()
   await expect(page.getByText(/Reset job not found/)).toHaveCount(0)
   await expect(deploy).toBeEnabled()
+  await expect(reset).toBeEnabled()
   await deploy.press('Enter')
+  const other = page.getByRole('button', { name: 'Deploy revision 2' })
+  try {
+    // The service poll deliberately still returns replacementPending=false.
+    // The card must keep the action in flight even when history unmounts its button.
+    await expect.poll(() => attempts.length).toBe(2)
+    await expect(reset).toBeDisabled()
+    await expect(rollback).toBeDisabled()
+    await page.getByRole('button', { name: 'Changes in revision 2' }).click()
+    await expect(other).toBeDisabled()
+    for (const action of [reset, rollback, other]) {
+      await expect(action).toHaveAccessibleDescription('A service change is in progress.')
+    }
+  } finally {
+    releaseReceipt()
+  }
+  try {
+    await expect(page.getByText('Revision 1 deployed.', { exact: true })).toBeVisible()
+    await expect.poll(() => refreshingHistory).toBe(true)
+    await expect(reset).toBeEnabled()
+    await expect(rollback).toBeEnabled()
+    await expect(rollback).not.toHaveAttribute('aria-describedby')
+  } finally {
+    releaseHistory()
+  }
+  await expect(other).toHaveAccessibleDescription(/Next ZIP deployment in \d+s/, { timeout: 5000 })
+  await page.getByRole('button', { name: 'Changes in revision 1' }).click()
   await expect(page.getByText('Your service is running this image.')).toBeVisible()
   expect(attempts).toHaveLength(2)
   expect(new Set(attempts).size).toBe(2)
@@ -497,12 +657,14 @@ test('open revision follows rollback and starter reset without reopening history
   await expect(draft).toBeHidden()
   observerPort = 8080
   await expect(observer.getByRole('button', { name: 'Copy IP:port' })).toHaveText('10.13.40.8:8080', { timeout: 20000 })
+  await expect(observer.getByText(/Your service address changed/)).toHaveCount(0)
   await expect(draft).toBeVisible()
   await expect(otherChanges).toHaveAttribute('aria-expanded', 'true')
   refreshFailures.push(429, 503)
   const retry = observer.getByRole('button', { name: 'Retry A&D state' })
   await expect(retry).toBeVisible({ timeout: 20000 })
   await expect(draft).toBeHidden()
+  await expect(observer.getByRole('button', { name: 'Copy IP:port' })).toHaveCount(0)
   await expect(observer.getByRole('button', { name: 'Restore previous image' })).toBeDisabled()
   await expect(draft).toBeVisible({ timeout: 15000 })
   await expect(otherChanges).toHaveAttribute('aria-expanded', 'true')
@@ -737,13 +899,15 @@ async function openActivityFixture(page, respond, previewFailure) {
   game.challenges[0].type = 'AttackDefense'
   Object.assign(game.responses['/api/game/901/challenges/9001'], { type: 'AttackDefense', adSelfHosted: false })
   const root = '/api/game/901/ad/challenges/9001'
-  const clock = { tick: 9 }
+  const clock = { tick: 9, stateStatus: 200 }
   await page.route('**/*', async route => {
     const req = route.request()
     const url = new URL(req.url())
     if (url.origin !== server.origin) return route.abort()
     const path = url.pathname.toLowerCase()
     if (!path.startsWith('/api/') && !path.startsWith('/hub')) return route.continue()
+    if (path === '/api/game/901/ad/state' && clock.stateStatus !== 200)
+      return route.fulfill({ status: clock.stateStatus, json: {} })
     if (path === '/api/game/901/ad/state') return route.fulfill({ json: {
       flagsReady: true, currentRound: clock.tick, services: [{ adTeamServiceId: 91, challengeId: 9001,
         zipPatchEnabled: true, deliveryState: 'Managed', containerIp: '10.13.40.8', containerPort: 8080 }],
@@ -800,6 +964,54 @@ test('private deployments retain the starter and team counts without ZIP sharing
   await expect(panel.getByRole('button', { name: /Browse team ZIPs|Download ZIP/ })).toHaveCount(0)
   await expect(panel.getByText(/automatically shared/)).toHaveCount(0)
 })
+
+for (const change of ['participation revoked', 'sharing disabled', 'activity denied']) {
+  test('open ZIP directory drops cached downloads when ' + change, async ({ page }) => {
+    await page.clock.install()
+    let sharing = true
+    let requests = 0
+    const { panel, clock } = await openActivityFixture(page, ({ route, url }) => {
+      requests++
+      if (url.searchParams.has('zipOnly')) {
+        if (change === 'activity denied') return route.fulfill({ status: 403, json: {} })
+        sharing = false
+      }
+      return route.fulfill({ json: {
+        challenge: 'Field Notes', delayTicks: 10, next: null, shareDeployedZips: sharing,
+        items: [{
+          teamName: 'Owls', tick: 6, deployments: 1,
+          ...(sharing ? { zips: ['a513647e-a0ee-40a6-ada0-000000000001'] } : {}),
+        }],
+      } })
+    })
+    const browse = panel.getByRole('button', { name: 'Browse team ZIPs' })
+    await browse.press('Enter')
+    const dialog = page.getByRole('dialog', { name: 'Browse team ZIPs' })
+    await expect(dialog.getByRole('button', { name: /Download ZIP.*Owls/ })).toBeVisible()
+    expect(requests).toBe(1)
+    if (change === 'participation revoked') {
+      clock.stateStatus = 403
+      await page.clock.fastForward(15_000)
+      await expect(page.getByText(/Your A&D access was revoked/)).toBeVisible()
+    } else {
+      await dialog.getByRole('button', { name: 'Refresh activity' }).press('Enter')
+    }
+    await expect(dialog).toHaveCount(0)
+    await expect(browse).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /Download ZIP.*Owls/, includeHidden: true })).toHaveCount(0)
+    await expect.poll(() => page.evaluate(() => {
+      const focused = document.activeElement
+      return !!focused?.closest('[data-challenge-detail], [role="dialog"]') && !focused.closest('[inert]')
+    })).toBe(true)
+    if (change === 'sharing disabled') {
+      await expect(panel.getByRole('button', { name: 'Download starter ZIP' })).toBeVisible()
+      await panel.locator('summary').filter({ hasText: 'Patch activity across teams' }).press('Enter')
+      await expect(panel.getByText('Owls')).toBeVisible()
+      await expect(panel.getByText(/ZIP contents stay private/)).toBeVisible()
+    }
+    expect(requests).toBe(change === 'participation revoked' ? 1 : change === 'activity denied' ? 2 : 3)
+  })
+}
 
 test('ZIP activity recovers after three 503s without a manual reload or duplicate tick read', async ({ page }) => {
   await page.clock.install()

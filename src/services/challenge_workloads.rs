@@ -552,6 +552,11 @@ pub fn with_flag(
     let Some(flag) = flag else {
         return Ok(workload);
     };
+    if workload.game_kind == GameKind::AttackDefense {
+        return Err(AppError::bad_request(
+            "Hosted A&D flags must be delivered through the worker flag file",
+        ));
+    }
     let mut spec = workload.into_inner();
     let target = spec.flag_target.as_ref().ok_or_else(|| {
         AppError::bad_request("workloadSpec.flagTarget is required when injecting a flag")
@@ -561,7 +566,9 @@ pub fn with_flag(
         .iter_mut()
         .find(|service| service.name == target.service)
         .expect("validated workload flag target service exists");
-    service.environment.insert("RSCTF_FLAG".into(), flag);
+    service
+        .environment
+        .insert(crate::services::container::FLAG_ENV.into(), flag);
     ValidatedWorkloadSpec::try_from(spec)
         .map_err(|error| AppError::bad_request(format!("invalid workloadSpec: {error}")))
 }
@@ -666,6 +673,7 @@ mod tests {
             ad_allow_egress: false,
             ad_allow_self_reset: true,
             ad_ssh_requires_flag: false,
+            ad_allow_own_flag_for_ssh_unlock: false,
             ad_self_hosted: false,
             ad_scoring_weight: 1.0,
         }
@@ -744,11 +752,10 @@ mod tests {
 
     #[test]
     fn rejects_worker_specs_for_engine_challenges() {
-        assert!(validate_for_challenge(
-            ChallengeType::AttackDefense,
-            workload(GameKind::AttackDefense, 1, false),
-        )
-        .is_err());
+        let team = workload(GameKind::AttackDefense, 1, false);
+        assert!(validate_for_challenge(ChallengeType::AttackDefense, team.clone()).is_err());
+        let team = ValidatedWorkloadSpec::try_from(team).unwrap();
+        assert!(with_flag(team, Some("fixture".into())).is_err());
         assert!(validate_for_challenge(
             ChallengeType::KingOfTheHill,
             workload(GameKind::KingOfTheHill, 1, false),

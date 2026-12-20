@@ -812,7 +812,7 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({
                     <List.Item>
                       {t(
                         'game.content.ad.guide.container.flag_env',
-                        'Never hard-code a platform-specific path. A creation-time RSCTF_FLAG compatibility value may exist, but it becomes stale after rotation — always read $RSCTF_FLAG_FILE.'
+                        'Hosted services receive only the file path. Start the service even if the file is empty or missing during warmup. RSCTF_FLAG is reserved for the checker.'
                       )}
                     </List.Item>
                     <List.Item>
@@ -835,7 +835,7 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({
                     <List.Item>
                       {t(
                         'game.content.ad.guide.container.reset',
-                        'Open your challenge to reset to its starter image or choose Restore previous image when available. Both actions share a cooldown. The checker can report downtime while your service restarts.'
+                        'Wait 30 seconds between ZIP deployments. Starter resets have a separate cooldown, usually five minutes. You can restore the previous image as soon as the current change finishes.'
                       )}
                     </List.Item>
                   </List>

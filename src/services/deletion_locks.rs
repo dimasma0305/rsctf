@@ -2,10 +2,8 @@
 
 use crate::utils::error::{AppError, AppResult};
 
-/// A hard delete keeps one game-control connection while it performs nested
-/// definition and runtime-owner cleanup. Admit before checking out that outer
-/// connection so unrelated deletes cannot consume every pool slot while all
-/// wait for one more connection to make progress.
+/// Bound expensive runtime sweeps before checking out any connection.
+/// The final game transaction only rechecks ownership and deletes rows.
 const HARD_DELETION_CONCURRENCY: usize = 1;
 static HARD_DELETION_GATE: std::sync::LazyLock<std::sync::Arc<tokio::sync::Semaphore>> =
     std::sync::LazyLock::new(|| {
@@ -30,16 +28,14 @@ pub(crate) async fn acquire_hard_deletion_admission() -> AppResult<HardDeletionA
 
 /// Canonical order: game control -> game test lifecycle. Challenge deletion
 /// adds its definition lock only after this guard is acquired.
-pub(crate) struct GameTestDeletionLocks {
-    game: crate::services::ad_engine::GameControlLock,
+pub(crate) struct GameTestDeletionLocks<'db> {
+    game: crate::services::ad_engine::GameControlLock<'db>,
     _test_local: crate::utils::single_flight::CoalesceGuard,
     _admission: HardDeletionAdmission,
 }
 
-impl GameTestDeletionLocks {
-    pub(crate) fn game_transaction_mut(
-        &mut self,
-    ) -> &mut sqlx::Transaction<'static, sqlx::Postgres> {
+impl<'db> GameTestDeletionLocks<'db> {
+    pub(crate) fn game_transaction_mut(&mut self) -> &mut sqlx::Transaction<'db, sqlx::Postgres> {
         self.game.transaction_mut()
     }
 
@@ -62,13 +58,26 @@ pub(crate) async fn acquire_game_test_deletion_locks(
     db: &sea_orm::DatabaseConnection,
     game_id: i32,
     admission: HardDeletionAdmission,
-) -> AppResult<GameTestDeletionLocks> {
-    let mut game = crate::services::ad_engine::acquire_ad_game_lock(db, game_id).await?;
+) -> AppResult<GameTestDeletionLocks<'static>> {
+    acquire_deletion_locks_on(db, game_id, admission, None).await
+}
+
+pub(crate) async fn acquire_deletion_locks_on<'db>(
+    db: &sea_orm::DatabaseConnection,
+    game_id: i32,
+    admission: HardDeletionAdmission,
+    transition: Option<&'db mut crate::utils::single_flight::PgSessionAdvisoryLock>,
+) -> AppResult<GameTestDeletionLocks<'db>> {
+    let mut game =
+        crate::services::ad_engine::acquire_game_control(db, game_id, transition).await?;
     let key = format!("test-containers-game:{game_id}");
-    let test_local = crate::utils::single_flight::coalesce(&key).await;
-    crate::utils::single_flight::acquire_transaction_advisory_lock(game.transaction_mut(), &key)
-        .await
-        .map_err(|error| AppError::internal(error.to_string()))?;
+    let test_local = crate::utils::single_flight::try_coalesce(&key)
+        .ok_or_else(crate::services::challenge_lifecycle::preview::busy)?;
+    crate::services::challenge_lifecycle::preview::lock_for_finalization(
+        game.transaction_mut(),
+        game_id,
+    )
+    .await?;
     Ok(GameTestDeletionLocks {
         game,
         _test_local: test_local,

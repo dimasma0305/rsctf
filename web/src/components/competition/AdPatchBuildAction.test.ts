@@ -8,8 +8,9 @@ import { I18nextProvider } from 'react-i18next'
 import { SWRConfig } from 'swr'
 import type { AdPatchBuild } from '@Api'
 import { AdPatchBuildAction } from './AdPatchBuildAction'
+import { DeploymentContext } from './ServiceReplacement'
 
-const render = async (values: Partial<AdPatchBuild>) => {
+const render = async (values: Partial<AdPatchBuild>, blockedBy?: string) => {
   const i18n = i18next.createInstance()
   await i18n.init({ lng: 'en', resources: { en: { translation: {} } } })
   const data: AdPatchBuild = {
@@ -32,13 +33,17 @@ const render = async (values: Partial<AdPatchBuild>) => {
         createElement(
           SWRConfig,
           { value: { provider: () => new Map(), fallback: { [key]: data } } },
-          createElement(AdPatchBuildAction, {
-            gameId: 1,
-            challengeId: 10,
-            serviceId: 20,
-            revision: 1,
-            commitId: 'commit',
-          })
+          createElement(
+            DeploymentContext.Provider,
+            { value: { blockedBy, deploy: async () => assert.fail('render must not deploy') } },
+            createElement(AdPatchBuildAction, {
+              gameId: 1,
+              challengeId: 10,
+              serviceId: 20,
+              revision: 1,
+              commitId: 'commit',
+            })
+          )
         )
       )
     )
@@ -57,6 +62,17 @@ test('queued and building revisions show progress without a deployment action', 
     assert.doesNotMatch(html, /Deploy revision|Build revision/)
   }
   assert.match(await render({ status: 'Ready', staged: true, canActivate: true }), /Deploy revision 1/)
+})
+
+test('the pending service action takes precedence over an earlier deployable build response', async () => {
+  const ready = { status: 'Ready', staged: true, canActivate: true } as const
+  const pending = await render(ready, 'service-change')
+  assert.match(pending, /aria-describedby="service-change"/)
+  assert.match(pending, /<button[^>]*disabled/)
+  assert.doesNotMatch(pending, /ready to deploy/i)
+  const refreshed = await render(ready)
+  assert.match(refreshed, /ready to deploy/i)
+  assert.doesNotMatch(refreshed, /<button[^>]*disabled/)
 })
 
 test('a deployed revision stays live when a newer candidate replaces it', async () => {

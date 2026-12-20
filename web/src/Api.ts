@@ -10,12 +10,13 @@
  * ---------------------------------------------------------------
  */
 
-import type { ControlJobModel } from './contracts/BackendContract';
+import type { ControlJobModel, ControlJobStatus } from './contracts/BackendContract';
 import { installErrorTelemetry, parseReportReceipt } from './utils/ErrorTelemetry';
 import { parseIssues, parseDetail, type IssueStatus } from './utils/ErrorInbox';
 import { parseHoneypotActivity, parseHoneypotHistory } from './utils/HoneypotActivity';
 import { parsePatchActivity, type ActivityCursor } from './utils/PatchActivity';
 import { parseResetPage } from './utils/AdResetHistory';
+import { parseServiceHistory, parseSlaPreview, parseSlaReceipt } from './utils/AdSlaReview';
 export type { ControlJobModel, ControlJobStatus } from './contracts/BackendContract';
 
 export enum CaptchaProvider {
@@ -2313,8 +2314,9 @@ export interface ChallengeEditDetailModel {
   adAllowEgress?: boolean | null;
   /** A&D — When true, teams can self-reset to baseline. */
   adAllowSelfReset?: boolean | null;
-  /** A&D: SSH to the service container requires a captured flag for this challenge. */
+  /** A&D: SSH requires a recent flag for this challenge. */
   adSshRequiresFlag?: boolean | null;
+  adAllowOwnFlagForSshUnlock?: boolean | null;
   /** A&D / KotH: the team self-hosts the service container (BYOC), connected via an RSCTF relay. */
   adSelfHosted?: boolean | null;
   /**
@@ -2715,8 +2717,9 @@ export interface ChallengeUpdateModel {
   adAllowEgress?: boolean | null;
   /** A&D — When true, teams can self-reset to baseline (default true). */
   adAllowSelfReset?: boolean | null;
-  /** A&D: SSH to the service container requires a captured flag for this challenge. */
+  /** A&D: SSH requires a recent flag for this challenge. */
   adSshRequiresFlag?: boolean | null;
+  adAllowOwnFlagForSshUnlock?: boolean | null;
   /** A&D / KotH: the team self-hosts the service container (BYOC), connected via an RSCTF relay. */
   adSelfHosted?: boolean | null;
   /**
@@ -2747,13 +2750,15 @@ export interface HintReleaseModel {
  */
 export interface AdBatchSubmitModel {
   flags: string[];
+  /** Interactive SSH proof for this challenge. Requires a single flag. */
+  sshChallengeId?: number;
 }
 
 /** A&D — per-flag result row (returned in input order for correlation). */
 export interface AdSubmitResultModel {
   /** Echoed back so the caller can correlate result with submitted flag. */
   flag: string;
-  /** accepted | duplicate | wrong | expired | self_attack | not_started | ended | paused | rejected */
+  /** accepted | duplicate | wrong | expired | self_attack | ssh_proof | not_started | ended | paused | rejected */
   status: string;
   flagPlantedAtRound?: number | null;
   message?: string | null;
@@ -2958,12 +2963,18 @@ export interface AdTeamServiceStateModel {
   lastCheckStatus?: string | null;
   /** @format uint64 */
   lastResetAt?: number | null;
+  lastReplacedAt?: number | null;
+  deployAvailableAt?: number | null;
+  replacementPending?: boolean;
   canReset: boolean;
   previousImageAvailable?: boolean;
   zipPatchEnabled?: boolean;
   sshRequiresFlag?: boolean;
+  allowOwnFlagForSshUnlock?: boolean;
   /** First round without a valid team SSH proof. Null when locked. */
   sshProofExpiresAtRound?: number | null;
+  /** A previous team proof exists but has passed its last eligible round. */
+  sshProofExpired?: boolean;
   resetCooldownSecondsRemaining?: number | null;
   /** True once a post-game snapshot exists for this service — team can download their own box. */
   snapshotAvailable: boolean;
@@ -2975,6 +2986,8 @@ export interface AdTeamServiceStateModel {
 
 /** A&D — GET /api/Game/{id}/Ad/State response. */
 export interface AdStateModel {
+  /** Server read time in Unix milliseconds. Absent on older servers. */
+  snapshotAt?: number;
   currentRound: number;
   /** Number of scoring rounds in one official A&D epoch. */
   epochTicks: number;
@@ -3075,6 +3088,46 @@ export interface AdChallengeStateModel {
   tickSeconds: number;
   flagLifetimeTicks: number;
   teamsWithLiveContainer?: number | null;
+}
+
+export type AdSlaFault = "PlatformOutage" | "CheckerFault" | "DeliveryFault";
+export type AdSlaReason = AdSlaFault | "ReviewReversed";
+export interface AdServiceScope {
+  gameId: number;
+  service: number;
+  participationId: number;
+  challengeId: number;
+}
+export interface AdSlaPreview {
+  confirmation: { previewId: string; expiresAt: number; reason: AdSlaReason };
+  serviceId: number;
+  participationId: number;
+  challengeId: number;
+  round: number;
+  verdict: AdCheckStatus;
+  checkedAt: number;
+  previouslyExcluded: boolean;
+  excluded: boolean;
+}
+export interface AdServiceHistory {
+  beforeRound: number | null;
+  rounds: {
+    number: number;
+    startedAt: number;
+    checkedAt: number | null;
+    verdict: AdCheckStatus | "AdminReset" | "Checking" | "Unchecked";
+    reason: "OrganizerRestart" | "PlatformDelivery" | "PlayerReplacement" | "DeliveryFailed" | "Unavailable" | "UnexpectedResponse" | "CheckerError" | null;
+    excluded: boolean;
+    exclusionReason: AdSlaFault | null;
+    canReviewSla: boolean;
+    changesTruncated: boolean;
+    changes: {
+      kind: "AdActivate" | "AdRollback" | "AdReset";
+      status: ControlJobStatus;
+      requestedAt: number;
+      finishedAt: number | null;
+    }[];
+  }[];
 }
 
 /** A&D admin — per-cell (team × challenge) state in the admin grid. */
@@ -9281,6 +9334,33 @@ export class Api<
         headers: { "Idempotency-Key": operationId },
         ...params,
       }),
+
+    editAdServiceHistory: async (id: number, service: number, beforeRound?: number, params: RequestParams = {}) =>
+      parseServiceHistory((await this.request<unknown, RequestResponse>({
+        path: `/api/edit/games/${id}/ad/Services/${service}/History`,
+        method: "GET",
+        query: { beforeRound },
+        format: "json",
+        ...params,
+      })).data, beforeRound),
+
+    editAdPreviewSla: async (scope: AdServiceScope, round: number, reason: AdSlaReason) =>
+      parseSlaPreview((await this.request<unknown, RequestResponse>({
+        path: `/api/edit/games/${scope.gameId}/ad/Services/${scope.service}/History/${round}/Sla/Preview`,
+        method: "POST",
+        type: ContentType.Json,
+        format: "json",
+        body: { reason },
+      })).data, scope, round, reason),
+
+    editAdApplySla: async (scope: AdServiceScope, preview: AdSlaPreview) =>
+      parseSlaReceipt((await this.request<unknown, RequestResponse>({
+        path: `/api/edit/games/${scope.gameId}/ad/Services/${scope.service}/History/${preview.round}/Sla/Apply`,
+        method: "POST",
+        type: ContentType.Json,
+        format: "json",
+        body: { previewId: preview.confirmation.previewId, expiresAt: preview.confirmation.expiresAt, reason: preview.confirmation.reason },
+      })).data),
 
     /**
      * @description A&D — judge override of a recorded check result.

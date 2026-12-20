@@ -220,6 +220,7 @@ active account policy in the Admin UI and test it with a normal account.
 | `RSCTF_CONTAINER_MAX_CPU_COUNT` | `8` | Global CPU-count upper bound for one challenge container |
 | `RSCTF_DOCKER_PUBLIC_ENTRY` | Unset | Hostname/IP advertised for Docker-published challenge ports |
 | `RSCTF_DOCKER_PROXY_BIND` | Unset outside Compose | Private IPv4 host interface used for PlatformProxy-only Docker ports; required when that mode launches a local Docker challenge |
+| `RSCTF_DOCKER_PROXY_LINKS` | Unset | Ordered list of 1–64 comma-separated preconfigured network names for [isolated proxy links](../deploy/scaling.md#isolated-docker-proxy-links). Each name corresponds to one private proxy interface and one workload slot. |
 | `RSCTF_CHALLENGE_PROXY_SUBNET` | Compose-managed private `/24` | Dedicated bridge CIDR admitted by the PlatformProxy host-firewall guard; must contain the proxy bind |
 | `RSCTF_CHALLENGE_PROXY_BRIDGE` | `rsctf-proxy0` in deployment Compose | Linux bridge interface admitted by the PlatformProxy host-firewall guard; letters/digits/dot/underscore/dash, at most 15 characters |
 | `RSCTF_PROXY_FIREWALL_RECONCILE_SECONDS` | `2` | Interval at which the Docker firewall sidecar validates and restores its bind-scoped `INPUT` and `DOCKER-USER` rules |
@@ -414,7 +415,7 @@ uses S3.
 | `RSCTF_EVENT_SENSOR_ASN_FILE` | Unset | Optional local `CIDR,ASN,CLASS` prefix file; rsctf performs no remote lookup |
 | `RSCTF_SOLVE_RECEIPT_ISSUER_TOKEN` | Unset | Independent 32+ character machine credential for trusted challenge verifiers |
 | `RSCTF_AD_SSH_PORT` | `2222` | A&D SSH bastion listen port |
-| `RSCTF_AD_SSH_PUBLIC_HOST` | Docker public entry | Host advertised for the SSH bastion |
+| `RSCTF_AD_SSH_PUBLIC_HOST` | VPN hub with same-origin ingress, otherwise Docker public entry | Advertised SSH host without a port. Leave empty for the bundled private gateway. Set the same host and SSH port on every API and network replica |
 | `RSCTF_AD_BYOC_AGENT_IMAGE` | Same-release GHCR digest in official images; none in direct source/local builds | Immutable `repository@sha256:...` relay-agent override. Tagged official server images embed the exact amd64/arm64 agent index produced by their workflow. Direct builds fail BYOC bundle generation until this points to an agent built from the same ACK-capable release. |
 | `RSCTF_AD_TICK_SECONDS` | Engine/game setting | Default A&D tick timing override (`30..600` seconds); persisted round boundaries are anchored to this cadence |
 | `RSCTF_AD_CHECKER_TIMEOUT_SECONDS` | `30` | Per-check timeout; set deliberately below the event tick only after checker validation |

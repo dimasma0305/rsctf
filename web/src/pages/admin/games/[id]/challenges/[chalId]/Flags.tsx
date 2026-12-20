@@ -31,6 +31,7 @@ import { LoadingState } from '@Components/ui/LoadingState'
 import { ResultPagination } from '@Components/ui/ResultPagination'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { ACTION_COLORS } from '@Components/ui/buttonScale'
+import { createUuid } from '@Utils/Uuid'
 import { challengeRevision, ChallengeMutationOperation, prepareChallengeMutation } from '@Utils/ChallengeMutation'
 import { showErrorMsg } from '@Utils/Shared'
 import { useDisplayInputStyles } from '@Utils/ThemeOverride'
@@ -256,7 +257,7 @@ const AttachmentEditor: FC<AttachmentEditorProps> = ({ disabled, setDisabled }) 
     try {
       const fileKey = `${file.name}:${file.size}:${file.lastModified}`
       if (uploadOperationRef.current?.fileKey !== fileKey) {
-        uploadOperationRef.current = { fileKey, id: crypto.randomUUID() }
+        uploadOperationRef.current = { fileKey, id: createUuid() }
       }
       const res = await api.assets.assetsUpload(
         { files: [file] },

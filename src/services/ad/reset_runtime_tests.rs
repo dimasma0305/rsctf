@@ -6,7 +6,7 @@ use uuid::Uuid;
 use crate::utils::error::AppError;
 
 use crate::services::ad::reset_fixture::{
-    docker, docker_state, service_network_endpoint, LiveService,
+    assert_file_only_flag, docker, docker_state, service_network_endpoint, LiveService,
 };
 use crate::services::ad::scoring::test_fixture::ad_scoring_fixture;
 use crate::services::container::docker_installation_scope;
@@ -94,7 +94,7 @@ async fn missing_reset_image_preserves_live_endpoint_and_scoring() {
     let job = control_jobs::enqueue(
         pool,
         kind,
-        "fixture-reset",
+        "ad-service:900041",
         fixture.game_id,
         Some(900031),
         Uuid::new_v4(),
@@ -483,6 +483,14 @@ async fn reconcile_preserves_uncertain_backends_and_reclaimed_reset() {
     let protected: bool = sqlx::query_scalar(r#"SELECT EXISTS(SELECT 1 FROM "AdProtectedLocalImages" WHERE challenge_id=900031 AND image_id=$1)"#)
         .bind(&image).fetch_one(pool).await.unwrap();
     assert!(protected);
+    // Field Notes round 49. An ordinary round change must not require a
+    // capture outage receipt to resume after the old endpoint was withdrawn.
+    let next_flag =
+        crate::services::ad::reset_fixture::advance_withdrawn_service_round(pool, 49).await;
+    assert!(prepared
+        .current_flag
+        .as_ref()
+        .is_some_and(|old| old != &next_flag));
     let recovered = claim().await.unwrap().unwrap();
     assert_ne!(recovered.lease_token, first.lease_token);
     // Fail publication after the replacement has started and its ownership
@@ -517,6 +525,7 @@ async fn reconcile_preserves_uncertain_backends_and_reclaimed_reset() {
     .unwrap();
     assert_eq!(saved, receipt);
     assert_eq!(interrupted["host"], "");
+    assert_file_only_flag(saved, &next_flag);
     docker(&[
         "exec",
         saved,
@@ -541,6 +550,9 @@ async fn reconcile_preserves_uncertain_backends_and_reclaimed_reset() {
     .unwrap();
     sqlx::query(r#"UPDATE "ControlPlaneJobs" SET lease_expires_at_utc=now()-interval '1 second' WHERE id=$1"#)
         .bind(job.id).execute(pool).await.unwrap();
+    // A checkpointed replacement also needs a fresh flag after a lost lease.
+    let final_flag =
+        crate::services::ad::reset_fixture::advance_withdrawn_service_round(pool, 50).await;
     let retry = claim().await.unwrap().unwrap();
     assert_ne!(retry.lease_token, recovered.lease_token);
     let result = super::execute_job(&state, &retry).await;
@@ -574,10 +586,7 @@ async fn reconcile_preserves_uncertain_backends_and_reclaimed_reset() {
     // tested alone. Verify Docker received the saved IP as an explicit pin.
     let endpoint = service_network_endpoint(&replacement.0);
     assert_eq!(endpoint["IPAMConfig"]["IPv4Address"], repaired["host"]);
-    assert_eq!(
-        docker(&["exec", &replacement.0, "printenv", "RSCTF_FLAG"]),
-        prepared.current_flag.unwrap()
-    );
+    assert_file_only_flag(&replacement.0, &final_flag);
     assert_eq!(row(900042).await.unwrap(), unrelated);
     assert_eq!(
         docker(&["inspect", "--format", "{{.State.Status}}", &other.0]),

@@ -277,6 +277,7 @@ async fn async_main() -> anyhow::Result<()> {
         .unwrap_or_else(|_| "docker".to_string())
         .trim()
         .to_ascii_lowercase();
+    startup_policy::validate_runtime_routing(&config, &backend_mode)?;
     if role == RuntimeRole::Development
         && (backend_mode != "none"
             || !rsctf::services::container::profiles::config::from_env()?.is_empty())
@@ -369,6 +370,8 @@ async fn async_main() -> anyhow::Result<()> {
     } else {
         None
     };
+
+    rsctf::services::container::initialize_proxy_links(&config, &backend_mode).await?;
 
     let events = if replica_mode {
         EventBus::distributed(

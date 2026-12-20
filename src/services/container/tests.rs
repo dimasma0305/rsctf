@@ -567,7 +567,6 @@ fn docker_publication_keeps_proxy_private_and_direct_mode_public() {
         8080,
         7,
         false,
-        "flag".into(),
     );
     assert_eq!(published_bind_ip(&ad, Some(proxy_ip)).unwrap(), None);
 }
@@ -710,9 +709,9 @@ fn jwt_secret_is_the_replica_safe_scope_fallback() {
 }
 
 #[test]
-fn ad_service_specs_are_internal_only() {
-    let spec = ContainerSpec::ad_service(
-        "image".into(),
+fn ad_service_specs_are_internal_and_use_file_only_flag_delivery() {
+    let mut spec = ContainerSpec::ad_service(
+        format!("sha256:{}", "a".repeat(64)),
         ContainerResourceLimits {
             memory_limit: 256,
             cpu_count: 1,
@@ -721,7 +720,6 @@ fn ad_service_specs_are_internal_only() {
         8080,
         7,
         false,
-        "flag".into(),
     );
     assert_eq!(
         spec.game_kind,
@@ -731,8 +729,24 @@ fn ad_service_specs_are_internal_only() {
         spec.ad_network,
         Some(crate::services::ad_vpn::services_network())
     );
-    assert_eq!(spec.env, vec![("RSCTF_TEAM_ID".into(), "7".into())]);
+    assert!(spec.flag.is_none());
+    assert_eq!(
+        spec.env,
+        vec![
+            ("RSCTF_TEAM_ID".into(), "7".into()),
+            ("RSCTF_FLAG_FILE".into(), "/flag".into()),
+        ]
+    );
     assert!(!spec.allow_egress);
+    assert!(validate_container_spec(&spec).is_ok());
+    spec.flag = Some("fixture".into());
+    assert!(validate_container_spec(&spec).is_err());
+    spec.flag = None;
+    for key in ["RSCTF_FLAG", "RSCTF_FLAG=override", "RSCTF_FLAG_FILE"] {
+        spec.env.push((key.into(), "fixture".into()));
+        assert!(validate_container_spec(&spec).is_err());
+        spec.env.pop();
+    }
 }
 
 #[test]
@@ -767,7 +781,6 @@ fn docker_competitive_egress_fails_closed_for_both_game_modes() {
         8080,
         7,
         true,
-        "flag".into(),
     );
 
     // Generic validation remains backend-neutral so Kubernetes can enforce
@@ -803,7 +816,6 @@ fn docker_competitive_default_deny_egress_remains_supported() {
         8080,
         7,
         false,
-        "flag".into(),
     );
     assert!(validate_docker_container_spec(&spec).is_ok());
 
@@ -856,7 +868,6 @@ async fn docker_create_rejects_competitive_egress_before_daemon_access() {
         8080,
         7,
         true,
-        "flag".into(),
     );
     let error = DockerContainerManager::default()
         .create(spec)
@@ -883,7 +894,6 @@ fn container_resource_limits_reject_invalid_values() {
         8080,
         7,
         false,
-        "flag".into(),
     );
     assert!(validate_container_spec(&spec).is_ok());
     spec.memory_limit = -1;

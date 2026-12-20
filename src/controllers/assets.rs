@@ -16,10 +16,12 @@ use uuid::Uuid;
 use futures::StreamExt;
 use std::net::SocketAddr;
 use std::ops::Range;
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
 
 use crate::app_state::SharedState;
 use crate::middlewares::privilege_authentication::{AdminUser, CurrentUser, MaybeUser};
+use crate::services::observability::ASSET_STORAGE_READS;
 use crate::utils::error::{AppError, AppResult};
 use crate::utils::shared::MessageResponse;
 
@@ -480,25 +482,28 @@ async fn serve_asset(
     // inserted into a caller-controlled Redis namespace.
     let size = match authorization.file_size {
         Some(size) => size,
-        None => match st.storage.size(hash).await {
-            Ok(size) => size,
-            Err(_) => {
-                // RSCTF `AssetsController` audit event (`Assets_FileNotFound`):
-                // Warning-level, TaskStatus.NotFound, no acting user.
-                let short = hash.get(..8).unwrap_or(hash);
-                crate::services::audit::log(
-                    st,
-                    "Warning",
-                    "AssetsController",
-                    None,
-                    crate::services::anti_cheat::client_ip(headers, Some(peer.ip())),
-                    "NotFound",
-                    format!("Attempting to fetch non-existing file [{short}] {filename}"),
-                )
-                .await;
-                return Err(AppError::not_found("File not found"));
+        None => {
+            ASSET_STORAGE_READS.fetch_add(1, Relaxed);
+            match st.storage.size(hash).await {
+                Ok(size) => size,
+                Err(_) => {
+                    // RSCTF `AssetsController` audit event (`Assets_FileNotFound`):
+                    // Warning-level, TaskStatus.NotFound, no acting user.
+                    let short = hash.get(..8).unwrap_or(hash);
+                    crate::services::audit::log(
+                        st,
+                        "Warning",
+                        "AssetsController",
+                        None,
+                        crate::services::anti_cheat::client_ip(headers, Some(peer.ip())),
+                        "NotFound",
+                        format!("Attempting to fetch non-existing file [{short}] {filename}"),
+                    )
+                    .await;
+                    return Err(AppError::not_found("File not found"));
+                }
             }
-        },
+        }
     };
 
     // If-Range permits a client to resume only while it still has this exact
@@ -595,6 +600,7 @@ async fn serve_asset(
             .ok_or_else(|| {
                 AppError::overloaded("Attachment download capacity is busy; retry in a moment", 1)
             })?;
+        ASSET_STORAGE_READS.fetch_add(1, Relaxed);
         match st.storage.stream_range(hash, range).await {
             Ok(stream) => permitted_stream_body(stream, permit),
             Err(_) => return Err(AppError::not_found("File not found")),

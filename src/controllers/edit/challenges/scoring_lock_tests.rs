@@ -66,6 +66,7 @@ fn challenge() -> game_challenge::Model {
         ad_allow_egress: false,
         ad_allow_self_reset: false,
         ad_ssh_requires_flag: false,
+        ad_allow_own_flag_for_ssh_unlock: false,
         ad_self_hosted: false,
         ad_scoring_weight: 1.0,
     }
@@ -73,6 +74,21 @@ fn challenge() -> game_challenge::Model {
 
 fn update(json: serde_json::Value) -> super::super::ChallengeUpdateModel {
     serde_json::from_value(json).expect("challenge update must deserialize")
+}
+
+#[test]
+fn changing_own_flag_ssh_policy_requires_the_operational_edit_fence() {
+    let mut current = challenge();
+    current.challenge_type = ChallengeType::AttackDefense;
+    current.ad_ssh_requires_flag = true;
+    let patch = update(serde_json::json!({"adAllowOwnFlagForSshUnlock": true}));
+    assert!(super::update_policy::operational_fields_changed(
+        &patch, &current
+    ));
+    current.ad_allow_own_flag_for_ssh_unlock = true;
+    assert!(!super::update_policy::operational_fields_changed(
+        &patch, &current
+    ));
 }
 
 #[test]

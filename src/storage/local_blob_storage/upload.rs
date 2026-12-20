@@ -41,10 +41,8 @@ impl Drop for TemporaryBlob {
 pub(super) async fn store_file(
     storage: &LocalBlobStorage,
     name: &str,
-    file: tokio::fs::File,
-    max_bytes: u64,
+    input: FileUpload,
 ) -> AppResult<StoredBlob> {
-    let input = FileUpload::prepare(file, max_bytes).await?;
     let destination = storage
         .path_for(&input.hash)
         .expect("verified SHA-256 hash");

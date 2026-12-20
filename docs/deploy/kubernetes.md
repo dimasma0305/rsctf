@@ -116,8 +116,8 @@ data; include the configured `identity-hash-key` and `bootstrap-token` keys.
 ## Install
 
 The command below is only for a fresh installation with no old rsctf runtime
-Pod. Do not use a plain `helm upgrade` for an existing release: migrations
-0089–0091 require the enforced [maintenance cutover](./operations.md#update-helm)
+Pod. Use the enforced [maintenance cutover](./operations.md#update-helm)
+for existing releases crossing migrations 0089–0091, 0395 or 0407
 so every old runtime is stopped before the new schema is applied.
 
 ```bash

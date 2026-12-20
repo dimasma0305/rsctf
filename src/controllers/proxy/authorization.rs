@@ -298,6 +298,7 @@ async fn try_acquire_game_proxy_open_fence_within_deadline(
 }
 
 pub(super) async fn game_proxy_session_is_valid(
+    mode: lease_cache::LeaseCheck,
     pool: &sqlx::PgPool,
     caller: LiveParticipationIdentity<'_>,
     challenge_id: i32,
@@ -317,7 +318,7 @@ pub(super) async fn game_proxy_session_is_valid(
         bypass_event_vpn,
     };
     GAME_LEASES
-        .validate(key, || {
+        .validate(mode, key, || {
             game_proxy_session_is_valid_authoritative(
                 pool,
                 caller,
@@ -819,7 +820,7 @@ mod tests {
             .unwrap();
 
         // The same authoritative helper is used both before opening a proxy
-        // and by every established lease tick. Changing the effective
+        // and when an established session revalidates. Changing the effective
         // division policy must therefore revoke either phase immediately.
         sqlx::query(
             r#"INSERT INTO "Divisions" (id, game_id, default_permissions)

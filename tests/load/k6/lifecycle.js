@@ -154,9 +154,6 @@ function post(path, body, ip, jwt) {
 function get(path, ip, jwt) {
   return http.get(`${TARGET}${path}`, { headers: hdr(ip, jwt) });
 }
-function del(path, ip, jwt) {
-  return http.del(`${TARGET}${path}`, null, { headers: hdr(ip, jwt) });
-}
 
 function validServiceBreakdown(model) {
   if (!Array.isArray(model?.challenges) || model.challenges.length === 0 || !Array.isArray(model?.teams)) return false;
@@ -471,10 +468,12 @@ function containerRetryDelay(r, fallbackSeconds = 1) {
   return retryAfterDelaySeconds(retryAfter, fallbackSeconds, 60);
 }
 
-function deleteContainerWithRetry(path, ip, jwt) {
+function deleteContainerWithRetry(path, ip, jwt, id) {
+  const url = `${TARGET}${path}?expectedContainerId=${id}`;
+  const headers = { ...hdr(ip, jwt), 'X-RSCTF-Operation-Id': submitAttemptId('cleanup:' + id) };
   const attempts = 3;
   for (let attempt = 0; attempt < attempts; attempt++) {
-    const response = del(path, ip, jwt);
+    const response = http.del(url, null, { headers, redirects: 0, tags: { name: 'container delete' } });
     rec(response, `container delete attempt ${attempt + 1}`);
     if (response.status >= 200 && response.status < 300) return true;
     const retryable =
@@ -720,9 +719,13 @@ export function containerLifecycle() {
   const sinceDeleteSeconds = (Date.now() - lastContainerDeleteAtMs) / 1_000;
   if (lastContainerDeleteAtMs > 0 && sinceDeleteSeconds < 11) sleep(11 - sinceDeleteSeconds);
 
-  const created = post(createPath, undefined, ip, jwt);
+  const created = http.post(TARGET + createPath, null, {
+    headers: { ...hdr(ip, jwt), 'X-RSCTF-Operation-Id': submitAttemptId(`start:${S.jeoGame}:${slot}:${__ITER}:${Date.now()}`) },
+    redirects: 0,
+  });
   rec(created, 'container create', containerMs);
-  if (created.status < 200 || created.status >= 300) {
+  const id = responseJson(created)?.id;
+  if (created.status !== 200 || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id || '')) {
     containerLifecycleInvalid.add(true);
     sleep(created.status === 429 ? containerRetryDelay(created) : 11);
     return;
@@ -731,7 +734,7 @@ export function containerLifecycle() {
   containersSpawned.add(1);
   // Deletion inside the platform's per-instance cooldown is intentionally rejected.
   sleep(11);
-  const deleted = deleteContainerWithRetry(createPath, ip, jwt);
+  const deleted = deleteContainerWithRetry(createPath, ip, jwt, id);
   const confirmedGone = confirmContainerGone(detailPath, ip, jwt);
   if (confirmedGone) lastContainerDeleteAtMs = Date.now();
   containerLifecycleInvalid.add(!deleted || !confirmedGone);

@@ -28,6 +28,7 @@ pub(super) struct LiveRuntimeIntent<'a> {
     pub ad_allow_egress: bool,
     pub ad_allow_self_reset: bool,
     pub ad_ssh_requires_flag: bool,
+    pub ad_allow_own_flag_for_ssh_unlock: bool,
     pub ad_self_hosted: bool,
 }
 
@@ -50,14 +51,13 @@ async fn local_build_source_matches(
             let Some(hash) = challenge.original_archive_blob_path.as_deref() else {
                 return false;
             };
-            let archive = match st
-                .storage
-                .load_bounded(hash, crate::utils::upload::SOURCE_ARCHIVE_BLOB_BYTES)
-                .await
-            {
+            let archive = match st.source_archives.load(hash).await {
                 Ok(archive) => archive,
-                Err(error) => {
-                    tracing::warn!(%error, %hash, "git_sync: live build source could not be fingerprinted");
+                Err(_) => {
+                    tracing::warn!(
+                        challenge = challenge.id,
+                        "git_sync: live build source could not be fingerprinted"
+                    );
                     return false;
                 }
             };
@@ -133,6 +133,8 @@ pub(super) async fn live_runtime_update_deferred(
             || challenge.ad_allow_egress != intent.ad_allow_egress
             || challenge.ad_allow_self_reset != intent.ad_allow_self_reset
             || challenge.ad_ssh_requires_flag != intent.ad_ssh_requires_flag
+            || challenge.ad_allow_own_flag_for_ssh_unlock
+                != intent.ad_allow_own_flag_for_ssh_unlock
             || challenge.ad_self_hosted != intent.ad_self_hosted
             || mutable_registry_reference_is_unverifiable(intent.declared_container_image)
             || !local_source_matches

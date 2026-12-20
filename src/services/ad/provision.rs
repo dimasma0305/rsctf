@@ -404,7 +404,6 @@ pub(crate) async fn ensure_ad_containers(
     }
     let parts: Vec<participation::Model> = parts_query.all(&st.db).await?;
 
-    let salt = crate::utils::flag_generator::team_hash_salt(&game.private_key);
     let mut launched = 0;
     let mut failures = 0;
     let has_koth = game_challenge::Entity::find()
@@ -601,8 +600,6 @@ pub(crate) async fn ensure_ad_containers(
                     continue;
                 }
             }
-            let team_hash =
-                crate::utils::flag_generator::team_challenge_hash(&salt, c.id, &p.token);
             let operation_id = ad_service_operation_id(reconcile_operation_id, game.id, p.id, c.id);
             let prepared_flag =
                 crate::services::ad_engine::ProvisionFlag::read(st.pg(), game.id, p.id, c.id)
@@ -619,39 +616,10 @@ pub(crate) async fn ensure_ad_containers(
                 c.expose_port.unwrap_or(80),
                 p.team_id,
                 c.ad_allow_egress,
-                String::new(),
             );
             spec.runtime_profile = c.runtime_profile.clone();
             spec.operation_id = operation_id;
             let remote = crate::services::challenge_images::remote_team_challenge(st, &c);
-            let seed = retired_backend.or(spec.operation_id.as_deref());
-            let flag = match (remote, &prepared_flag.official, seed) {
-                // The worker definition persists across scoring rounds. Only
-                // its warmup seed belongs in the environment; official flags
-                // are written and confirmed separately before publication.
-                (true, _, _) => crate::utils::flag_generator::generate_retryable_ad_flag(
-                    &team_hash,
-                    &super::service_lifecycle::service_lock_key(p.id, c.id),
-                ),
-                (_, Some(flag), _) => Ok(flag.clone()),
-                (_, None, Some(operation_id)) => {
-                    crate::utils::flag_generator::generate_retryable_ad_flag(
-                        &team_hash,
-                        operation_id,
-                    )
-                }
-                (_, None, None) => crate::utils::flag_generator::generate_ad_flag(),
-            };
-            let flag = match flag {
-                Ok(flag) => flag,
-                Err(error) => {
-                    tracing::error!(challenge = c.id, %error, "A&D warmup flag generation failed");
-                    failures += 1;
-                    distributed.release().await?;
-                    continue;
-                }
-            };
-            spec.flag = Some(flag);
             if let Some((service, cid)) = existing.as_ref().zip(retired_backend) {
                 match prepared_flag.repair_stopped(st, service, &spec, cid).await {
                     Ok(Some(id)) => {

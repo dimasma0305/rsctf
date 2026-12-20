@@ -328,6 +328,7 @@ async fn scenario() {
         .await
         .unwrap();
         let handle = crate::services::worker::parse_worker_handle(&backend).unwrap();
+        verify_team_definition(&store, handle).await;
         targets.push((service, handle));
     }
     let vpn = vpn::PlayerVpn::download(&state, captain).await;
@@ -445,6 +446,7 @@ async fn scenario() {
         async |id, label| {
             let handle = crate::services::worker::parse_worker_handle(id).unwrap();
             assert_eq!(handle.assignment_id, before_toolkit.assignment_id);
+            verify_team_definition(&store, handle).await;
             let container = team_container(worker, handle).await;
             let expected = match label {
                 "patched" => &config,
@@ -531,8 +533,21 @@ async fn scenario() {
     fixture.cleanup().await;
 }
 
+async fn verify_team_definition(store: &WorkerStore, handle: WorkerHandle) {
+    let workload = store
+        .get_workload(handle.workload_id)
+        .await
+        .unwrap()
+        .unwrap();
+    let env = &workload.definition.spec["services"][0]["environment"];
+    assert!(env.get("RSCTF_FLAG").is_none());
+    assert_eq!(env["RSCTF_FLAG_FILE"], "/flag");
+}
+
 async fn verify_team_flag(worker: Uuid, handle: WorkerHandle, value: &str) {
     let id = team_container(worker, handle).await;
+    let env = docker(&["inspect", "--format", "{{json .Config.Env}}", &id]).await;
+    crate::services::ad::reset_fixture::assert_file_only_environment(&env);
     let read = docker(&["exec", &id, "cat", "/flag"]).await;
     assert!(read == value.as_bytes());
 }

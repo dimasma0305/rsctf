@@ -104,6 +104,128 @@ test('Ops keeps the filtered grid through a restart and recovers without a reloa
   await expect(row).toHaveCount(0)
 })
 
+test('Ops service history loads on demand and hides evidence after access loss', async ({ page }) => {
+  const requests = []
+  let revoked = false
+  await page.route('**/api/**', async route => {
+    const request = route.request()
+    const { pathname: path, searchParams } = new URL(request.url())
+    if (path.endsWith('/ad/Services/2/History')) {
+      const older = searchParams.get('beforeRound')
+      requests.push(older)
+      if (revoked) return route.fulfill({ status: 403, json: { title: 'Forbidden' } })
+      return route.fulfill({ json: { beforeRound: older ? null : 49, rounds: [{
+        number: older ? 48 : 49, startedAt: 1780000000000, checkedAt: 1780000005000,
+        verdict: older ? 'Ok' : 'InternalError', reason: older ? null : 'PlatformDelivery',
+        canReviewSla: false, exclusionReason: null,
+        excluded: !older, changesTruncated: false, changes: older ? [] : [
+          { kind: 'AdRollback', status: 'Succeeded', requestedAt: 1780000001000, finishedAt: 1780000006000 },
+        ],
+      }] } })
+    }
+    const response = path.includes('/ad/') ? operations(path, request.method()) : readiness(path, request.method())
+    return route.fulfill({ status: response.status ?? 200, json: response.body ?? null })
+  })
+  await page.goto(server.origin + '/admin/games/19/adops')
+  const open = page.locator('[data-ad-cell="2"]').getByRole('button', { name: /Service history for Stargazers/ })
+  await expect(open).toBeVisible()
+  expect(requests).toEqual([])
+  await open.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Service history' })
+  await expect(dialog.getByText('Round 49')).toBeVisible()
+  await expect(dialog.getByText('SLA exempt')).toBeVisible()
+  await expect(dialog.getByText(/could not start flag delivery/)).toBeVisible()
+  await expect(dialog.getByText(/Rollback · Succeeded/)).toBeVisible()
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await dialog.getByRole('button', { name: 'Older' }).press('Enter')
+  await expect(dialog.getByText('Round 48')).toBeVisible()
+  expect(requests).toEqual([null, '49'])
+  revoked = true
+  await dialog.getByRole('button', { name: 'Refresh' }).click()
+  await expect(dialog.getByText(/Could not load service history/)).toBeVisible()
+  await expect(dialog.getByRole('listitem')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(open).toBeFocused()
+})
+
+test('Ops previews and reverses a single SLA decision without replay after a lost reply', async ({ page }) => {
+  const calls = []
+  let excluded = false
+  let confirmation
+  const checkedAt = 1780000005000
+  const historyPath = '/api/edit/games/19/ad/Services/2/History'
+  await page.route('**/api/**', async route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path === historyPath) {
+      return route.fulfill({ json: { beforeRound: null, rounds: [{
+        number: 49, startedAt: checkedAt - 5000, checkedAt,
+        verdict: 'Offline', reason: 'Unavailable', canReviewSla: true,
+        excluded, exclusionReason: excluded ? 'PlatformOutage' : null,
+        changesTruncated: false, changes: [],
+      }] } })
+    }
+    if (path === historyPath + '/49/Sla/Preview') {
+      const reason = excluded ? 'ReviewReversed' : 'PlatformOutage'
+      expect(request.method()).toBe('POST')
+      expect(request.postDataJSON()).toEqual({ reason })
+      calls.push('preview-' + reason)
+      confirmation = { previewId: '9c73d32a-bec8-4567-b3ba-f000826daabc', expiresAt: Date.now() + 120000, reason }
+      return route.fulfill({ json: {
+        confirmation, serviceId: 2, challengeId: 75, participationId: 1,
+        round: 49, checkedAt, verdict: 'Offline', previouslyExcluded: excluded, excluded: !excluded,
+      } })
+    }
+    if (path === historyPath + '/49/Sla/Apply') {
+      expect(request.method()).toBe('POST')
+      expect(request.postDataJSON()).toEqual(confirmation)
+      calls.push('apply-' + confirmation.reason)
+      excluded = !excluded
+      if (!excluded) return route.abort('connectionreset')
+      return route.fulfill({ json: { status: 200, title: '' } })
+    }
+    const response = path.includes('/ad/') ? operations(path, request.method()) : readiness(path, request.method())
+    return route.fulfill({ status: response.status ?? 200, json: response.body ?? null })
+  })
+  await page.goto(server.origin + '/admin/games/19/adops')
+  const open = page.locator('[data-ad-cell="2"]').getByRole('button', { name: /Service history for Stargazers/ })
+  await open.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Service history' })
+  const action = name => dialog.getByRole('button', { name, exact: true })
+  const review = action('Review round 49 SLA')
+  await review.press('Enter')
+  await expect(action('Preview change')).toBeDisabled()
+  await dialog.getByRole('combobox', { name: 'Confirmed platform fault' }).selectOption('PlatformOutage')
+  await action('Preview change').press('Enter')
+  await expect(dialog.getByText('Counted → Excluded from SLA')).toBeVisible()
+  expect(calls).toEqual(['preview-PlatformOutage'])
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await page.addScriptTag({ path: resolve(repositoryRoot, 'web/node_modules/axe-core/axe.min.js') })
+  expect(await dialog.evaluate(async el => (await window.axe.run(el, {
+    runOnly: { type: 'rule', values: ['aria-dialog-name', 'button-name', 'label', 'aria-valid-attr-value'] },
+  })).violations.map(v => v.id))).toEqual([])
+  await action('Cancel').press('Enter')
+  await expect(review).toBeFocused()
+  expect(excluded).toBe(false)
+  await review.press('Enter')
+  await dialog.getByRole('combobox', { name: 'Confirmed platform fault' }).selectOption('PlatformOutage')
+  await action('Preview change').press('Enter')
+  await action('Exclude from SLA').press('Enter')
+  await expect(dialog.getByText('SLA exempt')).toBeVisible()
+  await expect(dialog.getByText('Offline', { exact: true })).toBeVisible()
+  await action('Review round 49 exemption').press('Enter')
+  await action('Preview change').press('Enter')
+  await expect(dialog.getByText('Excluded → Counted in SLA')).toBeVisible()
+  await action('Count in SLA').press('Enter')
+  await expect(review).toBeVisible()
+  await expect(dialog.getByText('SLA exempt')).toHaveCount(0)
+  expect(calls).toEqual(['preview-PlatformOutage', 'preview-PlatformOutage', 'apply-PlatformOutage',
+    'preview-ReviewReversed', 'apply-ReviewReversed'])
+  await page.keyboard.press('Escape')
+  await expect(open).toBeFocused()
+})
+
 test('Ops reset jobs follow completion, survive reopening and hide revoked history', async ({ page }, info) => {
   let status = 'Running'
   let requests = 0
@@ -201,6 +323,98 @@ test('pending checks stay out of errors until a live verdict arrives', async ({ 
   await expect(table.getByText('Checker error', { exact: true })).toHaveCount(1)
   await expect(table.getByRole('button', { name: /Override SLA verdict.*InternalError/ })).toBeEnabled()
   await expect(summary).toHaveText('1Checker error')
+})
+
+async function openLiveBonuses(page, role) {
+  const base = '/api/edit/games/19'
+  const attempts = []
+  const ids = ['1cbac2a1-c241-4415-93a1-b7cb4a708b60', '0c842902-f77b-4a5f-9307-17b473af6387']
+  let bloodBonus = 52459530
+  let previews = 0
+  await page.clock.install()
+  await page.route('**/api/**', async route => {
+    const req = route.request()
+    const path = new URL(req.url()).pathname.toLowerCase()
+    if (path === base + '/blood-bonus/preview') {
+      expect(req.method()).toBe('POST')
+      attempts.push('preview')
+      const now = await page.evaluate(() => Date.now())
+      return route.fulfill({ json: {
+        previewId: ids[previews++], expiresAt: now + 120_000, bloodBonus,
+        teams: [
+          { teamId: 1, name: 'Stargazers', rank: 1, newRank: 1, points: 105, newPoints: 100, overall: 100, newOverall: 100 },
+          { teamId: 2, name: 'A very long team name for narrow screens', rank: 2, newRank: 1,
+            points: 100, newPoints: 100, overall: 95.2381, newOverall: 100 },
+          { teamId: 3, name: 'Practice', rank: 0, newRank: 0, points: 0, newPoints: 0, overall: 0, newOverall: 0 },
+        ],
+      } })
+    }
+    if (path === base + '/blood-bonus/remove') {
+      expect(req.method()).toBe('POST')
+      attempts.push(req.postDataJSON())
+      bloodBonus = 0
+      return route.abort('connectionreset')
+    }
+    const response = readiness(path, req.method())
+    if (path === '/api/account/profile') response.body = { ...response.body, role }
+    if (path === base) {
+      const serverTime = await page.evaluate(() => Date.now())
+      response.body = { ...response.body, serverTime, start: serverTime - 60_000, end: serverTime + 600_000,
+        freeze: null, bloodBonus }
+    }
+    return route.fulfill({ status: response.status ?? 200, json: response.body ?? null })
+  })
+  await page.goto(server.origin + '/admin/games/19/challenges')
+  await page.getByRole('button', { name: 'More actions', exact: true }).press('Enter')
+  await page.getByRole('menuitem', { name: 'Triple Blood Bonus' }).press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Triple Blood Bonus' })
+  await expect(dialog.getByText('5% / 3% / 1%', { exact: true })).toBeVisible()
+  return { dialog, attempts, ids }
+}
+
+test('live bonus settings remain read-only for an ordinary admin', async ({ page }) => {
+  const { dialog, attempts } = await openLiveBonuses(page, 'Admin')
+  await expect(dialog.getByText('Scoring settings are locked.')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Preview bonus removal' })).toHaveCount(0)
+  await expect(dialog.getByRole('spinbutton')).toHaveCount(0)
+  expect(attempts).toEqual([])
+})
+
+test('Super Admin re-previews expired standings and reads back a lost confirmation once', async ({ page }, info) => {
+  const { dialog, attempts, ids } = await openLiveBonuses(page, 'SuperAdmin')
+  const preview = dialog.getByRole('button', { name: 'Preview bonus removal' })
+  const confirm = dialog.getByRole('button', { name: 'Set all three bonuses to 0%' })
+  await preview.press('Enter')
+  await expect(dialog.getByText(/First .*5% .*0%/)).toBeFocused()
+  await expect(confirm).toBeDisabled()
+  await expect(dialog.getByText('#2 → #1')).toBeVisible()
+  await expect(dialog.getByText('Unranked → Unranked')).toBeVisible()
+  await expect(dialog.getByText('Jeopardy 105 → 100')).toBeVisible()
+  await page.clock.fastForward(121_000)
+  await expect(dialog.getByText(/Preview expired/)).toBeVisible()
+  await expect(preview).toBeFocused()
+  await expect(confirm).toHaveCount(0)
+  expect(attempts).toEqual(['preview'])
+  await preview.press('Enter')
+  await expect(confirm).toBeDisabled()
+  await page.clock.fastForward(11_000)
+  await expect(confirm).toBeEnabled()
+  const region = dialog.getByRole('region', { name: 'Changes to team standings' })
+  await region.focus()
+  await page.keyboard.press('Tab')
+  await expect(confirm).toBeFocused()
+  await page.addScriptTag({ path: resolve(repositoryRoot, 'web/node_modules/axe-core/axe.min.js') })
+  expect(await dialog.evaluate(async el => (await window.axe.run(el, {
+    runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] },
+  })).violations.map(v => v.id))).toEqual([])
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.screenshot({ path: info.outputPath('bonus-preview.png') })
+  await page.keyboard.press('Enter')
+  await expect(dialog.getByText('All three bonuses are now 0%.')).toBeFocused()
+  await expect(dialog.getByText('0% / 0% / 0%', { exact: true })).toBeVisible()
+  await expect(confirm).toHaveCount(0)
+  await expect(preview).toHaveCount(0)
+  expect(attempts).toEqual(['preview', 'preview', { previewId: ids[1] }])
 })
 
 test.afterAll(async () => { await server?.close() })

@@ -73,53 +73,17 @@ pub async fn create_container(
     let prepared = image_repair::prepare_image_before_admission(&st, caller, challenge).await;
     let challenge =
         observe_result(&st, prepared, id, cid, requested_operation.operation_id).await?;
-    let shared = uses_shared_container(&challenge);
-    let operation_scope = if shared {
-        format!("shared-challenge:{cid}")
-    } else {
-        format!("participation:{}", ctx.participation.id)
-    };
-    let expected_publication_id = if shared {
-        challenge.shared_container_id
-    } else {
-        sqlx::query_scalar::<_, Option<Uuid>>(
-            r#"SELECT container_id FROM "GameInstances"
-                WHERE participation_id = $1 AND challenge_id = $2"#,
-        )
-        .bind(ctx.participation.id)
-        .bind(cid)
-        .fetch_optional(st.pg())
-        .await
-        .map_err(|error| AppError::internal(error.to_string()))?
-        .flatten()
-    };
-    // Bind the prepared definition in the admission row so a concurrent save
-    // cannot change the intent after admission.
-    let expected_definition_fence =
-        crate::services::challenge_workloads::resolve_runtime(&st, &challenge)
-            .ok()
-            .map(|runtime| runtime.publication_fence);
-    let operation = match operations::claim_create(
-        st.pg(),
+    let operation = match operations::admit_create(
+        &st,
+        caller,
+        &challenge,
         requested_operation.operation_id,
-        &operation_scope,
-        user.id,
-        id,
-        (!shared).then_some(ctx.participation.id),
-        cid,
-        expected_publication_id,
-        expected_definition_fence.as_deref(),
         requested_operation.may_adopt_stale,
     )
     .await?
     {
-        operations::ClaimOutcome::Recovered(model) => return Ok(RequestResponse::ok(model)),
-        operations::ClaimOutcome::Following => {
-            let model =
-                operations::wait_for_result(st.pg(), requested_operation.operation_id).await?;
-            return Ok(RequestResponse::ok(model));
-        }
-        operations::ClaimOutcome::Owned(operation) => operation,
+        operations::CreateAdmission::Ready(model) => return Ok(RequestResponse::ok(model)),
+        operations::CreateAdmission::Owned(operation) => operation,
     };
     let owner_st = st.clone();
     let owner_user = user.clone();

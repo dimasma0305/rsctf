@@ -34,7 +34,7 @@ async fn player_kubernetes_patch_activation_and_rollbacks() {
     .fetch_one(pool)
     .await
     .unwrap();
-    let mut spec = ContainerSpec::ad_service(
+    let spec = ContainerSpec::ad_service(
         previous.clone(),
         ContainerResourceLimits {
             memory_limit: 128,
@@ -44,16 +44,28 @@ async fn player_kubernetes_patch_activation_and_rollbacks() {
         6379,
         900011,
         false,
-        String::new(),
     );
-    spec.flag = Some(flag.clone());
     let first = state.containers.create(spec).await.unwrap();
-    let installed = state
-        .containers
-        .exec(&first.id, vec!["cat".into(), "/flag".into()])
+    crate::services::ad_engine::ProvisionFlag::read(pool, fixture.game_id, 900021, 900031)
+        .await
+        .unwrap()
+        .initialize(&state, 900021, 900031, &first.id, None)
         .await
         .unwrap();
-    assert_eq!(installed.trim(), flag);
+    let check_env = r#"test -z "${RSCTF_FLAG+x}" && test "$RSCTF_FLAG_FILE" = /flag"#;
+    let installed = state
+        .containers
+        .exec(
+            &first.id,
+            vec![
+                "sh".into(),
+                "-ec".into(),
+                format!("{check_env} && cat /flag"),
+            ],
+        )
+        .await
+        .unwrap();
+    assert!(installed.trim() == flag);
     state
         .containers
         .exec(&first.id, vec!["touch".into(), "/tmp/installation".into()])
@@ -81,17 +93,15 @@ async fn player_kubernetes_patch_activation_and_rollbacks() {
                 .containers
                 .exec(
                     id,
-                    [
-                        "sh",
-                        "-ec",
-                        "test ! -e /tmp/installation && printenv RSCTF_TEST_REVISION && cat /flag",
-                    ]
-                    .map(String::from)
-                    .to_vec(),
+                    vec![
+                        "sh".into(),
+                        "-ec".into(),
+                        format!("{check_env} && test ! -e /tmp/installation && printenv RSCTF_TEST_REVISION && cat /flag"),
+                    ],
                 )
                 .await
                 .unwrap();
-            assert_eq!(files.trim(), format!("{label}\n{flag}"));
+            assert!(files.trim() == format!("{label}\n{flag}"));
         },
     )
     .await;

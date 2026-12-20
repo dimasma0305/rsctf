@@ -73,6 +73,7 @@ async fn committed_game_deletion_fence_rejects_a_delayed_writeup_before_storage(
           upload_time_utc TIMESTAMPTZ NOT NULL, file_size BIGINT NOT NULL,
           name TEXT NOT NULL, reference_count BIGINT NOT NULL
         );
+        CREATE TABLE "TrafficCaptureFiles" (local_file_id INTEGER);
         CREATE TABLE "AdServiceSnapshots" (
           id BIGSERIAL PRIMARY KEY, local_file_id INTEGER NOT NULL
         );
@@ -244,6 +245,7 @@ async fn concurrent_acquire_release_and_writeup_replace_preserve_one_reference()
             name TEXT NOT NULL,
             reference_count BIGINT NOT NULL
         );
+        CREATE TABLE "{schema}"."TrafficCaptureFiles" (local_file_id INTEGER);
         CREATE TABLE "{schema}"."AdServiceSnapshots" (
             id BIGSERIAL PRIMARY KEY, local_file_id INTEGER NOT NULL
         );

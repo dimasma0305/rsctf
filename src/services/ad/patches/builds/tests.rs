@@ -135,6 +135,19 @@ fn saved_image() -> (Vec<u8>, String) {
 }
 
 #[test]
+fn starter_and_candidate_archives_reject_flags_in_image_environment() {
+    for config in [
+        serde_json::json!({"Env":["RSCTF_FLAG=fixture"]}),
+        serde_json::json!({"env":["RSCTF_FLAG_FILE=/flag", "RSCTF_FLAG="]}),
+    ] {
+        let (saved, id) = saved_with_config(config);
+        assert!(matches!(base_layout(&saved, &id), Err(Failure::Image)));
+    }
+    let (saved, id) = saved_with_config(serde_json::json!({"Env":["RSCTF_FLAG_FILE=/flag"]}));
+    assert!(base_layout(&saved, &id).is_ok());
+}
+
+#[test]
 fn both_starter_and_candidate_archives_reject_declared_volumes() {
     for config in [
         serde_json::json!({"Volumes":{"/data":{}}}),
@@ -512,6 +525,15 @@ pub(crate) async fn exercise_queue(pool: &sqlx::PgPool, request_id: uuid::Uuid) 
         )
         .fetch_one(pool)
     };
+    assert!(activatable().await.unwrap());
+    // The same database gate runs at admission and before withdrawing the donor.
+    sqlx::query(r#"UPDATE "AdTeamServices" SET last_reset_at=now(), deploy_available_at=now()+interval '30 seconds' WHERE id=20"#)
+        .execute(pool).await.unwrap();
+    assert!(!activatable().await.unwrap());
+    sqlx::query(r#"UPDATE "AdTeamServices" SET deploy_available_at=clock_timestamp() WHERE id=20"#)
+        .execute(pool)
+        .await
+        .unwrap();
     assert!(activatable().await.unwrap());
     // A completed maintenance base transition invalidates an otherwise Ready
     // candidate even if an older writer has not updated its status yet.

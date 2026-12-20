@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
   <title id="title">The Attack and Defense round loop and separate settlement process</title>
-  <desc id="desc">Four live-play steps repeat every round. The round opens and fresh flag records are issued, custom checkers receive the recorded flag and report service outcomes, teams attack opponents and patch their own services, then accepted flag submissions are attributed to the epoch in which each flag was issued and the Live score updates. Bring Your Own Container (BYOC) flag delivery uses the relay; running managed containers do not receive automatic per-round flag injection. Settlement is a separate process: normal settlement waits for required checks and final flag windows, while game close starts checker closeout and grace-threshold fallback.</desc>
+  <desc id="desc">Each round opens with new team flags. RSCTF updates and verifies the flag file in hosted services and uses the relay for BYOC services. Checkers report service outcomes. Teams play and patch their services. Accepted submissions count toward the flag's issue epoch and update Live scores. Settlement waits for required checks and the final flag windows. Game close starts checker closeout and grace-threshold fallback.</desc>
   <defs>
     <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
       <feDropShadow dx="0" dy="5" stdDeviation="8" flood-color="#132735" flood-opacity="0.12"/>
@@ -43,8 +43,8 @@
   <g font-family="Lexend, system-ui, sans-serif">
     <text x="115" y="314" fill="#244f83" font-size="25" font-weight="800">ROUND OPENS</text>
     <text x="115" y="359" fill="#293f57" font-size="18">The previous round closes.</text>
-    <text x="115" y="393" fill="#293f57" font-size="18">Fresh, per-team flag records</text>
-    <text x="115" y="420" fill="#293f57" font-size="18">are issued for this round.</text>
+    <text x="115" y="393" fill="#293f57" font-size="18">New team flags arrive by</text>
+    <text x="115" y="420" fill="#293f57" font-size="18">hosted file or BYOC relay.</text>
     <rect x="115" y="464" width="260" height="54" rx="14" fill="#edf4fa" stroke="#2f67a8" stroke-width="2"/>
     <text x="245" y="487" text-anchor="middle" fill="#244f83" font-size="15" font-weight="700">NEW ROUND STATE</text>
     <text x="245" y="507" text-anchor="middle" fill="#3a5875" font-size="14">flag identity + issue time</text>

@@ -6,6 +6,33 @@ use crate::app_state::SharedState;
 use crate::models::data::game_challenge;
 use crate::utils::error::{AppError, AppResult};
 
+/// For a fresh import the prepared environment must come from the exact
+/// staged blob that will be published. A live repair keeps its existing
+/// reference and uses the separately compared, unchanged checkout source.
+pub(super) async fn stage_import(
+    st: &SharedState,
+    archive: &super::archive::ArchiveIntent,
+    destination: &str,
+    source: &Path,
+) -> AppResult<super::checker::PreparedChecker> {
+    use super::archive::ArchiveIntent;
+    match archive {
+        ArchiveIntent::Keep => super::checker::stage_checker_venv(destination, source).await,
+        ArchiveIntent::Clear => Err(AppError::internal("Checker source archive is missing")),
+        ArchiveIntent::Staged(stage) => {
+            let bytes = st.source_archives.verify_stored(&stage.blob.hash).await?;
+            super::checker::stage_archive_checker(
+                Path::new(&st.config.storage_root),
+                destination,
+                bytes,
+                true,
+            )
+            .await?
+            .ok_or_else(|| AppError::bad_request("Repository package is missing its checker"))
+        }
+    }
+}
+
 /// Prepare or validate the process checker from the immutable source archive.
 /// A prior failed approval may already have published a valid revision while the
 /// challenge remained inert; that revision is safe to reuse on retry.
@@ -35,15 +62,11 @@ pub(crate) async fn prepare_checker(
         .as_deref()
         .filter(|value| !value.trim().is_empty())
         .ok_or_else(|| AppError::bad_request("Challenge source archive is unavailable."))?;
-    let archive = st
-        .storage
-        .load_bounded(
-            hash,
-            crate::utils::upload::SOURCE_ARCHIVE_BLOB_BYTES,
-        )
-        .await
-        .map_err(|error| {
-        tracing::warn!(%error, challenge = challenge.id, %hash, "review checker source load failed");
+    let archive = st.source_archives.load(hash).await.map_err(|_| {
+        tracing::warn!(
+            challenge = challenge.id,
+            "review checker source load failed"
+        );
         AppError::bad_request("Challenge source archive is unavailable.")
     })?;
     super::checker::prepare_checker_from_archive(

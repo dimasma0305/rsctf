@@ -340,6 +340,15 @@ pub(super) async fn load_projected_evidence(
                     LIMIT 1
                  ) seed ON TRUE
            ),
+           -- Resolve the sparse audit log once for this range, including
+           -- reversals. Never filter out an inclusion before taking latest.
+           sla_decisions AS (
+               SELECT DISTINCT ON (d.round_id, d.team_service_id)
+                      d.round_id, d.team_service_id, d.excluded
+                 FROM "AdSlaDecisions" d
+                 JOIN scoring_rounds r ON r.id = d.round_id
+                ORDER BY d.round_id, d.team_service_id, d.revision DESC
+           ),
            -- Round preparation inserts a NULL-credit placeholder before the
            -- checker runs. It is not evidence: excluding it keeps a fixed freeze
            -- cutoff stable when the later UPSERT records its completion time.
@@ -347,9 +356,10 @@ pub(super) async fn load_projected_evidence(
                SELECT check_result.team_service_id, round.number AS round_number,
                       check_result.status, check_result.flag_verified,
                       check_result.checked_at,
-                      -- An operator reset ended the check without a verdict.
+                      COALESCE(decision.excluded, FALSE) AS manual_void,
+                      -- A delivery receipt cannot override a completed verdict.
                       check_result.status = 4 OR COALESCE(
-                        NOT delivery.delivered AND delivery.attempts = 0,
+                        check_result.status = 3 AND NOT delivery.delivered AND delivery.attempts = 0,
                         FALSE
                       ) AS platform_void,
                       ($9::boolean AND $7::timestamptz IS NOT NULL
@@ -366,6 +376,9 @@ pub(super) async fn load_projected_evidence(
                 FROM "AdCheckResults" check_result
                  JOIN stable_services stable ON stable.id = check_result.team_service_id
                  JOIN scoring_rounds round ON round.id = check_result.round_id
+                 LEFT JOIN sla_decisions decision
+                   ON decision.round_id = check_result.round_id
+                  AND decision.team_service_id = check_result.team_service_id
                  LEFT JOIN "AdFlagDeliveryResults" delivery
                    ON delivery.round_id = check_result.round_id
                   AND delivery.team_service_id = check_result.team_service_id
@@ -384,12 +397,14 @@ pub(super) async fn load_projected_evidence(
                         WHEN settlement_zero AND NOT recognized_boundary_zero THEN FALSE
                         ELSE flag_verified
                       END AS flag_verified,
-                      platform_void,
+                      platform_void, manual_void,
                       settlement_zero AS forced_zero
                  FROM raw_check_history
            ), check_links AS (
                SELECT check_history.*,
-                      MAX(round_number) FILTER (WHERE status BETWEEN 0 AND 2) OVER (
+                      MAX(round_number) FILTER (
+                        WHERE status BETWEEN 0 AND 2 AND NOT platform_void AND NOT manual_void
+                      ) OVER (
                           PARTITION BY team_service_id ORDER BY round_number
                           ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
                       ) AS previous_noninfra_round
@@ -410,7 +425,7 @@ pub(super) async fn load_projected_evidence(
                   AND previous.round_number = current.previous_noninfra_round
                  JOIN seed_state seed ON seed.team_service_id = current.team_service_id
                 WHERE current.status BETWEEN 0 AND 2
-                  AND NOT current.platform_void
+                  AND NOT current.platform_void AND NOT current.manual_void
            ), timeline_points AS (
                SELECT stable_services.id AS team_service_id,
                       scoring_rounds.number AS round_number
@@ -420,6 +435,7 @@ pub(super) async fn load_projected_evidence(
                SELECT point.team_service_id, point.round_number,
                       history.status, history.flag_verified,
                       COALESCE(history.platform_void, FALSE) AS platform_void,
+                      COALESCE(history.manual_void, FALSE) AS manual_void,
                       COALESCE(history.forced_zero, FALSE) AS forced_zero,
                       own.credit AS own_credit
                  FROM timeline_points point
@@ -441,13 +457,14 @@ pub(super) async fn load_projected_evidence(
                       stable.challenge_id, round.id AS round_id,
                       round.number AS round_number, round.epoch,
                       CASE
-                        WHEN timeline.platform_void THEN 0.0::float8
+                        WHEN timeline.platform_void OR timeline.manual_void THEN 0.0::float8
                         WHEN timeline.status IS NULL THEN 0.0::float8
                         WHEN timeline.forced_zero THEN 0.0::float8
                         WHEN timeline.status BETWEEN 0 AND 2 THEN timeline.own_credit
                         ELSE COALESCE(previous.credit, seed.closing_sla_credit)
                       END AS effective_credit,
-                      timeline.platform_void AS personal_void,
+                      timeline.platform_void OR timeline.manual_void AS personal_void,
+                      timeline.platform_void,
                       timeline.status IS NOT NULL
                         AND NOT timeline.platform_void
                         AND NOT timeline.forced_zero
@@ -466,7 +483,9 @@ pub(super) async fn load_projected_evidence(
            ), field_sla_ticks AS (
                SELECT challenge_id, round_id, epoch,
                       COALESCE(
-                        BOOL_AND(infra_without_prior) FILTER (WHERE NOT personal_void),
+                        -- A personal review must not remove the only ordinary
+                        -- verdict from the field-wide infrastructure test.
+                        BOOL_AND(infra_without_prior) FILTER (WHERE NOT platform_void),
                         FALSE
                       ) AS void_tick
                  FROM sla_grid
@@ -498,7 +517,7 @@ pub(super) async fn load_projected_evidence(
                  LEFT JOIN noninfra_credit credit
                    ON credit.team_service_id = history.team_service_id
                   AND credit.round_number = history.round_number
-                WHERE NOT history.platform_void
+                WHERE NOT history.platform_void AND NOT history.manual_void
                   AND (history.forced_zero OR credit.credit IS NOT NULL)
                 ORDER BY history.team_service_id, history.round_number DESC
            ), closing_sla AS (

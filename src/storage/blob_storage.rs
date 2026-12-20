@@ -26,6 +26,10 @@ pub type BlobByteStream = Pin<Box<dyn Stream<Item = Result<Bytes, io::Error>> + 
 
 #[async_trait]
 pub trait BlobStorage: Send + Sync {
+    /// Local-only installations already retain closed captures on working storage.
+    fn is_object_store(&self) -> bool {
+        false
+    }
     /// Verify that this replica can reach and use the configured backend.
     /// Implementations should keep this probe cheap because readiness caches it
     /// only briefly. The default preserves compatibility for test doubles.
@@ -46,9 +50,19 @@ pub trait BlobStorage: Send + Sync {
     /// until its durable reference commits; this method does not create one.
     async fn store_file(
         &self,
+        name: &str,
+        file: tokio::fs::File,
+        max_bytes: u64,
+    ) -> AppResult<StoredBlob> {
+        self.store_prepared(name, super::FileUpload::prepare(file, max_bytes).await?)
+            .await
+    }
+    /// Permit content-hash staging between the two file passes without
+    /// reopening a path or beginning a third read of a large capture.
+    async fn store_prepared(
+        &self,
         _name: &str,
-        _file: tokio::fs::File,
-        _max_bytes: u64,
+        _input: super::FileUpload,
     ) -> AppResult<StoredBlob> {
         Err(crate::utils::error::AppError::unavailable(
             "File uploads are not supported by this storage backend",

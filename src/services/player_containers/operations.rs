@@ -13,6 +13,8 @@ use super::*;
 
 #[path = "operations_recovery.rs"]
 mod recovery;
+#[path = "operations_shared.rs"]
+mod shared_open;
 pub(crate) use recovery::sweep;
 
 #[cfg(test)]
@@ -137,7 +139,7 @@ fn recovered<T: DeserializeOwned>(row: &mut OperationRow) -> AppResult<T> {
     .map_err(|error| AppError::internal(error.to_string()))
 }
 
-async fn create_is_still_published(
+async fn receipt_is_still_published(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     row: &OperationRow,
 ) -> AppResult<bool> {
@@ -191,6 +193,22 @@ async fn create_is_still_published(
     published.map_err(database_error)
 }
 
+async fn claim_capacity_lock(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> AppResult<()> {
+    let admitted: bool =
+        sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(CLAIM_LOCK)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(database_error)?;
+    if !admitted {
+        return Err(AppError::overloaded(
+            "Container operation admission is busy",
+            1,
+        ));
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn claim<T: DeserializeOwned>(
     pool: &sqlx::PgPool,
@@ -219,29 +237,29 @@ async fn claim<T: DeserializeOwned>(
             ));
         }
     };
-    let admitted =
-        sqlx::query_scalar::<_, bool>("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))")
-            .bind(CLAIM_LOCK)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(database_error)?;
-    if !admitted {
-        tx.rollback().await.map_err(database_error)?;
-        return Err(AppError::overloaded(
-            "Container operation admission is busy",
-            1,
-        ));
+    let shared_open = participation_id.is_none() && matches!(intent, Intent::Create);
+    if !shared_open {
+        claim_capacity_lock(&mut tx).await?;
     }
     let runtime_lock_key = match participation_id {
         Some(participation_id) => format!("game-container:{participation_id}"),
         None => format!("shared-container:{challenge_id}"),
     };
-    let runtime_available: bool =
-        sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))")
-            .bind(&runtime_lock_key)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(database_error)?;
+    // Match the lifecycle owner's lock domain. Owners publish and reap
+    // exclusively, while opens may inspect the same publication concurrently.
+    let runtime_available = if shared_open {
+        crate::utils::single_flight::try_acquire_transaction_advisory_lock_shared(
+            &mut tx,
+            &runtime_lock_key,
+        )
+        .await?
+    } else {
+        crate::utils::single_flight::try_acquire_transaction_advisory_lock(
+            &mut tx,
+            &runtime_lock_key,
+        )
+        .await?
+    };
     if !runtime_available {
         tx.rollback().await.map_err(database_error)?;
         return Err(AppError::overloaded(
@@ -261,6 +279,24 @@ async fn claim<T: DeserializeOwned>(
             "Container teardown is being reconciled",
             2,
         ));
+    }
+    if shared_open {
+        let open = shared_open::SharedOpen {
+            operation_id,
+            actor: actor_user_id,
+            scope: scope_key,
+            game: game_id,
+            challenge: challenge_id,
+            publication: expected_publication_id,
+            definition: expected_definition_fence,
+        };
+        if let Some(result) = open.recover(&mut tx).await? {
+            tx.commit().await.map_err(database_error)?;
+            return Ok(ClaimOutcome::Recovered(result));
+        }
+        // No recent owner observation. Only this path may claim an owner,
+        // count global capacity or collect expired receipts.
+        claim_capacity_lock(&mut tx).await?;
     }
     sqlx::query(
         r#"WITH expired AS (
@@ -302,26 +338,19 @@ async fn claim<T: DeserializeOwned>(
             expected_publication_id,
         )?;
         if row.state == "Succeeded" {
-            if matches!(intent, Intent::Create) && !create_is_still_published(&mut tx, &row).await?
+            // Retrying a lost success must neither recreate a retired instance
+            // nor disclose its obsolete endpoint. Keep the original receipt so
+            // a second replay cannot turn that success into a fresh launch.
+            if !matches!(intent, Intent::Delete)
+                && !receipt_is_still_published(&mut tx, &row).await?
             {
-                sqlx::query(
-                    r#"UPDATE "PlayerContainerOperations"
-                          SET state = 'Failed', result = NULL,
-                              updated_at_utc = clock_timestamp(),
-                              lease_expires_at_utc = clock_timestamp()
-                        WHERE operation_id = $1 AND state = 'Succeeded'"#,
-                )
-                .bind(row.operation_id)
-                .execute(&mut *tx)
-                .await
-                .map_err(database_error)?;
-                row.state = "Failed".to_string();
+                return Err(AppError::conflict(
+                    "That instance is no longer available. Refresh before starting a new operation.",
+                ));
             }
-            if row.state == "Succeeded" {
-                let result = recovered(&mut row)?;
-                tx.commit().await.map_err(database_error)?;
-                return Ok(ClaimOutcome::Recovered(result));
-            }
+            let result = recovered(&mut row)?;
+            tx.commit().await.map_err(database_error)?;
+            return Ok(ClaimOutcome::Recovered(result));
         }
         if row.state == "Running" && row.lease_active {
             tx.commit().await.map_err(database_error)?;
@@ -342,6 +371,7 @@ async fn claim<T: DeserializeOwned>(
                   SET state = 'Running', result = NULL, publication_id = $2,
                       updated_at_utc = clock_timestamp(),
                       lease_expires_at_utc = clock_timestamp() + interval '3 minutes',
+                      shared_verified_at_utc = NULL,
                       runtime_started = CASE WHEN state = 'Failed' THEN FALSE
                                              ELSE runtime_started END,
                       definition_fence = CASE WHEN state = 'Failed' THEN NULL
@@ -370,67 +400,6 @@ async fn claim<T: DeserializeOwned>(
             operation_id,
             publication_id: row.publication_id,
         }));
-    }
-
-    // Collapse only the immediate shared opener herd. Each caller still gets
-    // its own durable exact-replay row; older opens take the normal path so
-    // backend liveness is probed and the shared lease is refreshed.
-    if matches!(intent, Intent::Create) && participation_id.is_none() {
-        let reusable = sqlx::query_as::<_, (Uuid, serde_json::Value, Option<String>)>(
-            r#"SELECT container.id, operation.result,
-                      operation.definition_fence
-                 FROM "PlayerContainerOperations" operation
-                 JOIN "Containers" container ON container.id = (operation.result->>'id')::uuid
-                 JOIN "GameChallenges" challenge
-                   ON challenge.id = operation.challenge_id
-                  AND challenge.shared_container_id = container.id
-                WHERE operation.scope_key = $1 AND operation.game_id = $2
-                  AND operation.challenge_id = $3 AND operation.intent = 'Create'
-                  AND operation.state = 'Succeeded' AND container.status = $4
-                  AND operation.updated_at_utc >= clock_timestamp() - interval '5 seconds'
-                  AND operation.definition_fence = $5
-             ORDER BY operation.updated_at_utc DESC, operation.operation_id
-                LIMIT 1"#,
-        )
-        .bind(scope_key)
-        .bind(game_id)
-        .bind(challenge_id)
-        .bind(ContainerStatus::Running as i16)
-        .bind(expected_definition_fence)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(database_error)?;
-        if let Some((publication_id, stored, definition_fence)) = reusable {
-            if expected_publication_id.is_some_and(|expected| expected != publication_id) {
-                tx.rollback().await.map_err(database_error)?;
-                return Err(AppError::conflict(
-                    "Shared container ownership changed; refresh and retry",
-                ));
-            }
-            sqlx::query(
-                r#"INSERT INTO "PlayerContainerOperations"
-                       (operation_id, scope_key, actor_user_id, game_id, participation_id,
-                        challenge_id, intent, publication_id, state, result,
-                        lease_expires_at_utc, definition_fence)
-                   VALUES ($1, $2, $3, $4, NULL, $5, 'Create', $6, 'Succeeded', $7,
-                           clock_timestamp() + interval '24 hours', $8)"#,
-            )
-            .bind(operation_id)
-            .bind(scope_key)
-            .bind(actor_user_id)
-            .bind(game_id)
-            .bind(challenge_id)
-            .bind(publication_id)
-            .bind(&stored)
-            .bind(definition_fence)
-            .execute(&mut *tx)
-            .await
-            .map_err(database_error)?;
-            let result = serde_json::from_value(stored)
-                .map_err(|error| AppError::internal(error.to_string()))?;
-            tx.commit().await.map_err(database_error)?;
-            return Ok(ClaimOutcome::Recovered(result));
-        }
     }
 
     let stale_scope = sqlx::query_as::<_, OperationRow>(
@@ -559,6 +528,70 @@ async fn claim<T: DeserializeOwned>(
         operation_id,
         publication_id,
     }))
+}
+
+pub(crate) enum CreateAdmission {
+    Owned(ClaimedOperation),
+    Ready(ContainerInfoModel),
+}
+
+/// Ensure replay, coalesced reads and a fresh launch use the same scope.
+pub(crate) async fn admit_create(
+    st: &SharedState,
+    caller: LiveParticipationIdentity<'_>,
+    challenge: &game_challenge::Model,
+    operation_id: Uuid,
+    may_adopt_stale: bool,
+) -> AppResult<CreateAdmission> {
+    let cid = challenge.id;
+    let shared = uses_shared_container(challenge);
+    let operation_scope = if shared {
+        format!("shared-challenge:{cid}")
+    } else {
+        format!("participation:{}", caller.participation_id)
+    };
+    let expected_publication_id = if shared {
+        challenge.shared_container_id
+    } else {
+        sqlx::query_scalar::<_, Option<Uuid>>(
+            r#"SELECT container_id FROM "GameInstances"
+                WHERE participation_id = $1 AND challenge_id = $2"#,
+        )
+        .bind(caller.participation_id)
+        .bind(cid)
+        .fetch_optional(st.pg())
+        .await
+        .map_err(|error| AppError::internal(error.to_string()))?
+        .flatten()
+    };
+    // Bind the prepared definition in the admission row so a concurrent save
+    // cannot change the intent after admission.
+    let expected_definition_fence =
+        crate::services::challenge_workloads::resolve_runtime(st, challenge)
+            .ok()
+            .map(|runtime| runtime.publication_fence);
+    let model = match claim_create(
+        st.pg(),
+        operation_id,
+        &operation_scope,
+        caller.user_id,
+        caller.game_id,
+        (!shared).then_some(caller.participation_id),
+        cid,
+        expected_publication_id,
+        expected_definition_fence.as_deref(),
+        may_adopt_stale,
+    )
+    .await?
+    {
+        ClaimOutcome::Owned(operation) => return Ok(CreateAdmission::Owned(operation)),
+        ClaimOutcome::Recovered(model) => model,
+        ClaimOutcome::Following => wait_for_result(st.pg(), operation_id).await?,
+    };
+    if shared {
+        super::shared::authorize_receipt(st, caller, challenge, operation_id, &model).await?;
+    }
+    Ok(CreateAdmission::Ready(model))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -749,6 +782,8 @@ async fn complete<T: Serialize>(
     let updated = sqlx::query(
         r#"UPDATE "PlayerContainerOperations"
               SET state = 'Succeeded', result = $2,
+                  shared_verified_at_utc = CASE WHEN participation_id IS NULL AND intent='Create'
+                                                THEN clock_timestamp() END,
                   updated_at_utc = clock_timestamp(),
                   lease_expires_at_utc = clock_timestamp() + interval '24 hours'
             WHERE operation_id = $1 AND publication_id = $3 AND state = 'Running'"#,

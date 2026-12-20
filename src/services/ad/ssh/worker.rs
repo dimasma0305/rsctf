@@ -1,4 +1,5 @@
 use super::*;
+use crate::services::authorization_lease::{Grant, LeaseGenerationCache, ScopedLeases, Topic};
 use crate::services::worker::WorkerHandle;
 use rsctf_worker_protocol::{DataStreamRequest, InteractiveExecRequest, WorkloadFence};
 
@@ -53,7 +54,7 @@ impl BastionHandler {
                             .try_into()
                             .map_err(|_| "invalid worker generation")?,
                     },
-                    service,
+                    service: service.clone(),
                     replica: 0,
                     columns: self.cols.clamp(1, 512) as u16,
                     rows: self.rows.clamp(1, 256) as u16,
@@ -65,19 +66,41 @@ impl BastionHandler {
                 "the assigned worker could not open a team terminal"
             })?;
         let st = self.st.clone();
-        self.attach_remote_shell(stream,channel,handle,async move {
-            let assignment_changed=async {
-                loop {
-                    tokio::time::sleep(Duration::from_secs(3)).await;
-                    if !matches!(tokio::time::timeout(Duration::from_secs(3),current_target(st.pg(),pid,cid,target)).await,
-                        Ok(Ok(Some((id,_)))) if id==worker) {return;}
-                }
-            };
+        self.attach_remote_shell(stream, channel, handle, async move {
             tokio::select! {
                 _=wait_for_ssh_revocation(st.clone(),key.key_id,pid,cid,key.fingerprint)=>{},
-                _=assignment_changed=>{},
+                _=assignment_changed(st.clone(),pid,cid,target,worker,service)=>{},
             }
         });
         Ok(())
     }
+}
+
+type Assignment = (i32, i32, WorkerHandle, uuid::Uuid, String);
+static ASSIGNMENTS: ScopedLeases<Assignment> = std::sync::LazyLock::new(LeaseGenerationCache::new);
+
+async fn assignment_changed(
+    st: SharedState,
+    pid: i32,
+    cid: i32,
+    target: WorkerHandle,
+    worker: uuid::Uuid,
+    service: String,
+) {
+    let key = (pid, cid, target, worker, service.clone());
+    let (mut subscription, owner) = ASSIGNMENTS.subscribe((st.authorization_changes.id, key));
+    if let Some(owner) = owner {
+        let changes = st.authorization_changes.subscribe(st.pg());
+        drop(tokio::spawn(owner.drive(changes, move || {
+            let st = st.clone();
+            let service = service.clone();
+            async move {
+                let _permit = crate::services::authorization_lease::try_query_permit()?;
+                let current = current_target(st.pg(), pid, cid, target).await.ok()??;
+                (current == (worker, service))
+                    .then(|| Grant::new([Topic::Workload(target.workload_id), Topic::Service(pid)]))
+            }
+        })));
+    }
+    subscription.invalidated().await;
 }

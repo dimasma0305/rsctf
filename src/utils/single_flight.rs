@@ -441,10 +441,14 @@ pub fn try_coalesce(key: &str) -> Option<CoalesceGuard> {
 
 /// Cross-replica mutex backed by a PostgreSQL transaction-scoped advisory lock.
 /// Keep this guard alive across the protected read/create/persist sequence. An
-/// explicit `release` commits the otherwise-empty transaction; dropping it on an
+/// explicit `release` commits the protected writes; dropping it on an
 /// error queues a rollback and releases the lock with the pooled connection.
-pub struct PgAdvisoryLock {
-    transaction: Option<sqlx::Transaction<'static, sqlx::Postgres>>,
+pub type PgAdvisoryLock = TransactionAdvisoryLock<'static>;
+
+/// A transaction can own its checkout or borrow the existing close-on-drop
+/// session of an outer runtime transition.
+pub struct TransactionAdvisoryLock<'db> {
+    transaction: Option<sqlx::Transaction<'db, sqlx::Postgres>>,
     _concurrency_permit: Option<tokio::sync::OwnedSemaphorePermit>,
 }
 
@@ -496,6 +500,19 @@ pub(crate) async fn acquire_transaction_advisory_lock_shared(
     Ok(())
 }
 
+/// Non-blocking reader in the same domain as the lifecycle owner and reaper.
+pub(crate) async fn try_acquire_transaction_advisory_lock_shared(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    key: &str,
+) -> anyhow::Result<bool> {
+    Ok(
+        sqlx::query_scalar("SELECT pg_try_advisory_xact_lock_shared($1)")
+            .bind(advisory_lock_key(key))
+            .fetch_one(&mut **transaction)
+            .await?,
+    )
+}
+
 pub(crate) async fn try_acquire_transaction_advisory_lock(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     key: &str,
@@ -529,7 +546,7 @@ async fn try_acquire_exercise_grading_slot(
     Ok(false)
 }
 
-impl PgAdvisoryLock {
+impl TransactionAdvisoryLock<'static> {
     pub async fn acquire(pool: &sqlx::PgPool, key: &str) -> anyhow::Result<Self> {
         Self::acquire_with_permit(pool, key, None).await
     }
@@ -610,13 +627,8 @@ impl PgAdvisoryLock {
         pool: &sqlx::PgPool,
         key: &str,
     ) -> anyhow::Result<Option<Self>> {
-        let lock_key = advisory_lock_key(key);
         let mut transaction = super::database::begin_sqlx_transaction(pool).await?;
-        let acquired: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock_shared($1)")
-            .bind(lock_key)
-            .fetch_one(&mut *transaction)
-            .await?;
-        if !acquired {
+        if !try_acquire_transaction_advisory_lock_shared(&mut transaction, key).await? {
             transaction.rollback().await?;
             return Ok(None);
         }
@@ -746,6 +758,27 @@ impl PgAdvisoryLock {
             _concurrency_permit: concurrency_permit,
         })
     }
+}
+
+impl<'db> TransactionAdvisoryLock<'db> {
+    pub(crate) async fn try_on_session(
+        session: &'db mut PgSessionAdvisoryLock,
+        key: &str,
+    ) -> anyhow::Result<Option<Self>> {
+        use sqlx::Connection;
+
+        // This session is already marked close-on-drop. A cancelled BEGIN
+        // cannot return an untracked transaction to the pool.
+        let mut tx = session.connection_mut().begin().await?;
+        if !try_acquire_transaction_advisory_lock(&mut tx, key).await? {
+            tx.rollback().await?;
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            transaction: Some(tx),
+            _concurrency_permit: None,
+        }))
+    }
 
     pub async fn release(mut self) -> anyhow::Result<()> {
         if let Some(transaction) = self.transaction.take() {
@@ -775,7 +808,7 @@ impl PgAdvisoryLock {
     /// Run short database mutations in the same transaction that owns the lock.
     /// This avoids reserving a second pool connection while waiting on a guarded
     /// write, which can deadlock when many distinct keys are active at once.
-    pub(crate) fn transaction_mut(&mut self) -> &mut sqlx::Transaction<'static, sqlx::Postgres> {
+    pub(crate) fn transaction_mut(&mut self) -> &mut sqlx::Transaction<'db, sqlx::Postgres> {
         self.transaction
             .as_mut()
             .expect("advisory lock transaction is live until release")

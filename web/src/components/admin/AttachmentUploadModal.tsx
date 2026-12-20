@@ -23,6 +23,7 @@ import { Icon } from '@mdi/react'
 import { FC, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
+import { createUuid } from '@Utils/Uuid'
 import { MAX_FLAG_IMPORT_ROWS, validateFlagRows } from '@Utils/FlagImport'
 import { showErrorMsg } from '@Utils/Shared'
 import { useEditChallenge } from '@Hooks/useEdit'
@@ -73,7 +74,7 @@ export const AttachmentUploadModal: FC<ModalProps> = (props) => {
     setDisabled(true)
 
     try {
-      uploadOperationId.current ??= crypto.randomUUID()
+      uploadOperationId.current ??= createUuid()
       const operationId = uploadOperationId.current
       const data = await api.assets.assetsUpload(
         {
@@ -89,7 +90,7 @@ export const AttachmentUploadModal: FC<ModalProps> = (props) => {
 
       setProgress(95)
       if (data.data) {
-        flagOperationId.current ??= crypto.randomUUID()
+        flagOperationId.current ??= createUuid()
         await api.edit.editAddFlags(numId, numCId, {
           operationId: flagOperationId.current,
           flags: data.data.map((f, idx) => ({

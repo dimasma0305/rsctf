@@ -6,12 +6,14 @@
 mod control;
 mod data;
 mod enrollment;
+mod flag_environment;
 mod framing;
 mod workload;
 
 pub use control::*;
 pub use data::*;
 pub use enrollment::*;
+pub use flag_environment::*;
 pub use framing::*;
 pub use workload::*;
 

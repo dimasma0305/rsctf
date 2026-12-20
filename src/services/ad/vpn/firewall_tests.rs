@@ -14,7 +14,11 @@ fn same_origin_ssh_kernel_regression() {
         .stdin(Stdio::piped())
         .spawn()
         .expect("start isolated VPN INPUT regression");
-    serde_json::to_writer(child.stdin.take().unwrap(), &rules).unwrap();
+    let fixture = serde_json::json!({
+        "input": rules,
+        "capture": super::super::capture_policy::kernel_fixture(),
+    });
+    serde_json::to_writer(child.stdin.take().unwrap(), &fixture).unwrap();
     assert!(child.wait().unwrap().success());
 }
 
@@ -229,6 +233,19 @@ fn installed_same_origin_rules_accept_iptables_canonical_argument_order() {
 -A RSCTF_VPN_FORWARD -s 10.13.41.253/32 -o wg0 -p tcp -m tcp --sport 443 -m set --match-set rsv_a_generation dst -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
 "#;
     assert!(same_origin_rule_text_installed(input, forward, access));
+    for drifted in [
+        input.replacen("rsv_a_generation", "rsv_a_stale", 1),
+        input.replace("rsv_a_generation src", "rsv_a_generation dst"),
+        input.replace("--match-set", "! --match-set"),
+        format!("-A RSCTF_VPN_INPUT -j DROP\n{input}"),
+    ] {
+        assert!(!same_origin_rule_text_installed(&drifted, forward, access));
+    }
+    assert!(!same_origin_rule_text_installed(
+        input,
+        &forward.replace("rsv_a_generation", "rsv_a_old"),
+        access,
+    ));
     // Existing installations must rebuild their old DNS/HTTPS-only firewall.
     assert!(!same_origin_rule_text_installed(
         &input

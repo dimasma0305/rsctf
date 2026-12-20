@@ -731,12 +731,11 @@ async fn repository_update_preserves_challenge_solves_and_refreshes_content() {
         .await
         .unwrap();
     let protected_ad = tombstone_missing_challenges(
-        &state,
-        game.id,
+        state.cache.as_ref(),
+        game_lock,
         &[challenge_id, race_id, dynamic_id, static_id],
     )
     .await;
-    game_lock.release().await.unwrap();
     assert!(matches!(protected_ad, Err(AppError::Conflict(_))));
     assert!(
         game_challenge::Entity::find_by_id(ad_id)
@@ -825,12 +824,11 @@ async fn repository_update_preserves_challenge_solves_and_refreshes_content() {
         .await
         .unwrap();
     let protected_removal = tombstone_missing_challenges(
-        &state,
-        game.id,
+        state.cache.as_ref(),
+        game_lock,
         &[challenge_id, race_id, dynamic_id, static_id, ad_id],
     )
     .await;
-    game_lock.release().await.unwrap();
     assert!(matches!(protected_removal, Err(AppError::Conflict(_))));
     assert!(
         game_challenge::Entity::find_by_id(retired.challenge_id)
@@ -849,13 +847,12 @@ async fn repository_update_preserves_challenge_solves_and_refreshes_content() {
         .await
         .unwrap();
     let tombstoned = tombstone_missing_challenges(
-        &state,
-        game.id,
+        state.cache.as_ref(),
+        game_lock,
         &[challenge_id, race_id, dynamic_id, static_id, ad_id],
     )
     .await
     .unwrap();
-    game_lock.release().await.unwrap();
     assert_eq!(tombstoned, vec![retired.challenge_id]);
     assert!(
         !game_challenge::Entity::find_by_id(retired.challenge_id)
@@ -889,14 +886,13 @@ async fn repository_update_preserves_challenge_solves_and_refreshes_content() {
         .await
         .unwrap();
     let retry = tombstone_missing_challenges(
-        &state,
-        game.id,
+        state.cache.as_ref(),
+        game_lock,
         &[challenge_id, race_id, dynamic_id, static_id, ad_id],
     )
     .await
     .unwrap();
     assert_eq!(retry, vec![retired.challenge_id]);
-    game_lock.release().await.unwrap();
     repository_concurrency::assert_queued_pushback_remote_head(
         &state, &root, binding.id, game.id, static_id,
     )

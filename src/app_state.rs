@@ -15,11 +15,15 @@ use crate::storage::BlobStorage;
 use sea_orm::DatabaseConnection;
 
 pub struct AppState {
+    /// One durable authorization reader shared by this replica's active transports.
+    pub(crate) authorization_changes: Arc<crate::services::authorization_lease::AuthorizationFeed>,
     pub(crate) error_inbox: crate::services::error_inbox::Queue,
     pub db: DatabaseConnection,
     pub config: Arc<AppConfig>,
     pub cache: Arc<dyn Cache>,
     pub storage: Arc<dyn BlobStorage>,
+    pub(crate) source_archives: crate::storage::SourceArchives,
+    pub(crate) capture_restore_files: crate::storage::LocalBlobStorage,
     pub token: TokenService,
     /// Single-flight public captcha-policy snapshot. Authentication itself
     /// always revalidates against the authoritative transactional policy.
@@ -159,16 +163,24 @@ impl AppState {
         worker_issuer: Option<Arc<crate::services::worker_pki::WorkerIssuer>>,
         workers: Option<Arc<crate::services::worker::WorkerService>>,
     ) -> SharedState {
-        let topology =
-            RuntimeTopologyProbe::new(config.runtime_role, crate::services::ad_vpn::enabled());
+        let topology = RuntimeTopologyProbe::with_routing(
+            config.runtime_role,
+            crate::services::ad_vpn::enabled(),
+            config.runtime_routing,
+        );
         let worker_store = crate::services::worker_store::WorkerStore::new(
             db.get_postgres_connection_pool().clone(),
         );
         Arc::new(Self {
+            authorization_changes: Default::default(),
             error_inbox: Default::default(),
             db,
+            capture_restore_files: crate::storage::LocalBlobStorage::new(
+                std::path::Path::new(&config.storage_root).join("capture"),
+            ),
             config,
             cache,
+            source_archives: crate::storage::SourceArchives::new(Arc::clone(&storage)),
             storage,
             token,
             captcha_settings: Default::default(),

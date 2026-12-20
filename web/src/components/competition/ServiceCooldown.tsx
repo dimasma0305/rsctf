@@ -1,9 +1,7 @@
 import { Text } from '@mantine/core'
-import { createContext, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getServerNowMilliseconds, useServerNow } from '@Utils/ServerClock'
-
-export const CooldownDescription = createContext<string | undefined>(undefined)
 
 // The event config uses whole minutes. Anchor the relative sample to the
 // server's reset timestamp so tabs with different poll phases agree.
@@ -15,24 +13,27 @@ export function cooldownDeadline(resetAt: number | null, remaining: number, now:
   return minutes > 0 && Math.abs(deadline - estimate) < 15_000 ? deadline : estimate
 }
 
-export function ServiceCooldown({ id, resetAt, remaining }: {
-  id: string
-  resetAt: number | null
-  remaining: number
-}) {
+type Props = { id: string } & (
+  | { deployAt: number; resetAt?: never; remaining?: never }
+  | { deployAt?: never; resetAt: number | null; remaining: number }
+)
+
+export function ServiceCooldown({ id, resetAt, remaining, deployAt }: Props) {
   const { t } = useTranslation()
   const now = useServerNow().valueOf()
   const deadline = useMemo(
-    () => cooldownDeadline(resetAt, remaining, getServerNowMilliseconds()),
-    [resetAt, remaining]
+    () => deployAt ?? cooldownDeadline(resetAt ?? null, remaining ?? 0, getServerNowMilliseconds()),
+    [deployAt, resetAt, remaining]
   )
   const seconds = Math.max(0, Math.ceil((deadline - now) / 1000))
   // A local timer never authorizes a change. Wait for the next service read.
   return (
     <Text id={id} size="sm" role="timer" aria-live="off">
-      {seconds > 0
-        ? t('game.ad.patch.cooldown', 'Service changes are on cooldown for {{seconds}}s.', { seconds })
-        : t('game.ad.patch.checking_access', 'Checking whether service changes are available…')}
+      {seconds === 0
+        ? t('game.ad.patch.checking_access', 'Checking availability…')
+        : deployAt !== undefined
+          ? t('game.ad.patch.deploy_cooldown', 'Next ZIP deployment in {{seconds}}s.', { seconds })
+          : t('game.ad.patch.cooldown', 'Next starter reset in {{seconds}}s.', { seconds })}
     </Text>
   )
 }

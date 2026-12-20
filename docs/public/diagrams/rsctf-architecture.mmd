@@ -1,0 +1,57 @@
+%% Source topology, not a production inventory. Each serving role is the same binary.
+%% Role and route owners: src/models/internal/configs.rs, src/server.rs, deploy/Caddyfile.
+%% Jobs: src/runtime_workers.rs, src/services/control_jobs/supervisor.rs.
+%% Round scope: src/services/ad/engine/network_bound_challenge.sql.
+%% Runtime publication: src/services/player_containers, src/services/workload_rollouts.rs.
+%% Optional private proxy links: src/services/container/docker/proxy_links.rs.
+%% Shared dependencies: src/app_state.rs, src/storage, src/services/authorization_lease.
+flowchart TB
+    clients["Players · organizers · automation"] --> edge["HTTP and WebSocket ingress"]
+    edge -->|Choose one deployment| mode{"Serving roles"}
+
+    subgraph single["Single process"]
+        all["all × 1<br/>Public API and stateful routes<br/>All rounds and durable jobs"]
+    end
+    subgraph simple["Web and control"]
+        web["web × N<br/>React, API and live updates"]
+        control["control × 1<br/>Stateful routes and sessions<br/>All rounds and durable jobs"]
+    end
+    subgraph advanced["Web, engine and network"]
+        publicApi["web × N<br/>React, API and live updates"]
+        engine["engine × N<br/>Other games and KotH-only events<br/>Durable jobs and maintenance"]
+        network["network × 1<br/>Stateful routes and sessions<br/>Games with BYOC or trusted-worker A&amp;D"]
+    end
+    mode --> all
+    mode -->|Public| web
+    mode -->|Stateful| control
+    mode -->|Public| publicApi
+    mode -->|Stateful| network
+
+    all --> data
+    simple --> data
+    advanced --> data
+    migrate["migrate · one shot"] --> pg
+    subgraph data["Shared dependencies"]
+        pg[("PostgreSQL<br/>Operations, scores, leases<br/>Authorization changes and worker generations")]
+        redis[("Redis in split deployments<br/>Cache, events and rate limits")]
+        posix[("Working files<br/>Shared POSIX filesystem in split deployments")]
+        blob[("Immutable assets and sources<br/>Local files or S3-compatible storage<br/>Optional private S3 copies of closed captures")]
+    end
+
+    web -.->|Direct mode only| runtime
+    publicApi -.->|Direct mode| runtime
+    all --> runtime
+    control --> runtime
+    engine --> runtime
+    network --> runtime
+    runtime["Runtime manager<br/>Docker, Kubernetes or trusted worker placement"]
+    runtime -->|Desired state| pg
+    worker["Trusted agent"] -->|Outbound mTLS| owner
+    team["Team BYOC agent"] -->|Outbound WSS| owner
+    owner["Session owner<br/>all, control or network"]
+    owner --> pg
+    mode -.-> optin["Optional single-host Docker split<br/>Ingress sends named runtime operations to control<br/>Web has no daemon socket"]
+    optin -.-> control
+    all -.-> links
+    control -.->|Control routing only| links
+    links["Optional local Docker proxy links<br/>Authenticated owner and one restricted Jeopardy workload per bridge<br/>No published workload port or event VPN"]

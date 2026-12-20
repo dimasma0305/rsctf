@@ -54,7 +54,8 @@ pub(crate) async fn request(
     if request.operation_id.is_nil() {
         return Err(AppError::bad_request("operationId is required"));
     }
-    let mut control = crate::services::ad_engine::acquire_ad_game_lock(&st.db, game_id).await?;
+    let mut control =
+        crate::services::game_authorization::organizer_control(&st, &user, game_id, None).await?;
     let connection = &mut **control.transaction_mut();
     let active: bool = sqlx::query_scalar(
         r#"SELECT NOT deletion_pending AND end_time_utc > clock_timestamp()
@@ -147,7 +148,8 @@ pub(crate) async fn cancel(
     Json(request): Json<MaintenanceRequest>,
 ) -> AppResult<RequestResponse<Option<MaintenanceWindow>>> {
     super::manager_or_admin(&st, &user, game_id).await?;
-    let mut control = crate::services::ad_engine::acquire_ad_game_lock(&st.db, game_id).await?;
+    let mut control =
+        crate::services::game_authorization::organizer_control(&st, &user, game_id, None).await?;
     let changed = sqlx::query(r#"UPDATE "CompetitionMaintenanceWindows" SET state='Cancelled',
         completed_at=clock_timestamp() WHERE id=$1 AND game_id=$2 AND state IN ('Requested','Cancelled')"#)
         .bind(request.operation_id).bind(game_id).execute(&mut **control.transaction_mut())

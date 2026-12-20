@@ -137,6 +137,7 @@ pub(crate) async fn enter_if_due(
         r#"UPDATE "CompetitionMaintenanceWindows" SET state = 'Editing',
              effective_from_round = $2, before_snapshot = (
                SELECT COALESCE(jsonb_agg((rsctf_competition_definition(challenge) || jsonb_build_object(
+                 'ad_allow_own_flag_for_ssh_unlock', challenge.ad_allow_own_flag_for_ssh_unlock,
                  'observer_revision', (SELECT revision FROM "KothApiObserverRevisions"
                      WHERE challenge_id = challenge.id))) ORDER BY challenge.id), '[]'::jsonb)
                FROM "GameChallenges" challenge WHERE challenge.game_id = $1 AND challenge."Type" IN (4,5)

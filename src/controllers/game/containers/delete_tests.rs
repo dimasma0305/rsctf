@@ -533,6 +533,10 @@ async fn stale_conditional_delete_cannot_destroy_a_real_replacement_runtime() {
         .execute(&harness.pool)
         .await
         .unwrap();
+    sqlx::raw_sql(crate::migrations::m0410_shared_open_receipts::UP_SQL)
+        .execute(&harness.pool)
+        .await
+        .unwrap();
     // Recovery observes the stale UUID exactly as the create controller does.
     // Its new public identity must keep the delayed delete off the replacement.
     use crate::services::player_containers::operations::{claim_create, ClaimOutcome};

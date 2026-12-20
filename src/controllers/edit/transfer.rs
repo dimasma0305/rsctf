@@ -352,6 +352,8 @@ pub struct ExportChallengeModel {
     #[serde(default)]
     pub ad_ssh_requires_flag: bool,
     #[serde(default)]
+    pub ad_allow_own_flag_for_ssh_unlock: bool,
+    #[serde(default)]
     pub ad_self_hosted: bool,
     #[serde(default = "default_ad_scoring_weight")]
     pub ad_scoring_weight: f64,
@@ -426,6 +428,7 @@ impl ExportChallengeModel {
             ad_allow_egress: c.ad_allow_egress,
             ad_allow_self_reset: c.ad_allow_self_reset,
             ad_ssh_requires_flag: c.ad_ssh_requires_flag,
+            ad_allow_own_flag_for_ssh_unlock: c.ad_allow_own_flag_for_ssh_unlock,
             ad_self_hosted: c.ad_self_hosted,
             ad_scoring_weight: c.ad_scoring_weight,
             variant_mode: c.variant_mode,

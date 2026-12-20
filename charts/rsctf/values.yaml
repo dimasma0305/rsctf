@@ -313,6 +313,7 @@ config:
 # Kubernetes-backed capture is not currently supported.
 trafficCapture:
   enabled: false
+  publishClosed: false
   device: any
   reconcileSeconds: 2
 

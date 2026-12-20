@@ -6,7 +6,7 @@ use std::{
 };
 use tokio::sync::watch;
 
-pub(super) const JOB_KINDS: [&str; 10] = [
+pub(super) const JOB_KINDS: [&str; 11] = [
     "AdReset",
     "AdReconcile",
     "ChallengeBuild",
@@ -17,6 +17,7 @@ pub(super) const JOB_KINDS: [&str; 10] = [
     "SecurityDerivation",
     "AdRollback",
     "AdActivate",
+    "CompetitionResume",
 ];
 pub(super) static QUEUED: [AtomicU64; JOB_KINDS.len()] =
     [const { AtomicU64::new(0) }; JOB_KINDS.len()];
@@ -30,6 +31,20 @@ pub(super) static OLDEST: [AtomicU64; JOB_KINDS.len()] =
 /// expired-lease claims only; ordinary queued claims and failed polls are excluded.
 pub(super) static RECLAIMED: [AtomicU64; JOB_KINDS.len()] =
     [const { AtomicU64::new(0) }; JOB_KINDS.len()];
+pub(super) static RETRY_SUCCEEDED: [AtomicU64; JOB_KINDS.len()] =
+    [const { AtomicU64::new(0) }; JOB_KINDS.len()];
+pub(super) static RETRY_FAILED: [AtomicU64; JOB_KINDS.len()] =
+    [const { AtomicU64::new(0) }; JOB_KINDS.len()];
+pub(super) fn record_control_job_retry(kind: &str, succeeded: bool) {
+    let counters = if succeeded {
+        &RETRY_SUCCEEDED
+    } else {
+        &RETRY_FAILED
+    };
+    if let Some(index) = JOB_KINDS.iter().position(|known| *known == kind) {
+        counters[index].fetch_add(1, Relaxed);
+    }
+}
 pub(super) fn record_control_job_reclaim(kind: &str) {
     if let Some(index) = JOB_KINDS.iter().position(|known| *known == kind) {
         RECLAIMED[index].fetch_add(1, Relaxed);
@@ -40,6 +55,8 @@ pub(super) static WORKER_CERT_7_DAYS: AtomicU64 = AtomicU64::new(0);
 pub(super) static WORKER_CERT_30_DAYS: AtomicU64 = AtomicU64::new(0);
 pub(super) static SAMPLED_AT: AtomicU64 = AtomicU64::new(0);
 pub(super) static SAMPLE_ERRORS: AtomicU64 = AtomicU64::new(0);
+pub(super) static NETWORK_PENDING: AtomicU64 = AtomicU64::new(0);
+pub(super) static NETWORK_PENDING_AGE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(sqlx::FromRow)]
 struct JobCounts {
@@ -60,14 +77,20 @@ async fn sample(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
                    FILTER (WHERE status = 0), 0)::bigint AS oldest
           FROM "ControlPlaneJobs" WHERE status IN (0, 1) AND kind = ANY($1)
          GROUP BY kind"#).bind(JOB_KINDS.as_slice()).fetch_all(pool).await?;
-    let certificates = sqlx::query_as::<_, (i64, i64, i64)>(
+    let (expired, seven_days, thirty_days, pending, age) = sqlx::query_as::<_, (i64, i64, i64, i64, i64)>(
         r#"
+        SELECT counts.*, requested_generation - applied_generation,
+               CASE WHEN requested_generation > applied_generation
+                    THEN GREATEST(0, FLOOR(EXTRACT(EPOCH FROM clock_timestamp() - requested_at)))::bigint
+                    ELSE 0 END
+          FROM "AdNetworkReconcileState" CROSS JOIN (
         SELECT COUNT(*) FILTER (WHERE certificate_expires_at <= clock_timestamp()),
                COUNT(*) FILTER (WHERE certificate_expires_at > clock_timestamp()
                    AND certificate_expires_at <= clock_timestamp() + interval '7 days'),
                COUNT(*) FILTER (WHERE certificate_expires_at > clock_timestamp()
                    AND certificate_expires_at <= clock_timestamp() + interval '30 days')
-          FROM "WorkerNodes" WHERE administrative_state <> 'Disabled'"#,
+          FROM "WorkerNodes" WHERE administrative_state <> 'Disabled'
+        ) counts WHERE id = 1"#,
     )
     .fetch_one(pool)
     .await?;
@@ -80,9 +103,11 @@ async fn sample(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
         EXPIRED[index].store(row.map_or(0, |row| row.expired.max(0) as u64), Relaxed);
         OLDEST[index].store(row.map_or(0, |row| row.oldest.max(0) as u64), Relaxed);
     }
-    WORKER_CERT_EXPIRED.store(certificates.0 as u64, Relaxed);
-    WORKER_CERT_7_DAYS.store(certificates.1 as u64, Relaxed);
-    WORKER_CERT_30_DAYS.store(certificates.2 as u64, Relaxed);
+    WORKER_CERT_EXPIRED.store(expired as u64, Relaxed);
+    WORKER_CERT_7_DAYS.store(seven_days as u64, Relaxed);
+    WORKER_CERT_30_DAYS.store(thirty_days as u64, Relaxed);
+    NETWORK_PENDING.store(pending.max(0) as u64, Relaxed);
+    NETWORK_PENDING_AGE.store(age.max(0) as u64, Relaxed);
     SAMPLED_AT.store(chrono::Utc::now().timestamp().max(0) as u64, Relaxed);
     Ok(())
 }
@@ -120,11 +145,14 @@ mod tests {
         sqlx::raw_sql(r#"
             CREATE TABLE "ControlPlaneJobs" (kind text, status smallint, created_at_utc timestamptz, lease_expires_at_utc timestamptz);
             CREATE TABLE "WorkerNodes" (administrative_state text, certificate_expires_at timestamptz);
+            CREATE TABLE "AdNetworkReconcileState" (id smallint, requested_generation bigint, applied_generation bigint, requested_at timestamptz);
+            INSERT INTO "AdNetworkReconcileState" VALUES(1, 15, 12, clock_timestamp() - interval '30 seconds');
             INSERT INTO "ControlPlaneJobs" VALUES
               ('AdReset', 0, clock_timestamp() - interval '120 seconds', NULL),
               ('AdReset', 1, clock_timestamp(), clock_timestamp() - interval '1 second'),
               ('BuildBatch', 1, clock_timestamp(), clock_timestamp() + interval '1 minute'),
               ('AdRollback', 0, clock_timestamp(), NULL),
+              ('CompetitionResume', 0, clock_timestamp(), NULL),
               ('arbitrary-secret-label', 0, clock_timestamp(), NULL);
             INSERT INTO "WorkerNodes" VALUES
               ('Active', clock_timestamp() - interval '1 day'),
@@ -138,6 +166,23 @@ mod tests {
         assert!(OLDEST[0].load(Relaxed) >= 120);
         assert_eq!(RUNNING[3].load(Relaxed), 1);
         assert_eq!(QUEUED[8].load(Relaxed), 1);
+        assert_eq!(QUEUED[10].load(Relaxed), 1);
+        assert_eq!(NETWORK_PENDING.load(Relaxed), 3);
+        assert!(NETWORK_PENDING_AGE.load(Relaxed) >= 30);
+        let previous = SAMPLED_AT.load(Relaxed);
+        sqlx::query(r#"UPDATE "AdNetworkReconcileState" SET id=2"#)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        assert!(sample(&db.pool).await.is_err());
+        assert_eq!(SAMPLED_AT.load(Relaxed), previous);
+        assert_eq!(NETWORK_PENDING.load(Relaxed), 3);
+        sqlx::query(
+            r#"UPDATE "AdNetworkReconcileState" SET id=1, applied_generation=requested_generation"#,
+        )
+        .execute(&db.pool)
+        .await
+        .unwrap();
         assert_eq!(WORKER_CERT_EXPIRED.load(Relaxed), 1);
         assert_eq!(WORKER_CERT_7_DAYS.load(Relaxed), 1);
         assert_eq!(WORKER_CERT_30_DAYS.load(Relaxed), 2);
@@ -147,6 +192,8 @@ mod tests {
             .unwrap();
         sample(&db.pool).await.unwrap();
         assert_eq!(QUEUED[0].load(Relaxed), 0);
+        assert_eq!(NETWORK_PENDING.load(Relaxed), 0);
+        assert_eq!(NETWORK_PENDING_AGE.load(Relaxed), 0);
         assert_eq!(EXPIRED[0].load(Relaxed), 0);
         assert_eq!(OLDEST[0].load(Relaxed), 0);
         db.close().await;

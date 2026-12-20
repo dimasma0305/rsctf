@@ -22,6 +22,21 @@ pub(super) mod recovery;
 const DEFAULT_PLAYER_COOLDOWN_SECONDS: i64 = 300;
 const INFRASTRUCTURE_RESET_FLOOR_SECONDS: i64 = 30;
 
+pub(crate) fn reset_cooldown_seconds(minutes: Option<i32>) -> i64 {
+    minutes
+        .map(|value| i64::from(value) * 60)
+        .unwrap_or(DEFAULT_PLAYER_COOLDOWN_SECONDS)
+        .max(INFRASTRUCTURE_RESET_FLOOR_SECONDS)
+}
+
+pub(crate) fn reset_remaining(
+    last_reset_at: Option<chrono::DateTime<Utc>>,
+    cooldown: i64,
+    now: chrono::DateTime<Utc>,
+) -> i64 {
+    last_reset_at.map_or(0, |last| (cooldown - (now - last).num_seconds()).max(0))
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ResetJobInput {
@@ -261,23 +276,27 @@ pub async fn execute_job(
         finish_publication(st, backend_id, challenge.enable_traffic_capture).await?;
         return Ok(json!({ "reset": true, "alreadyReplaced": true }));
     }
-    if input.player_policy && !replacement_checkpointed && !recovering_preparation {
-        let cooldown = game
-            .ad_reset_cooldown_minutes
-            .map(|minutes| i64::from(minutes) * 60)
-            .unwrap_or(DEFAULT_PLAYER_COOLDOWN_SECONDS)
-            .max(INFRASTRUCTURE_RESET_FLOOR_SECONDS);
-        if service
-            .last_reset_at
-            .is_some_and(|last| (Utc::now() - last).num_seconds() < cooldown)
-        {
-            return Err(AppError::conflict(
-                "Reset cooldown is still active; retry later",
-            ));
-        }
+    // Activation is fenced by AdPatchActivationTargets both at enqueue and
+    // preparation. Rollback retains the same ownership and history fences.
+    if input.player_policy
+        && job.kind == "AdReset"
+        && !replacement_checkpointed
+        && !recovering_preparation
+        && reset_remaining(
+            service.last_reset_at,
+            reset_cooldown_seconds(game.ad_reset_cooldown_minutes),
+            Utc::now(),
+        ) > 0
+    {
+        return Err(AppError::conflict(
+            "Reset cooldown is still active; retry later",
+        ));
     }
 
     let resuming = replacement_checkpointed || recovering_preparation;
+    if resuming {
+        recovery::require_current_claim(st.pg(), claimed).await?;
+    }
     if (rollback || activation) && resuming {
         // Recovery may be claimed after a division lost challenge access.
         let eligibility = if activation {
@@ -340,7 +359,6 @@ pub async fn execute_job(
         challenge.expose_port.unwrap_or(80),
         part.team_id,
         challenge.ad_allow_egress,
-        String::new(),
     );
     spec.runtime_profile = challenge.runtime_profile.clone();
     spec.operation_id = Some(format!("ad-reset:{}", job.operation_id));
@@ -451,48 +469,27 @@ pub async fn execute_job(
         }
     }
     // Read after acknowledgement so a slow capture stop cannot install a stale flag.
-    let provision_flag = crate::services::ad_engine::ProvisionFlag::read(
+    let provision_flag = recovery::current_flag(
         st.pg(),
-        job.game_id,
-        part.id,
-        challenge.id,
+        claimed,
+        &service,
+        service.container_id.as_deref(),
+        prepared_round_id,
     )
     .await?;
-    let refreshed = match (retired, provision_flag.round_id) {
-        (Some(id), Some(round)) if prepared_round_id != Some(round) => {
-            recovery::can_refresh(st.pg(), service.id, id, round).await?
-        }
-        _ => false,
-    };
-    let prepared_round_id = if refreshed {
-        provision_flag.round_id
-    } else {
-        prepared_round_id
-    };
-    let current_flag = provision_flag.reset_flag(prepared_round_id)?;
-    if !refreshed
+    if provision_flag.round_id == prepared_round_id
         && prepared
             .as_ref()
-            .is_some_and(|p| p.current_flag.as_deref() != current_flag)
+            .is_some_and(|p| p.current_flag != provision_flag.official)
     {
         return Err(AppError::conflict(
             "The A&D flag changed after reset preparation",
         ));
     }
-    let flag = match current_flag {
-        Some(flag) => flag.to_owned(),
-        None => {
-            let salt = crate::utils::flag_generator::team_hash_salt(&game.private_key);
-            let team_hash =
-                crate::utils::flag_generator::team_challenge_hash(&salt, challenge.id, &part.token);
-            crate::utils::flag_generator::generate_retryable_ad_flag(
-                &team_hash,
-                &job.operation_id.to_string(),
-            )?
-        }
-    };
-    spec.flag = Some(flag.clone());
     let worker_backend = retired.filter(|_| worker_handle.is_some());
+    if retired.is_some() {
+        recovery::require_current_claim(st.pg(), claimed).await?;
+    }
     let (info, retained_backend) = if let Some((id, handle)) = retired.zip(worker_handle) {
         let candidate =
             crate::services::worker::WorkerContainerManager::new(st.worker_store.clone())
@@ -508,6 +505,7 @@ pub async fn execute_job(
             || candidate.ip.trim().is_empty()
             || !(1..=65535).contains(&candidate.port)
         {
+            recovery::require_current_claim(st.pg(), claimed).await?;
             super::service_lifecycle::destroy_team_backend(
                 st,
                 part.id,
@@ -539,17 +537,42 @@ pub async fn execute_job(
         )
     };
     let backend_id = info.id.clone();
-    if let Err(error) = provision_flag
-        .initialize(st, part.id, challenge.id, &backend_id, retained_backend)
-        .await
-    {
-        // Only the worker owns the lifetime of its durable assignment.
-        if worker_handle.is_none() {
-            super::service_lifecycle::destroy_team_backend(st, part.id, challenge.id, &backend_id)
-                .await?;
+    // Image startup and worker generation changes can cross a round too.
+    // Bind the new flag to the same candidate without launching a second service.
+    let initialization = async {
+        let current = recovery::current_flag(
+            st.pg(),
+            claimed,
+            &service,
+            retained_backend,
+            provision_flag.round_id,
+        )
+        .await?;
+        if current.round_id == provision_flag.round_id && current != provision_flag {
+            return Err(AppError::conflict("The prepared A&D flag changed"));
         }
-        return Err(error);
+        current
+            .initialize(st, part.id, challenge.id, &backend_id, retained_backend)
+            .await?;
+        Ok(current.round_id)
     }
+    .await;
+    let publication_round = match initialization {
+        Ok(round) => round,
+        Err(error) => {
+            if worker_handle.is_none() {
+                recovery::require_current_claim(st.pg(), claimed).await?;
+                super::service_lifecycle::destroy_team_backend(
+                    st,
+                    part.id,
+                    challenge.id,
+                    &backend_id,
+                )
+                .await?;
+            }
+            return Err(error);
+        }
+    };
     if worker_backend.is_none() {
         crate::services::ad_engine::checkpoint_reset_replacement(
             st.pg(),
@@ -562,7 +585,7 @@ pub async fn execute_job(
         )
         .await?;
     }
-    let publish = || {
+    let publish = |round| {
         crate::services::ad_engine::publish_service_reset(
             &st.db,
             job.game_id,
@@ -570,18 +593,19 @@ pub async fn execute_job(
             &info.ip,
             info.port,
             &backend_id,
-            prepared_round_id,
+            round,
             true,
             // A worker from before image checkpointing may already have launched
             // its replacement against a different organizer build.
             (!resuming || pinned.is_some()).then_some(image.as_str()),
             rollback || activation,
             challenge.runtime_profile.as_deref(),
-            worker_backend.map(|previous| crate::services::ad_engine::WorkerReplacement {
-                previous,
+            crate::services::ad_engine::ResetPublication {
+                previous_worker: worker_backend,
                 job: job.id,
                 lease: claimed.lease_token,
-            }),
+                input_revision: claimed.input_revision,
+            },
             if activation {
                 input.candidate_revision
             } else {
@@ -589,34 +613,69 @@ pub async fn execute_job(
             },
         )
     };
-    let published = match publish().await {
-        Ok(published) => published,
-        Err(error) => {
-            // A dropped commit response can leave a live endpoint. The service
-            // lock still fences competing publishers while we check and retry.
-            tracing::warn!(service_id = service.id, %error, "confirming reset publication");
-            let committed: bool = sqlx::query_scalar(
-                r#"SELECT EXISTS(SELECT 1 FROM "AdTeamServices"
+    let confirm = async |round| -> AppResult<bool> {
+        Ok(match publish(round).await {
+            Ok(published) => published,
+            Err(error) => {
+                // A dropped commit response can leave a live endpoint. The service
+                // lock still fences competing publishers while we check and retry.
+                tracing::warn!(service_id = service.id, %error, "confirming reset publication");
+                let committed: bool = sqlx::query_scalar(
+                    r#"SELECT EXISTS(SELECT 1 FROM "AdTeamServices"
                     WHERE id=$1 AND game_id=$2 AND container_id=$3 AND host=$4 AND port=$5
                       AND NULLIF(BTRIM(host), '') IS NOT NULL AND port BETWEEN 1 AND 65535)"#,
-            )
-            .bind(service.id)
-            .bind(job.game_id)
-            .bind(&backend_id)
-            .bind(&info.ip)
-            .bind(info.port)
-            .fetch_one(st.pg())
-            .await
-            .map_err(|error| AppError::internal(error.to_string()))?;
-            committed || publish().await?
-        }
+                )
+                .bind(service.id)
+                .bind(job.game_id)
+                .bind(&backend_id)
+                .bind(&info.ip)
+                .bind(info.port)
+                .fetch_one(st.pg())
+                .await
+                .map_err(|error| AppError::internal(error.to_string()))?;
+                committed || publish(round).await?
+            }
+        })
     };
+    let mut published = confirm(publication_round).await?;
+    let mut refresh_error = None;
+    if !published {
+        // One bounded retry if the tick changed during file verification.
+        // The publication query still checks the exact round under the game lock.
+        let retained = worker_backend.unwrap_or(&backend_id);
+        let current = recovery::current_flag(
+            st.pg(),
+            claimed,
+            &service,
+            Some(retained),
+            publication_round,
+        )
+        .await;
+        match current {
+            Err(error) => refresh_error = Some(error),
+            Ok(current) if current.round_id != publication_round => {
+                match current
+                    .initialize(st, part.id, challenge.id, &backend_id, Some(retained))
+                    .await
+                {
+                    // An uncertain database commit must leave the checkpointed
+                    // candidate available for adoption on the next claim.
+                    Ok(()) => published = confirm(current.round_id).await?,
+                    Err(error) => refresh_error = Some(error),
+                }
+            }
+            Ok(_) => {}
+        }
+    }
     if !published {
         if worker_backend.is_some() {
-            return Err(AppError::conflict(
-                "The service changed before its worker generation could be published",
-            ));
+            return Err(refresh_error.unwrap_or_else(|| {
+                AppError::conflict(
+                    "The service changed before its worker generation could be published",
+                )
+            }));
         }
+        recovery::require_current_claim(st.pg(), claimed).await?;
         crate::services::ad::service_lifecycle::rollback_created_backend(
             st,
             service.participation_id,
@@ -624,9 +683,9 @@ pub async fn execute_job(
             &backend_id,
         )
         .await?;
-        return Err(AppError::conflict(
-            "Service eligibility changed while the replacement was launching",
-        ));
+        return Err(refresh_error.unwrap_or_else(|| {
+            AppError::conflict("Service eligibility changed while the replacement was launching")
+        }));
     }
     distributed.release().await?;
     finish_publication(st, &backend_id, challenge.enable_traffic_capture).await?;
@@ -647,6 +706,26 @@ mod runtime_tests;
 #[cfg(test)]
 mod tests {
     use super::{backend_matches, ResetJobInput};
+
+    #[test]
+    fn reset_deadline_preserves_the_game_setting_and_floor() {
+        let start = chrono::Utc::now();
+        for (minutes, seconds) in [(None, 300), (Some(0), 30), (Some(7), 420)] {
+            let cooldown = super::reset_cooldown_seconds(minutes);
+            assert_eq!(cooldown, seconds);
+            let deadline = start + chrono::Duration::seconds(seconds);
+            assert_eq!(super::reset_remaining(None, cooldown, start), 0);
+            assert_eq!(
+                super::reset_remaining(
+                    Some(start),
+                    cooldown,
+                    deadline - chrono::Duration::milliseconds(1)
+                ),
+                1
+            );
+            assert_eq!(super::reset_remaining(Some(start), cooldown, deadline), 0);
+        }
+    }
 
     #[test]
     fn backend_fence_treats_empty_as_absent_and_rejects_replacement() {

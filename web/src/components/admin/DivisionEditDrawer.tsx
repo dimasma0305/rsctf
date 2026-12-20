@@ -19,6 +19,7 @@ import { FC, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ScrollingText } from '@Components/ScrollingText'
 import { PermissionDot, PermissionSelector } from '@Components/admin/PermissionSelector'
+import { createUuid } from '@Utils/Uuid'
 import { PERMISSION_DEFINITIONS, permissionMaskToArray } from '@Utils/Permission'
 import { randomInviteCode, showErrorMsg } from '@Utils/Shared'
 import { ChallengeInfoModel, Division, DivisionCreateModel, DivisionEditModel, GamePermission } from '@Api'
@@ -194,7 +195,7 @@ export const DivisionEditDrawer: FC<DivisionEditDrawerProps> = ({
           }))
           .sort((a, b) => a.challengeId - b.challengeId)
         const edit: DivisionEditModel = {
-          operationId: operationId.current ?? crypto.randomUUID(),
+          operationId: operationId.current ?? createUuid(),
           expectedRevision: division.revision,
         }
         operationId.current = edit.operationId

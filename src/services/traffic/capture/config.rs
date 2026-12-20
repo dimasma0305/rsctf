@@ -47,7 +47,8 @@ fn configured_bytes(name: &str, default: u64, minimum: u64, maximum: u64) -> u64
         .unwrap_or(default)
 }
 
-pub(super) fn capture_limits() -> crate::services::traffic::LiveCaptureLimits {
+pub(in crate::services::traffic) fn capture_limits() -> crate::services::traffic::LiveCaptureLimits
+{
     const MIB: u64 = 1024 * 1024;
     let max_file_bytes = configured_bytes(
         "RSCTF_CAPTURE_MAX_FILE_BYTES",

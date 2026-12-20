@@ -69,6 +69,9 @@ async fn scoring_fixture() -> PgConnection {
           status SMALLINT NOT NULL, message TEXT, checked_at TIMESTAMPTZ NOT NULL,
           sla_credit DOUBLE PRECISION, flag_verified BOOLEAN NOT NULL
         );
+        CREATE TEMP TABLE "AdSlaDecisions" (
+          round_id INTEGER, team_service_id INTEGER, revision BIGINT, excluded BOOLEAN
+        );
         CREATE TEMP TABLE "AdFlagDeliveryResults" (
           round_id INTEGER NOT NULL, team_service_id INTEGER NOT NULL,
           delivered BOOLEAN NOT NULL, attempts SMALLINT NOT NULL
@@ -448,6 +451,9 @@ async fn closing_sla_skips_platform_void_and_ineligible_later_history() {
           status SMALLINT NOT NULL, message TEXT, checked_at TIMESTAMPTZ NOT NULL,
           sla_credit DOUBLE PRECISION, flag_verified BOOLEAN NOT NULL
         );
+        CREATE TEMP TABLE "AdSlaDecisions" (
+          round_id INTEGER, team_service_id INTEGER, revision BIGINT, excluded BOOLEAN
+        );
         CREATE TEMP TABLE "AdFlagDeliveryResults" (
           round_id INTEGER NOT NULL, team_service_id INTEGER NOT NULL,
           delivered BOOLEAN NOT NULL, attempts SMALLINT NOT NULL
@@ -518,22 +524,19 @@ async fn closing_sla_skips_platform_void_and_ineligible_later_history() {
     .await
     .unwrap();
 
-    let rows = load_epoch_evidence(
-        &mut connection,
-        GAME_ID,
-        EvidenceRange {
-            official_start_round: 1,
-            start_round: 1,
-            end_round: None,
-            epoch_ticks: 8,
-            round_cutoff: Some(now),
-            checker_cutoff: Some(now),
-            attack_cutoff: Some(now),
-            event_end_settlement: false,
-        },
-    )
-    .await
-    .unwrap();
+    let range = EvidenceRange {
+        official_start_round: 1,
+        start_round: 1,
+        end_round: None,
+        epoch_ticks: 8,
+        round_cutoff: Some(now),
+        checker_cutoff: Some(now),
+        attack_cutoff: Some(now),
+        event_end_settlement: false,
+    };
+    let rows = load_epoch_evidence(&mut connection, GAME_ID, range)
+        .await
+        .unwrap();
     let platform_void = rows.iter().find(|row| row.participation_id == 11).unwrap();
     let attempted_failure = rows.iter().find(|row| row.participation_id == 12).unwrap();
     // A typed backend/control-plane outage is persisted with attempts=0 and is
@@ -558,4 +561,23 @@ async fn closing_sla_skips_platform_void_and_ineligible_later_history() {
     );
     assert_eq!(attempted_failure.closing_sla_credit, Some(0.0));
     assert_eq!(platform_void.eligible_flags_total, 2);
+
+    // A late outage receipt must not erase a completed pass or player downtime.
+    sqlx::query(
+        r#"UPDATE "AdFlagDeliveryResults" SET delivered=FALSE, attempts=0
+                   WHERE team_service_id=102 AND round_id IN (1,2)"#,
+    )
+    .execute(&mut connection)
+    .await
+    .unwrap();
+    let after = load_epoch_evidence(&mut connection, GAME_ID, range)
+        .await
+        .unwrap();
+    let preserved = after.iter().find(|row| row.participation_id == 12).unwrap();
+    assert_eq!(preserved.sla_tick_count, attempted_failure.sla_tick_count);
+    assert_eq!(preserved.sla_credit_sum, attempted_failure.sla_credit_sum);
+    assert_eq!(
+        preserved.closing_sla_status,
+        attempted_failure.closing_sla_status
+    );
 }

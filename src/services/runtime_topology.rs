@@ -15,7 +15,7 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
-use crate::models::internal::configs::RuntimeRole;
+use crate::models::internal::configs::{RuntimeRole, RuntimeRouting};
 
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
 const DATABASE_IO_TIMEOUT: Duration = Duration::from_secs(4);
@@ -52,15 +52,25 @@ pub struct RuntimeTopologyProbe {
 
 struct ProbeInner {
     role: RuntimeRole,
+    routing: RuntimeRouting,
     vpn_enabled: bool,
     observed: AtomicU8,
 }
 
 impl RuntimeTopologyProbe {
     pub fn new(role: RuntimeRole, vpn_enabled: bool) -> Self {
+        Self::with_routing(role, vpn_enabled, RuntimeRouting::Direct)
+    }
+
+    pub(crate) fn with_routing(
+        role: RuntimeRole,
+        vpn_enabled: bool,
+        routing: RuntimeRouting,
+    ) -> Self {
         Self {
             inner: Arc::new(ProbeInner {
                 role,
+                routing,
                 vpn_enabled,
                 observed: AtomicU8::new(0),
             }),
@@ -70,21 +80,28 @@ impl RuntimeTopologyProbe {
     /// Whether every peer clause required by this role is currently present.
     /// `all`, `migrate`, `control`, and `network` are self-contained.
     pub fn is_ready(&self) -> bool {
-        missing_requirement(
-            self.inner.role,
-            self.inner.vpn_enabled,
-            self.inner.observed.load(Ordering::Acquire),
-        )
-        .is_none()
+        self.unavailable_reason().is_none()
+    }
+
+    fn fingerprint(&self) -> &'static str {
+        match self.inner.routing {
+            RuntimeRouting::Direct => BUILD_PROTOCOL_FINGERPRINT,
+            RuntimeRouting::Control => {
+                concat!("runtime-control-v1:", env!("RSCTF_BUILD_SOURCE_SHA256"))
+            }
+        }
     }
 
     /// Stable operator-facing reason for a failed topology gate.
     pub fn unavailable_reason(&self) -> Option<&'static str> {
-        missing_requirement(
-            self.inner.role,
-            self.inner.vpn_enabled,
-            self.inner.observed.load(Ordering::Acquire),
-        )
+        let observed = self.inner.observed.load(Ordering::Acquire);
+        if self.inner.routing == RuntimeRouting::Control
+            && self.inner.role == RuntimeRole::Web
+            && observed & CONTROL_PRESENT == 0
+        {
+            return Some("matching container control owner unavailable");
+        }
+        missing_requirement(self.inner.role, self.inner.vpn_enabled, observed)
     }
 
     fn requires_peer_observation(&self) -> bool {
@@ -311,7 +328,7 @@ async fn heartbeat_and_observe(
     )
     .bind(instance_id)
     .bind(role.as_str())
-    .bind(BUILD_PROTOCOL_FINGERPRINT)
+    .bind(probe.fingerprint())
     .execute(pool)
     .await?;
 
@@ -319,7 +336,10 @@ async fn heartbeat_and_observe(
     // Combined owners do not emit split-role heartbeats. Check their real
     // readiness endpoint and capabilities on every beat, without redirects.
     #[cfg(debug_assertions)]
-    if role == RuntimeRole::Web && std::env::var_os("RSCTF_DEV_COMBINED_PORT").is_some() {
+    if role == RuntimeRole::Web
+        && probe.inner.routing == RuntimeRouting::Direct
+        && std::env::var_os("RSCTF_DEV_COMBINED_PORT").is_some()
+    {
         let port = std::env::var("RSCTF_DEV_COMBINED_PORT")?.parse::<u16>()?;
         let bind = std::env::var("RSCTF_BIND")?.parse::<std::net::SocketAddr>()?;
         anyhow::ensure!(bind.ip().is_loopback() && port > 0 && port != bind.port());
@@ -342,7 +362,7 @@ async fn heartbeat_and_observe(
         return Ok(());
     }
     if probe.requires_peer_observation() {
-        let presence = load_presence(pool, FRESHNESS_SECONDS, BUILD_PROTOCOL_FINGERPRINT).await?;
+        let presence = load_presence(pool, FRESHNESS_SECONDS, probe.fingerprint()).await?;
         probe.observe(presence);
     }
     Ok(())
@@ -623,6 +643,45 @@ mod tests {
             .await
             .unwrap();
         assert!(web_probe.is_ready());
+
+        let routed_web =
+            RuntimeTopologyProbe::with_routing(RuntimeRole::Web, false, RuntimeRouting::Control);
+        let owner = RuntimeTopologyProbe::with_routing(
+            RuntimeRole::Control,
+            false,
+            RuntimeRouting::Control,
+        );
+        let routed_web_id = Uuid::new_v4();
+        let routed_control_id = Uuid::new_v4();
+        heartbeat_and_observe(&pool, routed_web_id, RuntimeRole::Web, &routed_web)
+            .await
+            .unwrap();
+        assert!(
+            !routed_web.is_ready(),
+            "direct control cannot serve routed work"
+        );
+        routed_web.observe(RolePresence {
+            engine_present: true,
+            network_present: true,
+            ..RolePresence::default()
+        });
+        assert!(
+            !routed_web.is_ready(),
+            "engine and network do not own this API"
+        );
+        heartbeat_and_observe(&pool, routed_control_id, RuntimeRole::Control, &owner)
+            .await
+            .unwrap();
+        heartbeat_and_observe(&pool, routed_web_id, RuntimeRole::Web, &routed_web)
+            .await
+            .unwrap();
+        assert!(routed_web.is_ready());
+        unregister_bounded(&pool, routed_control_id, RuntimeRole::Control).await;
+        heartbeat_and_observe(&pool, routed_web_id, RuntimeRole::Web, &routed_web)
+            .await
+            .unwrap();
+        assert!(!routed_web.is_ready());
+        unregister_bounded(&pool, routed_web_id, RuntimeRole::Web).await;
 
         sqlx::query(
             r#"UPDATE "RuntimeRoleHeartbeats"

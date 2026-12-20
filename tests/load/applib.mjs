@@ -160,13 +160,13 @@ export async function createChallenge(gid, body) {
   );
   return unwrap(r).id;
 }
-export async function setChallenge(gid, cid, body) {
+export async function setChallenge(gid, cid, body, auth = jwtOpt()) {
   const current = unwrap(
-    await must(await api('GET', `/api/edit/games/${gid}/challenges/${cid}`, jwtOpt()), 'getChallenge')
+    await must(await api('GET', `/api/edit/games/${gid}/challenges/${cid}`, auth), 'getChallenge')
   );
   return must(
     await api('PUT', `/api/edit/games/${gid}/challenges/${cid}`, {
-      ...jwtOpt(),
+      ...auth,
       body: {
         ...body,
         operationId: body.operationId || randomUUID(),
@@ -181,7 +181,7 @@ const CONTROL_JOB_STATUSES = new Set(['Queued', 'Running', 'Succeeded', 'Failed'
 const TERMINAL_CONTROL_JOB_STATUSES = new Set(['Succeeded', 'Failed', 'Cancelled']);
 
 /** Wait for one durable operator job, tolerating bounded transient read failures. */
-export async function waitForControlJob(initial, label = 'control job', timeoutMs = 15 * 60_000) {
+export async function waitForControlJob(initial, label = 'control job', timeoutMs = 15 * 60_000, auth) {
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
     throw new TypeError('control-job timeout must be positive');
   }
@@ -201,7 +201,7 @@ export async function waitForControlJob(initial, label = 'control job', timeoutM
     }
     await sleep(Math.min(delayMs, remainingMs));
     const polled = await retryTransientUntil(
-      () => api('GET', `/api/edit/jobs/${job.id}`, jwtOpt()),
+      () => api('GET', `/api/edit/jobs/${job.id}`, auth ?? jwtOpt()),
       (candidate) => candidate instanceof Error || candidate.status === 429 || candidate.status >= 500,
       { budgetMs: Math.min(10_000, remainingMs), delayMs: 500 },
     );

@@ -196,6 +196,7 @@ const context = {
   // Authorization probes only need a syntactically valid id; the completed
   // checker fixture replaces this before the positive override operation.
   checkId: 1,
+  reviewRound: 1,
   inspectorId: "inspector-not-created",
   kothGameId: null,
   kothChallengeId: null,
@@ -1913,6 +1914,7 @@ async function positiveReadAndMutationSurface() {
       `AND round.number BETWEEN rollup.start_round AND rollup.end_round ` +
       `JOIN "AdCheckResults" result ON result.round_id=round.id ` +
       `WHERE rollup.game_id=${context.adGameId} AND result.sla_credit IS NOT NULL ` +
+      `AND result.team_service_id=${context.serviceId} AND round.pipeline_completed_at IS NOT NULL ` +
       `ORDER BY rollup.epoch DESC,round.number DESC,result.id DESC LIMIT 1`,
     (value) => {
       try {
@@ -1933,9 +1935,9 @@ async function positiveReadAndMutationSurface() {
   await A.setAdScoringPaused(context.adGameId, true);
 
   const overrideTarget =
-    overrideBefore.status === 0
-      ? { label: "Offline", status: 2 }
-      : { label: "Ok", status: 0 };
+    overrideBefore.status === 2
+      ? { label: "Mumble", status: 1 }
+      : { label: "Offline", status: 2 };
   requireCondition(
     overrideTarget.status !== overrideBefore.status,
     "A&D override fixture did not select a different verdict",
@@ -2033,6 +2035,31 @@ async function positiveReadAndMutationSurface() {
     gameRevisionAfter: gameRevisionAfterOverride,
   };
   saveRecovery();
+  // Review a completed, deliberately failed check in the paused fixture.
+  // Preserve the original checker evidence and verify the separate audit.
+  context.reviewRound = Number(overrideBefore.roundNumber);
+  const history = await call("edit_ad_history", { jwt: identities.managerJwt });
+  const reviewed = history.model.rounds.find(row => row.number === context.reviewRound);
+  requireCondition(reviewed?.canReviewSla && !reviewed.excluded, "reviewable round missing from service history");
+  const preview = await call("edit_ad_sla_preview", {
+    jwt: identities.managerJwt,
+    body: { reason: "CheckerFault" },
+  });
+  requireCondition(preview.model.serviceId === context.serviceId && preview.model.round === context.reviewRound
+    && preview.model.verdict === reviewed.verdict, "SLA preview differs from service history");
+  await call("edit_ad_sla_apply", {
+    jwt: identities.managerJwt,
+    body: preview.model.confirmation,
+  });
+  requireCondition(
+    Number(sql(
+      `SELECT count(*) FROM "AdSlaDecisions" d JOIN "AdCheckResults" c ` +
+      `ON c.round_id=d.round_id AND c.team_service_id=d.team_service_id ` +
+      `WHERE c.id=${context.checkId} AND d.excluded AND d.reason='CheckerFault' ` +
+      `AND d.original_status=c.status AND d.checked_at=c.checked_at AND d.sla_credit=c.sla_credit`,
+    )) === 1,
+    "SLA correction did not preserve one audited verdict",
+  );
   await call("edit_ad_advance_round", { jwt: identities.managerJwt });
 
   const kothState = await call("edit_koth_state", {

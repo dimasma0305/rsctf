@@ -1,5 +1,5 @@
 use crate::services::ad::reset_fixture::{
-    docker, docker_state, service_network_endpoint, LiveService,
+    assert_file_only_flag, docker, docker_state, service_network_endpoint, LiveService,
 };
 use crate::services::ad::scoring::test_fixture::ad_scoring_fixture;
 use crate::services::container::docker_installation_scope;
@@ -24,6 +24,8 @@ pub(crate) mod cycle;
 mod kubernetes;
 #[path = "player_native_patch_tests.rs"]
 mod native;
+#[path = "player_upgrade_tests.rs"]
+mod upgrade;
 #[cfg(target_os = "linux")]
 #[path = "player_worker_tests.rs"]
 mod worker;
@@ -249,11 +251,7 @@ async fn player_reset_restores_the_registered_starter_after_an_organizer_rebuild
     );
     assert_eq!(restored["published_image_ref"], original);
     assert_eq!(restored["previous_image_ref"], rebuilt.0);
-    assert!(docker(&["exec", &replacement.0, "cat", "/flag"]) == flag);
-    assert_eq!(
-        docker(&["exec", &replacement.0, "printenv", "RSCTF_FLAG"]),
-        flag
-    );
+    assert_file_only_flag(&replacement.0, &flag);
     assert_eq!(row(900042).await.unwrap(), other_team);
     // Recover a stopped service after both a different successful organizer
     // build and a failed one. The team's selected revision stays authoritative.
@@ -289,7 +287,7 @@ async fn player_reset_restores_the_registered_starter_after_an_organizer_rebuild
             docker(&["inspect", "--format", "{{.Image}}", &next.0]),
             original
         );
-        assert_eq!(docker(&["exec", &next.0, "printenv", "RSCTF_FLAG"]), flag);
+        assert_file_only_flag(&next.0, &flag);
         assert_eq!(repaired["previous_image_ref"], rebuilt.0);
         assert_eq!(repaired["last_reset_at"], restored["last_reset_at"]);
         assert_eq!(row(900042).await.unwrap(), other_team);
@@ -330,17 +328,6 @@ async fn player_reset_restores_the_registered_starter_after_an_organizer_rebuild
             .unwrap()
             .unwrap();
     let execute = || crate::services::ad::reset::execute_job(&state, &rollback);
-    assert!(matches!(
-        execute().await,
-        Err(crate::utils::error::AppError::Conflict(_))
-    ));
-    assert_eq!(row(900041).await.unwrap()["container_id"], active.0);
-    sqlx::query(
-        r#"UPDATE "AdTeamServices" SET last_reset_at=now()-interval '1 day' WHERE id=900041"#,
-    )
-    .execute(pool)
-    .await
-    .unwrap();
     // A queued rollback may never substitute another image if its recorded
     // history changes before retirement.
     sqlx::query(r#"UPDATE "AdTeamServices" SET previous_image_ref=NULL WHERE id=900041"#)
@@ -352,7 +339,7 @@ async fn player_reset_restores_the_registered_starter_after_an_organizer_rebuild
         Err(crate::utils::error::AppError::Conflict(_))
     ));
     assert_eq!(row(900041).await.unwrap()["container_id"], active.0);
-    assert!(docker(&["exec", &active.0, "printenv", "RSCTF_FLAG"]) == flag);
+    assert_file_only_flag(&active.0, &flag);
     sqlx::query(r#"UPDATE "AdTeamServices" SET previous_image_ref=$1 WHERE id=900041"#)
         .bind(&rebuilt.0)
         .execute(pool)
@@ -413,11 +400,8 @@ async fn player_reset_restores_the_registered_starter_after_an_organizer_rebuild
         rebuilt.0
     );
     assert_eq!(reverted["previous_image_ref"], original);
-    assert!(docker(&["exec", &final_service.0, "cat", "/flag"]) == flag);
-    assert_eq!(
-        docker(&["exec", &final_service.0, "printenv", "RSCTF_FLAG"]),
-        flag
-    );
+    assert_eq!(reverted["last_reset_at"], restored["last_reset_at"]);
+    assert_file_only_flag(&final_service.0, &flag);
     assert!(control_jobs::complete(
         pool,
         rollback.model.id,

@@ -6,6 +6,34 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 
 const LAUNCH_SPEC_LABEL: &str = "rsctf.launch-spec";
 
+/// Labels describe the request, not the result of admission. An indirect
+/// environment source cannot prove that the challenge receives only a path.
+pub(super) fn pod_flag_environment_matches(pod: &Pod, name: &str, target: Option<&str>) -> bool {
+    let Some(container) = pod.spec.as_ref().and_then(|spec| {
+        spec.containers
+            .iter()
+            .find(|container| container.name == name)
+    }) else {
+        return false;
+    };
+    if container
+        .env_from
+        .as_ref()
+        .is_some_and(|sources| !sources.is_empty())
+    {
+        return false;
+    }
+    let entries = container.env.iter().flatten().map(|env| {
+        let value = if env.value_from.is_none() {
+            env.value.as_deref()
+        } else {
+            None
+        };
+        (env.name.as_str(), value)
+    });
+    rsctf_worker_protocol::hosted_flag_environment_matches(entries, target)
+}
+
 /// Admission may rewrite the registry or inject sidecars. Only the named
 /// challenge container's manifest digest identifies the requested revision.
 pub(super) fn pod_image_matches(pod: &Pod, name: &str, expected: &str) -> bool {

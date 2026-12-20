@@ -1,6 +1,27 @@
 use super::super::firewall::{CooldownBlock, VpnTarget};
 use super::*;
 
+#[test]
+fn changing_only_the_advertised_ssh_port_invalidates_installed_policy() {
+    let fingerprint = |ssh_port| {
+        policy_fingerprint(PolicyFingerprintInput {
+            prvkey: "fixture",
+            port: 51820,
+            client_cidr: "10.13.0.0/19",
+            service_cidrs: &[],
+            route: "fixture",
+            same_origin: Some(SameOriginAccess {
+                dns: "10.13.0.1".parse().unwrap(),
+                ingress: "10.13.40.254".parse().unwrap(),
+                ssh_port,
+            }),
+            peers: &[],
+            policies: &[],
+        })
+    };
+    assert_ne!(fingerprint(2222), fingerprint(2223));
+}
+
 fn policy(game_id: i32, peer: &str, target_port: u16) -> GameVpnPolicy {
     GameVpnPolicy {
         game_id,

@@ -99,6 +99,9 @@ function ActivityPage({ gameId, challengeId, serviceId, currentRound, onSharingD
   const unavailable = data === null || [401, 403, 404].includes(httpErrorStatus(error) ?? 0)
   const named = data && !Array.isArray(data) ? data : null
   const sharing = named && named.shareDeployedZips !== false
+  useEffect(() => {
+    if (unavailable || (data !== undefined && !sharing)) directory?.withdraw(serviceId)
+  }, [directory, serviceId, unavailable, data, sharing])
   // Reuse the event policy on the existing activity read, including an empty first page.
   useEffect(() => {
     if (unavailable || data !== undefined) onSharingDelay(!unavailable && sharing ? named.delayTicks : undefined)
@@ -119,6 +122,12 @@ function ActivityPage({ gameId, challengeId, serviceId, currentRound, onSharingD
             // The entire published list fits in this response. Never filter a partial page locally.
             complete: !cursor && !named.next && (!error || isChallengePollRetryable(error)) ? named : undefined,
             needsRefresh: !!error || currentRound !== seenRound.current,
+            onUnavailable: (refreshCounts) => {
+              directory.withdraw(serviceId)
+              // A ZIP-only page cannot supply counts for the full activity
+              // panel. Retire that snapshot before reloading a changed policy.
+              void mutate(null, { revalidate: refreshCounts }).catch(() => undefined)
+            },
           })}
           leftSection={<Icon path={mdiDownload} size={0.85} aria-hidden />}>
           {t('game.ad.patch.browse', 'Browse team ZIPs')}
@@ -252,10 +261,12 @@ export type DirectoryProps = Omit<Props, 'currentRound' | 'onSharingDelay'> & {
   challenge: string
   complete?: Exclude<Activity, unknown[] | null>
   needsRefresh: boolean
+  onUnavailable: (refreshCounts: boolean) => void
 }
 export const ZipDirectoryContext = createContext<{
   trigger: RefObject<HTMLButtonElement | null>
   open: (directory: DirectoryProps) => void
+  withdraw: (serviceId: number) => void
 } | null>(null)
 
 export function ZipDirectory({ close, ...props }: DirectoryProps & { close: () => void }) {
@@ -294,7 +305,7 @@ function ZipResults(props: ResultsProps) {
   return <ZipPage key={pages.length} {...props} pages={pages} setPages={setPages} />
 }
 
-function ZipPage({ gameId, challengeId, serviceId, search, clear, pages, setPages, complete, remote, refresh: requestRefresh }: ResultsProps & {
+function ZipPage({ gameId, challengeId, serviceId, search, clear, pages, setPages, complete, remote, onUnavailable, refresh: requestRefresh }: ResultsProps & {
   pages: ActivityCursor[]; setPages: (pages: ActivityCursor[]) => void
 }) {
   const { t } = useTranslation()
@@ -314,9 +325,12 @@ function ZipPage({ gameId, challengeId, serviceId, search, clear, pages, setPage
   const next = named?.next
   const count = rows.reduce((n, row) => n + (row.zips?.length ?? 0), 0)
   const refresh = t('game.ad.patch.activity_refresh', 'Refresh activity')
-  if (data === null || Array.isArray(data) || [401, 403, 404].includes(httpErrorStatus(error) ?? 0)) {
-    return <StatusAlert tone="error">{t('game.ad.patch.activity_failed', 'Could not load patch activity.')}</StatusAlert>
-  }
+  const denied = [401, 403, 404].includes(httpErrorStatus(error) ?? 0)
+  const withdrawn = data === null || Array.isArray(data) || named?.shareDeployedZips === false
+  useEffect(() => {
+    if (denied || withdrawn) onUnavailable(!denied && data !== null)
+  }, [denied, withdrawn, onUnavailable, data])
+  if (denied || withdrawn) return null
   return (
     <>
       <Group justify="space-between" gap="xs">

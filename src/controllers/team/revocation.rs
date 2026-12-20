@@ -6,7 +6,9 @@ use uuid::Uuid;
 use super::lifecycle::destroy_participation_ad_services;
 use crate::app_state::SharedState;
 use crate::models::data::participation;
-use crate::utils::codec::random_hex;
+#[cfg(test)]
+use crate::services::team_mutations::removal::remove_membership;
+use crate::services::team_mutations::removal::rotate_invite as rotate_team_invite_secret;
 use crate::utils::enums::ParticipationStatus;
 use crate::utils::error::{AppError, AppResult};
 
@@ -69,133 +71,10 @@ async fn team_participations(
     rows.into_iter().map(TryInto::try_into).collect()
 }
 
-async fn rotate_team_invite_secret(pool: &sqlx::PgPool, team_id: i32) -> Result<(), sqlx::Error> {
-    sqlx::query(r#"UPDATE "Teams" SET invite_token = $1 WHERE id = $2"#)
-        .bind(random_hex(16))
-        .bind(team_id)
-        .execute(pool)
-        .await?;
-    Ok(())
-}
-
-/// A bounded per-team roster mutation lock. Some roster changes must finish
-/// credential teardown before their membership deletion can commit; sharing
-/// the credential-issuance admission gate keeps those retained transactions
-/// from exhausting the pool while teardown performs nested DB/kernel work.
-pub(crate) struct RosterMutationLock {
-    distributed: crate::utils::single_flight::PgAdvisoryLock,
-    local: crate::utils::single_flight::CoalesceGuard,
-    _admission: tokio::sync::OwnedSemaphorePermit,
-}
-
-impl RosterMutationLock {
-    pub(crate) fn advisory_mut(&mut self) -> &mut crate::utils::single_flight::PgAdvisoryLock {
-        &mut self.distributed
-    }
-
-    pub(crate) fn transaction_mut(&mut self) -> &mut sqlx::Transaction<'static, sqlx::Postgres> {
-        self.distributed.transaction_mut()
-    }
-
-    pub(crate) async fn release(self) -> AppResult<()> {
-        let Self {
-            distributed,
-            local,
-            _admission,
-        } = self;
-        distributed
-            .release()
-            .await
-            .map_err(|error| AppError::internal(error.to_string()))?;
-        drop(local);
-        drop(_admission);
-        Ok(())
-    }
-
-    /// Commit the roster transaction before external teardown while retaining
-    /// only the process-local gate. This releases the bounded admission permit
-    /// and pooled connection; a later final cascade reacquires the distributed
-    /// lock without allowing same-replica mutations to queue ahead of it.
-    pub(crate) async fn release_for_external(
-        self,
-    ) -> AppResult<crate::utils::single_flight::CoalesceGuard> {
-        let Self {
-            distributed,
-            local,
-            _admission,
-        } = self;
-        distributed
-            .release()
-            .await
-            .map_err(|error| AppError::internal(error.to_string()))?;
-        drop(_admission);
-        Ok(local)
-    }
-}
-
-pub(crate) async fn acquire_roster_mutation(
-    pool: &sqlx::PgPool,
-    team_id: i32,
-) -> AppResult<RosterMutationLock> {
-    let key = format!("team-roster:{team_id}");
-    let local = crate::utils::single_flight::coalesce(&key).await;
-    let admission = crate::utils::single_flight::roster_access_permit()
-        .await
-        .map_err(|error| AppError::internal(error.to_string()))?;
-    let distributed = crate::utils::single_flight::PgAdvisoryLock::acquire(pool, &key)
-        .await
-        .map_err(|error| AppError::internal(error.to_string()))?;
-    Ok(RosterMutationLock {
-        distributed,
-        local,
-        _admission: admission,
-    })
-}
-
-/// Fail-fast variant for bounded player-facing profile/credential changes.
-/// Same-team duplicates and aggregate admission pressure are rejected before a
-/// PostgreSQL checkout, and the advisory lock itself has a short pool deadline.
-pub(crate) async fn acquire_profile_mutation(
-    pool: &sqlx::PgPool,
-    team_id: i32,
-) -> AppResult<RosterMutationLock> {
-    const MESSAGE: &str = "Team profile capacity is busy; retry shortly";
-    let key = format!("team-roster:{team_id}");
-    let local = crate::utils::single_flight::try_coalesce(&key)
-        .ok_or_else(|| AppError::overloaded(MESSAGE, 1))?;
-    let admission = crate::utils::single_flight::try_roster_access_permit()
-        .ok_or_else(|| AppError::overloaded(MESSAGE, 1))?;
-    let distributed =
-        crate::utils::single_flight::PgAdvisoryLock::try_acquire_game_control(pool, &key)
-            .await
-            .map_err(|error| AppError::internal(error.to_string()))?
-            .ok_or_else(|| AppError::overloaded(MESSAGE, 1))?;
-    Ok(RosterMutationLock {
-        distributed,
-        local,
-        _admission: admission,
-    })
-}
-
-/// Reject ordinary team mutations after deletion has durably started. Callers
-/// hold the team-roster advisory lock in this transaction, so the check cannot
-/// race the deletion fence or final cascade on another replica.
-pub(crate) async fn require_team_mutable(
-    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    team_id: i32,
-) -> AppResult<()> {
-    let deletion_pending: Option<bool> =
-        sqlx::query_scalar(r#"SELECT deletion_pending FROM "Teams" WHERE id = $1"#)
-            .bind(team_id)
-            .fetch_optional(&mut **transaction)
-            .await
-            .map_err(|error| AppError::internal(error.to_string()))?;
-    match deletion_pending {
-        Some(false) => Ok(()),
-        Some(true) => Err(AppError::conflict("Team is being deleted")),
-        None => Err(AppError::not_found("Team not found")),
-    }
-}
+#[cfg(test)]
+use crate::services::team_mutations::{
+    acquire_profile_mutation, acquire_roster_mutation, require_team_mutable,
+};
 
 /// Atomically remove all database ownership rows once external teardown has
 /// succeeded. The caller reacquires the team-roster advisory lock first. A
@@ -474,111 +353,6 @@ pub(crate) async fn revoke_participation_capabilities(
     }
 }
 
-/// Revoke credentials copied by any member of a team. A roster-removal caller
-/// retains a bounded [`RosterMutationLock`] through this teardown and commits
-/// the membership deletion only after it succeeds. Other callers may invoke it
-/// after a durable participation/team authorization fence has committed.
-async fn revoke_team_shared_capabilities_inner(
-    st: &SharedState,
-    team_id: i32,
-    locked_transaction: Option<&mut sqlx::Transaction<'_, sqlx::Postgres>>,
-) -> AppResult<(
-    Vec<participation::Model>,
-    Option<crate::services::ad_engine::KothCapabilityCacheInvalidation>,
-)> {
-    let parts = team_participations(st.pg(), team_id).await?;
-    let part_ids: Vec<i32> = parts.iter().map(|part| part.id).collect();
-    let mut errors = Vec::new();
-    if let Err(error) = rotate_team_invite_secret(st.pg(), team_id).await {
-        errors.push(format!("rotate team secret: {error}"));
-    }
-    if !part_ids.is_empty() {
-        if let Err(error) =
-            sqlx::query(r#"DELETE FROM "AdTeamApiTokens" WHERE participation_id = ANY($1)"#)
-                .bind(&part_ids)
-                .execute(st.pg())
-                .await
-        {
-            errors.push(format!("revoke API tokens: {error}"));
-        }
-        if let Err(error) =
-            sqlx::query(r#"DELETE FROM "AdSshKeys" WHERE participation_id = ANY($1)"#)
-                .bind(&part_ids)
-                .execute(st.pg())
-                .await
-        {
-            errors.push(format!("revoke SSH keys: {error}"));
-        }
-        if let Err(error) =
-            crate::services::ad_vpn::revoke_peers_for_participations(&st.db, &part_ids).await
-        {
-            errors.push(format!("revoke VPN peers: {error}"));
-        }
-    }
-    for part in &parts {
-        if let Err(error) = st.byoc.disconnect_participation(&st.db, part.id).await {
-            errors.push(format!("revoke BYOC tunnel: {error}"));
-        }
-    }
-    let koth_cache_invalidation = if part_ids.is_empty() {
-        None
-    } else if let Some(transaction) = locked_transaction {
-        match crate::services::ad_engine::revoke_koth_capabilities_locked(
-            transaction,
-            st.cache.as_ref(),
-            &part_ids,
-        )
-        .await
-        {
-            Ok(invalidation) => Some(invalidation),
-            Err(error) => {
-                errors.push(format!("revoke KotH capabilities: {error}"));
-                None
-            }
-        }
-    } else {
-        if let Err(error) = crate::services::ad_engine::revoke_koth_capabilities(
-            &st.db,
-            st.cache.as_ref(),
-            &part_ids,
-        )
-        .await
-        {
-            errors.push(format!("revoke KotH capabilities: {error}"));
-        }
-        None
-    };
-    if !errors.is_empty() {
-        return Err(AppError::internal(errors.join("; ")));
-    }
-    Ok((parts, koth_cache_invalidation))
-}
-
-pub(crate) async fn revoke_team_shared_capabilities(
-    st: &SharedState,
-    team_id: i32,
-) -> AppResult<Vec<participation::Model>> {
-    let (parts, _) = revoke_team_shared_capabilities_inner(st, team_id, None).await?;
-    Ok(parts)
-}
-
-/// Public leave/kick already owns the roster transaction and its ordered game
-/// locks. Reuse that transaction for KotH mutation instead of reacquiring the
-/// same lock from another connection. The caller applies the cache plan after
-/// committing membership removal.
-pub(super) async fn revoke_team_shared_capabilities_locked(
-    st: &SharedState,
-    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    team_id: i32,
-) -> AppResult<(
-    Vec<participation::Model>,
-    crate::services::ad_engine::KothCapabilityCacheInvalidation,
-)> {
-    let (parts, invalidation) =
-        revoke_team_shared_capabilities_inner(st, team_id, Some(transaction)).await?;
-    Ok((parts, invalidation.unwrap_or_default()))
-}
-
 /// Establish a durable fail-closed gate before team deletion starts teardown.
 /// Game keys are ordered and added to the caller's team-lock transaction, so
 /// row locking, evidence checks, and the status change are one atomic
@@ -586,7 +360,7 @@ pub(super) async fn revoke_team_shared_capabilities_locked(
 pub(crate) async fn mark_team_participations_revoked(
     control: &mut crate::utils::single_flight::PgAdvisoryLock,
     team_id: i32,
-) -> AppResult<()> {
+) -> AppResult<Vec<i32>> {
     let deletion_pending: Option<bool> =
         sqlx::query_scalar(r#"SELECT deletion_pending FROM "Teams" WHERE id = $1"#)
             .bind(team_id)
@@ -635,7 +409,7 @@ pub(crate) async fn mark_team_participations_revoked(
     .await
     .map_err(|error| AppError::internal(error.to_string()))?;
 
-    for game_id in game_ids {
+    for &game_id in &game_ids {
         if crate::controllers::edit::ad_epoch_scoring_started_locked(
             control.transaction_mut(),
             game_id,
@@ -693,117 +467,21 @@ pub(crate) async fn mark_team_participations_revoked(
         .execute(&mut **control.transaction_mut())
         .await
         .map_err(|error| AppError::internal(error.to_string()))?;
-    Ok(())
-}
-
-/// Persist the roster removal in the transaction that owns the team lock.
-pub(super) async fn remove_membership(
-    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    team_id: i32,
-    user_id: Uuid,
-) -> AppResult<()> {
-    // A UserParticipations row is both the live game link and the durable
-    // attribution of a player to a team's scoring identity. Lock the parent
-    // participations before deciding which links are mutable: an in-flight
-    // evidence writer either commits first and is observed below, or waits
-    // until this transaction has retained its link.
-    let linked_participations: Vec<(i32, i16, bool)> = sqlx::query_as(
-        r#"SELECT participation.id,
-                  participation.status,
-                  COALESCE(game.end_time_utc <= clock_timestamp(), FALSE) AS completed
-              FROM "UserParticipations" membership
-              JOIN "Participations" participation
-                ON participation.id = membership.participation_id
-         LEFT JOIN "Games" game ON game.id = participation.game_id
-             WHERE membership.team_id = $1 AND membership.user_id = $2
-             ORDER BY participation.id
-             FOR UPDATE OF membership, participation"#,
-    )
-    .bind(team_id)
-    .bind(user_id)
-    .fetch_all(&mut **transaction)
-    .await
-    .map_err(|error| AppError::internal(error.to_string()))?;
-
-    let mut removable_participation_ids = Vec::new();
-    for (participation_id, status, completed) in linked_participations {
-        let known_status = matches!(
-            status,
-            value if value == ParticipationStatus::Pending as i16
-                || value == ParticipationStatus::Accepted as i16
-                || value == ParticipationStatus::Rejected as i16
-                || value == ParticipationStatus::Suspended as i16
-                || value == ParticipationStatus::Unsubmitted as i16
-        );
-        let completed_scoring_identity = completed
-            && matches!(
-                status,
-                value if value == ParticipationStatus::Accepted as i16
-                    || value == ParticipationStatus::Suspended as i16
-            );
-        let owns_evidence = if completed_scoring_identity {
-            false
-        } else {
-            crate::services::participation_evidence::has_competition_evidence(
-                transaction,
-                participation_id,
-            )
-            .await?
-        };
-        // Unknown legacy statuses fail closed. A completed Accepted/Suspended
-        // row is the official zero-score roster identity even when it owns no
-        // child evidence; removing it would permit a post-event re-registration
-        // to rewrite who represented the team.
-        if !completed_scoring_identity && !owns_evidence && known_status {
-            removable_participation_ids.push(participation_id);
-        }
-    }
-
-    sqlx::query(r#"DELETE FROM "TeamMembers" WHERE team_id = $1 AND user_id = $2"#)
-        .bind(team_id)
-        .bind(user_id)
-        .execute(&mut **transaction)
-        .await
-        .map_err(|error| AppError::internal(error.to_string()))?;
-    // Completed Accepted/Suspended and evidence-bearing links remain as
-    // immutable historical attribution. Dangling legacy links and live,
-    // unscored registrations still disappear, preserving the existing
-    // leave/kick revocation behavior for current game membership.
-    sqlx::query(
-        r#"DELETE FROM "UserParticipations" membership
-            WHERE membership.team_id = $1
-              AND membership.user_id = $2
-              AND (
-                    membership.participation_id = ANY($3)
-                    OR NOT EXISTS (
-                        SELECT 1 FROM "Participations" participation
-                         WHERE participation.id = membership.participation_id
-                    )
-              )"#,
-    )
-    .bind(team_id)
-    .bind(user_id)
-    .bind(&removable_participation_ids)
-    .execute(&mut **transaction)
-    .await
-    .map_err(|error| AppError::internal(error.to_string()))?;
-    Ok(())
+    Ok(game_ids)
 }
 
 pub(crate) async fn invalidate_removed_membership_cache(
     st: &SharedState,
     user_id: Uuid,
-    parts: &[participation::Model],
-) -> AppResult<()> {
-    for part in parts {
+    games: &[i32],
+) {
+    for &game in games {
         st.cache
             .remove(&crate::controllers::game::ad::participation_cache_key(
-                user_id,
-                part.game_id,
+                user_id, game,
             ))
             .await;
     }
-    Ok(())
 }
 
 #[cfg(test)]

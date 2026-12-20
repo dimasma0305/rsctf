@@ -201,14 +201,9 @@ fn legacy_spec(
     let limits = legacy_limits(challenge);
     let expose_port = challenge.expose_port.unwrap_or(80);
     let mut spec = match challenge.challenge_type {
-        ChallengeType::AttackDefense => ContainerSpec::ad_service(
-            image,
-            limits,
-            expose_port,
-            0,
-            challenge.ad_allow_egress,
-            PREFLIGHT_FLAG.to_string(),
-        ),
+        ChallengeType::AttackDefense => {
+            ContainerSpec::ad_service(image, limits, expose_port, 0, challenge.ad_allow_egress)
+        }
         ChallengeType::KingOfTheHill => ContainerSpec {
             runtime_profile: None,
             game_kind: GameKind::KingOfTheHill,

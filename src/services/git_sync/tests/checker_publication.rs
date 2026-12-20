@@ -83,6 +83,59 @@ async fn collect(state: &SharedState, root: &Path) {
     }
 }
 
+async fn assert_failed_replacement_is_atomic(
+    state: &SharedState,
+    game_id: i32,
+    challenge_id: i32,
+    package: &Path,
+) {
+    use super::super::archive::{discard_archive, publish_archive, stage_archive};
+    use crate::services::challenge_mutations::load_challenge;
+
+    let before = load_challenge(state, game_id, challenge_id).await.unwrap();
+    tokio::fs::write(package.join("checker/run.py"), b"print('replacement')\n")
+        .await
+        .unwrap();
+    let bytes = super::super::package::zip_checker(package).await.unwrap();
+    let hash = crate::utils::codec::sha256_hex(&bytes);
+    let stage = stage_archive(state, game_id, false, Some(&bytes))
+        .await
+        .unwrap();
+    // Reject the final owner write after acquisition of the new file reference.
+    sqlx::query(
+        r#"ALTER TABLE "GameChallenges" ADD CONSTRAINT fixture_fail_checker
+        CHECK (ad_checker_image IS DISTINCT FROM 'interrupted-publication')"#,
+    )
+    .execute(state.pg())
+    .await
+    .unwrap();
+    assert!(
+        publish_archive(state, &before, &stage, Some("interrupted-publication"))
+            .await
+            .is_err()
+    );
+    sqlx::query(r#"ALTER TABLE "GameChallenges" DROP CONSTRAINT fixture_fail_checker"#)
+        .execute(state.pg())
+        .await
+        .unwrap();
+    let after = load_challenge(state, game_id, challenge_id).await.unwrap();
+    assert_eq!(
+        after.original_archive_blob_path,
+        before.original_archive_blob_path
+    );
+    assert_eq!(after.ad_checker_image, before.ad_checker_image);
+    let owned = sqlx::query_scalar::<_, bool>(
+        r#"SELECT EXISTS (SELECT 1 FROM "Files" WHERE hash=$1 AND reference_count>0)"#,
+    )
+    .bind(&hash)
+    .fetch_one(state.pg())
+    .await
+    .unwrap();
+    assert!(!owned);
+    discard_archive(state, &stage).await;
+    assert!(!state.storage.exists(&hash).await);
+}
+
 pub(super) async fn assert_preparation_publication_and_cancellation(
     state: &SharedState,
     root: &Path,
@@ -186,13 +239,20 @@ pub(super) async fn assert_preparation_publication_and_cancellation(
             let imported = import_with_game_lock(state, game_id, &manifest)
                 .await
                 .unwrap();
-            let revision: String = sqlx::query_scalar(
-                r#"SELECT ad_checker_image FROM "GameChallenges" WHERE id = $1"#,
+            let (revision, hash, context): (String, String, Option<String>) = sqlx::query_as(
+                r#"SELECT ad_checker_image, original_archive_blob_path, build_context_subdir
+                     FROM "GameChallenges" WHERE id = $1"#,
             )
             .bind(imported.challenge_id)
             .fetch_one(state.pg())
             .await
             .unwrap();
+            assert!(
+                context.is_none(),
+                "retaining a checker cannot select an image build"
+            );
+            assert_failed_replacement_is_atomic(state, game_id, imported.challenge_id, &package)
+                .await;
             let execution =
                 checker_gc::acquire_checker_execution_lease(Path::new(&revision)).unwrap();
             let output =
@@ -204,11 +264,39 @@ pub(super) async fn assert_preparation_publication_and_cancellation(
                     .unwrap();
             assert!(output.status.success());
             assert_eq!(output.stdout, b"prepared\n");
-            sqlx::query(r#"DELETE FROM "GameChallenges" WHERE id = $1"#)
-                .bind(imported.challenge_id)
-                .execute(state.pg())
+            // Use a cold reader and a different work root. The current checkout
+            // may disappear, but the retained checker must still be executable.
+            tokio::fs::remove_dir_all(&source).await.unwrap();
+            let peer = crate::storage::SourceArchives::new(std::sync::Arc::new(
+                crate::storage::LocalBlobStorage::new(root.join("blobs")),
+            ));
+            let archive = peer.load(&hash).await.unwrap();
+            let zip = zip::ZipArchive::new(std::io::Cursor::new(archive.clone())).unwrap();
+            assert_eq!(zip.len(), 1);
+            let peer_root = root.join("checker-peer");
+            let recovered =
+                checker::prepare_checker_from_archive(&peer_root, game_id, &name, archive)
+                    .await
+                    .unwrap()
+                    .unwrap();
+            let recovered = Path::new(&recovered);
+            crate::services::blob_refs::delete_challenge(
+                state.pg(),
+                state.storage.as_ref(),
+                imported.challenge_id,
+            )
+            .await
+            .unwrap();
+            assert!(peer.load(&hash).await.is_err());
+            let result = tokio::process::Command::new(recovered.join("venv/bin/python3"))
+                .arg(recovered.join("src/run.py"))
+                .kill_on_drop(true)
+                .output()
                 .await
                 .unwrap();
+            assert!(result.status.success());
+            assert_eq!(result.stdout, b"prepared\n");
+            tokio::fs::remove_dir_all(peer_root).await.unwrap();
             collect(state, root).await;
             assert!(
                 Path::new(&revision).exists(),

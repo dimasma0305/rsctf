@@ -19,6 +19,7 @@ import {
   canRemoveDaemonSentinel,
   appendProxyResponse,
   createProxyResponseTracker,
+  expectFirstWorkerReport,
   isolatedComposeEnvironment,
   ownsDaemonSentinel,
   parseContainerInfo,
@@ -47,6 +48,36 @@ const CONTAINER = '630e2e19-e50d-43e5-8286-352ea179d935';
 function digest(value) {
   return createHash('sha256').update(value).digest('hex');
 }
+
+test('worker inventory binds enrollment and first report to one new offline identity', () => {
+  const created = {
+    id: WORKER, online: false, sessionEpoch: 0, sessionId: null,
+    certificateSerial: null, platformOs: null, architecture: null, runtimeKind: null,
+  };
+  const enrolled = { ...created, certificateSerial: 'synthetic-serial' };
+  const reported = {
+    ...enrolled, online: true, sessionEpoch: 1, sessionId: SESSION,
+    platformOs: 'linux', architecture: 'amd64', runtimeKind: 'docker',
+  };
+  const verify = expectFirstWorkerReport(created, enrolled);
+  assert.deepEqual(verify(reported), {
+    awaitingEnrollment: true, enrolledBeforeStart: true, firstReportOnline: true,
+    firstReportEpoch: 1,
+  });
+  assert.throws(() => expectFirstWorkerReport(enrolled, enrolled), /awaiting enrollment/);
+  for (const change of [
+    { certificateSerial: null }, { certificateSerial: ' ' }, { id: ASSIGNMENT },
+    { sessionEpoch: 1 }, { sessionId: SESSION }, { online: true }, { platformOs: 'linux' },
+  ]) {
+    assert.throws(() => expectFirstWorkerReport(created, { ...enrolled, ...change }), /awaiting its first report/);
+  }
+  for (const change of [
+    { id: ASSIGNMENT }, { online: false }, { certificateSerial: 'other-serial' },
+    { sessionEpoch: 0 }, { sessionId: null }, { architecture: null }, { runtimeKind: null },
+  ]) {
+    assert.throws(() => verify({ ...reported, ...change }), /first report must belong/);
+  }
+});
 
 test('k6 consumes binary proxy frames and ignores its own close sentinel', () => {
   const source = readFileSync(new URL('../k6/worker-plane.js', import.meta.url), 'utf8');

@@ -2,8 +2,10 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
-import { readFile, writeFile } from 'node:fs/promises'
+import { writeFile } from 'node:fs/promises'
 import { setTimeout as pause } from 'node:timers/promises'
+import { readMetrics } from './metrics-contract.js'
+import { processSampler } from './process-sampler.mjs'
 
 const execute = promisify(execFile)
 const target = new URL(process.env.TARGET)
@@ -14,33 +16,29 @@ const token = process.env.RSCTF_METRICS_TOKEN
 const summary = process.env.SUMMARY_JSON
 assert.ok(Number.isSafeInteger(pid) && pid > 0 && pg && token?.length >= 32 && summary)
 for (const headers of [{}, { Authorization: 'Bearer wrong' }]) {
-  const response = await fetch(new URL('/metrics', target), { headers, signal: AbortSignal.timeout(3000) })
+  const response = await fetch(new URL('/metrics', target), { headers, redirect: 'error', signal: AbortSignal.timeout(3000) })
   assert.equal(response.status, 401)
   assert.equal(await response.text(), '')
 }
 const response = await fetch(new URL('/metrics', target), {
-  headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(3000),
+  headers: { Authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(3000),
 })
 assert.equal(response.status, 200)
 const initial = await response.text()
+assert.ok(readMetrics(initial), 'unexpected initial exporter contract')
 const { stdout } = await execute('getconf', ['CLK_TCK'])
 const hz = Number(stdout.trim())
 let stopped = false
-let previous
+const sampleProcess = processSampler(pid, hz)
 const samples = []
 const errors = []
 const sampler = (async () => {
   while (!stopped) {
     try {
-      const at = performance.now()
-      const fields = (await readFile(`/proc/${pid}/stat`, 'utf8')).split(') ')[1].split(' ')
-      const ticks = Number(fields[11]) + Number(fields[12])
-      const status = await readFile(`/proc/${pid}/status`, 'utf8')
-      const memory = Number(status.match(/^VmRSS:\s+(\d+)/m)[1]) * 1024
+      const usage = await sampleProcess()
       const { stdout: stats } = await execute('docker', ['stats', '--no-stream', '--format', '{{json .}}', pg])
-      if (previous) samples.push({ appCpuPercent: (ticks - previous.ticks) / hz / ((at - previous.at) / 1000) * 100,
-        appRssBytes: memory, postgres: JSON.parse(stats) })
-      previous = { at, ticks }
+      if (usage) samples.push({ appCpuPercent: usage.cpuPercent,
+        appRssBytes: usage.rssBytes, postgres: JSON.parse(stats) })
     } catch (error) { errors.push(error.message) }
     if (!stopped) await pause(250)
   }

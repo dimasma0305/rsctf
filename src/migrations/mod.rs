@@ -181,6 +181,8 @@ mod m0311_blob_deletion_operations;
 mod m0312_traffic_archive_admission;
 mod m0313_game_configuration_operations;
 mod m0314_team_profile_operations;
+#[cfg(test)]
+pub(crate) use m0314_team_profile_operations::UP_SQL as TEAM_PROFILE_SQL;
 mod m0315_exercise_api_bounds;
 mod m0316_exercise_container_operations;
 mod m0317_blob_stage_publication_owner;
@@ -261,6 +263,14 @@ mod m0402_overall_weights;
 pub(crate) mod m0403_ad_deployed_revisions;
 pub(crate) mod m0404_static_flag_progress;
 pub(crate) mod m0405_ad_zip_sharing;
+pub(crate) mod m0406_ad_ssh_own_flag;
+pub(crate) mod m0407_ad_service_cooldowns;
+pub(crate) mod m0408_ad_service_timeline;
+pub(crate) mod m0409_ad_sla_decisions;
+pub(crate) mod m0410_shared_open_receipts;
+pub(crate) mod m0411_team_removal_leases;
+pub(crate) mod m0412_session_authorization;
+pub(crate) mod m0413_capture_objects;
 
 #[cfg(test)]
 pub(crate) use m0261_control_plane_jobs::UP_SQL as CONTROL_JOBS_SQL;
@@ -290,6 +300,12 @@ pub(crate) use m0242_participation_provision_jobs::UP_SQL as PARTICIPATION_PROVI
 #[cfg(test)]
 pub(crate) use m0280_traffic_capture_inventory::UP_SQL as TRAFFIC_CAPTURE_INVENTORY_SQL;
 #[cfg(test)]
+pub(crate) const CAPTURE_STAGE_TEST_SQL: [&str; 3] = [
+    m0264_blob_staging_operations::UP_SQL,
+    m0311_blob_deletion_operations::UP_SQL,
+    m0317_blob_stage_publication_owner::UP_SQL,
+];
+#[cfg(test)]
 pub(crate) use m0286_docker_image_cleanup_order::UP_SQL as IMAGE_CLEANUP_ORDER_INDEX_SQL;
 #[cfg(test)]
 pub(crate) use m0310_player_container_operations::UP_SQL as PLAYER_CONTAINER_OPERATIONS_SQL;
@@ -306,11 +322,14 @@ pub(crate) use m0348_local_container_capacity::UP_SQL as LOCAL_CONTAINER_CAPACIT
 
 pub struct Migrator;
 
-const EXCLUSIVE_CUTOVER_MIGRATIONS: [&str; 4] = [
+const EXCLUSIVE_CUTOVER_MIGRATIONS: [&str; 5] = [
     "m0089_cheat_evidence_ledger",
     "m0090_identity_observations",
     "m0091_suspicion_score_integrity",
     "m0395_stateless_ad",
+    // Old service executors only publish last_reset_at. They cannot enforce
+    // the deployment deadline once the activation view switches clocks.
+    "m0407_ad_service_cooldowns",
 ];
 
 #[async_trait::async_trait]
@@ -553,6 +572,14 @@ impl MigratorTrait for Migrator {
             Box::new(m0403_ad_deployed_revisions::Migration),
             Box::new(m0404_static_flag_progress::Migration),
             Box::new(m0405_ad_zip_sharing::Migration),
+            Box::new(m0406_ad_ssh_own_flag::Migration),
+            Box::new(m0407_ad_service_cooldowns::Migration),
+            Box::new(m0408_ad_service_timeline::Migration),
+            Box::new(m0409_ad_sla_decisions::Migration),
+            Box::new(m0410_shared_open_receipts::Migration),
+            Box::new(m0411_team_removal_leases::Migration),
+            Box::new(m0412_session_authorization::Migration),
+            Box::new(m0413_capture_objects::Migration),
         ]
     }
 }
@@ -608,7 +635,7 @@ async fn ensure_no_other_database_clients(pool: &sqlx::PgPool) -> anyhow::Result
     Ok(())
 }
 
-/// Enforce the stop-the-world boundary required by m0089..m0091 and m0395 before the
+/// Enforce the stop-the-world boundary for EXCLUSIVE_CUTOVER_MIGRATIONS before the
 /// migrator issues any DDL. Migration-job retries force the check even after
 /// the ledger committed because keyed post-migration bootstrap still belongs
 /// to the same cutover. Deployment prevents reconnects after this point.
@@ -697,7 +724,7 @@ mod tests {
             .map(|migration| migration.name().to_owned())
             .collect::<Vec<_>>();
 
-        assert_eq!(names.len(), 236);
+        assert_eq!(names.len(), 244);
         assert_eq!(names.iter().collect::<HashSet<_>>().len(), names.len());
         let recent = [
             "m0108_koth_observer_rotation_operations",
@@ -829,6 +856,14 @@ mod tests {
             "m0403_ad_deployed_revisions",
             "m0404_static_flag_progress",
             "m0405_ad_zip_sharing",
+            "m0406_ad_ssh_own_flag",
+            "m0407_ad_service_cooldowns",
+            "m0408_ad_service_timeline",
+            "m0409_ad_sla_decisions",
+            "m0410_shared_open_receipts",
+            "m0411_team_removal_leases",
+            "m0412_session_authorization",
+            "m0413_capture_objects",
         ];
         assert_eq!(&names[names.len() - recent.len()..], recent);
     }

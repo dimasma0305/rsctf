@@ -13,7 +13,7 @@
 //!    `$KUBECONFIG` / `~/.kube/config` locally and the mounted service-account
 //!    token when running in-cluster.
 //! 2. **create** — build a single-container [`Pod`] from the [`ContainerSpec`]
-//!    (image, `cpu`/`memory` limits, `RSCTF_FLAG` + caller env, the exposed
+//!    (image, `cpu`/`memory` limits, per-mode environment, the exposed
 //!    `containerPort`, and an `app=rsctf-<uid>` label), create it in the
 //!    configured namespace, then create a [`Service`] selecting the pod. Direct
 //!    challenges use NodePort; PlatformProxy and A&D remain ClusterIP-only (not
@@ -48,7 +48,8 @@ use kube::{Client, Config};
 
 use crate::services::container::{
     ContainerBackendKind, ContainerExecAdmission, ContainerExecError, ContainerInfo,
-    ContainerLiveness, ContainerManager, ContainerSpec, ContainerStatus,
+    ContainerLiveness, ContainerManager, ContainerSpec, ContainerStatus, FLAG_ENV, FLAG_FILE_ENV,
+    FLAG_FILE_PATH,
 };
 use crate::utils::error::{AppError, AppResult};
 
@@ -77,11 +78,6 @@ use network::{
     validate_policy_enforcement_acknowledgement,
 };
 use orphans::APP_LABEL;
-
-/// Flag variables injected into rsctf-managed challenge pods.
-const FLAG_ENV: &str = "RSCTF_FLAG";
-const FLAG_FILE_ENV: &str = "RSCTF_FLAG_FILE";
-const FLAG_FILE_PATH: &str = "/flag";
 
 /// Default namespace challenge pods are scheduled into when unset.
 const DEFAULT_NAMESPACE: &str = "rsctf-challenges";
@@ -573,15 +569,22 @@ impl ContainerManager for KubernetesContainerManager {
         check_cleanup()?;
         // The launch labels survive an in-place image change. A stale
         // operation must not publish or remove the team's newer revision.
-        if team_service && !compat::pod_image_matches(&created_pod, &name, &spec.image) {
+        let invalid_image =
+            team_service && !compat::pod_image_matches(&created_pod, &name, &spec.image);
+        let invalid_environment = team_service
+            && ad_internal
+            && !compat::pod_flag_environment_matches(&created_pod, &name, spec.flag_file_target());
+        if invalid_image || invalid_environment {
             if !adopted {
                 check_cleanup()?;
                 self.rollback_new_pod(&pods, &name, policy_created, false)
                     .await;
             }
-            return Err(AppError::conflict(
-                "The A&D Pod image differs from the requested revision",
-            ));
+            return Err(AppError::conflict(if invalid_image {
+                "The A&D Pod image differs from the requested revision"
+            } else {
+                crate::services::container::stateless::FLAG_ENV_CONFLICT
+            }));
         }
         let Some(pod_uid) = created_pod.metadata.uid.clone() else {
             check_cleanup()?;

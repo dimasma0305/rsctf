@@ -121,7 +121,11 @@ fn admin_test_container_materializes_or_repairs_image_before_holding_runtime_loc
 
     assert!(prepare < provisioning);
     assert!(prepare < definition);
-    assert!(create[definition..].contains("let mut challenge = load_challenge"));
+    assert!(create[definition..].contains("let challenge = load_challenge_locked"));
+    assert!(create[definition..].contains("let current = load_challenge_locked"));
+    assert!(create[definition..]
+        .contains("publish_challenge_container(definition_lock.transaction_mut()"));
+    assert!(!create[definition..].contains("begin_seaorm_transaction"));
 
     let helper_start = source
         .find("async fn prepare_test_container_image")

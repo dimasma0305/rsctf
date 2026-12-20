@@ -456,6 +456,7 @@ mod tests {
                 file_size BIGINT NOT NULL DEFAULT 1, name TEXT NOT NULL DEFAULT '',
                 reference_count BIGINT NOT NULL
             );
+            CREATE TABLE "{schema}"."TrafficCaptureFiles" (local_file_id INTEGER);
             CREATE TABLE "{schema}"."AdServiceSnapshots" (
                 id BIGSERIAL PRIMARY KEY, local_file_id INTEGER NOT NULL
             );

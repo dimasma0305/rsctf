@@ -4,6 +4,8 @@ use super::*;
 mod checker_publication;
 mod live_content;
 mod multi_flag_regression;
+#[cfg(target_os = "linux")]
+mod object_peer;
 mod repository_concurrency;
 pub(crate) mod repository_fixture;
 mod repository_identity_plan;

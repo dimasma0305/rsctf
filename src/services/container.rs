@@ -7,11 +7,9 @@
 //!    - best-effort pull the immutable repository digest (`create_image`
 //!      streaming pull; a daemon-local image ID must already be present),
 //!    - create a container with the memory limit (`HostConfig.memory`), the CPU
-//!      quota (`HostConfig.nano_cpus`), a `PidsLimit`, the dynamic flag injected
-//!      as the `RSCTF_FLAG` env var, the challenge port exposed and published to
-//!      a daemon-chosen host port (`PortBinding { host_port: "0" }`), and an
-//!      installation-scoped managed labels so orphans are identifiable without
-//!      one rsctf deployment reaping another deployment's containers,
+//!      quota (`HostConfig.nano_cpus`), a `PidsLimit`, per-mode environment,
+//!      port bindings and installation-scoped ownership labels. Hosted A&D
+//!      uses a private endpoint and receives the flag by file after startup,
 //!    - start it and inspect it to read back the published host IP/port and the
 //!      live lifecycle state.
 //! 3. **Destroy** — force-remove by id, treating "not found" as success (the
@@ -64,6 +62,8 @@ mod tests;
 pub(crate) use self::docker::launch_spec_fingerprint;
 #[cfg(test)]
 use self::docker::network::{bridge_network_matches, network_scope_matches};
+pub use self::docker::proxy_links::initialize_proxy_links;
+pub(crate) use self::docker::proxy_links::{open_proxy_link, LINK_PREFIX};
 use self::docker::{
     adopt_operation_container, append_snapshot_chunk, discover_operation_container,
     image_requests_restricted_profile, is_conflict, is_not_found, snapshot_export_slots,
@@ -102,9 +102,9 @@ pub(crate) const IMAGE_REFERENCE_LABEL: &str = "rsctf.image.ref";
 const DOCKER_SCOPE_ENV: &str = "RSCTF_DOCKER_SCOPE";
 const JWT_SECRET_ENV: &str = "RSCTF_JWT_SECRET";
 /// Environment names injected into rsctf-managed challenge containers.
-const FLAG_ENV: &str = "RSCTF_FLAG";
-const FLAG_FILE_ENV: &str = "RSCTF_FLAG_FILE";
-const FLAG_FILE_PATH: &str = "/flag";
+pub(crate) const FLAG_ENV: &str = "RSCTF_FLAG";
+pub(crate) const FLAG_FILE_ENV: &str = "RSCTF_FLAG_FILE";
+pub(crate) const FLAG_FILE_PATH: &str = "/flag";
 const TEAM_ENV: &str = "RSCTF_TEAM_ID";
 const DEFAULT_MAX_MEMORY_MB: i32 = 4_096;
 const DEFAULT_MAX_CPU_COUNT: i32 = 8;
@@ -199,7 +199,8 @@ pub struct ContainerSpec {
     pub proxy_only: bool,
     /// Additional environment variables injected at creation time.
     pub env: Vec<(String, String)>,
-    /// Optional dynamic flag baked into the container environment.
+    /// Optional creation-time value for non-rotating workloads. Hosted A&D
+    /// uses verified file delivery after startup and never sets this field.
     pub flag: Option<String>,
     /// A&D-over-VPN Docker network. It publishes no host ports and exposes the
     /// assigned VPN address and internal port through `ContainerInfo`.
@@ -228,6 +229,13 @@ pub struct ContainerResourceLimits {
 }
 
 impl ContainerSpec {
+    pub(crate) fn flag_file_target(&self) -> Option<&str> {
+        self.env
+            .iter()
+            .find(|(key, _)| key == FLAG_FILE_ENV)
+            .map(|(_, value)| value.as_str())
+    }
+
     /// Build the invariant placement for a platform-hosted A&D service: it joins
     /// the internal services network and is never published on a host port.
     /// Docker accepts only `allow_egress=false`; Kubernetes can enforce an
@@ -239,7 +247,6 @@ impl ContainerSpec {
         expose_port: i32,
         team_id: i32,
         allow_egress: bool,
-        flag: String,
     ) -> Self {
         Self {
             game_kind: GameKind::AttackDefense,
@@ -251,8 +258,11 @@ impl ContainerSpec {
             expose_port,
             publish_port: true,
             proxy_only: false,
-            env: vec![(TEAM_ENV.into(), team_id.to_string())],
-            flag: Some(flag),
+            env: vec![
+                (TEAM_ENV.into(), team_id.to_string()),
+                (FLAG_FILE_ENV.into(), FLAG_FILE_PATH.into()),
+            ],
+            flag: None,
             ad_network: Some(crate::services::ad_vpn::services_network()),
             allow_egress,
             control_plane_callback_ports: Vec::new(),

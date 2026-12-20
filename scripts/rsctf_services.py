@@ -16,6 +16,10 @@ NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}')
 UNIT = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.@-]{0,239}\.service')
 PROJECT = re.compile(r'[a-z0-9][a-z0-9_-]{0,127}')
 SOCKET = re.compile(r'unix:///[A-Za-z0-9_./-]+')
+PINNED_IMAGE = re.compile(r'[a-z0-9][a-z0-9.-]*(?::[0-9]{1,5})?(?:/[a-z0-9][a-z0-9._-]*)+@sha256:[0-9a-f]{64}')
+VERSION = re.compile(r'(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)')
+REVISION = re.compile(r'[0-9a-f]{40}')
+IMAGE_ID = re.compile(r'sha256:[0-9a-f]{64}')
 OPERATIONS = ('status', 'doctor', 'logs', 'restart')
 
 
@@ -192,13 +196,77 @@ class Listener(LocalEndpoint):
         return active, f'{self.address} ' + ('listening' if active else 'not listening')
 
 
+class Release:
+    """Read-only checks for a named set of Compose services on one release."""
+
+    # Request only the fields used below. Do not collect container environments,
+    # all image labels, registry credentials or health-check output.
+    image_fields = ('[{{json .Id}},{{json (index .Config.Labels "org.opencontainers.image.version")}},'
+                    '{{json (index .Config.Labels "org.opencontainers.image.revision")}}]')
+    replica_fields = ('[{{json .Id}},{{json .Image}},{{json .Config.Image}},{{json .State.Status}},'
+                      '{{if .State.Health}}{{json .State.Health.Status}}{{else}}null{{end}}]')
+
+    def __init__(self, config, services):
+        require(isinstance(config, dict) and config.keys() == {'image', 'version', 'revision', 'replicas'},
+                'Release verification requires image, version, revision and replicas.')
+        self.image = config['image']
+        self.version = config['version']
+        self.revision = config['revision']
+        self.replicas = config['replicas']
+        require(matches(PINNED_IMAGE, self.image) and len(self.image) <= 512,
+                'Pin the release image by repository and full sha256 digest.')
+        require(matches(VERSION, self.version) and len(self.version) <= 64
+                and matches(REVISION, self.revision),
+                'Specify a stable X.Y.Z version and its full lowercase Git commit.')
+        require(isinstance(self.replicas, dict) and self.replicas and all(
+            isinstance(services.get(name), Compose) and type(count) is int and 1 <= count <= 256
+            for name, count in self.replicas.items()
+        ), 'Release replicas must map configured Compose services to counts from 1 to 256.')
+
+    @staticmethod
+    def row(raw, size):
+        try:
+            fields = json.loads(raw)
+        except (ValueError, RecursionError):
+            fields = None
+        require(isinstance(fields, list) and len(fields) == size and all(
+            isinstance(value, str) for value in fields
+        ), 'Incomplete Docker release metadata. Check image labels and container health checks.')
+        return fields
+
+    def inspect(self, name, service):
+        ids = service.replicas()
+        expected = self.replicas[name]
+        require(len(ids) == len(set(ids)) == expected,
+                f'Expected {expected} distinct replicas, found {len(set(ids))}.')
+        # Resolve the multi-platform reference on this daemon. The index
+        # digest and the local platform image ID are different identities.
+        image_id, version, revision = self.row(
+            service.docker('image', 'inspect', '--format', self.image_fields, self.image), 3)
+        require(matches(IMAGE_ID, image_id) and (version, revision) == (self.version, self.revision),
+                'The pinned image does not match the expected release version and commit.')
+        rows = service.docker('inspect', '--type', 'container', '--format',
+                              self.replica_fields, *ids).splitlines()
+        remaining = set(ids)
+        for row in rows:
+            replica, actual_id, reference, state, health = self.row(row, 5)
+            require(replica in remaining, 'Unexpected or duplicate container in release inspection.')
+            remaining.remove(replica)
+            require((actual_id, reference) == (image_id, self.image),
+                    f'Replica {replica[:12]} is running a different image or reference.')
+            require((state, health) == ('running', 'healthy'),
+                    f'Replica {replica[:12]} is not running and healthy.')
+        require(not remaining, 'Missing replicas during release inspection.')
+        return frozenset(ids)
+
+
 PROVIDERS = {'systemd': Systemd, 'compose': Compose, 'health': Health, 'listener': Listener}
 
 
 class Profile:
     def __init__(self, data):
         require(isinstance(data, dict) and data.keys() <= {
-            'schemaVersion', 'name', 'services', 'defaultService', 'generatedBy'
+            'schemaVersion', 'name', 'services', 'defaultService', 'generatedBy', 'release'
         }, 'Expected an installation object with known fields.')
         require(type(data.get('schemaVersion')) is int and data['schemaVersion'] == 1,
                 'Unsupported installation schemaVersion. Expected 1.')
@@ -215,6 +283,7 @@ class Profile:
             require(isinstance(kind, str) and kind in PROVIDERS,
                     f'{name}: choose a provider from {", ".join(PROVIDERS)}.')
             self.services[name] = PROVIDERS[kind](config)
+        self.release = Release(data['release'], self.services) if 'release' in data else None
         self.default = data.get('defaultService')
         if self.default is not None:
             require(matches(NAME, self.default) and self.default in self.services,
@@ -224,9 +293,18 @@ class Profile:
         if command in ('status', 'doctor'):
             print(f'RSCTF installation: {self.name}')
             healthy = True
+            checked = {}
+            seen = set()
             for name, service in self.services.items():
                 try:
-                    ok, detail = service.status()
+                    if self.release and name in self.release.replicas:
+                        ids = self.release.inspect(name, service)
+                        require(seen.isdisjoint(ids), 'A replica was already counted for another service.')
+                        seen.update(ids)
+                        checked[name] = ids
+                        ok, detail = True, 'healthy replicas ' + ', '.join(sorted(i[:12] for i in ids))
+                    else:
+                        ok, detail = service.status()
                     if not ok and command == 'doctor':
                         detail += '. ' + service.hint
                 except RuntimeError as error:
@@ -234,6 +312,14 @@ class Profile:
                 print(f'{"OK" if ok else "FAIL":4}  {name:18} {detail}')
                 healthy &= ok
             require(healthy, 'One or more services need attention. Check the failed services and their logs.')
+            if self.release:
+                for name, ids in checked.items():
+                    current = self.services[name].replicas()
+                    require(len(current) == len(ids) and set(current) == ids,
+                            f'{name} changed during release verification. Retry after rollout settles.')
+                digest = self.release.image.rsplit('@', 1)[1]
+                print(f'Verified {len(seen)} replicas on v{self.release.version} '
+                      f'({self.release.revision}, {digest})')
             return
 
         name = target or self.default

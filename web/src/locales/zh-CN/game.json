@@ -66,6 +66,38 @@
     "search_label": "搜索并筛选分析结果"
   },
   "ad": {
+    "ssh": {
+      "gateway": "SSH 网关",
+      "proof_expired": "团队 SSH 验证已过期。请重新提交有效的 flag。",
+      "unconfigured": "SSH 网关不可用，请联系主办方检查网关地址。",
+      "locked": "SSH 已锁定",
+      "open": "SSH 已解锁",
+      "key": "已接受 flag。请在工具箱中注册团队 SSH 密钥。",
+      "endpoint": "已接受 flag。正在等待 SSH 连接信息。",
+      "time": "第 {{expiry}} 轮开始时验证将失效（约剩 {{time}}）。",
+      "own_help": "提交本队服务中近期的 flag 可为全队解锁 SSH，不计分。提交本题其他队伍的 flag 还可得分。",
+      "own_recorded": "本队 SSH 验证通过，未计分。",
+      "already_scored": "本队已提交过这个 flag。",
+      "submit": "提交 flag",
+      "accepted": "Flag 已接受。正在检查本题的 SSH 访问权限。",
+      "duplicate": "本队已提交过这个 flag，有效期保持不变。",
+      "wrong": "无法识别此 flag。请检查后重试。",
+      "expired": "Flag 已过期。请提交更新的 flag。",
+      "self": "这是本队的 flag。请使用其他队伍的 flag。",
+      "rejected": "请检查 flag 格式后重试。",
+      "paused": "计分已暂停。请在恢复计分后重试。",
+      "start": "请等待计分开始。",
+      "end": "比赛已结束。",
+      "wait": "请等待本轮 flag 就绪。",
+      "retry": "提交已记录。正在等待下一次 SSH 状态更新。",
+      "legacy": "使用 SSH 需要团队密钥和近期通过验证的 flag。暂时无法获取实时解锁状态。",
+      "checking": "正在检查 SSH 状态…",
+      "help": "提交本题其他队伍的 flag。该提交也计入攻防得分。",
+      "failed": "无法加载 SSH 访问信息。",
+      "loading": "正在检查 SSH 访问权限…",
+      "use": "请使用与本队已注册的 SSH 公钥配对的私钥。",
+      "own_retry": "请从本队服务中获取启用本队 flag 解锁功能后生成且仍有效的 flag。"
+    },
     "patch": {
       "activity": "各队补丁动态",
       "activity_refresh": "刷新动态",
@@ -103,9 +135,11 @@
       "team_latest": "最新动态",
       "team_more": "下一页",
       "activity_failed": "无法加载补丁动态。",
-      "cooldown": "服务操作冷却中，剩余 {{seconds}} 秒。",
-      "checking_access": "正在确认服务是否可更改…",
-      "cooldown_build": "镜像已验证。请等服务冷却结束后再部署。",
+      "cooldown": "{{seconds}} 秒后可重置为初始镜像。",
+      "deploy_cooldown": "{{seconds}} 秒后可再次部署 ZIP。",
+      "replacing": "正在更改服务。",
+      "checking_access": "正在检查可用性…",
+      "cooldown_build": "镜像已验证。服务就绪后可部署。",
       "deploy_unavailable": "镜像已验证，暂时无法部署。请刷新构建状态再检查。",
       "compare_retry": "文件比较服务繁忙，稍后将自动重试。",
       "preserve_executable_permissions": "保持初始文件的可执行权限不变。新增文件不得具有可执行权限。",
@@ -124,6 +158,7 @@
   },
   "button": {
     "ad": {
+      "retry_state": "重新加载攻防状态",
       "reset": "重置",
       "submit": "提交攻击",
       "snapshot": "下载快照",
@@ -256,6 +291,12 @@
         "description": "本回合的 Flag 仍在同步。请等待同步完成后再进攻或更新防守 Flag。"
       },
       "service_address": "IP 和端口",
+      "service_updated": "上次更新于 {{time}}",
+      "state_refresh_error": "攻防服务信息刷新失败。请重试以确认当前地址和访问权限。",
+      "state_session_expired": "会话已过期。请重新登录以加载攻防服务。",
+      "state_access_revoked": "你的攻防访问权限已被撤销或已失效。请重新加入比赛或联系主办方检查参赛状态。",
+      "state_load_error": "无法加载攻防服务信息。",
+      "service_address_changed": "你的服务地址已更改。请复制新地址后再重新连接。",
       "no_service": {
         "updating": "服务正在更新",
         "previous": "上次使用的地址为 {{address}}。请等当前地址显示后再重新连接。",
@@ -351,10 +392,10 @@
           "title": "你的容器",
           "ip": "题目弹窗显示你的容器 IP:端口 — 这是检测器访问的地址，也是对手攻击的目标。",
           "flag_file": "实时 flag 每回合都会被改写，路径见 RSCTF_FLAG_FILE 环境变量。请每次请求都从 $RSCTF_FLAG_FILE 重新读取（不要缓存）。",
-          "flag_env": "切勿硬编码平台路径。容器启动时可能存在兼容用的 RSCTF_FLAG，但轮换后它会过期——请始终读取 $RSCTF_FLAG_FILE。",
+          "flag_env": "托管服务只接收文件路径。预热期间，即使文件为空或尚不存在，服务也应正常启动。RSCTF_FLAG 仅供检查器使用。",
           "patch": "你可以在容器内直接修补服务 — 平台不会自行重新部署。你的改动只存在于运行中的容器里，没有持久化磁盘。",
           "supervisor": "你的服务由 supervisor（PID 1）托管。服务进程崩溃或被你重启后会自动拉起，补丁保留。重启服务是安全的；但不要杀掉 PID 1（supervisor）：那会让容器回退到基础镜像。",
-          "reset": "重置会用初始镜像重建容器 —— 会清除你的所有改动（包括补丁），重建期间损失 SLA，且有冷却。仅在容器卡死或被攻陷时使用，之后请重新打补丁。"
+          "reset": "两次 ZIP 部署需间隔 30 秒。重置为初始镜像有独立的冷却时间，通常为五分钟。当前操作完成后即可恢复上一镜像。"
         },
         "do_dont": {
           "title": "建议 / 禁忌",
@@ -447,6 +488,10 @@
     },
     "writeup": {
       "current": "当前提交",
+      "check_status": "检查提交状态",
+      "preparation_failed": "无法准备上传",
+      "preparation_error": "文件尚未发送，已保留选中的 PDF。请重试或使用支持安全随机数的浏览器。",
+      "connection_error": "无法确认 Writeup 是否已保存。请检查提交状态，如有需要，请重新上传已选中的文件。",
       "deadline_exceeded": "提交截止时间已过",
       "instructions": {
         "additional": "附加说明",
@@ -548,6 +593,8 @@
   "notification": {
     "ad": {
       "attack_accepted": "攻击已接受（已记录为 epoch 证据）",
+      "deployed": "版本 {{number}} 已部署。",
+      "rollback_finished": "回滚完成",
       "reset_finished": {
         "title": "重置完成",
         "message": "你的服务已重建。",

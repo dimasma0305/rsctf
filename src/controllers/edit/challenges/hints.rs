@@ -151,7 +151,8 @@ async fn change_publication(
         return response(&st, game_id, challenge_id).await;
     }
 
-    let mut control = crate::services::ad_engine::acquire_ad_game_lock(&st.db, game_id).await?;
+    let mut control =
+        crate::services::game_authorization::organizer_control(&st, &user, game_id, None).await?;
     let replay = crate::services::mutation_operations::claim(
         control.transaction_mut(),
         user.id,

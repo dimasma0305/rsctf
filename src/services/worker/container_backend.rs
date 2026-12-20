@@ -15,9 +15,9 @@ use crate::services::container::{
     ContainerManager, ContainerSpec, ContainerStatus,
 };
 use crate::services::worker_store::{
-    DefinitionUpdateOutcome, DesiredUpdateOutcome, PlaceWorkload, PlacementOutcome, PlatformOs,
-    ResourceReservation, UpdateWorkload, WorkerStore, WorkerStoreError, WorkerWorkload,
-    WorkloadDefinition, WorkloadDesiredState, WorkloadObservedState,
+    DesiredUpdateOutcome, PlaceWorkload, PlacementOutcome, PlatformOs, ResourceReservation,
+    UpdateWorkload, WorkerStore, WorkerStoreError, WorkerWorkload, WorkloadDefinition,
+    WorkloadDesiredState, WorkloadObservedState,
 };
 use crate::utils::error::{AppError, AppResult};
 
@@ -47,7 +47,7 @@ fn require_proxy_only_workload(proxy_only: bool) -> AppResult<()> {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct WorkerHandle {
     pub workload_id: Uuid,
     pub assignment_id: Uuid,
@@ -155,17 +155,16 @@ impl WorkerContainerManager {
         ensure_stateless_rollout_transition(&current_spec, target)
     }
 
-    /// Roll a configured aggregate definition onto one live workload without
-    /// changing its durable placement or public container identity. Known
-    /// request-scoped values are carried forward; the generation changes only
-    /// as an internal command fence.
-    pub async fn rollout(
+    /// Carry forward instance-specific values. The publication transaction
+    /// must compare against the handle read from Containers, even if a newer
+    /// definition appeared before this read.
+    pub(crate) async fn prepare_rollout(
         &self,
         handle: WorkerHandle,
         workload: ValidatedWorkloadSpec,
-    ) -> AppResult<DefinitionUpdateOutcome> {
+    ) -> AppResult<Option<UpdateWorkload>> {
         let Some((current, current_spec)) = self.current_rollout_workload(handle).await? else {
-            return Ok(DefinitionUpdateOutcome::Stale);
+            return Ok(None);
         };
         ensure_stateless_rollout_transition(&current_spec, &workload)?;
         let workload = specialize_rollout(workload, &current_spec)?;
@@ -175,15 +174,12 @@ impl WorkerContainerManager {
                 "worker-local rollout images must belong to the workload's current worker",
             ));
         }
-        self.store
-            .update_workload_definition(&UpdateWorkload {
-                id: current.id,
-                assignment_id: current.assignment_id,
-                expected_generation: current.generation,
-                definition,
-            })
-            .await
-            .map_err(store_error)
+        Ok(Some(UpdateWorkload {
+            id: current.id,
+            assignment_id: current.assignment_id,
+            expected_generation: handle.generation,
+            definition,
+        }))
     }
 
     async fn wait_until_ready(&self, handle: WorkerHandle) -> AppResult<()> {

@@ -26,6 +26,8 @@ mod execution;
 #[path = "control_jobs/supervisor.rs"]
 mod supervisor;
 pub use supervisor::{kick, start};
+mod transition;
+pub use transition::{complete, fail};
 #[path = "control_jobs/lookup.rs"]
 mod lookup;
 pub use lookup::{get_ad_reset_for_participation, latest_for_game};
@@ -101,7 +103,7 @@ pub enum ControlJobStatus {
 }
 
 impl ControlJobStatus {
-    fn from_i16(value: i16) -> AppResult<Self> {
+    pub(crate) fn from_i16(value: i16) -> AppResult<Self> {
         match value {
             0 => Ok(Self::Queued),
             1 => Ok(Self::Running),
@@ -602,7 +604,8 @@ pub async fn checkpoint_input<'e>(
     let affected = sqlx::query(
         r#"UPDATE "ControlPlaneJobs"
               SET input = input || $3, updated_at_utc = clock_timestamp()
-            WHERE id = $1 AND status = 1 AND lease_token = $2"#,
+            WHERE id = $1 AND status = 1 AND lease_token = $2
+              AND lease_expires_at_utc > clock_timestamp()"#,
     )
     .bind(id)
     .bind(lease_token)
@@ -738,7 +741,16 @@ pub async fn claim_next(
     kind: ControlJobKind,
     lease: Duration,
 ) -> AppResult<Option<ClaimedControlJob>> {
-    claim_matching(pool, supervisor::Lane::for_kind(kind), &[kind], lease).await
+    Ok(
+        claim_matching(pool, supervisor::Lane::for_kind(kind), &[kind], lease)
+            .await?
+            .map(|attempt| attempt.job),
+    )
+}
+
+struct ClaimedAttempt {
+    job: ClaimedControlJob,
+    reclaimed: bool,
 }
 
 async fn claim_matching(
@@ -746,7 +758,7 @@ async fn claim_matching(
     lane: supervisor::Lane,
     requested_kinds: &[ControlJobKind],
     lease: Duration,
-) -> AppResult<Option<ClaimedControlJob>> {
+) -> AppResult<Option<ClaimedAttempt>> {
     let requested: Vec<&str> = requested_kinds.iter().map(|kind| kind.as_str()).collect();
     // Empty queues are the normal case. Avoid transaction/lock round trips until
     // there may be work; this is only a hint, never admission or ownership proof.
@@ -835,79 +847,28 @@ async fn claim_matching(
         if row.reclaimed {
             crate::services::observability_state::record_control_job_reclaim(&row.job.kind);
         }
-        let row = row.job;
+        let ClaimRow {
+            job: row,
+            reclaimed,
+        } = row;
         let input = row.input.clone();
         let input_revision = row.input_revision;
         let lease_token = row
             .lease_token
             .ok_or_else(|| AppError::internal("claimed control job has no durable lease token"))?;
-        Ok(ClaimedControlJob {
-            error_session_hash: row.error_session_hash.clone(),
-            error_request_id: row.error_request_id,
-            model: row.try_into()?,
-            input,
-            lease_token,
-            input_revision,
+        Ok(ClaimedAttempt {
+            reclaimed,
+            job: ClaimedControlJob {
+                error_session_hash: row.error_session_hash.clone(),
+                error_request_id: row.error_request_id,
+                model: row.try_into()?,
+                input,
+                lease_token,
+                input_revision,
+            },
         })
     })
     .transpose()
-}
-
-pub async fn complete(
-    pool: &sqlx::PgPool,
-    id: Uuid,
-    lease_token: Uuid,
-    input_revision: i32,
-    result: Value,
-) -> AppResult<bool> {
-    if serde_json::to_vec(&result)
-        .map_err(|error| AppError::internal(error.to_string()))?
-        .len()
-        > MAX_RESULT_BYTES
-    {
-        return Err(AppError::internal("control-job result exceeds its bound"));
-    }
-    let affected = sqlx::query(
-        r#"UPDATE "ControlPlaneJobs"
-              SET status = 2, result = $3, error = NULL,
-                  progress_current = progress_total,
-                  lease_token = NULL, lease_expires_at_utc = NULL,
-                  updated_at_utc = clock_timestamp(),
-                  finished_at_utc = clock_timestamp()
-            WHERE id = $1 AND status = 1 AND lease_token = $2
-              AND input_revision = $4
-              AND cancel_requested_at_utc IS NULL"#,
-    )
-    .bind(id)
-    .bind(lease_token)
-    .bind(result)
-    .bind(input_revision)
-    .execute(pool)
-    .await
-    .map_err(database_error)?
-    .rows_affected();
-    if affected == 1 {
-        return Ok(true);
-    }
-    if finish_cancellation(pool, id, lease_token).await? {
-        return Ok(true);
-    }
-    // A stronger trigger merged while this pass ran. Relinquish the lease and
-    // leave the same durable job queued for exactly one newer generation.
-    sqlx::query(
-        r#"UPDATE "ControlPlaneJobs"
-              SET status = 0, lease_token = NULL, lease_expires_at_utc = NULL,
-                  updated_at_utc = clock_timestamp()
-            WHERE id = $1 AND status = 1 AND lease_token = $2
-              AND input_revision <> $3"#,
-    )
-    .bind(id)
-    .bind(lease_token)
-    .bind(input_revision)
-    .execute(pool)
-    .await
-    .map_err(database_error)?;
-    Ok(false)
 }
 
 pub async fn set_progress(
@@ -935,57 +896,6 @@ pub async fn set_progress(
     .map_err(database_error)?
     .rows_affected();
     Ok(affected == 1)
-}
-
-pub async fn fail(
-    pool: &sqlx::PgPool,
-    id: Uuid,
-    lease_token: Uuid,
-    input_revision: i32,
-    error: &str,
-) -> AppResult<bool> {
-    let mut error = error.to_owned();
-    while error.len() > MAX_ERROR_BYTES {
-        error.pop();
-    }
-    let affected = sqlx::query(
-        r#"UPDATE "ControlPlaneJobs"
-              SET status = 3, error = $3, result = NULL,
-                  lease_token = NULL, lease_expires_at_utc = NULL,
-                  updated_at_utc = clock_timestamp(),
-                  finished_at_utc = clock_timestamp()
-            WHERE id = $1 AND status = 1 AND lease_token = $2
-              AND input_revision = $4
-              AND cancel_requested_at_utc IS NULL"#,
-    )
-    .bind(id)
-    .bind(lease_token)
-    .bind(error)
-    .bind(input_revision)
-    .execute(pool)
-    .await
-    .map_err(database_error)?
-    .rows_affected();
-    if affected == 1 {
-        return Ok(true);
-    }
-    if finish_cancellation(pool, id, lease_token).await? {
-        return Ok(true);
-    }
-    sqlx::query(
-        r#"UPDATE "ControlPlaneJobs"
-              SET status = 0, error = NULL, lease_token = NULL,
-                  lease_expires_at_utc = NULL, updated_at_utc = clock_timestamp()
-            WHERE id = $1 AND status = 1 AND lease_token = $2
-              AND input_revision <> $3"#,
-    )
-    .bind(id)
-    .bind(lease_token)
-    .bind(input_revision)
-    .execute(pool)
-    .await
-    .map_err(database_error)?;
-    Ok(false)
 }
 
 #[cfg(test)]

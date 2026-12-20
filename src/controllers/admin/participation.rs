@@ -299,7 +299,7 @@ async fn persist_participation_status(
         .await?;
     }
     if requested_status == ParticipationStatus::Accepted {
-        crate::controllers::team::roster_policy::lock_team_on_accept_if_enabled(
+        crate::services::team_mutations::roster_policy::lock_team_on_accept_if_enabled(
             &mut transaction,
             identity.team_id,
         )

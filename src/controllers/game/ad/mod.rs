@@ -51,7 +51,7 @@ mod player_reset_tests;
 // Router — paths match Api.ts verbatim (mixed case, case-sensitive).
 // ---------------------------------------------------------------------------
 
-fn common_router() -> Router<SharedState> {
+pub(super) fn without_runtime() -> Router<SharedState> {
     let router = Router::new()
         .route(
             "/api/game/{id}/ad/challenges/{challengeId}/ssh-source",
@@ -77,17 +77,6 @@ fn common_router() -> Router<SharedState> {
             "/api/game/{id}/ad/challenges/{challengeId}/patch-revisions",
             limited(Policy::AdPatchMetadata, get(patch_preview::revisions::list))
                 .merge(limited(Policy::Query, post(patch_preview::revisions::save))),
-        )
-        .route(
-            "/api/game/{id}/ad/challenges/{challengeId}/patch-revisions/{revision}/build",
-            limited(Policy::AdPatchMetadata, get(patch_preview::builds::build)).merge(limited(
-                Policy::Container,
-                post(patch_preview::builds::build),
-            )),
-        )
-        .route(
-            "/api/game/{id}/ad/challenges/{challengeId}/patch-revisions/{revision}/activate",
-            limited(Policy::Container, post(patch_preview::activation::activate)),
         )
         .route(
             "/api/game/{id}/ad/challenges/{challengeId}/patch-revisions/{revision}/source.zip",
@@ -122,24 +111,12 @@ fn common_router() -> Router<SharedState> {
         .route("/api/game/{id}/ad/scoreboard", get(scoreboard))
         .route("/api/Game/{id}/Ad/Scoreboard", get(scoreboard))
         .route(
-            "/api/Game/{id}/Ad/Services/{adTeamServiceId}/Reset",
-            limited(Policy::Container, post(reset_service)),
-        )
-        .route(
-            "/api/Game/{id}/Ad/Services/{adTeamServiceId}/Rollback",
-            limited(Policy::Container, post(rollback_service)),
-        )
-        .route(
             "/api/Game/{id}/Ad/ResetJobs/Operations/{operationId}",
             get(reset_job_by_operation),
         )
         .route(
             "/api/Game/{id}/Ad/ResetJobs/{jobId}",
             get(reset_job_status).post(cancel_reset_job),
-        )
-        .route(
-            "/api/Game/{id}/Ad/Services/{adTeamServiceId}/Snapshot",
-            limited(Policy::Container, get(download_snapshot)),
         )
         .route(
             "/api/Game/{id}/Ad/Ssh/Key",
@@ -204,6 +181,36 @@ fn common_router() -> Router<SharedState> {
         .route(
             "/api/Game/{id}/Ad/Byoc/Source/{challengeId}",
             limited(Policy::Query, get(byoc::byoc_source_history)),
+        );
+    #[cfg(debug_assertions)]
+    let router = patch_preview::playtest::configure(router);
+    router
+}
+
+pub(super) fn runtime_router() -> Router<SharedState> {
+    Router::new()
+        .route(
+            "/api/game/{id}/ad/challenges/{challengeId}/patch-revisions/{revision}/build",
+            limited(Policy::AdPatchMetadata, get(patch_preview::builds::build)).merge(limited(
+                Policy::Container,
+                post(patch_preview::builds::build),
+            )),
+        )
+        .route(
+            "/api/game/{id}/ad/challenges/{challengeId}/patch-revisions/{revision}/activate",
+            limited(Policy::Container, post(patch_preview::activation::activate)),
+        )
+        .route(
+            "/api/Game/{id}/Ad/Services/{adTeamServiceId}/Reset",
+            limited(Policy::Container, post(reset_service)),
+        )
+        .route(
+            "/api/Game/{id}/Ad/Services/{adTeamServiceId}/Rollback",
+            limited(Policy::Container, post(rollback_service)),
+        )
+        .route(
+            "/api/Game/{id}/Ad/Services/{adTeamServiceId}/Snapshot",
+            limited(Policy::Container, get(download_snapshot)),
         )
         .route(
             "/api/Game/{id}/Ad/Byoc/Setup/{challengeId}",
@@ -212,22 +219,19 @@ fn common_router() -> Router<SharedState> {
         .route(
             "/api/Game/{id}/Ad/Byoc/Compose/{challengeId}",
             get(byoc_compose),
-        );
-    #[cfg(debug_assertions)]
-    let router = patch_preview::playtest::configure(router);
-    router
+        )
 }
 
 /// Complete monolithic A&D surface, including process-local BYOC endpoints.
 pub fn router() -> Router<SharedState> {
-    common_router().merge(stateful_router())
+    web_router().merge(stateful_router())
 }
 
 /// Stateless A&D surface for horizontally-scaled web replicas. Stateful BYOC
 /// agent/image connections must reach the singleton network service and are
 /// intentionally absent here so a proxy mistake fails closed.
 pub fn web_router() -> Router<SharedState> {
-    common_router()
+    without_runtime().merge(runtime_router())
 }
 
 /// Minimal API surface hosted by the privileged singleton network owner.

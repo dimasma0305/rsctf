@@ -33,7 +33,7 @@ pub(super) struct ImportSnapshot {
 }
 
 pub(super) struct ImportMutationFence {
-    game: crate::services::ad_engine::GameControlLock,
+    game: crate::services::ad_engine::GameControlLock<'static>,
 }
 
 impl ImportMutationFence {

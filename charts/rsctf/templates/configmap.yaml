@@ -69,6 +69,7 @@ data:
   RSCTF_WORKER_DEFAULT_ARCH: {{ .Values.workerBackend.defaultArchitecture | quote }}
   {{- end }}
   RSCTF_TRAFFIC_CAPTURE_ENABLED: {{ .Values.trafficCapture.enabled | quote }}
+  RSCTF_CAPTURE_PUBLISH_CLOSED: {{ .Values.trafficCapture.publishClosed | quote }}
   RSCTF_CAPTURE_DEVICE: {{ .Values.trafficCapture.device | quote }}
   RSCTF_CAPTURE_RECONCILE_SECONDS: {{ .Values.trafficCapture.reconcileSeconds | quote }}
   RUST_LOG: {{ .Values.config.logLevel | quote }}

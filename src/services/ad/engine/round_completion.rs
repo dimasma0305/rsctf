@@ -79,6 +79,7 @@ pub(crate) async fn claim_round_finish(
              SELECT id, pipeline_completed_at, end_time_utc
                FROM "AdRounds"
               WHERE id = $1 AND game_id = $2 AND finalized = FALSE
+              FOR UPDATE
            ), claimed AS (
              UPDATE "AdRounds" round
                 SET pipeline_lease_token = $3,
@@ -158,7 +159,8 @@ pub(crate) async fn complete_round_finish(
               AND game_id = $2
               AND finalized = FALSE
               AND pipeline_completed_at IS NULL
-              AND pipeline_lease_token = $3"#,
+              AND pipeline_lease_token = $3
+              AND pipeline_lease_until > clock_timestamp()"#,
     )
     .bind(round_id)
     .bind(game_id)

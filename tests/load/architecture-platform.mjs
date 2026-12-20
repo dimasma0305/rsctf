@@ -264,7 +264,7 @@ try {
   const harnessHashes = {}
   for (const file of ['architecture-platform.mjs', 'architecture-runtime/Dockerfile',
     'scoreboard-page-fixture.mjs', 'scoreboard-page.mjs', 'k6/scoreboard-page.js', 'lib.mjs',
-    'metrics-scrape.mjs', 'k6/metrics-scrape.js', 'redis-outage.mjs', 'k6/redis-outage.js']) {
+    'metrics-scrape.mjs', 'metrics-contract.js', 'k6/metrics-scrape.js', 'redis-outage.mjs', 'k6/redis-outage.js']) {
     harnessHashes[file] = createHash('sha256').update(await readFile(new URL(file, import.meta.url))).digest('hex')
   }
   const report = { date: new Date().toISOString(), binarySha256: hashes,

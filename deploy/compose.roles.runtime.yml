@@ -1,0 +1,27 @@
+# Opt-in split Docker topology. Merge last after compose.roles.yml,
+# compose.docker.yml, compose.roles.docker.yml and compose.caddy.yml.
+# Docker Compose 2.24.4+ is required for !override.
+services:
+  rsctf:
+    cap_add: !reset []
+    devices: !reset []
+    sysctls: !reset {}
+    ports: !reset []
+    volumes: !override
+      - files_data:/data/files
+    networks: !override
+      default: {}
+      backend: {}
+    environment:
+      RSCTF_RUNTIME_ROUTING: control
+      RSCTF_CONTAINER_BACKEND: none
+      RSCTF_SHARED_DOCKER_DAEMON: "false"
+      RSCTF_TRAFFIC_CAPTURE_ENABLED: "false"
+
+  rsctf-control:
+    environment:
+      RSCTF_RUNTIME_ROUTING: control
+
+  caddy:
+    environment:
+      RSCTF_RUNTIME_ROUTING: control

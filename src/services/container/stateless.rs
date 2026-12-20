@@ -3,6 +3,7 @@ use crate::utils::error::{AppError, AppResult};
 use bollard::models::{ContainerInspectResponse, ImageInspect};
 
 pub(crate) const VOLUMES: &str = "Hosted A&D ZIP-patch images must not declare persistent volumes";
+pub(crate) const FLAG_ENV_CONFLICT: &str = "Hosted A&D requires file-only flag delivery. Replace the legacy service with a new stateless generation.";
 pub(crate) const MOUNT: &str = "Persistent or unknown A&D storage detected. An administrator must preserve existing data and recreate the service from a stateless starter.";
 
 /// Use only the approved identity on the local build daemon. In particular,
@@ -30,6 +31,10 @@ pub(crate) async fn inspect_approved(approved: &str) -> AppResult<()> {
     check_image(&image, approved)
 }
 
+pub(crate) fn declares_flag(entry: &str) -> bool {
+    entry.split('=').next() == Some(super::FLAG_ENV)
+}
+
 pub(crate) fn check_image(image: &ImageInspect, approved: &str) -> AppResult<()> {
     if approved.trim() != approved
         || !crate::services::challenge_images::inspect_matches_immutable_reference(image, approved)
@@ -44,6 +49,36 @@ pub(crate) fn check_image(image: &ImageInspect, approved: &str) -> AppResult<()>
         .ok_or_else(|| AppError::conflict("Missing hosted A&D image configuration"))?;
     if config.volumes.as_ref().is_some_and(|v| !v.is_empty()) {
         return Err(AppError::conflict(VOLUMES));
+    }
+    if config
+        .env
+        .iter()
+        .flatten()
+        .any(|entry| declares_flag(entry))
+    {
+        return Err(AppError::conflict(
+            "Hosted A&D images must not set RSCTF_FLAG. Read the file at RSCTF_FLAG_FILE instead.",
+        ));
+    }
+    Ok(())
+}
+
+/// Apply the flag contract to the destination only. A legacy donor must
+/// remain eligible for safe replacement after its mounts are verified.
+pub(super) fn check_launch(
+    info: &ContainerInspectResponse,
+    spec: &super::ContainerSpec,
+) -> AppResult<()> {
+    check_container(info)?;
+    if spec.ad_network.is_some() {
+        let env = info
+            .config
+            .as_ref()
+            .and_then(|config| config.env.as_deref())
+            .unwrap_or_default();
+        if !rsctf_worker_protocol::hosted_docker_environment_matches(env, spec.flag_file_target()) {
+            return Err(AppError::conflict(FLAG_ENV_CONFLICT));
+        }
     }
     Ok(())
 }
@@ -115,6 +150,56 @@ pub(crate) async fn supports_patch_activation(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn hosted_image_may_declare_the_flag_path_only() {
+        let id = format!("sha256:{}", "a".repeat(64));
+        let check = |entry: &str| {
+            let image =
+                serde_json::from_value(json!({"Id": id, "Config": {"Env": [entry]}})).unwrap();
+            check_image(&image, &id)
+        };
+        assert!(check("RSCTF_FLAG_FILE=/flag").is_ok());
+        for entry in ["RSCTF_FLAG", "RSCTF_FLAG=", "RSCTF_FLAG=private-fixture"] {
+            let message = check(entry).unwrap_err().to_string();
+            assert!(message.contains("RSCTF_FLAG") && !message.contains("private-fixture"));
+        }
+    }
+
+    #[test]
+    fn hosted_launch_checks_effective_env_without_blocking_legacy_retirement() {
+        let spec = super::super::ContainerSpec::ad_service(
+            "fixture".into(),
+            super::super::ContainerResourceLimits {
+                memory_limit: 128,
+                cpu_count: 1,
+                storage_limit: 64,
+            },
+            8080,
+            7,
+            false,
+        );
+        let inspect = |env: Vec<&str>| {
+            serde_json::from_value::<ContainerInspectResponse>(json!({
+                "Config":{"Env":env},"HostConfig":{"Privileged":false},"Mounts":[]
+            }))
+            .unwrap()
+        };
+        let path = "RSCTF_FLAG_FILE=/flag";
+        assert!(check_launch(&inspect(vec![path, "RSCTF_TEAM_ID=7"]), &spec).is_ok());
+        for env in [
+            vec![],
+            vec![path, path],
+            vec!["RSCTF_FLAG_FILE=/old"],
+            vec![path, "RSCTF_FLAG=private-fixture"],
+        ] {
+            let donor = inspect(env);
+            assert!(check_container(&donor).is_ok());
+            let error = check_launch(&donor, &spec).unwrap_err().to_string();
+            assert!(error.contains(FLAG_ENV_CONFLICT) && !error.contains("private-fixture"));
+        }
+    }
+
     #[test]
     fn inspect_requires_positive_mount_evidence_and_never_trusts_a_bind() {
         let mut inspect = json!({"Config":{},"HostConfig":{"Privileged":false},"Mounts":[]});

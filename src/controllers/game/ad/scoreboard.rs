@@ -1,15 +1,11 @@
 //! Player-facing A&D scoreboard + live team state + self-service reset.
 
+use crate::services::ad::reset::{reset_cooldown_seconds, reset_remaining};
 use crate::services::control_jobs::ControlJobKind;
 use axum::response::Response;
 
 use super::*;
 
-/// Self-service reset cooldown fallback (seconds), used only when the game row
-/// leaves `ad_reset_cooldown_minutes` null. The live value is
-/// `game.ad_reset_cooldown_minutes * 60`, computed per game in `state` (to
-/// report the remaining cooldown) and `reset_service` (to enforce it).
-const RESET_COOLDOWN_SECS_DEFAULT: i64 = 300;
 const AD_SCOREBOARD_FRESH_TTL: std::time::Duration = std::time::Duration::from_secs(5);
 const AD_SCOREBOARD_STALE_TTL: std::time::Duration = std::time::Duration::from_secs(30);
 const AD_SCOREBOARD_REFRESH_RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
@@ -89,12 +85,19 @@ pub struct AdTeamServiceStateModel {
     pub last_check_status: Option<String>,
     #[serde(with = "crate::utils::datetime::millis_opt")]
     pub last_reset_at: Option<DateTime<Utc>>,
+    #[serde(with = "crate::utils::datetime::millis_opt")]
+    pub last_replaced_at: Option<DateTime<Utc>>,
+    #[serde(with = "crate::utils::datetime::millis_opt")]
+    pub deploy_available_at: Option<DateTime<Utc>>,
+    pub replacement_pending: bool,
     pub can_reset: bool,
     pub previous_image_available: bool,
     pub zip_patch_enabled: bool,
     pub ssh_requires_flag: bool,
+    pub allow_own_flag_for_ssh_unlock: bool,
     /// First round where the team's most recent qualifying SSH proof no longer counts.
     pub ssh_proof_expires_at_round: Option<i32>,
+    pub ssh_proof_expired: bool,
     pub reset_cooldown_seconds_remaining: Option<i64>,
     pub snapshot_available: bool,
     pub self_hosted: Option<bool>,
@@ -105,6 +108,9 @@ pub struct AdTeamServiceStateModel {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdStateModel {
+    /// When this team's current state was read, independent of the round clock.
+    #[serde(with = "crate::utils::datetime::millis")]
+    pub snapshot_at: DateTime<Utc>,
     pub current_round: i32,
     /// Number of scoring rounds in one official A&D epoch.
     pub epoch_ticks: i32,
@@ -544,9 +550,7 @@ async fn build_state_ctx(st: &SharedState, id: i32) -> AppResult<AdStateCtx> {
     .await
     .map_err(|error| AppError::internal(error.to_string()))?;
     Ok(AdStateCtx {
-        reset_cooldown_secs: reset_minutes
-            .map(|minutes| minutes as i64 * 60)
-            .unwrap_or(RESET_COOLDOWN_SECS_DEFAULT),
+        reset_cooldown_secs: reset_cooldown_seconds(reset_minutes),
         allow_snapshot,
         epoch_ticks: epoch_ticks.clamp(1, 64),
         start_round: start_round.map(|round| round.max(1)),
@@ -622,12 +626,8 @@ pub async fn state(
             let snapshot_available = snapshots_downloadable && s.snapshot_available && !self_hosted;
             let delivery_state =
                 service_delivery_state(self_hosted, &s.host, s.port, last_check_status.as_deref());
-            // Remaining cooldown from the last self-reset (0 if never reset or the
-            // window has elapsed); the button only lights when it's fully elapsed.
-            let cooldown_remaining = s
-                .last_reset_at
-                .map(|last| (reset_cooldown_secs - (now - last).num_seconds()).max(0))
-                .unwrap_or(0);
+            let cooldown_remaining = reset_remaining(s.last_reset_at, reset_cooldown_secs, now);
+            let managed = !archived && !self_hosted;
             AdTeamServiceStateModel {
                 ad_team_service_id: s.id,
                 challenge_id: s.challenge_id,
@@ -637,13 +637,23 @@ pub async fn state(
                 current_flag: live_operational_value(archived, s.current_flag).flatten(),
                 last_check_status,
                 last_reset_at: s.last_reset_at,
+                last_replaced_at: s.last_replaced_at.or(s.last_reset_at),
+                deploy_available_at: s
+                    .deploy_available_at
+                    .filter(|_| managed && s.zip_patch_enabled),
+                replacement_pending: managed && s.replacement_pending,
                 // Self-hosted (BYOC): nothing on our side to relaunch, so never offer
                 // the reset button (RSCTF State reduction 1388: `&& !AdSelfHosted`).
-                can_reset: !archived && allow_self_reset && cooldown_remaining == 0 && !self_hosted,
+                can_reset: managed
+                    && allow_self_reset
+                    && cooldown_remaining == 0
+                    && !s.replacement_pending,
                 previous_image_available: !archived && !self_hosted && s.previous_image_available,
                 zip_patch_enabled: s.zip_patch_enabled,
                 ssh_requires_flag: s.ssh_requires_flag,
+                allow_own_flag_for_ssh_unlock: s.allow_own_flag_for_ssh_unlock,
                 ssh_proof_expires_at_round: s.ssh_proof_expires_at_round.filter(|_| !archived),
+                ssh_proof_expired: managed && s.ssh_proof_expired,
                 reset_cooldown_seconds_remaining: (!archived && cooldown_remaining > 0)
                     .then_some(cooldown_remaining),
                 snapshot_available,
@@ -654,6 +664,7 @@ pub async fn state(
         .collect();
 
     let response = RequestResponse::ok(AdStateModel {
+        snapshot_at: now,
         current_round,
         epoch_ticks: ctx.epoch_ticks,
         start_round: ctx.start_round,

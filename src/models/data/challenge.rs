@@ -100,6 +100,9 @@ pub mod game_challenge {
         pub ad_allow_egress: bool,
         pub ad_allow_self_reset: bool,
         pub ad_ssh_requires_flag: bool,
+        #[serde(default)]
+        #[sea_orm(default_value = false)]
+        pub ad_allow_own_flag_for_ssh_unlock: bool,
         pub ad_self_hosted: bool,
         /// Manual epoch scoring weight, normalized within the fixed epoch budget.
         pub ad_scoring_weight: f64,

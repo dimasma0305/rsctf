@@ -75,6 +75,7 @@ pub(super) fn update_changes_runtime_definition(model: &super::ChallengeUpdateMo
         || model.ad_allow_egress.is_some()
         || model.ad_allow_self_reset.is_some()
         || model.ad_ssh_requires_flag.is_some()
+        || model.ad_allow_own_flag_for_ssh_unlock.is_some()
         || model.enable_shared_container.is_some()
         || model.ad_self_hosted.is_some()
 }
@@ -101,6 +102,7 @@ mod tests {
             "adAllowEgress",
             "adAllowSelfReset",
             "adSshRequiresFlag",
+            "adAllowOwnFlagForSshUnlock",
             "enableSharedContainer",
             "adSelfHosted",
         ];
@@ -117,6 +119,7 @@ mod tests {
                     | "adAllowEgress"
                     | "adAllowSelfReset"
                     | "adSshRequiresFlag"
+                    | "adAllowOwnFlagForSshUnlock"
                     | "enableSharedContainer"
                     | "adSelfHosted"
             ) {

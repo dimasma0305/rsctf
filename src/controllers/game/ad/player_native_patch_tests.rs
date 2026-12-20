@@ -3,6 +3,9 @@ use super::*;
 use crate::services::{ad::patches::builds, ad_engine};
 use serde_json::json;
 
+#[path = "player_finals_tests.rs"]
+mod finals;
+
 #[derive(Debug, Clone, Copy)]
 enum RollbackStage {
     Prepared,
@@ -66,8 +69,8 @@ async fn response_json(response: axum::response::Response) -> Value {
 }
 
 async fn check_service(pool: &sqlx::PgPool, service: i32, expected: &str, config: &str) -> String {
-    let (id, image, host, port): (String, String, String, i32) = sqlx::query_as(
-        r#"SELECT container_id,published_image_ref,host,port FROM "AdTeamServices"
+    let (id, image, host, port, challenge): (String, String, String, i32, i32) = sqlx::query_as(
+        r#"SELECT container_id,published_image_ref,host,port,challenge_id FROM "AdTeamServices"
            WHERE id=$1 AND published_image_backend=container_id"#,
     )
     .bind(service)
@@ -89,7 +92,7 @@ async fn check_service(pool: &sqlx::PgPool, service: i32, expected: &str, config
                 &host,
                 port,
                 8,
-                900031,
+                challenge,
                 Duration::from_secs(2),
             )
             .await;
@@ -102,14 +105,66 @@ async fn check_service(pool: &sqlx::PgPool, service: i32, expected: &str, config
     .await
     .unwrap();
     let planted: String = sqlx::query_scalar(
-        r#"SELECT flag FROM "AdFlags" WHERE team_service_id=$1 AND round_id=900108"#,
+        r#"SELECT f.flag FROM "AdFlags" f JOIN "AdRounds" r ON r.id=f.round_id
+            WHERE f.team_service_id=$1 ORDER BY r.number DESC LIMIT 1"#,
     )
     .bind(service)
     .fetch_one(pool)
     .await
     .unwrap();
-    assert!(docker(&["exec", &id, "cat", "/flag"]) == planted);
+    assert_file_only_flag(&id, &planted);
     id
+}
+
+async fn build_candidate(
+    state: &crate::app_state::SharedState,
+    app: &axum::Router,
+    token: &str,
+    challenge: i32,
+    service: i32,
+    revision: &[u8],
+) -> (String, Uuid, TestImage) {
+    let prefix = format!("/api/game/900001/ad/challenges/{challenge}");
+    let zip = cycle::source_zip(revision);
+    let upload = |resource: &str| {
+        app.clone().oneshot(
+            Request::post(format!("{prefix}/{resource}"))
+                .header("authorization", format!("Bearer {token}"))
+                .header("content-type", "application/zip")
+                .header("x-rsctf-expected-revision", "0")
+                .header("x-rsctf-expected-service", service.to_string())
+                .body(Body::from(zip.clone()))
+                .unwrap(),
+        )
+    };
+    let preview = response_json(upload("patch-preview").await.unwrap()).await;
+    assert_eq!(preview["patchAllowed"], true);
+    assert_eq!(
+        preview["changes"],
+        json!([{"path":"src/revision","kind":"Modified"}])
+    );
+    let saved = response_json(upload("patch-revisions").await.unwrap()).await;
+    let commit = saved["commitId"].as_str().unwrap();
+    let path = format!("{prefix}/patch-revisions/1");
+    let status = || {
+        app.clone().oneshot(
+            Request::get(format!("{path}/build?service={service}&commit={commit}"))
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+    };
+    let queued = response_json(status().await.unwrap()).await;
+    assert_eq!(queued["status"], "Queued");
+    let attempt = queued["attempt"].as_str().unwrap();
+    let scope = docker_installation_scope();
+    let candidate_tag = TestImage(format!("rsctf-patch/{scope}:{attempt}"));
+    builds::tests::run_native_pass(state).await;
+    let ready = response_json(status().await.unwrap()).await;
+    assert_eq!(ready["status"], "Ready", "build receipt: {ready}");
+    assert_eq!(ready["attempt"], attempt);
+    assert_eq!(ready["canActivate"], true);
+    (path, attempt.parse().unwrap(), candidate_tag)
 }
 
 #[tokio::test]
@@ -135,7 +190,6 @@ async fn native_repository_starter_build_activate_check_and_rollback() {
         Some("FROM rsctf-starter\nCOPY src/revision /app/revision\n"),
     )
     .await;
-    let scope = docker_installation_scope();
     let (stop, rx) = tokio::sync::watch::channel(false);
     let mut capture = crate::services::traffic::start_capture_reconciler(state.clone(), rx);
     let game = crate::services::game_config::load_game(&state, fixture.game_id)
@@ -159,45 +213,8 @@ async fn native_repository_starter_build_activate_check_and_rollback() {
         .issue(captain, Role::User, "fixture-one", "kind-test")
         .unwrap();
     let app = super::super::router().with_state(state.clone());
-    let prefix = "/api/game/900001/ad/challenges/900031";
-    let zip = cycle::source_zip(b"native-patch\n");
-    let upload = |resource: &str| {
-        app.clone().oneshot(
-            Request::post(format!("{prefix}/{resource}"))
-                .header("authorization", format!("Bearer {token}"))
-                .header("content-type", "application/zip")
-                .header("x-rsctf-expected-revision", "0")
-                .header("x-rsctf-expected-service", "900041")
-                .body(Body::from(zip.clone()))
-                .unwrap(),
-        )
-    };
-    let preview = response_json(upload("patch-preview").await.unwrap()).await;
-    assert_eq!(preview["patchAllowed"], true);
-    assert_eq!(
-        preview["changes"],
-        json!([{"path":"src/revision","kind":"Modified"}])
-    );
-    let saved = response_json(upload("patch-revisions").await.unwrap()).await;
-    let commit = saved["commitId"].as_str().unwrap();
-    let path = format!("{prefix}/patch-revisions/1");
-    let status = || {
-        app.clone().oneshot(
-            Request::get(format!("{path}/build?service=900041&commit={commit}"))
-                .header("authorization", format!("Bearer {token}"))
-                .body(Body::empty())
-                .unwrap(),
-        )
-    };
-    let queued = response_json(status().await.unwrap()).await;
-    assert_eq!(queued["status"], "Queued");
-    let attempt = queued["attempt"].as_str().unwrap();
-    let _candidate_tag = TestImage(format!("rsctf-patch/{scope}:{attempt}"));
-    builds::tests::run_native_pass(&state).await;
-    let ready = response_json(status().await.unwrap()).await;
-    assert_eq!(ready["status"], "Ready", "build receipt: {ready}");
-    assert_eq!(ready["attempt"], attempt);
-    assert_eq!(ready["canActivate"], true);
+    let (path, attempt, _candidate_tag) =
+        build_candidate(&state, &app, &token, 900031, 900041, b"native-patch\n").await;
     let (candidate, daemon): (String, String) = sqlx::query_as(
         r#"SELECT c.local_image_ref,c.local_daemon_id FROM "AdPatchCandidates" c
            JOIN "AdTeamServices" s ON s.id=c.service_id JOIN "AdPatchStarters" st USING(challenge_id)
@@ -229,11 +246,6 @@ async fn native_repository_starter_build_activate_check_and_rollback() {
             &original,
         ),
     ] {
-        if payload.is_none() {
-            // Advance only this fixture past the normal reset cooldown.
-            sqlx::query(r#"UPDATE "AdTeamServices" SET last_reset_at=now()-interval '1 day' WHERE id=900041"#)
-                .execute(&pool).await.unwrap();
-        }
         let operation = Uuid::new_v4();
         let resend = || player_post(&app, &token, endpoint.clone(), operation, payload.clone());
         let (first, duplicate) = tokio::join!(resend(), resend());
@@ -280,6 +292,7 @@ async fn native_repository_starter_build_activate_check_and_rollback() {
             tokio::time::sleep(Duration::from_secs(4)).await;
             gate.rollback().await.unwrap();
             wait_for_rollback(&pool, job.id, RollbackStage::WaitingForCapture).await;
+            crate::services::ad::reset_fixture::advance_withdrawn_service_round(&pool, 49).await;
             eprintln!("Rollback queued for capture after {:?}", started.elapsed());
             capture =
                 crate::services::traffic::start_capture_reconciler(state.clone(), stop.subscribe());

@@ -32,6 +32,6 @@ export const writeupFailureKind = (error: unknown) => {
   if (status === 401) return 'session'
   if (status === 413) return 'size'
   if (status === 429 || status === 503) return 'busy'
-  if (status === null || status === 408 || status === 502 || status === 504) return 'connection'
+  if (status === null || status === 408 || status >= 500) return 'connection'
   return 'other'
 }

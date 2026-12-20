@@ -13,6 +13,35 @@ const SAFE_COMPOSE_HOST_ENV = [
 ];
 const DEFAULT_MAX_PROXY_RESPONSE_BYTES = 64 * 1024;
 
+// Only for a newly created, disposable worker. An established worker can be
+// offline with a previous report and a nonzero session epoch.
+export function expectFirstWorkerReport(created, enrolled) {
+  const beforeStart = row => row?.online === false && row.sessionEpoch === 0 &&
+    row.sessionId === null && row.platformOs === null && row.architecture === null &&
+    row.runtimeKind === null;
+  if (!created?.id || !beforeStart(created) || created.certificateSerial !== null) {
+    throw new Error('new worker must be offline and awaiting enrollment');
+  }
+  if (enrolled?.id !== created.id || !beforeStart(enrolled) ||
+      typeof enrolled.certificateSerial !== 'string' || !enrolled.certificateSerial.trim()) {
+    throw new Error('enrolled worker must be offline and awaiting its first report');
+  }
+  const { id, certificateSerial } = enrolled;
+  return reported => {
+    if (reported?.id !== id || reported.online !== true ||
+        !Number.isSafeInteger(reported.sessionEpoch) || reported.sessionEpoch < 1 || !reported.sessionId ||
+        reported.certificateSerial !== certificateSerial ||
+        reported.platformOs !== 'linux' || !reported.architecture || reported.runtimeKind !== 'docker') {
+      throw new Error('first report must belong to the enrolled Linux Docker worker');
+    }
+    // Keep certificate, session, host and network identifiers out of the phase summary.
+    return {
+      awaitingEnrollment: true, enrolledBeforeStart: true, firstReportOnline: true,
+      firstReportEpoch: reported.sessionEpoch,
+    };
+  };
+}
+
 export function createProxyResponseTracker(
   marker = '',
   maxBytes = DEFAULT_MAX_PROXY_RESPONSE_BYTES,

@@ -43,6 +43,7 @@ import {
   mdiFileTree,
   mdiFolderOutline,
   mdiHelpCircle,
+  mdiHistory,
   mdiInformationOutline,
   mdiPauseCircleOutline,
   mdiPlayCircle,
@@ -59,6 +60,7 @@ import { AccessibleModal } from '@Components/AccessibleModal'
 import { SnapshotDownloadButton } from '@Components/SnapshotDownloadButton'
 import { CompetitionMaintenancePanel } from '@Components/admin/CompetitionMaintenancePanel'
 import { AdResetHistory } from '@Components/admin/AdResetHistory'
+import { AdServiceHistoryDialog } from '@Components/admin/AdServiceHistoryDialog'
 import { ContainerExecModal } from '@Components/admin/ContainerExecModal'
 import { EventTeamsEmpty } from '@Components/admin/EventTeamsEmpty'
 import { KothOpsPanel } from '@Components/admin/KothOpsPanel'
@@ -67,7 +69,7 @@ import { ByocSourceHistory } from '@Components/competition/ByocSourceHistory'
 import { LoadingState } from '@Components/ui/LoadingState'
 import { SearchInput } from '@Components/ui/SearchInput'
 import { StatusAlert } from '@Components/ui/StatusAlert'
-import { filterAdOpsTeams, type AdOpsHealthFilter } from '@Utils/AdOpsPresentation'
+import { filterAdOpsTeams, statusMeta, type AdOpsHealthFilter } from '@Utils/AdOpsPresentation'
 import { serviceAddress } from '@Utils/AdServiceAddress'
 import { controlJobResultCount, createOperationId, startControlJob, waitForControlJob } from '@Utils/ControlJobs'
 import { httpErrorStatus, isRetryableHttpError } from '@Utils/HttpError'
@@ -93,6 +95,7 @@ import api, {
   AdFileBlob,
   AdFileViewModel,
   AdGameStateModel,
+  type AdServiceScope,
   AdSnapshotChange,
   AdSnapshotPointModel,
   AdSnapshotTimeDiffModel,
@@ -102,27 +105,6 @@ import { isPlatformAdmin } from '@Utils/AccountRoles'
 import ops from '@Styles/AdOperations.module.css'
 import tableClasses from '@Styles/AdOpsTable.module.css'
 import misc from '@Styles/Misc.module.css'
-
-// Maps an A&D check status to its color, icon and short label — the single
-// source of truth for how a service's health reads across the whole console.
-const statusMeta = (s?: string | null): { color: string; icon: string; label: string } => {
-  switch (s) {
-    case 'AdminReset':
-      return { color: 'blue', icon: mdiRestart, label: 'SLA exempt' }
-    case 'Checking':
-      return { color: 'blue', icon: mdiClockOutline, label: 'Checking' }
-    case 'Ok':
-      return { color: 'teal', icon: mdiCheckCircle, label: 'Ok' }
-    case 'Mumble':
-      return { color: 'yellow', icon: mdiAlertCircle, label: 'Mumble' }
-    case 'Offline':
-      return { color: 'red', icon: mdiCloseCircle, label: 'Offline' }
-    case 'InternalError':
-      return { color: 'gray', icon: mdiHelpCircle, label: 'Error' }
-    default:
-      return { color: 'gray', icon: mdiHelpCircle, label: '—' }
-  }
-}
 
 // docker diff kind: 0 = modified (C), 1 = added (A), 2 = deleted (D)
 const kindMeta = (kind: number): { color: string; label: string } => {
@@ -938,6 +920,8 @@ const AdOps: FC = () => {
   const resetJobsRef = useRef(new Map<number, Promise<void>>())
   const resetAbortRef = useRef(new Map<number, AbortController>())
   const [resettingServices, setResettingServices] = useState<Set<number>>(new Set())
+  const [history, setHistory] = useState<(AdServiceScope & { label: string }) | null>(null)
+  const historyTrigger = useRef<HTMLButtonElement | null>(null)
   const hillCommandRef = useRef(new Map<number, Promise<void>>())
   const scoringCommandRef = useRef<Promise<void> | null>(null)
   const ensureJobRef = useRef<Promise<void> | null>(null)
@@ -1374,6 +1358,17 @@ const AdOps: FC = () => {
         onOpenShell={openShell}
         onClose={closeSnapshot}
       />
+      {history && history.gameId === numId && state && !showKoth && (
+        <AdServiceHistoryDialog
+          {...history}
+          onClose={() => {
+            setHistory(null)
+            const trigger = historyTrigger.current
+            historyTrigger.current = null
+            requestAnimationFrame(() => trigger?.focus())
+          }}
+        />
+      )}
       <ContainerExecModal
         containerGuid={execTarget?.guid ?? null}
         containerTitle={execTarget?.title}
@@ -1806,7 +1801,23 @@ const AdOps: FC = () => {
                                       ))}
                                     </Menu.Dropdown>
                                   </Menu>
-                                  <Group gap={2} wrap="nowrap">
+                                  <Group gap={2} wrap="wrap">
+                                    <Tooltip label={t('admin.service_history.title')} withArrow>
+                                      <ActionIcon
+                                        size="xl"
+                                        variant="subtle"
+                                        aria-label={t('admin.service_history.open', { team: row.teamName, challenge: c.title })}
+                                        onClick={(event) => {
+                                          historyTrigger.current = event.currentTarget
+                                          setHistory({
+                                            gameId: numId, service: cell.adTeamServiceId, label: `${row.teamName} · ${c.title}`,
+                                            participationId: row.participationId, challengeId: c.challengeId,
+                                          })
+                                        }}
+                                      >
+                                        <Icon path={mdiHistory} size={0.8} aria-hidden="true" />
+                                      </ActionIcon>
+                                    </Tooltip>
                                     {cell.containerGuid && !cell.selfHosted && (
                                       <Tooltip
                                         label={t('admin.tooltip.ad_ops.shell', 'Open a shell in this container')}

@@ -11,6 +11,8 @@ use super::authorization::{
 use crate::middlewares::privilege_authentication::CurrentUser;
 use crate::utils::enums::{GamePermission, Role};
 
+#[path = "assets_cache_tests.rs"]
+mod discovery_cache;
 #[path = "assets_vpn_tests.rs"]
 mod event_vpn;
 

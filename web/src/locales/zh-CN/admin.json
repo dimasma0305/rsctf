@@ -1,4 +1,77 @@
 {
+  "bonus": {
+    "unavailable": "无法加载当前奖励设置。",
+    "current": "一血 / 二血 / 三血奖励",
+    "locked": "计分设置已锁定。",
+    "saved": "三项奖励均已设为 0%。",
+    "warning": "移除奖励将重新计算之前和之后的 Jeopardy 解题得分。队伍保留解题徽章，其他计分规则仍然锁定。",
+    "retry": "请检查当前设置，重新预览后再应用更改。",
+    "rates": "一血 / 二血 / 三血：{{current}} → 0% / 0% / 0%",
+    "explain": "比较移除奖励前后的总排名、总分和 Jeopardy 得分。预览将在两分钟后或排名数据发生变化时失效。",
+    "empty": "排行榜上暂无队伍。",
+    "standings": "队伍排名变化",
+    "unranked": "未排名",
+    "overall": "总分 {{before}} → {{after}}",
+    "points": "Jeopardy {{before}} → {{after}}",
+    "apply": "将三项奖励设为 0%",
+    "preview": "预览移除奖励的影响",
+    "wait": "{{wait}} 秒后可用",
+    "expired": "预览已过期。请重新预览以查看最新排名。"
+  },
+  "sla": {
+    "review": "复核第 {{number}} 轮 SLA",
+    "review_restore": "复核第 {{number}} 轮豁免",
+    "reason": "已确认的平台故障",
+    "eligibility": "仅在确认平台故障导致检查中断后才可豁免。",
+    "choose": "选择原因",
+    "PlatformOutage": "平台中断",
+    "CheckerFault": "检查器故障",
+    "DeliveryFault": "Flag 下发故障",
+    "ReviewReversed": "主办方撤销豁免",
+    "restore_hint": "请先复核原始检查结果，再将本轮重新计入 SLA。",
+    "preview": "预览变更",
+    "exclude_effect": "计入 → 不计入 SLA",
+    "restore_effect": "不计入 → 计入 SLA",
+    "impact": "仅重新计算此服务的 SLA 和后续恢复得分。原始判定和夺旗记录保持不变。请在两分钟内确认。",
+    "exclude": "不计入 SLA",
+    "restore": "计入 SLA",
+    "changed": "检查结果已变更，请复核最新记录。",
+    "retry": "预览不可用或已过期，请重新预览后再确认。",
+    "saved": "已记录 SLA 决定，排名将随之更新。"
+  },
+  "service_history": {
+    "title": "服务历史",
+    "open": "{{team}} · {{challenge}} 的服务历史",
+    "refresh": "刷新",
+    "latest": "最新轮次",
+    "failed": "无法加载服务历史，请刷新重试。",
+    "empty": "暂无轮次记录。",
+    "round": "第 {{number}} 轮",
+    "started": "开始于 {{time}}",
+    "checked": "检查于 {{time}}",
+    "AdActivate": "部署 ZIP",
+    "AdRollback": "回滚",
+    "AdReset": "重置",
+    "truncated": "仅显示本轮最近五项变更。",
+    "verdict": {
+      "Ok": "正常",
+      "Mumble": "响应异常",
+      "Offline": "离线",
+      "InternalError": "检查错误",
+      "AdminReset": "管理员重启",
+      "Checking": "检查中",
+      "Unchecked": "未检查"
+    },
+    "reason": {
+      "OrganizerRestart": "检查完成前，主办方重启了服务。",
+      "PlatformDelivery": "平台无法开始下发 flag。",
+      "PlayerReplacement": "选手在检查期间更换了服务。",
+      "DeliveryFailed": "尝试下发 flag 后仍失败。",
+      "Unavailable": "检查器无法连接到服务。",
+      "UnexpectedResponse": "服务返回了意外响应。",
+      "CheckerError": "检查器未能完成正常检查。"
+    }
+  },
   "reset_jobs": {
     "exempt": "不计入 SLA",
     "title": "重置任务",
@@ -417,6 +490,10 @@
           "allow_snapshot_download": {
             "label": "终局快照",
             "description": "比赛结束时将团队容器提交为镜像 tar 包供下载，便于赛后复盘（仅 Docker 提供商）。"
+          },
+          "ssh_own_flag": {
+            "label": "允许队伍使用自己的 flag 解锁 SSH",
+            "description": "玩家须从自己的服务中取得 flag。题目面板不再显示该值，提交后不会得分。开启 ZIP 补丁会禁用 SSH。"
           },
           "ssh_requires_flag": {
             "label": "Toolkit SSH 需要近期提交成功的 flag",

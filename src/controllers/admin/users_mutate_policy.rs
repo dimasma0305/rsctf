@@ -32,10 +32,17 @@ pub(super) async fn affected_team_ids(pool: &sqlx::PgPool, user_id: Uuid) -> App
 
 pub(super) async fn revoke_user_shared_teams(st: &SharedState, user_id: Uuid) -> AppResult<()> {
     for team_id in affected_team_ids(st.pg(), user_id).await? {
-        let roster = crate::controllers::team::acquire_roster_mutation(st.pg(), team_id).await?;
-        let parts = crate::controllers::team::revoke_team_shared_capabilities(st, team_id).await?;
+        let mut roster =
+            crate::controllers::team::acquire_roster_mutation(st.pg(), team_id).await?;
+        let parts = crate::services::team_mutations::removal::SuspendedTeam::prepare(
+            roster.transaction_mut(),
+            crate::services::team_mutations::TeamId(team_id),
+        )
+        .await?;
         roster.release().await?;
-        crate::controllers::team::invalidate_removed_membership_cache(st, user_id, &parts).await?;
+        parts.reconcile(st).await?;
+        crate::controllers::team::invalidate_removed_membership_cache(st, user_id, &parts.games)
+            .await;
     }
     Ok(())
 }

@@ -1,4 +1,12 @@
-//! One live authorization poll owner per exact proxy lease generation.
+//! One revalidation owner per exact live grant, with one change feed per replica.
+
+mod changes;
+mod grant;
+#[cfg(test)]
+pub(crate) mod test_support;
+
+pub(crate) use changes::AuthorizationFeed;
+pub(crate) use grant::{Grant, Topic};
 
 use std::future::Future;
 use std::hash::Hash;
@@ -8,6 +16,7 @@ use std::time::Duration;
 
 use dashmap::mapref::entry::Entry;
 use dashmap::DashMap;
+use tokio::time::{timeout_at, Instant};
 
 /// Authorization reconciliation is deliberately one bounded workload across
 /// ordinary proxy, SSH, and BYOC transports. A stalled pool must not let each
@@ -15,6 +24,8 @@ use dashmap::DashMap;
 const MAX_CONCURRENT_AUTHORIZATION_QUERIES: usize = 64;
 static AUTHORIZATION_QUERY_WORK: tokio::sync::Semaphore =
     tokio::sync::Semaphore::const_new(MAX_CONCURRENT_AUTHORIZATION_QUERIES);
+// Keep burst revalidation from taking every foreground admission permit.
+static RECHECKS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(16);
 
 pub(crate) fn try_query_permit() -> Option<tokio::sync::SemaphorePermit<'static>> {
     AUTHORIZATION_QUERY_WORK.try_acquire().ok()
@@ -29,6 +40,9 @@ struct Generation {
 pub(crate) struct LeaseGenerationCache<K> {
     entries: DashMap<K, Arc<Generation>>,
 }
+
+/// Process statics must not share authorizations across application states.
+pub(crate) type ScopedLeases<K> = std::sync::LazyLock<Arc<LeaseGenerationCache<(uuid::Uuid, K)>>>;
 
 pub(crate) struct LeaseSubscription<K>
 where
@@ -75,7 +89,7 @@ where
     }
 
     /// Subscribe to one exact mutable authorization snapshot. `owner` is true
-    /// only for the caller that must start the shared authoritative poll loop.
+    /// only for the caller that must start the shared revalidation task.
     pub(crate) fn subscribe(
         self: &Arc<Self>,
         key: K,
@@ -119,43 +133,61 @@ impl<K> LeaseGenerationOwner<K>
 where
     K: Clone + Eq + Hash,
 {
-    pub(crate) async fn drive<F, Fut>(self, period: Duration, mut check: F)
+    pub(crate) async fn drive<F, Fut>(self, mut changes: changes::Changes, mut check: F)
     where
         F: FnMut() -> Fut,
-        Fut: Future<Output = bool>,
+        Fut: Future<Output = Option<Grant>>,
     {
+        let mut serial = 0;
+        let mut active: Option<Grant> = None;
         loop {
-            tokio::time::sleep(period).await;
-            if self.generation.subscribers.load(Ordering::Acquire) == 0 {
-                if self
+            if self.generation.subscribers.load(Ordering::Acquire) == 0
+                && self
                     .cache
                     .entries
                     .remove_if(&self.key, |_, current| {
                         Arc::ptr_eq(current, &self.generation)
-                            && self.generation.subscribers.load(Ordering::Acquire) == 0
+                            && current.subscribers.load(Ordering::Acquire) == 0
                     })
                     .is_some()
-                {
-                    return;
-                }
-                continue;
+            {
+                return;
             }
-            if !check().await {
-                self.generation.valid.send_replace(false);
-                loop {
-                    let idle = self.generation.idle.notified();
-                    if self.generation.subscribers.load(Ordering::Acquire) == 0 {
-                        break;
-                    }
-                    idle.await;
-                }
-                break;
+            // Take the cursor BEFORE checking. A commit racing the query
+            // remains visible as a pending watch change, even on first use.
+            let frame = changes.borrow_and_update().clone();
+            let stale = frame.at + changes::MAX_AGE;
+            if Instant::now() >= stale || changes.has_changed().is_err() {
+                return;
+            }
+            if frame.serial != 0
+                && active.as_ref().is_none_or(|grant| {
+                    (frame.serial != serial && frame.affects(serial, grant))
+                        || grant.deadline.is_some_and(|time| time <= Instant::now())
+                })
+            {
+                let limit = stale.min(Instant::now() + Duration::from_secs(3));
+                let Ok(Some(grant)) = timeout_at(limit, async {
+                    let _permit = RECHECKS.acquire().await.ok()?;
+                    check().await
+                })
+                .await
+                else {
+                    return;
+                };
+                active = Some(grant);
+            }
+            serial = frame.serial;
+            let wake = active
+                .as_ref()
+                .and_then(|grant| grant.deadline)
+                .map_or(stale, |deadline| deadline.min(stale));
+            tokio::select! {
+                _ = self.generation.idle.notified() => {}
+                updated = changes.changed() => if updated.is_err() { return; },
+                _ = tokio::time::sleep_until(wake) => {}
             }
         }
-        let _ = self.cache.entries.remove_if(&self.key, |_, current| {
-            Arc::ptr_eq(current, &self.generation)
-                && self.generation.subscribers.load(Ordering::Acquire) == 0
-        });
     }
 }
 
@@ -209,11 +241,14 @@ mod tests {
 
         let calls = Arc::new(AtomicUsize::new(0));
         let drive_calls = Arc::clone(&calls);
-        let owner = tokio::spawn(owner.drive(Duration::from_millis(1), move || {
+        let mut frame = changes::Frame::initial();
+        frame.serial = 1;
+        let (_sender, rx) = tokio::sync::watch::channel(Arc::new(frame));
+        let owner = tokio::spawn(owner.drive(rx, move || {
             let calls = Arc::clone(&drive_calls);
             async move {
                 calls.fetch_add(1, Ordering::Relaxed);
-                false
+                None
             }
         }));
         for subscription in &mut subscriptions {

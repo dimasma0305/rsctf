@@ -1,4 +1,5 @@
 import type { ControlJobStatus } from '../Api'
+import { record, timestamp, uuid, validJobFinish } from './AdHistoryValidation'
 
 export type ResetReceipt = {
   id: string
@@ -10,25 +11,11 @@ export type ResetReceipt = {
 }
 
 export type ResetPage = { jobs: ResetReceipt[]; hasMore: boolean }
-const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object'
-const timestamp = (value: unknown) =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= 8.64e15
 const label = (value: unknown) => value === null || typeof value === 'string'
 const isReceipt = (value: unknown): value is ResetReceipt => {
-  if (!record(value) || typeof value.id !== 'string' || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value.id))
-    return false
+  if (!record(value) || !uuid(value.id)) return false
   if (!timestamp(value.createdAtUtc) || !label(value.team) || !label(value.challenge)) return false
-  switch (value.status) {
-    case 'Queued':
-    case 'Running':
-      return value.finishedAtUtc === null
-    case 'Succeeded':
-    case 'Cancelled':
-    case 'Failed':
-      return timestamp(value.finishedAtUtc)
-    default:
-      return false
-  }
+  return validJobFinish(value.status, value.finishedAtUtc)
 }
 
 export const parseResetPage = (value: unknown): ResetPage => {

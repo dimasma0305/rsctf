@@ -1,10 +1,11 @@
-import { Badge, Button, FileInput, Group, Modal, ModalProps, Paper, Progress, Stack, Text } from '@mantine/core'
+import { Badge, Button, FileInput, Group, Paper, Progress, Stack, Text } from '@mantine/core'
 import { showNotification } from '@mantine/notifications'
 import { mdiCheck, mdiFileDocumentOutline, mdiUpload } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
 import { FC, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AccessibleModal, type AccessibleModalProps } from '@Components/AccessibleModal'
 import { Markdown } from '@Components/MarkdownRenderer'
 import { LoadingState } from '@Components/ui/LoadingState'
 import { StatusAlert } from '@Components/ui/StatusAlert'
@@ -12,19 +13,14 @@ import { BlobUploadOperation, retainBlobUploadOperation } from '@Utils/BlobUploa
 import { useLanguage } from '@Utils/I18n'
 import { useServerNow } from '@Utils/ServerClock'
 import { HunamizeSize, tryGetErrorMsg } from '@Utils/Shared'
-import {
-  isWriteupDeadlineError,
-  writeupFailureKind,
-  writeupFileProblem,
-  writeupUploadPercent,
-} from '@Utils/WriteupUpload'
+import { writeupFailureKind, writeupFileProblem, writeupUploadPercent } from '@Utils/WriteupUpload'
 import { OnceSWRConfig } from '@Hooks/useConfig'
 import api from '@Api'
 import classes from '@Styles/WriteupSubmitModal.module.css'
 
 export { isWriteupDeadlineError } from '@Utils/WriteupUpload'
 
-interface WriteupSubmitModalProps extends ModalProps {
+interface WriteupSubmitModalProps extends AccessibleModalProps {
   gameId: number
   writeupDeadline: number
 }
@@ -43,7 +39,10 @@ export const WriteupSubmitModal: FC<WriteupSubmitModalProps> = ({ gameId, writeu
   const [uploading, setUploading] = useState(false)
   const [deadlineRejected, setDeadlineRejected] = useState(false)
   const [progress, setProgress] = useState<number | null>(null)
-  const [uploadError, setUploadError] = useState<string | null>(null)
+  const [uploadError, setUploadError] = useState<{
+    kind: 'preparation' | ReturnType<typeof writeupFailureKind>
+    message: string
+  } | null>(null)
   const [saved, setSaved] = useState<Pick<File, 'name' | 'size'> | null>(null)
   const uploadOperation = useRef<BlobUploadOperation | null>(null)
   const activeRequest = useRef<AbortController | null>(null)
@@ -83,8 +82,8 @@ export const WriteupSubmitModal: FC<WriteupSubmitModalProps> = ({ gameId, writeu
     return () => window.removeEventListener('beforeunload', warnBeforeLeaving)
   }, [uploading])
 
-  const failureMessage = (err: unknown) => {
-    switch (writeupFailureKind(err)) {
+  const failureMessage = (kind: ReturnType<typeof writeupFailureKind>, err: unknown) => {
+    switch (kind) {
       case 'deadline':
         return t('game.content.writeup.deadline_exceeded')
       case 'session':
@@ -116,14 +115,18 @@ export const WriteupSubmitModal: FC<WriteupSubmitModalProps> = ({ gameId, writeu
     setProgress(null)
     setUploadError(null)
     setUploading(true)
+    let submitted = false
     try {
       uploadOperation.current = retainBlobUploadOperation(uploadOperation.current, file)
-      await api.game.gameSubmitWriteup(gameId, { file }, uploadOperation.current.id, {
+      const request = api.game.gameSubmitWriteup(gameId, { file }, uploadOperation.current.id, {
         signal: controller.signal,
         onUploadProgress: (event) => {
           if (activeRequest.current === controller) setProgress(writeupUploadPercent(event.loaded, event.total))
         },
       })
+      submitted = true
+      setSaved(null)
+      await request
       if (activeRequest.current !== controller) return
       uploadOperation.current = null
       setFile(null)
@@ -137,8 +140,19 @@ export const WriteupSubmitModal: FC<WriteupSubmitModalProps> = ({ gameId, writeu
       void mutate().catch(() => undefined)
     } catch (err) {
       if (activeRequest.current !== controller) return
-      if (isWriteupDeadlineError(err)) setDeadlineRejected(true)
-      setUploadError(failureMessage(err))
+      if (!submitted) {
+        setUploadError({
+          kind: 'preparation',
+          message: t(
+            'game.content.writeup.preparation_error',
+            'Nothing was sent. Your PDF is still selected. Retry or use a browser that supports secure random values.'
+          ),
+        })
+        return
+      }
+      const kind = writeupFailureKind(err)
+      if (kind === 'deadline') setDeadlineRejected(true)
+      setUploadError({ kind, message: failureMessage(kind, err) })
     } finally {
       if (activeRequest.current === controller) {
         activeRequest.current = null
@@ -149,7 +163,7 @@ export const WriteupSubmitModal: FC<WriteupSubmitModalProps> = ({ gameId, writeu
   }
 
   return (
-    <Modal
+    <AccessibleModal
       {...props}
       title={t('game.content.writeup.title')}
       size="lg"
@@ -267,9 +281,11 @@ export const WriteupSubmitModal: FC<WriteupSubmitModalProps> = ({ gameId, writeu
                   )}
                   value={file}
                   onChange={(next) => {
+                    // New selections can have identical metadata and different bytes.
+                    // Only a retry of the retained File may reuse its operation ID.
+                    if (next !== file) uploadOperation.current = null
                     setFile(next)
                     setUploadError(null)
-                    if (!next) uploadOperation.current = null
                   }}
                   accept="application/pdf,.pdf"
                   disabled={disabled}
@@ -295,19 +311,26 @@ export const WriteupSubmitModal: FC<WriteupSubmitModalProps> = ({ gameId, writeu
                 {uploadError && (
                   <StatusAlert
                     tone="error"
-                    title={t('game.content.writeup.upload_failed', 'Upload not confirmed')}
+                    title={
+                      uploadError.kind === 'preparation'
+                        ? t('game.content.writeup.preparation_failed', 'Could not prepare upload')
+                        : t('game.content.writeup.upload_failed', 'Upload not confirmed')
+                    }
                     action={
-                      <Button
-                        variant="default"
-                        size="xs"
-                        loading={isValidating}
-                        onClick={() => void mutate().catch(() => undefined)}
-                      >
-                        {t('game.content.writeup.check_status', 'Check submission status')}
-                      </Button>
+                      (uploadError.kind === 'connection' || uploadError.kind === 'busy') && (
+                        <Button
+                          type="button"
+                          variant="default"
+                          size="xs"
+                          loading={isValidating}
+                          onClick={() => void mutate().catch(() => undefined)}
+                        >
+                          {t('game.content.writeup.check_status', 'Check submission status')}
+                        </Button>
+                      )
                     }
                   >
-                    {uploadError}
+                    {uploadError.message}
                   </StatusAlert>
                 )}
                 {uploading && (
@@ -351,6 +374,6 @@ export const WriteupSubmitModal: FC<WriteupSubmitModalProps> = ({ gameId, writeu
           </>
         )}
       </Stack>
-    </Modal>
+    </AccessibleModal>
   )
 }

@@ -103,11 +103,17 @@ test('challenge polling starts only while open, suspends in the background, and 
     assert.equal(calls.get('/detail/slow'), 1)
     assert.equal(aborted, 0, 'opening a challenge must not abort its initial request')
     await act(async () =>
-      root.render(createElement(Scope, { active: false, requestKey: '/detail/slow', pending: true }))
+      root.render(createElement(Scope, { active: true, requestKey: '/detail/older', pending: true }))
     )
-    assert.equal(aborted, 1)
+    assert.equal(aborted, 1, 'changing pages cancels only the previous request')
+    assert.equal(calls.get('/detail/older'), 1)
+    await act(async () =>
+      root.render(createElement(Scope, { active: false, requestKey: '/detail/older', pending: true }))
+    )
+    assert.equal(aborted, 2, 'closing cancels the request for the new page')
     await act(async () => context.mock.timers.tick(60_000))
     assert.equal(calls.get('/detail/slow'), 1)
+    assert.equal(calls.get('/detail/older'), 1)
   } finally {
     await act(async () => root.unmount())
     context.mock.timers.reset()

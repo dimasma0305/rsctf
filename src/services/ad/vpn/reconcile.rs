@@ -11,10 +11,9 @@ use sea_orm::{ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter};
 use sha2::{Digest, Sha256};
 
 use super::firewall::{CooldownBlock, GameVpnPolicy, VpnTarget};
+use super::kernel_update::KernelUpdate;
 use super::*;
 
-static SYNC_LOCK: std::sync::LazyLock<tokio::sync::Mutex<()>> =
-    std::sync::LazyLock::new(|| tokio::sync::Mutex::new(()));
 static APPLIED_STATE: std::sync::LazyLock<std::sync::Mutex<Option<AppliedState>>> =
     std::sync::LazyLock::new(|| std::sync::Mutex::new(None));
 
@@ -177,6 +176,7 @@ fn policy_fingerprint(input: PolicyFingerprintInput<'_>) -> [u8; 32] {
     if let Some(access) = input.same_origin {
         fingerprint.update(access.dns.octets());
         fingerprint.update(access.ingress.octets());
+        fingerprint.update(access.ssh_port.to_be_bytes());
     }
     for peer in input.peers {
         fingerprint.update(peer.stable_id.as_bytes());
@@ -248,6 +248,7 @@ fn configure_hub_incremental(cfg: &InterfaceConfiguration) -> Result<(), Increme
         .keys()
         .filter(|key| !desired.contains_key(*key))
     {
+        lease::require_owner().map_err(IncrementalError::Failed)?;
         api.remove_peer(key)
             .map_err(|error| IncrementalError::Failed(format!("remove peer: {error}")))?;
     }
@@ -259,6 +260,7 @@ fn configure_hub_incremental(cfg: &InterfaceConfiguration) -> Result<(), Increme
         {
             continue;
         }
+        lease::require_owner().map_err(IncrementalError::Failed)?;
         api.configure_peer(peer)
             .map_err(|error| IncrementalError::Failed(format!("configure peer: {error}")))?;
     }
@@ -270,7 +272,9 @@ fn configure_hub_incremental(cfg: &InterfaceConfiguration) -> Result<(), Increme
 fn configure_hub(cfg: &InterfaceConfiguration) -> Result<(), String> {
     let mut api = WGApi::<defguard_wireguard_rs::Kernel>::new(IFNAME.to_string())
         .map_err(|error| format!("WGApi::new: {error}"))?;
+    lease::require_owner()?;
     let _ = api.create_interface();
+    lease::require_owner()?;
     api.configure_interface(cfg)
         .map_err(|error| format!("configure_interface: {error}"))
 }
@@ -613,6 +617,7 @@ pub async fn ensure_hub_and_sync(db: &DatabaseConnection) -> AppResult<()> {
     if !enabled() {
         return Ok(());
     }
+    let _timer = crate::services::observability::NETWORK_APPLY_WAIT.timer();
     let generation = super::coordination::request(db).await?;
     if !super::owns_instance_lease() {
         return super::coordination::wait_until_applied(db, generation).await;
@@ -633,6 +638,15 @@ pub async fn audit_owner_state(db: &DatabaseConnection) -> AppResult<bool> {
 }
 
 async fn reconcile_owner(db: &DatabaseConnection, force: bool) -> AppResult<bool> {
+    let result = apply_owner_snapshot(db, force).await;
+    if result.is_err() {
+        crate::services::observability::NETWORK_RECONCILE_ERRORS
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    result
+}
+
+async fn apply_owner_snapshot(db: &DatabaseConnection, force: bool) -> AppResult<bool> {
     if !enabled() {
         return Ok(false);
     }
@@ -641,46 +655,20 @@ async fn reconcile_owner(db: &DatabaseConnection, force: bool) -> AppResult<bool
             "A&D network reconciliation requires the singleton network lease",
         ));
     }
-    let _sync_guard = SYNC_LOCK.lock().await;
-    let ownership = crate::utils::single_flight::PgAdvisoryLock::acquire(
-        db.get_postgres_connection_pool(),
-        "ad-vpn-kernel-reconcile",
-    )
-    .await
-    .map_err(|error| AppError::internal(format!("lock VPN kernel reconciliation: {error}")))?;
-    let generation = super::coordination::pending_snapshot(db).await?;
-    if !owner_reconcile_required(generation, force) {
-        ownership
-            .release()
-            .await
-            .map_err(|error| AppError::internal(error.to_string()))?;
-        return Ok(false);
+    let update = KernelUpdate::acquire().await;
+    let snapshot = super::coordination::OwnerSnapshot::acquire(db).await?;
+    let apply = force || snapshot.pending().is_some();
+    if apply {
+        ensure_hub_and_sync_owned(db, &update).await?;
     }
-    let result = ensure_hub_and_sync_owned(db).await;
-    let result = match result {
-        Ok(()) => match generation {
-            Some(generation) => super::coordination::acknowledge(db, generation).await,
-            None => Ok(()),
-        },
-        Err(error) => Err(error),
-    };
-    if result.is_ok() {
-        ownership
-            .release()
-            .await
-            .map_err(|error| AppError::internal(error.to_string()))?;
-    }
-    result.map(|()| true)
+    snapshot.acknowledge().await?;
+    Ok(apply)
 }
 
-fn owner_reconcile_required(
-    pending_generation: Option<super::coordination::Generation>,
-    force: bool,
-) -> bool {
-    force || pending_generation.is_some()
-}
-
-async fn ensure_hub_and_sync_owned(db: &DatabaseConnection) -> AppResult<()> {
+async fn ensure_hub_and_sync_owned(
+    db: &DatabaseConnection,
+    update: &KernelUpdate,
+) -> AppResult<()> {
     let was_dirty = SYNC_DIRTY.swap(true, std::sync::atomic::Ordering::AcqRel);
     let configured_client_cidr = client_cidr();
     let configured_service_cidrs = service_route_cidrs().map_err(AppError::internal)?;
@@ -738,6 +726,7 @@ async fn ensure_hub_and_sync_owned(db: &DatabaseConnection) -> AppResult<()> {
     .await
     .map_err(|error| AppError::internal(format!("VPN firewall check task failed: {error}")))?
     .map_err(AppError::internal)?;
+    lease::require_owner().map_err(AppError::unavailable)?;
     if firewall_installed
         && !was_dirty
         && previous
@@ -755,16 +744,19 @@ async fn ensure_hub_and_sync_owned(db: &DatabaseConnection) -> AppResult<()> {
     if firewall_installed && !quarantine.is_empty() {
         let quarantine_peers = quarantine.peers.clone();
         let quarantine_blocks = quarantine.blocks.clone();
-        let quarantine_result = tokio::task::spawn_blocking(move || {
-            firewall_atomic::quarantine_transition(&quarantine_peers, &quarantine_blocks)
-        })
-        .await
-        .map_err(|error| AppError::internal(format!("VPN quarantine task failed: {error}")))?;
+        let quarantine_result = update
+            .run(move || {
+                lease::require_owner()?;
+                firewall_atomic::quarantine_transition(&quarantine_peers, &quarantine_blocks)
+            })
+            .await
+            .map_err(|error| AppError::internal(format!("VPN quarantine task failed: {error}")))?;
         if let Err(error) = quarantine_result {
             // A selective deny failure falls back to the original global
             // fail-closed boundary. FirewallLock deliberately has no Drop
             // unlock, so this remains armed until a successful recovery.
-            let lock_result = tokio::task::spawn_blocking(firewall::lock_existing_vpn)
+            let lock_result = update
+                .run(firewall::lock_existing_vpn)
                 .await
                 .map_err(|join| AppError::internal(format!("VPN lock task failed: {join}")))?;
             return match lock_result {
@@ -794,29 +786,31 @@ async fn ensure_hub_and_sync_owned(db: &DatabaseConnection) -> AppResult<()> {
     let kernel_services = service_networks;
     let kernel_policies = policies;
     let count = peers_rows.len();
-    let applied = tokio::task::spawn_blocking(move || {
-        firewall_atomic::apply_then_release_guards(
-            || {
-                apply_kernel_state(
-                    &cfg,
-                    &kernel_client,
-                    &kernel_services,
-                    &kernel_policies,
-                    guard_service_interfaces,
-                    same_origin,
-                    incremental,
-                )
-            },
-            || {
-                // A prior failed/crashed attempt may have left guards armed.
-                // Release them only after complete kernel activation succeeds.
-                firewall::clear_fail_closed_lock()?;
-                firewall_atomic::clear_transition_sets()
-            },
-        )
-    })
-    .await
-    .map_err(|error| AppError::internal(format!("WireGuard sync task failed: {error}")))?;
+    let applied = update
+        .run(move || {
+            firewall_atomic::apply_then_release_guards(
+                lease::require_owner,
+                || {
+                    apply_kernel_state(
+                        &cfg,
+                        &kernel_client,
+                        &kernel_services,
+                        &kernel_policies,
+                        guard_service_interfaces,
+                        same_origin,
+                        incremental,
+                    )
+                },
+                || {
+                    // A prior failed/crashed attempt may have left guards armed.
+                    // Release them only after complete kernel activation succeeds.
+                    firewall::clear_fail_closed_lock()?;
+                    firewall_atomic::clear_transition_sets()
+                },
+            )
+        })
+        .await
+        .map_err(|error| AppError::internal(format!("WireGuard sync task failed: {error}")))?;
     if let Err(error) = applied {
         tracing::warn!(
             %error,
@@ -828,6 +822,7 @@ async fn ensure_hub_and_sync_owned(db: &DatabaseConnection) -> AppResult<()> {
             "failed to synchronize WireGuard peers: {error}"
         )));
     }
+    lease::require_owner().map_err(AppError::unavailable)?;
     *APPLIED_STATE
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(desired);

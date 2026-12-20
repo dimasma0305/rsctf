@@ -1,5 +1,6 @@
 import http from 'k6/http';
 import { Rate } from 'k6/metrics';
+import { readMetrics } from '../metrics-contract.js';
 
 const target = String(__ENV.TARGET).replace(/\/+$/, '');
 const token = __ENV.RSCTF_METRICS_TOKEN;
@@ -10,8 +11,6 @@ if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(target) || !token || token.l
 }
 const violations = new Rate('metrics_violation');
 const serverErrors = new Rate('server_5xx');
-const kinds = ['AdReset', 'AdReconcile', 'ChallengeBuild', 'BuildBatch', 'WorkloadRollout',
-  'ImagePreflight', 'VariantGeneration', 'SecurityDerivation'];
 export const options = {
   scenarios: {
     scrapes: { executor: 'constant-arrival-rate', rate, timeUnit: '1s', duration: '30s',
@@ -27,23 +26,14 @@ export const options = {
 };
 export function scrape() {
   const response = http.get(`${target}/metrics`, {
-    headers: { Authorization: `Bearer ${token}` }, tags: { endpoint: 'metrics' }, timeout: '3s',
+    headers: { Authorization: `Bearer ${token}` }, tags: { endpoint: 'metrics' }, timeout: '3s', redirects: 0,
   });
   serverErrors.add(response.status >= 500);
   const body = response.body || '';
-  const series = body.split('\n').filter(line => line && !line.startsWith('#'));
-  let invalid = response.status !== 200 || body.length >= 24000 || series.length > 204
+  const invalid = response.status !== 200 || !readMetrics(body)
     || response.headers['Cache-Control'] !== 'no-store'
     || !response.headers['Content-Type']?.startsWith('text/plain; version=0.0.4')
     || body.includes(token);
-  const names = new Set();
-  for (const line of series) {
-    const split = line.lastIndexOf(' ');
-    const name = line.slice(0, split);
-    invalid ||= names.has(name) || !Number.isFinite(Number(line.slice(split + 1)));
-    names.add(name);
-  }
-  for (const kind of kinds) invalid ||= !names.has(`rsctf_control_job_reclaimed_total{kind="${kind}"}`);
   violations.add(invalid);
 }
 export function health() {

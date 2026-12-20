@@ -150,6 +150,10 @@ mod tests {
         .unwrap();
         assert_eq!(ssh.self_hosted, Some(true));
         assert_eq!(ssh.ssh_requires_flag, Some(true));
+        assert_eq!(
+            ssh.ssh.as_ref().unwrap().allow_own_flag_for_ssh_unlock,
+            None
+        );
         assert_eq!(ssh.zip_patch_requested(), Some(false));
         for invalid in [
             "ssh: {}\nzip: {}",
@@ -157,6 +161,9 @@ mod tests {
             "selfHosted: false\nssh: {}",
             "zip: {serviceHostedBy: team}",
             "ssh: {serviceHostedBy: organizer}",
+            "ssh: {allowOwnFlagForSshUnlock: true}",
+            "ssh: {serviceHostedBy: team, requireRecentFlagForSshAccess: true, allowOwnFlagForSshUnlock: true}",
+            "zip: {allowOwnFlagForSshUnlock: true}",
             "zip: {starterZipDownloadAccess: public}",
         ] {
             assert!(

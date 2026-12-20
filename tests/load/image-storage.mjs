@@ -4,6 +4,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 
 import { mintJwt, PG, RSCTF, sql, TARGET } from './lib.mjs';
+import { checkFixture, observeProxy } from './image-proxy-observer.mjs';
 import {
   parseDockerStat,
   parseFilesystemStat,
@@ -14,6 +15,7 @@ import {
 const gameId = positiveInteger(process.env.GAME, 'GAME');
 const challengeId = positiveInteger(process.env.CID, 'CID');
 const requestedUsers = positiveInteger(process.env.N || 8, 'N', 256);
+const route = process.env.IMAGE_STORAGE_PROXY_ROUTE;
 const target = new URL(TARGET);
 const acknowledged = process.env.IMAGE_STORAGE_STRESS_ACK === '1';
 const remoteAcknowledgement = process.env.ALLOW_REMOTE_IMAGE_STORAGE_STRESS;
@@ -131,6 +133,9 @@ function assertScheduleReport(schedule) {
 const fixture = jsonQuery(
   `SELECT json_build_object(` +
     `'gameId',game.id,'challengeId',challenge.id,'type',challenge."Type",` +
+    `'disposable',game.hidden AND game.title LIKE 'PROXY-LINK-LOAD-%',` +
+    `'network',coalesce(challenge.network_mode,0),'shared',challenge.enable_shared_container,` +
+    `'vpn',game.vpn_access_required,'capture',challenge.enable_traffic_capture,` +
     `'status',challenge.build_status,'digest',challenge.build_image_digest,` +
     `'archive',challenge.original_archive_blob_path,'context',challenge.build_context_subdir,` +
     `'workload',challenge.workload_spec,'enabled',challenge.is_enabled,` +
@@ -150,6 +155,12 @@ const lazyEnabled = sql(
     `WHERE config_key='ContainerPolicy:BuildImagesOnDemand'),FALSE)`,
 );
 if (lazyEnabled !== 't') throw new Error('ContainerPolicy:BuildImagesOnDemand must be enabled');
+if (route !== undefined) {
+  checkFixture(route, TARGET, fixture, requestedUsers);
+  if (process.env.IMAGE_STORAGE_SKIP_CLEANUP !== '1' || closeoutGameId || hungDocker) {
+    throw new Error('Use a dedicated proxy comparison with IMAGE_STORAGE_SKIP_CLEANUP=1');
+  }
+}
 
 const players = jsonQuery(
   `SELECT COALESCE(json_agg(row_to_json(candidate) ORDER BY candidate.participation_id),'[]'::json)::text FROM (` +
@@ -174,6 +185,7 @@ const players = jsonQuery(
   `) candidate`,
 );
 if (players.length < 2) throw new Error(`fixture has only ${players.length} eligible distinct participation(s)`);
+if (route && players.length !== requestedUsers) throw new Error('proxy comparison fixture is undersized');
 
 const existing = Number(sql(
   `SELECT count(*) FROM "GameInstances" instance JOIN "Containers" container ` +
@@ -194,6 +206,7 @@ const summaryPath = process.env.SUMMARY_JSON || `/tmp/rsctf-image-storage-${Date
 const cleanupSummaryPath = process.env.CLEANUP_SUMMARY_JSON || summaryPath.replace(/\.json$/, '-cleanup.json');
 const resourcePath = process.env.RESOURCE_JSON || summaryPath.replace(/\.json$/, '-resources.json');
 const samples = [];
+const observer = route ? await observeProxy(route, challengeId, requestedUsers, sql) : null;
 let sampling = false;
 
 async function sample() {
@@ -216,6 +229,7 @@ async function sample() {
       at: Date.now(),
       healthStatus: health.status,
       healthBody: body,
+      ...(observer ? { host: await observer.sample() } : {}),
       filesystem,
       resources: command.map((row) => typeof row === 'string' ? parseDockerStat(row) : row),
     });
@@ -255,6 +269,8 @@ async function runK6(summary, extraEnv = {}) {
 
 await sample();
 const timer = setInterval(sample, 2000);
+// Let a failed gate shut down even if the next periodic sample is scheduled.
+timer.unref();
 await runK6(summaryPath, { IMAGE_STORAGE_PHASE: 'build' });
 
 const audit = jsonQuery(
@@ -386,9 +402,10 @@ await sample();
 
 const resources = summarizeResourceSamples(samples);
 if (resources.healthFailures !== 0) throw new Error(`health failed during stress: ${JSON.stringify(resources)}`);
+const proxy = await observer?.audit(audit.digest);
 writeFileSync(
   resourcePath,
-  `${JSON.stringify({ fixture, players: players.length, audit, cleanup, closeout, resources, samples }, null, 2)}\n`,
+  `${JSON.stringify({ fixture, players: players.length, audit, cleanup, closeout, resources, samples, proxy }, null, 2)}\n`,
 );
 console.log(`image_storage_ok builds=1 containers=${audit.containers} samples=${resources.samples}`);
 console.log(`summary=${summaryPath}`);

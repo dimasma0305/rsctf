@@ -81,8 +81,8 @@ impl ProvisionFlag {
         ))
     }
 
-    /// A reset is tied to the prepared round. Only a warmup reset can use a
-    /// bootstrap flag; a service joining mid-round has a separate provision path.
+    /// A reset is tied to the prepared round. Only a warmup reset can proceed
+    /// without a flag. Late arrivals use the separate provisioning path.
     pub(crate) fn reset_flag(&self, prepared_round_id: Option<i32>) -> AppResult<Option<&str>> {
         if self.round_id != prepared_round_id {
             return Err(AppError::conflict(
@@ -244,7 +244,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn resetting_uses_a_bootstrap_flag_only_during_the_prepared_warmup() {
+    fn resetting_without_a_flag_is_only_allowed_during_the_prepared_warmup() {
         assert_eq!(ProvisionFlag::default().reset_flag(None).unwrap(), None);
         assert!(ProvisionFlag::default().reset_flag(Some(7)).is_err());
         let late = ProvisionFlag {

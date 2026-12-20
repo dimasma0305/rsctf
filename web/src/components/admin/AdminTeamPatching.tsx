@@ -12,16 +12,18 @@ interface Props {
   savedByoc: boolean
   byoc: boolean
   requiresFlag: boolean
+  allowOwnFlag: boolean
   started: boolean
   settingsDisabled: boolean
   uploadDisabled: boolean
   onByocChange: (value: boolean) => void
   onFlagChange: (value: boolean) => void
+  onOwnFlagChange: (value: boolean) => void
 }
 
 export function AdminTeamPatching({
   gameId, challengeId, isKoth, savedByoc, byoc, requiresFlag, started,
-  settingsDisabled, uploadDisabled, onByocChange, onFlagChange,
+  settingsDisabled, uploadDisabled, onByocChange, onFlagChange, allowOwnFlag, onOwnFlagChange,
 }: Props) {
   const { t } = useTranslation()
   const heading = useRef<HTMLHeadingElement>(null)
@@ -72,6 +74,15 @@ export function AdminTeamPatching({
                 </Text>
                 <Switch label={t('admin.content.games.challenges.ad.ssh_requires_flag.label', 'Require a recent accepted flag for Toolkit SSH')}
                   checked={requiresFlag} disabled={settingsDisabled} onChange={event => onFlagChange(event.currentTarget.checked)} />
+                {requiresFlag && !byoc && (
+                  <Switch
+                    label={t('admin.content.games.challenges.ad.ssh_own_flag.label', 'Allow teams to unlock SSH with their own flag')}
+                    description={t('admin.content.games.challenges.ad.ssh_own_flag.description', 'Players must recover the flag from their service. RSCTF hides it on the card and awards no points for it. ZIP patching disables SSH.')}
+                    checked={allowOwnFlag}
+                    disabled={settingsDisabled}
+                    onChange={event => onOwnFlagChange(event.currentTarget.checked)}
+                  />
+                )}
               </Stack>
             </SimpleGrid>
           </>

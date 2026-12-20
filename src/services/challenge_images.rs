@@ -130,7 +130,7 @@ pub(crate) fn supports_local_image_ids(
     backend == ContainerBackendKind::Docker && (role == RuntimeRole::All || shared_docker_daemon)
 }
 
-pub(crate) fn shared_docker_daemon_acknowledged() -> bool {
+pub fn shared_docker_daemon_acknowledged() -> bool {
     std::env::var("RSCTF_SHARED_DOCKER_DAEMON")
         .ok()
         .is_some_and(|value| {

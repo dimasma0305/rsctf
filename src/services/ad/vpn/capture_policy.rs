@@ -79,7 +79,9 @@ fn capture_set_script(rows: Vec<EndpointRow>) -> String {
         };
         endpoints
             .entry((host, port))
-            .and_modify(|live| *live |= row.live)
+            // One kernel tuple cannot distinguish two service identities.
+            // An old acknowledgement must never admit a new, unready owner.
+            .and_modify(|live| *live &= row.live)
             .or_insert(row.live);
     }
 
@@ -135,8 +137,23 @@ async fn load_endpoints(db: &DatabaseConnection) -> AppResult<Vec<EndpointRow>> 
 /// and therefore expire in the kernel without another userspace decision.
 pub(super) async fn refresh(db: &DatabaseConnection) -> AppResult<()> {
     let _guard = APPLY_LOCK.lock().await;
+    if !super::owns_instance_lease() {
+        return Err(AppError::unavailable(
+            "Capture policy requires current network ownership",
+        ));
+    }
+    let started = std::time::Instant::now();
     let script = capture_set_script(load_endpoints(db).await?);
+    // A suspended process may resume after both the watchdog interval and
+    // the proof deadline. Never hand a stale snapshot to the kernel then.
+    if !can_publish(super::owns_instance_lease(), started.elapsed()) {
+        return Err(AppError::unavailable("Capture policy snapshot expired"));
+    }
     apply_script(script).await
+}
+
+fn can_publish(owns_lease: bool, snapshot_age: Duration) -> bool {
+    owns_lease && snapshot_age < APPLY_TIMEOUT
 }
 
 /// Immediately revoke every capture-required route in this network namespace.
@@ -195,8 +212,49 @@ async fn run_ipset_restore(script: &str) -> Result<(), String> {
 }
 
 #[cfg(test)]
+pub(super) fn kernel_fixture() -> serde_json::Value {
+    let state = |live| {
+        capture_set_script(vec![EndpointRow {
+            host: "10.13.42.1".into(),
+            port: 2223,
+            live,
+        }])
+    };
+    serde_json::json!({
+        "initial": capture_set_script(Vec::new()),
+        "live": state(true),
+        "pending": state(false),
+        "fenced": empty_live_set_script(),
+        "timeoutSeconds": KERNEL_LIVE_TIMEOUT_SECONDS,
+        "waitSeconds": crate::services::capture_safety::KERNEL_FAIL_CLOSED_WAIT.as_secs(),
+    })
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_paused_or_revoked_owner_cannot_renew_a_stale_snapshot() {
+        assert!(can_publish(true, Duration::ZERO));
+        assert!(!can_publish(false, Duration::ZERO));
+        assert!(!can_publish(true, APPLY_TIMEOUT));
+        assert!(!can_publish(true, APPLY_TIMEOUT * 2));
+    }
+
+    #[test]
+    fn overlapping_endpoint_generations_require_every_live_acknowledgement() {
+        for order in [[true, false], [false, true]] {
+            let rows = order.map(|live| EndpointRow {
+                host: "10.13.40.8".into(),
+                port: 8080,
+                live,
+            });
+            let script = capture_set_script(rows.into());
+            assert_eq!(script.matches("add rsv_capture_req_stage ").count(), 2);
+            assert!(!script.contains("add rsv_capture_live_stage "));
+        }
+    }
 
     #[test]
     fn exact_live_members_are_timed_and_required_members_persist() {

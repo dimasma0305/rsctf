@@ -70,6 +70,7 @@ fn cloneable_fill_result_preserves_not_found() {
 #[test]
 fn ad_state_serializes_snapshotted_epoch_config_in_camel_case() {
     let value = serde_json::to_value(AdStateModel {
+        snapshot_at: DateTime::from_timestamp_millis(1_777_000_000_123).unwrap(),
         current_round: 13,
         epoch_ticks: 8,
         start_round: Some(5),
@@ -83,6 +84,7 @@ fn ad_state_serializes_snapshotted_epoch_config_in_camel_case() {
     })
     .expect("A&D state serializes");
 
+    assert_eq!(value["snapshotAt"], 1_777_000_000_123_i64);
     assert_eq!(value["currentRound"], 13);
     assert_eq!(value["epochTicks"], 8);
     assert_eq!(value["startRound"], 5);
@@ -104,11 +106,16 @@ fn ad_state_wire_distinguishes_managed_and_connected_byoc_services() {
             current_flag: None,
             last_check_status: status.map(str::to_owned),
             last_reset_at: Some(reset_at),
+            last_replaced_at: Some(reset_at),
+            deploy_available_at: (id == 1).then_some(reset_at + chrono::Duration::seconds(30)),
+            replacement_pending: false,
             can_reset: !self_hosted,
             previous_image_available: false,
             zip_patch_enabled: id == 1,
             ssh_requires_flag: id != 1,
+            allow_own_flag_for_ssh_unlock: false,
             ssh_proof_expires_at_round: None,
+            ssh_proof_expired: false,
             reset_cooldown_seconds_remaining: None,
             snapshot_available: !self_hosted,
             self_hosted: Some(self_hosted),
@@ -116,6 +123,7 @@ fn ad_state_wire_distinguishes_managed_and_connected_byoc_services() {
         }
     };
     let value = serde_json::to_value(AdStateModel {
+        snapshot_at: reset_at,
         current_round: 13,
         epoch_ticks: 8,
         start_round: Some(1),
@@ -138,9 +146,18 @@ fn ad_state_wire_distinguishes_managed_and_connected_byoc_services() {
     assert_eq!(managed["selfHosted"], false);
     assert_eq!(managed["deliveryState"], "Managed");
     assert_eq!(managed["canReset"], true);
+    assert_eq!(managed["lastReplacedAt"], 1_777_000_000_123_i64);
+    assert_eq!(managed["deployAvailableAt"], 1_777_000_030_123_i64);
+    assert_eq!(managed["replacementPending"], false);
     assert_eq!(managed["snapshotAvailable"], true);
     assert_eq!(managed["zipPatchEnabled"], true);
     assert_eq!(managed["sshRequiresFlag"], false);
+    assert_eq!(
+        managed.get("sshProofExpiresAtRound"),
+        Some(&serde_json::Value::Null)
+    );
+    assert_eq!(managed["sshProofExpired"], false);
+    assert_eq!(managed["allowOwnFlagForSshUnlock"], false);
     let byoc = &value["services"][1];
     assert_eq!(byoc["selfHosted"], true);
     assert_eq!(byoc["deliveryState"], "ByocHealthy");

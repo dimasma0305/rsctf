@@ -115,9 +115,8 @@ struct ByocLeaseKey {
     token_fingerprint: [u8; 32],
 }
 
-static BYOC_LEASE_GENERATIONS: LazyLock<
-    Arc<crate::services::authorization_lease::LeaseGenerationCache<ByocLeaseKey>>,
-> = LazyLock::new(crate::services::authorization_lease::LeaseGenerationCache::new);
+static BYOC_LEASE_GENERATIONS: crate::services::authorization_lease::ScopedLeases<ByocLeaseKey> =
+    LazyLock::new(crate::services::authorization_lease::LeaseGenerationCache::new);
 
 fn byoc_lease_period(participation_id: i32, challenge_id: i32) -> std::time::Duration {
     let seed = u64::from(participation_id.unsigned_abs())
@@ -140,16 +139,23 @@ async fn wait_for_byoc_revocation(
         challenge_id,
         token_fingerprint: Sha256::digest(token.as_bytes()).into(),
     };
-    let (mut subscription, owner) = BYOC_LEASE_GENERATIONS.subscribe(key);
+    let (mut subscription, owner) =
+        BYOC_LEASE_GENERATIONS.subscribe((st.authorization_changes.id, key));
     if let Some(owner) = owner {
         drop(tokio::spawn(owner.drive(
-            byoc_lease_period(participation_id, challenge_id),
+            st.authorization_changes.subscribe(st.pg()),
             move || {
                 let st = st.clone();
                 let token = token.clone();
                 async move {
-                    live_tunnel_authorized(&st, game_id, participation_id, challenge_id, &token)
-                        .await
+                    authorization::live_tunnel_grant(
+                        &st,
+                        game_id,
+                        participation_id,
+                        challenge_id,
+                        &token,
+                    )
+                    .await
                 }
             },
         )));

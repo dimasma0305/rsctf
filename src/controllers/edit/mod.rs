@@ -177,6 +177,7 @@ pub struct ChallengeUpdateModel {
     pub ad_allow_egress: Option<bool>,
     pub ad_allow_self_reset: Option<bool>,
     pub ad_ssh_requires_flag: Option<bool>,
+    pub ad_allow_own_flag_for_ssh_unlock: Option<bool>,
     pub ad_self_hosted: Option<bool>,
     pub ad_scoring_weight: Option<f64>,
     pub variant_mode: Option<ChallengeVariantMode>,
@@ -351,6 +352,7 @@ pub struct ChallengeEditDetailModel {
     pub ad_allow_egress: bool,
     pub ad_allow_self_reset: bool,
     pub ad_ssh_requires_flag: bool,
+    pub ad_allow_own_flag_for_ssh_unlock: bool,
     pub ad_self_hosted: bool,
     pub ad_scoring_weight: f64,
     pub variant_mode: ChallengeVariantMode,
@@ -591,6 +593,10 @@ const GAME_CLONE_COMPAT_ROUTE: &str = "/api/edit/games/{id}/Clone";
 const GAME_CLONE_CANONICAL_ROUTE: &str = "/api/edit/games/{id}/clone";
 
 pub fn router() -> Router<SharedState> {
+    without_runtime().merge(runtime_router())
+}
+
+pub(crate) fn without_runtime() -> Router<SharedState> {
     Router::new()
         .route(
             "/api/edit/jobs/operations/{operationId}",
@@ -617,11 +623,7 @@ pub fn router() -> Router<SharedState> {
                 crate::utils::upload::ARCHIVE_BODY_BYTES,
             )),
         )
-        .route(
-            "/api/edit/games/{id}",
-            get(get_game).put(update_game).delete(delete_game),
-        )
-        .route("/api/edit/games/{id}/purge", post(purge_game))
+        .route("/api/edit/games/{id}", get(get_game).put(update_game))
         .route(
             "/api/edit/games/{id}/blood-bonus/preview",
             limited(Policy::Concurrency, post(preview_bonus)),
@@ -677,14 +679,6 @@ pub fn router() -> Router<SharedState> {
         )
         // --- Game challenges ---
         .route(
-            "/api/edit/games/{id}/challenges",
-            get(get_challenges).post(add_challenge),
-        )
-        .route(
-            "/api/edit/games/{id}/challenges/bulk",
-            post(mutate_challenges_bulk).layer(DefaultBodyLimit::max(16 * 1024)),
-        )
-        .route(
             "/api/edit/games/{id}/challenges/submit",
             post(submit_challenge).layer(DefaultBodyLimit::max(
                 crate::utils::upload::ARCHIVE_BODY_BYTES,
@@ -709,12 +703,6 @@ pub fn router() -> Router<SharedState> {
             get(test_container::import_jobs::get_job),
         )
         .route(
-            "/api/edit/games/{id}/challenges/{cId}",
-            get(get_challenge)
-                .put(update_challenge)
-                .delete(delete_challenge),
-        )
-        .route(
             "/api/edit/games/{id}/challenges/{cId}/hints/release",
             post(release_next_hint),
         )
@@ -722,15 +710,6 @@ pub fn router() -> Router<SharedState> {
             "/api/edit/games/{id}/challenges/{cId}/hints/unrelease",
             post(unrelease_last_hint),
         )
-        .route(
-            "/api/edit/games/{id}/challenges/{cId}/approve",
-            post(approve_challenge),
-        )
-        .route(
-            "/api/edit/games/{id}/challenges/{cId}/reject",
-            post(reject_challenge),
-        )
-        .merge(ad::patch_starter::router())
         .merge(ad::patch_activity::router())
         .route(
             "/api/edit/games/{id}/challenges/{cId}/attachment",
@@ -751,14 +730,6 @@ pub fn router() -> Router<SharedState> {
         .route(
             "/api/edit/games/{id}/challenges/{cId}/rebuild",
             limited(Policy::Concurrency, post(rebuild_challenge)),
-        )
-        .route(
-            "/api/edit/games/{id}/challenges/{cId}/workload/rollout",
-            limited(Policy::Concurrency, post(rollout_workloads)),
-        )
-        .route(
-            "/api/edit/games/{id}/challenges/{cId}/container",
-            post(create_test_container).delete(destroy_test_container),
         )
         .route(
             "/api/edit/games/{id}/challenges/{cId}/flags",
@@ -801,6 +772,18 @@ pub fn router() -> Router<SharedState> {
         .route("/api/edit/games/{id}/ad/State", get(ad_state))
         .route("/api/edit/games/{id}/ad/Live", get(ad_live_state))
         .route(
+            "/api/edit/games/{id}/ad/Services/{adTeamServiceId}/History",
+            get(ad_service_history),
+        )
+        .route(
+            "/api/edit/games/{id}/ad/Services/{adTeamServiceId}/History/{round}/Sla/Preview",
+            limited(Policy::Concurrency, post(ad_preview_sla)),
+        )
+        .route(
+            "/api/edit/games/{id}/ad/Services/{adTeamServiceId}/History/{round}/Sla/Apply",
+            limited(Policy::Concurrency, post(ad_apply_sla)),
+        )
+        .route(
             "/api/edit/games/{id}/ad/ResetJobs",
             get(control_jobs::ad_reset_history),
         )
@@ -814,12 +797,49 @@ pub fn router() -> Router<SharedState> {
         )
         .merge(ad::maintenance::router())
         .route(
-            "/api/edit/games/{id}/ad/Challenges/{challengeId}/Toggle",
-            post(ad_toggle_challenge),
-        )
-        .route(
             "/api/edit/games/{id}/ad/Checks/{checkId}/Override",
             post(ad_override_check),
+        )
+}
+
+pub(crate) fn runtime_router() -> Router<SharedState> {
+    Router::new()
+        .route("/api/edit/games/{id}", delete(delete_game))
+        .route("/api/edit/games/{id}/purge", post(purge_game))
+        .route(
+            "/api/edit/games/{id}/challenges",
+            get(get_challenges).post(add_challenge),
+        )
+        .route(
+            "/api/edit/games/{id}/challenges/bulk",
+            post(mutate_challenges_bulk).layer(DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route(
+            "/api/edit/games/{id}/challenges/{cId}",
+            get(get_challenge)
+                .put(update_challenge)
+                .delete(delete_challenge),
+        )
+        .route(
+            "/api/edit/games/{id}/challenges/{cId}/approve",
+            post(approve_challenge),
+        )
+        .route(
+            "/api/edit/games/{id}/challenges/{cId}/reject",
+            post(reject_challenge),
+        )
+        .merge(ad::patch_starter::router())
+        .route(
+            "/api/edit/games/{id}/challenges/{cId}/workload/rollout",
+            limited(Policy::Concurrency, post(rollout_workloads)),
+        )
+        .route(
+            "/api/edit/games/{id}/challenges/{cId}/container",
+            post(create_test_container).delete(destroy_test_container),
+        )
+        .route(
+            "/api/edit/games/{id}/ad/Challenges/{challengeId}/Toggle",
+            post(ad_toggle_challenge),
         )
         .route(
             "/api/edit/games/{id}/ad/Services/{adTeamServiceId}/File",

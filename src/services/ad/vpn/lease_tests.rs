@@ -8,6 +8,18 @@ async fn exact_session_proof_detects_unlock_disconnect_and_preserves_graceful_dr
     acquire_instance_lease(&db).await.unwrap();
     assert!(owns_instance_lease());
     assert!(refresh_proof().await);
+    sqlx::query(
+        r#"CREATE TABLE "AdNetworkReconcileState" (id INT PRIMARY KEY,
+           requested_generation BIGINT, applied_generation BIGINT,
+           requested_at TIMESTAMPTZ, applied_at TIMESTAMPTZ)"#,
+    )
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+    use super::super::coordination::{request, OwnerSnapshot};
+    let pending = request(&db).await.unwrap();
+    let owner = OwnerSnapshot::acquire(&db).await.unwrap();
+    assert_eq!(owner.pending(), Some(pending));
     let contender: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
         .bind(VPN_INSTANCE_LOCK)
         .fetch_one(&fixture.pool)
@@ -29,6 +41,34 @@ async fn exact_session_proof_detects_unlock_disconnect_and_preserves_graceful_dr
             .unwrap();
         assert_eq!(alive, 1);
     }
+    // The local proof has not yet been revoked. A different live owner must
+    // not let this process advance the cursor on the strength of its lock.
+    let mut replacement = fixture.pool.acquire().await.unwrap();
+    replacement.close_on_drop();
+    assert!(
+        sqlx::query_scalar::<_, bool>("SELECT pg_try_advisory_lock($1)")
+            .bind(VPN_INSTANCE_LOCK)
+            .fetch_one(&mut *replacement)
+            .await
+            .unwrap()
+    );
+    assert!(owns_instance_lease());
+    assert!(owner.acknowledge().await.is_err());
+    let cursor: (i64, i64) = sqlx::query_as(
+        r#"SELECT requested_generation, applied_generation FROM "AdNetworkReconcileState" WHERE id=1"#,
+    )
+    .fetch_one(&fixture.pool)
+    .await
+    .unwrap();
+    assert_eq!(cursor, (1, 0));
+    assert!(
+        sqlx::query_scalar::<_, bool>("SELECT pg_advisory_unlock($1)")
+            .bind(VPN_INSTANCE_LOCK)
+            .fetch_one(&mut *replacement)
+            .await
+            .unwrap()
+    );
+    drop(replacement);
     assert!(
         !refresh_proof().await,
         "a healthy connection alone is not ownership"

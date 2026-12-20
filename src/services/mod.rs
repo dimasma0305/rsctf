@@ -79,6 +79,7 @@ pub(crate) mod supervision;
 pub mod suspicion;
 pub(crate) mod team_effects;
 pub(crate) mod team_invites;
+pub(crate) mod team_mutations;
 pub mod token;
 pub mod traffic;
 pub mod worker;

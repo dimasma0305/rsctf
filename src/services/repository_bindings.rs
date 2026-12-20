@@ -128,7 +128,10 @@ async fn preflight_event_paths(
     Ok(discovered)
 }
 
-async fn challenge_runtime_present(st: &SharedState, challenge_id: i32) -> AppResult<bool> {
+async fn challenge_runtime_present(
+    db: &mut sqlx::PgConnection,
+    challenge_id: i32,
+) -> AppResult<bool> {
     sqlx::query_scalar::<_, bool>(
         r#"SELECT EXISTS(
                    SELECT 1 FROM "GameChallenges"
@@ -150,7 +153,7 @@ async fn challenge_runtime_present(st: &SharedState, challenge_id: i32) -> AppRe
                )"#,
     )
     .bind(challenge_id)
-    .fetch_one(st.pg())
+    .fetch_one(db)
     .await
     .map_err(|error| AppError::internal(error.to_string()))
 }
@@ -520,19 +523,11 @@ pub(crate) async fn execute_repo_binding_scan(
                                     }
                                     let result =
                                         crate::services::git_sync::tombstone_missing_challenges(
-                                            st,
-                                            gid,
+                                            st.cache.as_ref(),
+                                            configuration_lock,
                                             &seen_challenge_ids,
                                         )
                                         .await;
-                                    // KotH checker/capture owns runtime provisioning
-                                    // before it briefly takes this game lock. Release
-                                    // the broad configuration fence before cleanup
-                                    // enters any per-runtime provisioning section.
-                                    configuration_lock
-                                        .release()
-                                        .await
-                                        .map_err(|error| AppError::internal(error.to_string()))?;
                                     match result {
                                         Ok(ids) => tombstoned = ids,
                                         Err(error) => {
@@ -550,7 +545,7 @@ pub(crate) async fn execute_repo_binding_scan(
                                     // edits. Whichever side wins this challenge fence
                                     // completes first; cleanup then re-reads the durable
                                     // disabled marker before touching any runtime.
-                                    let transition = match crate::services::challenge_workloads::acquire_runtime_transition_lock(st.pg(), *challenge_id).await {
+                                    let mut transition = match crate::services::challenge_workloads::acquire_runtime_transition_lock(st.pg(), *challenge_id).await {
                                         Ok(lock) => lock,
                                         Err(error) => {
                                             failures += 1;
@@ -560,18 +555,12 @@ pub(crate) async fn execute_repo_binding_scan(
                                             continue;
                                         }
                                     };
-                                    let challenge = match game_challenge::Entity::find()
-                                        .filter(game_challenge::Column::Id.eq(*challenge_id))
-                                        .filter(game_challenge::Column::GameId.eq(gid))
-                                        .filter(game_challenge::Column::IsEnabled.eq(false))
-                                        .filter(
-                                            game_challenge::Column::SourceYamlPath.is_not_null(),
-                                        )
-                                        .one(&st.db)
-                                        .await
+                                    let challenge = match crate::services::challenge_mutations::load_challenge_locked(
+                                        transition.connection_mut(), gid, *challenge_id,
+                                    ).await
                                     {
-                                        Ok(Some(challenge)) => challenge,
-                                        Ok(None) => {
+                                        Ok(challenge) if !challenge.is_enabled && challenge.source_yaml_path.is_some() => challenge,
+                                        Ok(_) | Err(AppError::NotFound(_)) => {
                                             transition.release().await.map_err(|error| {
                                                 AppError::internal(error.to_string())
                                             })?;
@@ -606,7 +595,12 @@ pub(crate) async fn execute_repo_binding_scan(
                                                 st, &challenge, true, false,
                                             )
                                             .await;
-                                        if challenge_runtime_present(st, challenge.id).await? {
+                                        if challenge_runtime_present(
+                                            transition.connection_mut(),
+                                            challenge.id,
+                                        )
+                                        .await?
+                                        {
                                             failures += 1;
                                             messages.push(format!(
                                                 "challenge #{}: runtime cleanup remains incomplete and will be retried",

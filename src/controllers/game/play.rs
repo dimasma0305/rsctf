@@ -669,7 +669,7 @@ pub async fn join_game(
         target_status == ParticipationStatus::Accepted && persisted.is_accepted();
 
     if prepare_accepted_resources {
-        crate::controllers::team::roster_policy::lock_team_on_accept_if_enabled(
+        crate::services::team_mutations::roster_policy::lock_team_on_accept_if_enabled(
             membership_locks.transaction_mut(),
             model.team_id,
         )

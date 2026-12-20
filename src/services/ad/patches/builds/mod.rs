@@ -73,6 +73,14 @@ pub(super) fn verify_image_config(image: &bollard::models::ImageInspect) -> Resu
     if config.volumes.as_ref().is_some_and(|v| !v.is_empty()) {
         return Err(Failure::PersistentVolumes);
     }
+    if config
+        .env
+        .iter()
+        .flatten()
+        .any(|entry| crate::services::container::stateless::declares_flag(entry))
+    {
+        return Err(Failure::Image);
+    }
     Ok(())
 }
 

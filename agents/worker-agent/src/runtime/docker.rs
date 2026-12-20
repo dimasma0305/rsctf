@@ -23,6 +23,7 @@ use super::{RuntimeError, RuntimeOptions, WorkerRuntime};
 
 mod admission;
 mod endpoints;
+mod environment;
 mod flag_delivery;
 mod flag_upload;
 mod health;
@@ -243,6 +244,7 @@ impl DockerRuntime {
             spec_hash,
             network,
             service,
+            flag_path,
             expected_replicas,
             operating_system,
             hosted,
@@ -300,13 +302,11 @@ impl DockerRuntime {
         );
         let config = Config {
             image: Some(image),
-            env: Some(
-                service
-                    .environment
-                    .iter()
-                    .map(|(key, value)| format!("{key}={value}"))
-                    .collect(),
-            ),
+            env: Some(environment::for_container(
+                &service.environment,
+                hosted,
+                flag_path,
+            )),
             exposed_ports: Some(exposed_ports),
             labels: Some(labels),
             host_config: Some(host_config),
@@ -338,7 +338,8 @@ impl DockerRuntime {
                 .await?;
         }
         if hosted {
-            self.check_stateless(&created.id).await?;
+            self.check_hosted_launch(Some(&created.id), flag_path)
+                .await?;
         }
         self.admission
             .lifecycle(
@@ -741,7 +742,21 @@ impl WorkerRuntime for DockerRuntime {
         });
         let hosted = command.spec.game_kind == rsctf_worker_protocol::GameKind::AttackDefense;
         if hosted {
-            self.check_existing_mounts(&existing).await?;
+            if replacing_generation {
+                self.check_existing_mounts(&existing).await?;
+            } else {
+                // Hosted assignments have one service. Reject a legacy replica
+                // before registering its flag target or changing its network.
+                let path = command
+                    .spec
+                    .flag_target
+                    .as_ref()
+                    .map(|target| target.path.as_str());
+                for container in &existing {
+                    self.check_hosted_launch(container.id.as_deref(), path)
+                        .await?;
+                }
+            }
         }
         if replacing_generation || hosted {
             // Stage every image before changing the serving generation or its
@@ -770,6 +785,12 @@ impl WorkerRuntime for DockerRuntime {
         let mut current = self.existing_containers(command.fence.workload_id).await?;
         for service in &command.spec.services {
             let image = image_string(&service.image);
+            let flag_path = command
+                .spec
+                .flag_target
+                .as_ref()
+                .filter(|target| target.service == service.name)
+                .map(|target| target.path.as_str());
             for replica in 0..service.replicas {
                 let found = current.iter().position(|container| {
                     labels_match(container.labels.as_ref(), command.fence, &command.spec_hash)
@@ -782,7 +803,8 @@ impl WorkerRuntime for DockerRuntime {
                 });
                 if let Some(index) = found {
                     if hosted {
-                        self.check_existing_mounts(&current[index..=index]).await?;
+                        self.check_hosted_launch(current[index].id.as_deref(), flag_path)
+                            .await?;
                     }
                     self.start_if_stopped(&current[index]).await?;
                     current.swap_remove(index);
@@ -793,6 +815,7 @@ impl WorkerRuntime for DockerRuntime {
                             spec_hash: &command.spec_hash,
                             network: &network,
                             service,
+                            flag_path,
                             expected_replicas,
                             operating_system: command.spec.platform.operating_system,
                             hosted,

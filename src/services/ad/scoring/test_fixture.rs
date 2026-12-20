@@ -42,6 +42,11 @@ impl AdScoringFixture {
 /// Tokio test owns its pool because a pool cannot outlive the runtime that
 /// created it.
 pub(crate) async fn ad_scoring_fixture() -> AdScoringFixture {
+    ad_scoring_fixture_with_steps(None).await
+}
+
+/// Stop at an older ledger only when exercising an in-place schema upgrade.
+pub(crate) async fn ad_scoring_fixture_with_steps(steps: Option<u32>) -> AdScoringFixture {
     let database_url = std::env::var("RSCTF_TEST_DATABASE_URL")
         .expect("RSCTF_TEST_DATABASE_URL must point to disposable PostgreSQL");
     let admin_options = crate::migrations::test_pg_connect_options(&database_url);
@@ -63,7 +68,7 @@ pub(crate) async fn ad_scoring_fixture() -> AdScoringFixture {
         .await
         .expect("connect isolated A&D fixture pool");
     let database = SqlxPostgresConnector::from_sqlx_postgres_pool(pool.clone());
-    crate::migrations::Migrator::up(&database, None)
+    crate::migrations::Migrator::up(&database, steps)
         .await
         .expect("migrate isolated A&D fixture schema");
 

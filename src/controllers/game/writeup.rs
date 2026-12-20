@@ -2,9 +2,32 @@
 use super::*;
 use axum::http::HeaderMap;
 
+#[cfg(test)]
+#[path = "writeup_tests.rs"]
+mod tests;
+
 // ---------------------------------------------------------------------------
 // Writeup
 // ---------------------------------------------------------------------------
+
+fn writeup_stem(game_id: i32, team_id: i32) -> String {
+    format!("Writeup-{game_id}-{team_id}")
+}
+
+/// Content-addressed storage keeps the first writer's filename, even when a
+/// different team or another feature subsequently publishes identical bytes.
+fn writeup_display_name(game_id: i32, team_id: i32, stored_name: &str) -> String {
+    let stem = writeup_stem(game_id, team_id);
+    let operation = stored_name
+        .strip_prefix(&stem)
+        .and_then(|tail| tail.strip_prefix('-'))
+        .and_then(|tail| tail.strip_suffix(".pdf"))
+        .and_then(|id| Uuid::parse_str(id).ok());
+    match operation {
+        Some(id) => format!("{stem}-{id}.pdf"),
+        None => format!("{stem}.pdf"),
+    }
+}
 
 /// `GET /api/game/{id}/writeup` — writeup submission state for the caller's team.
 pub async fn get_writeup(
@@ -14,19 +37,20 @@ pub async fn get_writeup(
 ) -> AppResult<RequestResponse<BasicWriteupInfoModel>> {
     let ctx = context_info(&st, &user, id, false).await?;
 
-    // Resolve the participation's uploaded writeup blob (LocalFile), mirroring
-    // RSCTF `BasicWriteupInfoModel.FromParticipation`.
-    let file = match ctx.participation.writeup_id {
-        Some(fid) => local_file::Entity::find_by_id(fid).one(&st.db).await?,
-        None => None,
-    };
+    let file = crate::services::blob_refs::current_writeup(
+        st.pg(),
+        ctx.game.id,
+        ctx.participation.id,
+        ctx.participation.team_id,
+    )
+    .await?;
     let model = BasicWriteupInfoModel {
         submitted: file.is_some(),
         name: file
             .as_ref()
-            .map(|f| f.name.clone())
+            .map(|(name, _)| writeup_display_name(ctx.game.id, ctx.participation.team_id, name))
             .unwrap_or_else(|| "#".to_string()),
-        file_size: file.as_ref().map(|f| f.file_size).unwrap_or(0),
+        file_size: file.map_or(0, |(_, size)| size),
         note: ctx.game.writeup_note.clone(),
     };
     Ok(RequestResponse::ok(model))
@@ -110,11 +134,9 @@ pub async fn submit_writeup(
         return Err(AppError::bad_request("Writeup deadline has passed"));
     }
 
-    let name = format!(
-        "Writeup-{}-{}-{operation_id}.pdf",
-        ctx.game.id, ctx.participation.team_id
-    );
-    let (blob, revoked_hash, deleted_hash) = crate::services::blob_refs::store_and_replace_writeup(
+    let stem = writeup_stem(ctx.game.id, ctx.participation.team_id);
+    let name = format!("{stem}-{operation_id}.pdf");
+    let publication = crate::services::blob_refs::store_and_replace_writeup(
         st.pg(),
         st.storage.as_ref(),
         crate::services::live_roster::LiveParticipationIdentity {
@@ -128,8 +150,25 @@ pub async fn submit_writeup(
         &bytes,
     )
     .await?;
-    crate::controllers::assets::invalidate_asset_gate(&st, &blob.hash).await;
-    if let Some(old_hash) = revoked_hash.as_deref() {
+    // Schedule once, immediately after the committed swap, before the next
+    // await. A lost reply may replay the receipt but is not a new submission.
+    if !publication.replayed {
+        crate::services::agent_artifacts::spawn_writeup_scan(
+            st.clone(),
+            crate::services::agent_artifacts::WriteupScan {
+                game_id: ctx.game.id,
+                participation_id: ctx.participation.id,
+                file_name: name,
+                bytes,
+                uploaded_at: now,
+            },
+        );
+    }
+    crate::controllers::assets::invalidate_asset_gate(&st, &publication.blob.hash).await;
+    if publication.replayed {
+        return Ok(StatusCode::OK);
+    }
+    if let Some(old_hash) = publication.revoked_hash.as_deref() {
         crate::controllers::assets::invalidate_asset_gate(&st, old_hash).await;
     }
 
@@ -139,7 +178,7 @@ pub async fn submit_writeup(
     // The FK swap and both refcount changes are already committed. Only then
     // touch physical storage, after a fresh hash lookup protects a blob that a
     // concurrent replica has reacquired.
-    if let Some(old_hash) = deleted_hash {
+    if let Some(old_hash) = publication.deleted_hash {
         if let Err(error) = crate::services::blob_refs::purge_if_unreferenced(
             st.pg(),
             st.storage.as_ref(),
@@ -166,18 +205,5 @@ pub async fn submit_writeup(
         format!("{team_name} successfully submitted {game_title} Write-Up"),
     )
     .await;
-    // Scan the committed writeup for agent artifacts in the background, from
-    // the uploaded bytes so a quick replacement cannot hide this file.
-    crate::services::agent_artifacts::spawn_writeup_scan(
-        st.clone(),
-        crate::services::agent_artifacts::WriteupScan {
-            game_id: ctx.game.id,
-            participation_id: ctx.participation.id,
-            file_name: name,
-            bytes,
-            uploaded_at: now,
-        },
-    );
-
     Ok(StatusCode::OK)
 }

@@ -94,7 +94,7 @@ mod challenge_audit_archive_route {
 }
 
 #[cfg(test)]
-mod koth_recovery_ownership {
+mod route_ownership {
     use std::sync::Arc;
 
     use axum::body::Body;
@@ -117,7 +117,13 @@ mod koth_recovery_ownership {
     const OBSERVATIONS: &str = "/api/v1/koth/games/17/challenges/23/observations";
     const CAPABILITY: &str = "/api/v1/koth/capability/authenticate";
 
+    use rsctf::models::internal::configs::RuntimeRouting;
+
     fn test_state(role: RuntimeRole) -> SharedState {
+        with_routing(role, RuntimeRouting::Direct)
+    }
+
+    fn with_routing(role: RuntimeRole, routing: RuntimeRouting) -> SharedState {
         let pool = PgPoolOptions::new()
             .connect_lazy("postgres://unused:unused@127.0.0.1:1/unused")
             .unwrap();
@@ -128,6 +134,7 @@ mod koth_recovery_ownership {
         ));
         let mut config = AppConfig::default();
         config.runtime_role = role;
+        config.runtime_routing = routing;
         AppState::new(
             database,
             Arc::new(config),
@@ -163,6 +170,77 @@ mod koth_recovery_ownership {
             )
             .await
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn control_routing_partitions_handlers_and_rejects_unowned_requests() {
+        let web = rsctf::server::build_web_router(with_routing(
+            RuntimeRole::Web,
+            RuntimeRouting::Control,
+        ));
+        let owner = rsctf::server::build_stateful_router(with_routing(
+            RuntimeRole::Control,
+            RuntimeRouting::Control,
+        ));
+        let direct = rsctf::server::build_stateful_router(test_state(RuntimeRole::Control));
+        let status = |router: axum::Router, method: Method, path: &'static str| async move {
+            router
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+                .status()
+        };
+        for (method, path) in [
+            (Method::POST, "/api/exercise/3/container"),
+            (Method::GET, "/api/admin/instances"),
+            (Method::PUT, "/api/admin/participation/5"),
+            (Method::POST, "/api/edit/games/7/challenges/11/approve"),
+            (Method::PUT, "/api/edit/games/7/challenges/11/patch-starter"),
+        ] {
+            assert_eq!(
+                status(web.clone(), method.clone(), path).await,
+                StatusCode::NOT_FOUND,
+                "{path}"
+            );
+            assert_eq!(
+                status(direct.clone(), method.clone(), path).await,
+                StatusCode::NOT_FOUND,
+                "{path}"
+            );
+            assert_eq!(
+                status(owner.clone(), method, path).await,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "{path}"
+            );
+        }
+        // Deletes require control even where reads and updates stay on web.
+        for path in ["/api/team/5", "/api/edit/games/5", "/api/admin/teams/5"] {
+            assert_eq!(
+                status(web.clone(), Method::DELETE, path).await,
+                StatusCode::METHOD_NOT_ALLOWED,
+                "{path}"
+            );
+            assert_eq!(
+                status(owner.clone(), Method::DELETE, path).await,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "{path}"
+            );
+            assert_eq!(
+                status(web.clone(), Method::PUT, path).await,
+                StatusCode::UNAUTHORIZED,
+                "{path}"
+            );
+        }
+        assert_eq!(
+            status(owner, Method::GET, "/api/admin/errors").await,
+            StatusCode::NOT_FOUND
+        );
     }
 
     #[tokio::test]

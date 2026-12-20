@@ -88,6 +88,11 @@ host firewall, but it has no Docker socket, devices, writable filesystem, or
 capability other than `NET_ADMIN`. Inspect local firewall-policy compatibility
 before enabling the Docker backend.
 
+For a bounded number of restricted Jeopardy instances, the optional
+[isolated link pilot](./scaling.md#isolated-docker-proxy-links) uses a
+dedicated internal network per instance and no host port. Open workloads
+continue to use the private bind and firewall above.
+
 Check the guard without changing rules:
 
 ```bash
@@ -157,6 +162,10 @@ bounds with `RSCTF_CAPTURE_MAX_FILE_BYTES`,
 `RSCTF_CAPTURE_MAX_PARTICIPATION_BYTES`,
 `RSCTF_CAPTURE_FREE_SPACE_FLOOR_BYTES`, `RSCTF_CAPTURE_MAX_FILE_SECONDS`, and
 `RSCTF_CAPTURE_RETENTION_DAYS`.
+
+For optional private S3 copies of completed files, follow the
+[closed capture rollout](./scaling.md#closed-capture-storage) before setting
+`RSCTF_CAPTURE_PUBLISH_CLOSED=true`. Keep the shared capture volume mounted.
 
 ### Automatic HTTPS
 

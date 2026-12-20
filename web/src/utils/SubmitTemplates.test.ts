@@ -76,6 +76,17 @@ if verdict != 1 or calls != ["mumble", "after failure"]:
 print("ok")
 `
 
+test('generated A&D service starts without a flag and reads the rotating file', async () => {
+  const JSZipModule = await import('jszip')
+  const blob = await buildAttackDefenseTemplate()
+  const zip = await JSZipModule.default.loadAsync(await blob.arrayBuffer())
+  const dockerfile = await textFile(zip, 'src/Dockerfile')
+  const handler = await textFile(zip, 'src/serve.sh')
+  assert.match(dockerfile, /^ENV RSCTF_FLAG_FILE=\/flag$/m)
+  assert.match(handler, /RSCTF_FLAG_FILE/)
+  assert.doesNotMatch(dockerfile + handler, /\bRSCTF_FLAG\b|flag\{warmup/)
+})
+
 test('generated A&D checker pins httpx and keeps its library protocol-neutral', async () => {
   const JSZipModule = await import('jszip')
   const blob = await buildAttackDefenseTemplate()

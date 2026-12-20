@@ -219,6 +219,7 @@ pub(super) fn apply_clone_challenge_defaults(clone: &mut game_challenge::ActiveM
     clone.ad_allow_egress = Set(false);
     clone.ad_allow_self_reset = Set(false);
     clone.ad_ssh_requires_flag = Set(false);
+    clone.ad_allow_own_flag_for_ssh_unlock = Set(false);
     clone.ad_self_hosted = Set(false);
     if matches!(&clone.variant_generator_build_context_subdir, Set(Some(_))) {
         clone.variant_mode = Set(ChallengeVariantMode::Disabled);

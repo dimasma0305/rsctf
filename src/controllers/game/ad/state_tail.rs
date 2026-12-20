@@ -21,8 +21,13 @@ pub(super) struct AdStateService {
     pub(super) previous_image_available: bool,
     pub(super) zip_patch_enabled: bool,
     pub(super) ssh_requires_flag: bool,
+    pub(super) allow_own_flag_for_ssh_unlock: bool,
     pub(super) ssh_proof_expires_at_round: Option<i32>,
+    pub(super) ssh_proof_expired: bool,
     pub(super) last_reset_at: Option<DateTime<Utc>>,
+    pub(super) last_replaced_at: Option<DateTime<Utc>>,
+    pub(super) deploy_available_at: Option<DateTime<Utc>>,
+    pub(super) replacement_pending: bool,
     pub(super) current_flag: Option<String>,
     pub(super) last_check_status: Option<i16>,
 }
@@ -64,8 +69,12 @@ struct AdStateTailRow {
     previous_image_available: Option<bool>,
     zip_patch_enabled: Option<bool>,
     ssh_requires_flag: Option<bool>,
+    allow_own_flag_for_ssh_unlock: Option<bool>,
     ssh_proof_expires_at_round: Option<i32>,
     last_reset_at: Option<DateTime<Utc>>,
+    last_replaced_at: Option<DateTime<Utc>>,
+    deploy_available_at: Option<DateTime<Utc>>,
+    replacement_pending: bool,
     current_flag: Option<String>,
     last_check_status: Option<i16>,
 }
@@ -90,13 +99,17 @@ WITH current_round AS (
 ), team_services AS (
     SELECT service.id, service.challenge_id, service.host, service.port,
            service.container_id, service.last_reset_at, challenge.ad_ssh_requires_flag AS ssh_requires_flag,
+           service.last_replaced_at, service.deploy_available_at,
+           challenge.ad_allow_own_flag_for_ssh_unlock AS allow_own_flag_for_ssh_unlock,
            NOT challenge.ad_self_hosted AND COALESCE(starter.zip_patch_enabled, FALSE) AS zip_patch_enabled,
            unlock.service_id IS NOT NULL AS patch_unlocked,
            CASE WHEN challenge.ad_ssh_requires_flag AND NOT challenge.ad_self_hosted
                      AND NOT COALESCE(starter.zip_patch_enabled, FALSE)
                 THEN ("#,
     include_str!("../../../services/ad/ssh/recent_flag_gate.sql"),
-    r#") END AS ssh_proof_expires_at_round
+    r#"          WHERE proof.number <= (SELECT number FROM current_round)
+                 ORDER BY proof.number DESC LIMIT 1
+                ) END AS ssh_proof_expires_at_round
       FROM "AdTeamServices" service
       JOIN game_state game ON game.id = service.game_id
       CROSS JOIN LATERAL (SELECT game.lifetime AS lifetime) policy
@@ -129,6 +142,13 @@ SELECT game.event_started, game.event_ended,
        snapshot.id IS NOT NULL AND snapshot_file.reference_count > 0
            AS snapshot_available,
        service.last_reset_at, service.zip_patch_enabled, service.ssh_requires_flag,
+       service.last_replaced_at,
+       CASE WHEN service.deploy_available_at > clock_timestamp() THEN service.deploy_available_at END AS deploy_available_at,
+       EXISTS(SELECT 1 FROM "ControlPlaneJobs" job
+               WHERE job.scope_key = 'ad-service:' || service.id::text
+                 AND job.game_id = $1 AND job.kind IN ('AdReset','AdRollback','AdActivate')
+                 AND job.status IN (0,1)) AS replacement_pending,
+       service.allow_own_flag_for_ssh_unlock AND NOT service.zip_patch_enabled AS allow_own_flag_for_ssh_unlock,
        service.ssh_proof_expires_at_round,
        flag.flag AS current_flag, latest.status AS last_check_status
   FROM (VALUES (1)) singleton(dummy)
@@ -143,6 +163,7 @@ SELECT game.event_started, game.event_ended,
   LEFT JOIN "AdFlags" flag
     ON flag.round_id = round.id AND flag.team_service_id = service.id
    AND (NOT service.zip_patch_enabled OR service.patch_unlocked)
+   AND NOT service.allow_own_flag_for_ssh_unlock
   LEFT JOIN LATERAL (
       SELECT result.status
         FROM "AdCheckResults" result
@@ -211,8 +232,19 @@ fn reduce(rows: Vec<AdStateTailRow>) -> AppResult<AdStateTail> {
             previous_image_available: row.previous_image_available.unwrap_or(false),
             zip_patch_enabled: row.zip_patch_enabled.unwrap_or(false),
             ssh_requires_flag: row.ssh_requires_flag.unwrap_or(false),
-            ssh_proof_expires_at_round: row.ssh_proof_expires_at_round,
+            allow_own_flag_for_ssh_unlock: row.allow_own_flag_for_ssh_unlock.unwrap_or(false),
+            // Only the team's own status distinguishes expired from never submitted.
+            // Keep the existing nullable expiry contract for older clients.
+            ssh_proof_expires_at_round: row
+                .ssh_proof_expires_at_round
+                .filter(|round| *round > tail.current_round),
+            ssh_proof_expired: row
+                .ssh_proof_expires_at_round
+                .is_some_and(|round| round <= tail.current_round),
             last_reset_at: row.last_reset_at,
+            last_replaced_at: row.last_replaced_at,
+            deploy_available_at: row.deploy_available_at,
+            replacement_pending: row.replacement_pending,
             current_flag: row.current_flag,
             last_check_status: row.last_check_status,
         });
@@ -246,8 +278,12 @@ mod tests {
             previous_image_available: Some(false),
             zip_patch_enabled: None,
             ssh_requires_flag: None,
+            allow_own_flag_for_ssh_unlock: None,
             ssh_proof_expires_at_round: None,
             last_reset_at: None,
+            last_replaced_at: None,
+            deploy_available_at: None,
+            replacement_pending: false,
             current_flag: None,
             last_check_status: None,
         }
@@ -304,7 +340,13 @@ mod tests {
             CREATE TEMP TABLE "GameChallenges" (
               id INTEGER PRIMARY KEY, game_id INTEGER NOT NULL, is_enabled BOOLEAN NOT NULL,
               review_status SMALLINT NOT NULL, "Type" SMALLINT NOT NULL,
-              ad_self_hosted BOOLEAN NOT NULL DEFAULT FALSE, ad_ssh_requires_flag BOOLEAN NOT NULL DEFAULT FALSE
+              ad_self_hosted BOOLEAN NOT NULL DEFAULT FALSE, ad_ssh_requires_flag BOOLEAN NOT NULL DEFAULT FALSE,
+              ad_allow_own_flag_for_ssh_unlock BOOLEAN NOT NULL DEFAULT FALSE,
+              ad_ssh_own_flag_since TIMESTAMPTZ
+            );
+            CREATE TEMP TABLE "AdSshOwnFlagProofs" (
+              service_id INTEGER PRIMARY KEY, participation_id INTEGER, challenge_id INTEGER,
+              flag_id INTEGER, planted_round INTEGER
             );
             CREATE TEMP TABLE "AdPatchStarters" (
               challenge_id INTEGER PRIMARY KEY, zip_patch_enabled BOOLEAN NOT NULL
@@ -317,7 +359,10 @@ mod tests {
               id INTEGER PRIMARY KEY, game_id INTEGER NOT NULL,
               participation_id INTEGER NOT NULL, challenge_id INTEGER NOT NULL,
               host TEXT NOT NULL, port INTEGER NOT NULL, container_id TEXT,
-              last_reset_at TIMESTAMPTZ
+              last_reset_at TIMESTAMPTZ, last_replaced_at TIMESTAMPTZ, deploy_available_at TIMESTAMPTZ
+            );
+            CREATE TEMP TABLE "ControlPlaneJobs" (
+              scope_key TEXT, game_id INTEGER, kind TEXT, status SMALLINT
             );
             CREATE TEMP TABLE "AdFlags" (
               id SERIAL UNIQUE,
@@ -434,6 +479,32 @@ mod tests {
             .all(|service| service.zip_patch_enabled));
         assert!(tail.services[0].previous_image_available);
         assert!(!tail.services[1].previous_image_available);
+        sqlx::raw_sql(
+            r#"
+            UPDATE "AdTeamServices" SET deploy_available_at=now()+interval '30 seconds' WHERE id=21;
+            INSERT INTO "ControlPlaneJobs" VALUES ('ad-service:21', 1, 'AdActivate', 1);
+        "#,
+        )
+        .execute(&mut connection)
+        .await
+        .unwrap();
+        let active = load(&mut connection, 1, 7).await.unwrap();
+        assert!(active.services[0].replacement_pending);
+        assert!(active.services[0].deploy_available_at.is_some());
+        assert!(!active.services[1].replacement_pending);
+        assert!(active.services[1].deploy_available_at.is_none());
+        sqlx::raw_sql(
+            r#"
+            UPDATE "ControlPlaneJobs" SET status=2;
+            UPDATE "AdTeamServices" SET deploy_available_at=clock_timestamp() WHERE id=21;
+        "#,
+        )
+        .execute(&mut connection)
+        .await
+        .unwrap();
+        let done = load(&mut connection, 1, 7).await.unwrap();
+        assert!(!done.services[0].replacement_pending);
+        assert!(done.services[0].deploy_available_at.is_none());
         assert!(tail.services[0].snapshot_available);
         assert!(!tail.services[1].snapshot_available);
         assert_eq!(tail.services[0].current_flag, None);
@@ -467,7 +538,9 @@ mod tests {
             INSERT INTO "AdAttacks" VALUES (7,32,4),(7,21,2),(9,32,5),(7,23,3);
         "#).execute(&mut connection).await.unwrap();
         let read = |tail: AdStateTail| tail.services[0].ssh_proof_expires_at_round;
-        assert_eq!(read(load(&mut connection, 1, 7).await.unwrap()), None);
+        let zip_only = load(&mut connection, 1, 7).await.unwrap();
+        assert!(!zip_only.services[0].ssh_proof_expired);
+        assert_eq!(read(zip_only), None);
         sqlx::raw_sql(r#"UPDATE "AdPatchStarters" SET zip_patch_enabled=false"#)
             .execute(&mut connection)
             .await
@@ -477,7 +550,9 @@ mod tests {
             .execute(&mut connection)
             .await
             .unwrap();
-        assert_eq!(read(load(&mut connection, 1, 7).await.unwrap()), None);
+        let expired = load(&mut connection, 1, 7).await.unwrap();
+        assert!(expired.services[0].ssh_proof_expired);
+        assert_eq!(read(expired), None);
         sqlx::raw_sql(r#"INSERT INTO "AdAttacks" VALUES (7,32,5)"#)
             .execute(&mut connection)
             .await

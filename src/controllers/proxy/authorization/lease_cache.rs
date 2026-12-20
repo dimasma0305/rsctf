@@ -7,13 +7,19 @@ use std::time::Duration;
 
 use dashmap::DashMap;
 
+#[derive(Clone, Copy)]
+pub(in crate::controllers::proxy) enum LeaseCheck {
+    Admission(uuid::Uuid),
+    Refresh,
+}
+
 struct CachedLease {
     checked_at: tokio::time::Instant,
     valid: bool,
 }
 
 pub(super) struct LeaseCache<K> {
-    entries: DashMap<K, Arc<tokio::sync::Mutex<CachedLease>>>,
+    entries: DashMap<(uuid::Uuid, K), Arc<tokio::sync::Mutex<CachedLease>>>,
     maximum: usize,
     freshness: Duration,
 }
@@ -30,11 +36,16 @@ where
         }
     }
 
-    pub(super) async fn validate<F, Fut>(&self, key: K, check: F) -> bool
+    pub(super) async fn validate<F, Fut>(&self, mode: LeaseCheck, key: K, check: F) -> bool
     where
         F: FnOnce() -> Fut,
         Fut: Future<Output = bool>,
     {
+        // An admission snapshot may predate the change that woke this owner.
+        let LeaseCheck::Admission(replica) = mode else {
+            return run_bounded_check(check).await;
+        };
+        let key = (replica, key);
         if self.entries.len() >= self.maximum && !self.entries.contains_key(&key) {
             self.sweep_stale();
             if self.entries.len() >= self.maximum {
@@ -102,7 +113,7 @@ mod tests {
             let calls = calls.clone();
             tasks.push(tokio::spawn(async move {
                 cache
-                    .validate(7, || async move {
+                    .validate(LeaseCheck::Admission(uuid::Uuid::nil()), 7, || async move {
                         calls.fetch_add(1, Ordering::Relaxed);
                         tokio::task::yield_now().await;
                         true

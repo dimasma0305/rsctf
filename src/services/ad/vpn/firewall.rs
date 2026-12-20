@@ -281,7 +281,9 @@ impl FirewallLock {
 
 /// Idempotently remove fail-closed hooks left by an earlier failed owner.
 pub(super) fn clear_fail_closed_lock() -> Result<(), String> {
+    super::lease::require_owner()?;
     remove_all_rules("filter", "INPUT", &["-j", LOCK_INPUT_CHAIN])?;
+    super::lease::require_owner()?;
     remove_all_rules("filter", "FORWARD", &["-j", LOCK_FORWARD_CHAIN])?;
     Ok(())
 }
@@ -497,33 +499,52 @@ fn same_origin_rule_text_installed(
             .windows(2)
             .any(|pair| pair[0] == option && pair[1] == value)
     };
-    let peer_set = "--match-set rsv_a_";
+    // Ignore unreachable rules after the unconditional deny. All portal
+    // permissions must refer to one generation of the live peer set.
+    let before_drop = |chain: &str, rules: &str| {
+        let deny = format!("-A {chain} -j DROP");
+        rules.find(&deny).unwrap_or(rules.len())
+    };
+    let input = &input[..before_drop(INPUT_CHAIN, input)];
+    let forward = &forward[..before_drop(FORWARD_CHAIN, forward)];
+    let mut peers = input
+        .split_ascii_whitespace()
+        .chain(forward.split_ascii_whitespace())
+        .filter(|field| field.starts_with("rsv_a_"));
+    let Some(generation) = peers.next() else {
+        return false;
+    };
+    if generation == "rsv_a_" || peers.any(|set| set != generation) {
+        return false;
+    }
+    let allows = |rule: &str, direction: &str| {
+        !rule.contains('!')
+            && rule.contains(&format!("--match-set {generation} {direction} "))
+            && rule.ends_with("-j ACCEPT")
+    };
     let dns = format!("{}/32", access.dns);
     let ingress = format!("{}/32", access.ingress);
     let input_has = |protocol: &str, port: &str| {
         input.lines().any(|rule| {
             rule.contains(&format!("-i {IFNAME} -p {protocol}"))
-                && rule.contains(peer_set)
+                && allows(rule, "src")
                 && has_pair(rule, "-d", &dns)
                 && has_pair(rule, "--dport", port)
-                && rule.ends_with("-j ACCEPT")
         })
     };
     let request = forward.lines().any(|rule| {
         rule.contains(&format!("-i {IFNAME} -p tcp"))
-            && rule.contains(peer_set)
+            && allows(rule, "src")
             && has_pair(rule, "-d", &ingress)
             && has_pair(rule, "--dport", "443")
             && has_pair(rule, "--ctstate", "NEW,ESTABLISHED")
-            && rule.ends_with("-j ACCEPT")
     });
     let reply = forward.lines().any(|rule| {
         rule.contains(&format!("-o {IFNAME} -p tcp"))
             && has_pair(rule, "-s", &ingress)
             && has_pair(rule, "--sport", "443")
-            && rule.contains(peer_set)
+            && allows(rule, "dst")
             && has_pair(rule, "--ctstate", "RELATED,ESTABLISHED")
-            && rule.ends_with("-j ACCEPT")
     });
     input_has("udp", "53")
         && input_has("tcp", "53")

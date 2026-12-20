@@ -54,6 +54,22 @@ pub fn validate_network_mode_value(
 }
 
 pub(crate) fn validate_container_spec(spec: &ContainerSpec) -> AppResult<()> {
+    if spec.game_kind == GameKind::AttackDefense && spec.ad_network.is_some() {
+        let mut paths = spec
+            .env
+            .iter()
+            .filter(|(key, _)| key == super::FLAG_FILE_ENV);
+        if spec.flag.is_some()
+            || spec.env.iter().any(|(key, _)| key == super::FLAG_ENV || key.contains('='))
+            // Legacy operation replays may omit the path and default to /flag.
+            || paths.next().is_some_and(|(_, path)| path != super::FLAG_FILE_PATH)
+            || paths.next().is_some()
+        {
+            return Err(AppError::bad_request(
+                "Hosted A&D services receive flags only through RSCTF_FLAG_FILE=/flag",
+            ));
+        }
+    }
     let max_memory =
         configured_positive_limit("RSCTF_CONTAINER_MAX_MEMORY_MB", DEFAULT_MAX_MEMORY_MB);
     let max_cpu = configured_positive_limit("RSCTF_CONTAINER_MAX_CPU_COUNT", DEFAULT_MAX_CPU_COUNT);

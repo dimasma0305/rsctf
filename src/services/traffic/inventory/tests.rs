@@ -93,10 +93,12 @@ fn a_full_writer_queue_marks_the_durable_inventory_dirty_without_blocking() {
     let (sender, _receiver) = tokio::sync::mpsc::channel(1);
     let dirty = Arc::new(AtomicBool::new(false));
     let queue = CaptureInventoryQueue {
+        publish_closed: false,
         sender,
         dirty: dirty.clone(),
     };
     let mutation = || InventoryMutation::DeleteFiles {
+        root: PathBuf::new(),
         challenge_id: 7,
         participation_id: 21,
         file_names: vec!["capture.pcap".to_string()],
@@ -162,6 +164,8 @@ async fn postgres_inventory_reconciles_counts_pages_and_mutations() {
         .unwrap();
     sqlx::raw_sql(
         r#"
+        CREATE TABLE "Files" (id SERIAL PRIMARY KEY, hash TEXT UNIQUE, file_size BIGINT,
+            name TEXT, upload_time_utc TIMESTAMPTZ, reference_count BIGINT NOT NULL);
         CREATE TABLE "GameChallenges" (
             id INTEGER PRIMARY KEY,
             game_id INTEGER NOT NULL,
@@ -201,6 +205,12 @@ async fn postgres_inventory_reconciles_counts_pages_and_mutations() {
         .execute(&pool)
         .await
         .unwrap();
+    for _ in 0..2 {
+        sqlx::raw_sql(crate::migrations::m0413_capture_objects::UP_SQL)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
     sqlx::raw_sql(
         r#"
         INSERT INTO "GameChallenges"
@@ -323,7 +333,9 @@ async fn postgres_inventory_reconciles_counts_pages_and_mutations() {
     assert_eq!(total, 14);
 
     std::fs::remove_file(&newer).unwrap();
-    delete_file(&pool, 7, 21, "newer.pcap").await.unwrap();
+    delete(&pool, &root.0, 7, Some(21), Some("newer.pcap"))
+        .await
+        .unwrap();
     let bucket = sqlx::query_as::<_, (i32, i64)>(
         r#"SELECT file_count, total_bytes
              FROM "TrafficCaptureBuckets"
@@ -335,7 +347,9 @@ async fn postgres_inventory_reconciles_counts_pages_and_mutations() {
     assert_eq!(bucket, (1, 3));
 
     std::fs::remove_file(root.path(7, 21, "older.pcap")).unwrap();
-    delete_file(&pool, 7, 21, "older.pcap").await.unwrap();
+    delete(&pool, &root.0, 7, Some(21), Some("older.pcap"))
+        .await
+        .unwrap();
     let bucket_exists: bool = sqlx::query_scalar(
         r#"SELECT EXISTS (
                SELECT 1 FROM "TrafficCaptureBuckets"
@@ -360,6 +374,8 @@ async fn postgres_inventory_reconciles_counts_pages_and_mutations() {
     .await
     .unwrap();
     assert_eq!(index_count, 2);
+
+    objects::tests::capture_lifecycle(&pool, &root.0).await;
 
     pool.close().await;
     sqlx::query(&format!(r#"DROP SCHEMA "{schema}" CASCADE"#))

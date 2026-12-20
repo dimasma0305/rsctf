@@ -31,6 +31,33 @@ p95 79.77 ms on the release candidate.
 Behaviour-mimicking load against a running rsctf stack — to find architecture/
 implementation flaws and capacity limits under real concurrency (not just peak req/s).
 
+## Shared instance reopen and retry
+
+Run `npm run shared-open` with `SHARED_OPEN_DISPOSABLE=1` on a disposable
+release stack. Use a loopback `TARGET=http://127.0.0.1:8080`, a database
+named `rsctf_load` via `PG_DATABASE` and `PG_CONTAINER` or a loopback
+`RSCTF_LOAD_DATABASE_URL`, and the isolated stack's usual load fixture
+configuration. Set `GAME` and `CHALLENGE` to the numeric IDs of a running,
+hidden `SHARED-OPEN-LOAD-*` game and an enabled static shared challenge.
+Start one instance before measuring. Use at least 30 eligible disposable
+players across two teams with fresh request budgets. Keep the instance,
+deployment, host, replica count, data and game settings identical across runs.
+
+The scenario schedules two opens per second for 30 seconds. Each open is
+immediately repeated with the same operation ID. It requires 60 receipts,
+one unchanged publication and backend, no new launches or lingering owners,
+no lease regression and four to seven owner observations. Each observation
+is a successful launch or an owner returning an existing publication.
+Copied receipts never count. The gate requires zero drops, 5xx or incorrect
+responses, p95 below 500 ms for opens and 200 ms for exact-body health checks.
+
+Save separate `SUMMARY_JSON` files for the baseline and candidate. The
+adjacent `.integrity.json` records counts and samples database lock waits
+every 500 ms. Short waits can fall between samples. Collect daemon operations
+and host resource samples alongside both runs. The runner removes its
+temporary input file. The event fixture owns instance and database teardown.
+Baseline and candidate measurements are pending.
+
 ## Live maintenance polling
 
 `npm run competition-maintenance` checks the organizer status poll at a fixed
@@ -48,6 +75,54 @@ results before and after and rejects duplicate active windows. Sample server
 and PostgreSQL CPU/RAM alongside the run. This is a regression budget, not a
 throughput or production-capacity claim; use the same fixture and rate for
 before/after comparisons.
+
+## Control job fairness
+
+Run `npm run control-job-fairness` from `tests/load` on a disposable Linux
+Docker host with a release binary, capacity for two engines and a network owner, the normal
+checker confinement prerequisites, Python, k6 and read access to
+`/run/docker.pid` and process statistics. Use a dedicated loopback Redis and
+a disposable PostgreSQL container. The Docker socket and PostgreSQL port
+must belong to this host. All three processes share the same newly created
+database, temporary storage and isolated Docker network.
+
+```sh
+RSCTF_SHUTDOWN_DISPOSABLE=1 RSCTF_QUEUE_DISPOSABLE=1 \
+SHUTDOWN_PG_CONTAINER=rsctf-architecture-pg \
+RSCTF_TEST_DATABASE_URL="$DISPOSABLE_POSTGRES_URL" \
+RSCTF_TEST_REDIS_URL="$DISPOSABLE_REDIS_URL" \
+ARCHITECTURE_RUNTIME_BINARY="$TESTED_RSCTF_BINARY" \
+ARCHITECTURE_RUNTIME_SOURCE_REVISION="$TESTED_REVISION" \
+SUMMARY_JSON=/tmp/queue-summary.json npm run control-job-fairness
+```
+
+The fixture starts 30 stateless services in two hidden games before measuring
+replacements. Four real Docker archive builds occupy both build slots and
+leave two waiting. A Dockerfile step waits at a fixture-owned barrier.
+For 30 seconds the runner schedules one reset and one maintenance job per
+second and a build every six seconds. Each event gets 15 resets. Maintenance
+uses the real variant eligibility scan with no eligible targets. The runner
+inserts already-authorized work directly into its disposable durable queue.
+Latency starts at the database insert and excludes HTTP admission, player
+cooldowns, VPN and generator execution. Use the player checks separately.
+
+The k6 summary covers both engines and the network owner during the backlog. Each receives five
+health requests and two authenticated metrics scrapes per second. Require
+exact health responses, unchanged exporter shape, zero drops, errors or 5xx,
+health p95 below one second and metrics p95 below 250 ms.
+`SUMMARY_JSON.queue.json` holds queue delay, execution and completion
+distributions by job type, game and claiming replica, arrival drift, peak
+concurrency, oldest queue ages and CPU and memory samples for PostgreSQL,
+Docker and all three processes. Per-replica shares can differ. Both games must
+make gameplay and maintenance progress before the barrier opens. The run
+rejects missing or duplicate receipts, slot overruns, idle replicas,
+unexpected runtime mounts, changed addresses and surviving old containers.
+
+There is no recorded performance baseline yet. Use the same fixture revision,
+Docker base image, resource limits, data size and host for both binaries.
+Retain both summary files per run. Compare per-game reset p95 and p99,
+oldest queue ages, CPU and memory at the same verified arrival rate before
+considering a change to the deployment-wide limits.
 
 ## Architecture runtime gate
 
@@ -67,15 +142,27 @@ SHUTDOWN_REPORT=/tmp/rsctf-shutdown-report.json \
 node tests/load/control-job-shutdown.mjs
 ```
 
-The harness creates and removes its own database, internal bridge, build tags,
-operation-labelled containers and their Docker-generated anonymous volumes.
-It never stops an existing application.
+The harness creates and removes its own database, internal bridge, build tags
+and operation-labelled stateless containers. It checks the exact mount list
+before cleanup. It never stops an existing application.
 Crash cases assert the live lease is retained, then inject expiry **after the old
 process is confirmed dead**. Recovery measurements exclude the production
 15-minute lease wait. A reset and a rollout also exhaust the real process drain
 deadline while work remains blocked, then recover after injected expiry.
+The replacement must report one expired claim, one committed retry success and
+zero failed retries for that job kind.
+
+For the longer run, set `SHUTDOWN_LEASE_MODE=natural` on the production control
+role in this isolated fixture. Start the replacement immediately after process
+death and leave the job and resource leases untouched. The drill compares the
+operation, lease owner and original deadline against PostgreSQL every five
+seconds until expiry. It records the observed wait, the interval from expiry
+to the receipt and the time from process death through observed completion.
+Budget 15 minutes per interrupted operation plus startup and verification.
+Using `SHUTDOWN_SCENARIO=rollout` limits the run to two such waits.
 The rollout cases use real PostgreSQL desired-state changes and inject worker
-readiness observations; they do not exercise native worker execution/reconnection.
+readiness observations. Run the separate [native worker restart](#native-worker-restart)
+fixture to measure agent reconnection.
 `SHUTDOWN_SCENARIO=rollout SHUTDOWN_ROLE=development` runs only these control-flow
 cases on a host without checker confinement. CI always uses the production control
 role, with confinement enabled. VPN traffic needs separate tests.
@@ -95,26 +182,116 @@ node tests/load/restore-drill.mjs
 ```
 
 It verifies all public table rows, restored account authentication, a nonzero
-score, poster/writeup bytes, and mutable working files. Missing/corrupted blobs
+score, poster/writeup bytes, a private synthetic capture, and mutable working
+files. Before backup it evicts the capture's working copy. Check the anonymous
+denial and cold and warm monitor downloads on both sides of recovery. The empty
+file header exercises correctness only. Missing/corrupted blobs
 and an incorrectly signed session must be rejected. The report contains source,
-harness, fixture and binary hashes plus observed backup/restore durations; those
-tiny-fixture measurements are not production recovery guarantees. The current
-scope is stopped writers, not multi-host storage or active
-containers. PostgreSQL client tools run inside the selected container so
-`pg_dump` matches the database major version.
+harness, fixture and binary hashes. Recovery time starts with creation of the
+replacement database and ends after authenticated reads and score checks.
+It includes the peer handshake and excludes deliberate corruption. Compare the
+database, storage and working-volume timings separately. This small stopped-writer
+fixture cannot predict production recovery time or restore running containers.
+Use Linux with Python 3 and Node 22. PostgreSQL client tools run inside the
+selected container so `pg_dump` matches the database major version.
 
 Set `RESTORE_STORAGE_BACKEND=s3` with the usual `RSCTF_S3_ENDPOINT`,
 `RSCTF_S3_BUCKET`, `RSCTF_S3_ACCESS_KEY` and `RSCTF_S3_SECRET_KEY` for the S3
 variant. It accepts only a loopback HTTP test endpoint, writes only random owned
 prefixes in an existing disposable bucket, and cleans those objects afterward.
-CI provisions a pinned RustFS fixture. The drill restores current referenced object
-contents under a fresh prefix; object-version history is outside this test.
+CI runs both plain and versioned restores on a pinned RustFS fixture. The plain
+case requires a bucket that has never had versioning enabled. For the history
+case use `RESTORE_S3_VERSIONED=1` and a disposable bucket with versioning already
+enabled. Grant the fixture read access to bucket versioning, version listing,
+read/write/delete of its objects and read/delete of individual versions. The
+drill never changes bucket settings. It archives four payloads and two delete
+markers in per-key order, removes the originals by exact version, and replays
+the archive under a new prefix. The object store assigns new IDs. Removing
+an older version must fail the inventory even while the current download is
+correct. Cleanup checks for an empty version list.
+
+#### Source archive reads
+
+With a disposable S3-compatible bucket and the application's `RSCTF_S3_*`
+configuration, capture both JSON lines from
+`scripts/bounded-cargo.sh test --lib source_archive_s3_peer_eviction_delete_and_restore -- --ignored --nocapture`.
+The fixture stores a unique 1 MiB object, compares 20 cold and 20 warm
+reads with the same client, then tests eviction, deletion and restoration
+with independent clients. It reports payload bytes, logical requests and
+nearest-rank p50 and p95 in microseconds, excluding setup and warmup.
+Each successful bounded load currently uses HEAD and GET. Each size lookup
+uses HEAD. Compare actual provider request counts, retries, retained versions,
+transfer and billed storage separately. Repeat on a second host and compare
+the same backend region and object size before making latency or cost claims.
+Use the PostgreSQL repository import fixture for interrupted publication
+and recovery from a peer's empty working directory.
+
+#### Cross-host checker recovery
+
+Use two Linux hosts with independent working directories, the same revision
+and Python 3 with venv support. Configure the application's S3 variables for
+the same **disposable**, strongly consistent bucket. Generate a single fresh
+nonce with `openssl rand -hex 16` and set `RSCTF_S3_PREFIX=checker-peer-<nonce>`
+on both. Set `RSCTF_RESTORE_DISPOSABLE=1`, `RSCTF_ARCHIVE_SCOPE=multi-host`
+and `RSCTF_ARCHIVE_ROLE=publisher` on the first host or `reader` on the second.
+Prepare the test binaries in advance with `scripts/bounded-cargo.sh test --lib --no-run`.
+Start both within 120 seconds of each other.
+
+```sh
+scripts/bounded-cargo.sh test --lib checker_archive_peer_publication_and_recovery -- --ignored --nocapture
+```
+
+Retain both successful process results and the JSON timings. The reader
+compares the archive byte for byte against its own generated fixture before
+preparing a checker. After publisher deletion the cache must reject the
+missing archive while the leased checker still runs. Restoration must return a
+fresh copy. Both peers compare run-specific Linux boot witnesses. CI uses
+`local` scope on one kernel. For multi-host evidence use separate machines
+and record their placement independently, since containers may virtualize
+boot identifiers. This exercise measures source recovery and a fixed Python
+entrypoint. The event sandbox and database publication have separate checks.
+Successful peers delete their current objects. Expire the disposable prefix
+and all versions after an interrupted or versioned run.
+
+#### Two-host working storage
+
+Use two Linux hosts with the same checkout and UID. Mount a dedicated, private
+test directory (mode 0700) on the same RWX filesystem on both. Keep the
+coordinator's temporary directory, reports and backups local. Never point the
+fixture at live working storage. On both hosts export `RSCTF_RESTORE_DISPOSABLE=1`,
+`RESTORE_SHARED_PARENT` (the canonical absolute path on that host), and the same
+fresh `RESTORE_SHARED_ID` (32 lowercase hexadecimal digits). Start the peer first.
+
+```sh
+python3 -I tests/load/restore-drill/working.py peer
+```
+
+Start the Node drill above on the coordinator. The peer needs only the shared
+directory and run ID. It checks lock contention and reacquisition, publishes by
+rename, and confirms that the original publication survived the restore.
+Allow up to eight minutes for each phase to begin and 45 seconds per handshake.
+The coordinator removes only its newly created run directory. A reused ID,
+changed owner marker or shared Linux boot ID fails the two-host run.
+Require `passed: true`, `multiHost: true`, `versioned: true` and both working-storage
+observations for combined evidence. With both shared variables absent, CI runs
+two local processes and records `multiHost: false`.
+
+#### Runtime and metrics
 
 The required `architecture-runtime` CI job uses the server and test executables
 from the same run's Rust job, verifies the source revision, and executes the real
 checker launcher as root on Ubuntu 24.04. Missing Landlock/seccomp support fails
 the gate; it does not turn the probe into a skip. Native binaries are built on
 the same Ubuntu version to preserve libc compatibility.
+
+The runtime fixture checks the authenticated exporter directly on the engine,
+network and web processes four times per second for 35 seconds. Inspect
+`replica-scrapes` for arrival count, batch p95, sampler advancement, replica
+ownership and recovery deltas. A missed arrival, failed authentication,
+stale sample, overlapping owner or unexpected series fails the run. The
+separate fixed-rate k6 test in `architecture-platform.mjs` uses the same
+260-series contract at 100 scrapes per second on one process. Neither fixture
+measures client reconnection on a live VPN.
 
 It runs the PostgreSQL import/repository recovery, checker publication/GC,
 Docker snapshot teardown, Redis authoritative-operation, and control-job lane
@@ -128,9 +305,39 @@ network-owner rejection, and recovery after terminating the exact PostgreSQL
 advisory-lock session. It also pauses the replacement with `SIGSTOP` for twelve
 seconds while its PostgreSQL session still holds the lock. On `SIGCONT`, expired
 ownership proof must prevent readiness and terminate that process; a fresh
-replacement must become ready. Logs and a JSON report retain timing and binary/source
-identity for seven days. These are correctness and recovery measurements on
-debug binaries, not performance comparisons.
+replacement must become ready.
+
+#### Network recovery drill
+
+The privileged process run next pauses both directions of the replacement's
+loopback database connection. Only a plain PostgreSQL URL on `127.0.0.1` with
+database `rsctf_architecture_test` is accepted. The network process must exit
+within 10 seconds. PostgreSQL must still show exactly one ownership lock
+and refuse another owner. Once the fixture closes the upstream connections,
+the lock must disappear within 5 seconds. Network and web readiness must
+recover within 50 seconds of reconnecting. A final graceful handoff has
+a 90-second budget. See `partition-exit`, `partition-recovery` and
+`graceful-replacement` in `report.json`. The job retains logs and timing with
+the binary and source revision for seven days. These targets cover an idle
+debug build with VPN disabled.
+
+Run the PostgreSQL ownership regressions serially against the disposable
+database. One session gives up its lock but stays connected. A second session
+acquires the same lock before the first monitor probe. The first process must
+leave the requested generation pending. Check that a valid owner can
+acknowledge the same snapshot twice with one counter increment and without
+consuming a newer request. The fixture holds all four pool connections during
+the first acknowledgment. Cursor publication must finish on the connection
+that already holds the reconciliation lock. Include the cursor row lock and
+owner check in database latency and waiter comparisons.
+
+Separately, `kernel-routes.log` records the Linux namespace check. The fixture
+uses the real input rules and a synthetic listener. It checks denial while
+acknowledgement is pending, expiry 16 seconds after the last refresh of a
+15-second live member, restoration within 5 seconds of publishing a replacement
+acknowledgement, and immediate denial on an emergency drain.
+Run the [external client drill](../../docs/deploy/scaling.md#external-client-recovery)
+on an isolated deployment before claiming end-to-end recovery.
 
 For a local run, set `ARCHITECTURE_RUNTIME_BINARY` to an absolute executable,
 `RSCTF_TEST_DATABASE_URL` to a fresh loopback database named
@@ -564,6 +771,35 @@ remote target. A remote disposable target additionally requires
 fixture, `N`, and Docker host for before/after comparisons; compare sampled CPU,
 RAM, free bytes, and `image_start_ms` percentiles at that held arrival schedule.
 
+#### Docker proxy comparison
+
+Use two fresh, hidden `PROXY-LINK-LOAD-` events on one disposable Linux host.
+Use the same release binary, proxy overlay, Docker configuration, challenge
+archive, two eligible teams, storage, CPU limits and image-cache state.
+Keep event VPN, sharing and capture off. Use PlatformProxy and a volume-free
+`restricted-v1` image. Set an instance lifetime longer than the health window
+but short enough for natural expiry and reaping within 15 minutes. The host
+must expose the local default Docker socket, `/run/docker.pid`, process
+statistics and `nf_conntrack_count`. Avoid unrelated workloads.
+
+Run the image-storage workload above with `N=2`, a loopback IPv4 target,
+`IMAGE_STORAGE_SKIP_CLEANUP=1` and distinct summary and resource files.
+Use `IMAGE_STORAGE_PROXY_ROUTE=published` for Open networking and
+`IMAGE_STORAGE_PROXY_ROUTE=link` for Isolated networking. Both runs issue two
+starts in one second and probe health at the same fixed rate. For a larger
+trial provision one link per simultaneous workload first. The observer accepts
+up to 32 arrivals. Leave Docker's userland proxy setting unchanged across runs.
+
+Compare `image_start_ms` including first-demand build time, health, throughput,
+RSCTF and PostgreSQL CPU and memory, filesystem growth, `samples[].host.daemon`,
+process counts, Docker proxy counts and connection tracking. The observer
+checks the exact publication receipts, Docker bindings, declared ports,
+link names and shared proxy identity. It waits for
+ordinary expiry, requires no surviving instances or workloads and checks that
+each link retains only its original owner. The comparison does not exercise authenticated
+stream delivery. Run the proxy traffic checks separately. No baseline has
+been measured for this pilot.
+
 ## Layout
 
 ```
@@ -751,6 +987,27 @@ RATE=20 UNKNOWN_RATE=32 CONDITIONAL_RATE=20 \
 RANGE_BYTES=1048576 DURATION=30s \
 SUMMARY_JSON=/tmp/asset-download.json npm run asset-download
 ```
+
+For a disposable Redis instance, record distinct `assetgate:v2:*` and
+`assetgate-generation:v2:*` keys during the run using incremental `SCAN`.
+Each namespace has at most 4,096 keys, including during invalidations.
+After stopping traffic, discovery values expire in two seconds and generation
+tokens in five minutes. During a rolling upgrade the old keys expire on their
+original schedules after the last old replica stops. Compare cold and hot
+PostgreSQL queries, storage reads, denied responses and retry rates with the
+same fixture. Repeat with the disposable cache disconnected and restored.
+
+Scrape each serving replica before and after the same measurement interval.
+Use the [asset counters](../../docs/deploy/monitoring.md) to distinguish exact
+cache matches, admitted SQL attempts, unavailable responses and storage reads.
+Take deltas per replica before summing, and repeat an interval if a process
+restarts. For example, the discovery query rate across replicas is
+`sum(rate(rsctf_asset_gate_queries_total[1m]))` for a one-minute window
+entirely inside a sustained run. Record PostgreSQL statements, object-store
+reads and bytes separately on both builds. Keep missing counters on an older
+baseline marked unavailable. A local generation read on older replicas can
+reuse an obsolete token until expiry. Repeat the invalidation check once all
+replicas use the shared generation.
 
 The runner reads the referenced size, accepted-participant security stamps, and
 one real public avatar/poster/branding hash from the selected PostgreSQL
@@ -956,14 +1213,15 @@ ledger row only when before and after use this same harness, fixture shape, and 
 
 This destructive acceptance gate owns the separate `/api/edit` surface. Its catalog is
 checked bidirectionally against production controller source and currently contains all
-101 method/path operations (37 GET, 44 POST, 8 PUT, 1 PATCH, 11 DELETE). The runner creates one
+104 method/path operations (38 GET, 46 POST, 8 PUT, 1 PATCH, 11 DELETE). The runner creates one
 future mutable event, one active managed A&D event, and one active KotH event. It then
 validates every positive response contract and, for every route, proves missing-token
 rejection plus the applicable role boundary. For both Super Admin bonus routes,
 the runner checks manager and Admin denial against the disposable future game and
 verifies that its bonus and revision stay unchanged. Real runtime
 coverage includes challenge rebuild and test-container teardown, A&D provisioning,
-filesystem drift/TAR export, service restart and checker override, and KotH durable-cycle
+filesystem drift/TAR export, service restart, checker override, service history,
+SLA preview and audited exclusion, and KotH durable-cycle
 recovery. The KotH fixture creates its referee key before the official snapshot, submits
 one signed current-context arena snapshot, proves metadata never returns the key, then
 revokes the credential without changing the frozen API source. A fixed-rate k6 phase polls
@@ -1408,6 +1666,42 @@ fixed rate, and an optimization-ledger row requires before and after runs from t
 harness and workload shape. The isolated `worker-local` runner instead writes a
 one-second series when `RESOURCE_JSON` is set.
 
+#### Native worker restart
+
+Use the [isolated Linux setup](#isolated-current-tree-linux-acceptance-npm-run-worker-local)
+below on a **disposable Linux host**. Export the same two source fingerprints.
+Use the default local Docker socket with no existing worker owner, no other
+workloads and no project name override. Reserve a fresh evidence filename.
+
+```sh
+WORKER_RESTART_DISPOSABLE=1 SUMMARY_JSON=/tmp/rsctf-native-restart.json npm run worker-restart
+```
+
+The fixture creates its own database, loopback listeners, CA, worker identity
+and random Compose project. It uses the all-in-one role so a single process
+loss interrupts the executor and the mTLS listener together. Both isolated
+worker runs check enrolment in the administrator API before the first agent
+connection, then check the first Linux and Docker report. The normal
+`worker-local` run still measures fixed-rate proxy traffic.
+
+The restart case launches a three-replica instance and saves a five-replica
+definition. It pauses its own agent child until the executor publishes the new
+generation, sends SIGTERM to the verified application container and checks
+readiness withdrawal. It kills that process during drain, resumes the agent
+and starts the same application container. The fixture never writes a worker
+observation or changes a lease. Budget at least 20 minutes after image builds.
+
+The evidence separates server readiness, a new authenticated session,
+generation convergence and job completion from the time of process death.
+The original 900-second job lease must expire before reclaim. Allow 30 seconds
+from expiry to receipt. One bounded PostgreSQL counter row checks for early
+claims, stale writes, repeated generation advances and duplicate receipts.
+Docker event windows and ownership labels must account for exactly eight
+creates across the two generations. Missing event history invalidates the run.
+Replaying the operation must return the same receipt and replicas. Teardown
+must reach the next absent generation with no remaining containers. Keep
+split-role network failover and external-client results separate.
+
 #### Isolated current-tree Linux acceptance (`npm run worker-local`)
 
 The local wrapper is the reproducible smoke/E2E path when no worker fleet is already
@@ -1422,6 +1716,13 @@ rolls the live fleet up to five replicas (three primary plus two sidecars), veri
 Ready state and proxy traffic, then rolls back to three and proves the surplus Docker
 replicas disappeared. Rollout convergence is measured separately from create/destroy.
 The wrapper and gate both assert that the saved definition finishes at the base shape.
+The wrapper reads the administrator inventory before enrollment, after certificate
+issuance with the agent stopped and after the first online platform report.
+It requires the same worker throughout and the same certificate at first report.
+The optional resource artifact stores these checks in `artifacts.workerInventory`.
+The restart summary stores them in `workerInventory`. The loopback fixture
+leaves the [LAN and NetBird rehearsal](../../docs/deploy/workers.md#verify-enrollment-on-lan-and-netbird)
+to the event operator.
 It passes the agent's host-network-boundary acknowledgement and unbounded-storage
 development override only for this known local fixture; this acceptance run is not an
 adversarial container-isolation or writable-layer quota test.

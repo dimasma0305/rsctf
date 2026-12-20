@@ -4,8 +4,26 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { requireStateless } from '../control-job-shutdown/cleanup.mjs'
+import { waitForLease } from '../control-job-shutdown/lease.mjs'
 
 const script = fileURLToPath(new URL('../control-job-shutdown.mjs', import.meta.url))
+
+test('natural recovery samples ownership until database expiry with bounded polling', async () => {
+  let clock = 0
+  const sample = () => ({ remainingMs: 890_000 - clock, originalOwner: true, sameOperation: true,
+    sameDeadline: true, prematureReceipt: false })
+  const options = { now: () => clock, sleep: async milliseconds => { clock += milliseconds } }
+  const evidence = await waitForLease(sample, options)
+  assert.equal(evidence.observedLeaseWaitMs, 890_000)
+  assert.equal(evidence.leaseChecks, 179)
+  for (const fault of [{ originalOwner: false }, { sameOperation: false }, { sameDeadline: false },
+    { prematureReceipt: true }, { remainingMs: 910_000 }, { remainingMs: 0 }]) {
+    clock = 0
+    await assert.rejects(waitForLease(() => ({ ...sample(), ...fault }), options))
+  }
+  clock = 0
+  await assert.rejects(waitForLease(() => ({ ...sample(), remainingMs: 900_000 }), options), /did not expire/)
+})
 
 test('shutdown cleanup requires explicit proof of an empty mount list', async () => {
   const inspect = Mounts => async args => {
@@ -47,6 +65,9 @@ for (const [name, overrides, expected] of [
   ['remote database', { RSCTF_TEST_DATABASE_URL: 'postgres://fixture@production.invalid/db' }, /only loopback PostgreSQL/],
   ['container option injection', { SHUTDOWN_PG_CONTAINER: '--privileged' }, /disposable PostgreSQL container/],
   ['relative binary', { ARCHITECTURE_RUNTIME_BINARY: 'rsctf' }, /absolute tested server binary/],
+  ['invalid lease mode', { SHUTDOWN_LEASE_MODE: 'accelerated' }, /invalid lease mode/],
+  ['development lease measurement', { SHUTDOWN_LEASE_MODE: 'natural', SHUTDOWN_ROLE: 'development',
+    SHUTDOWN_SCENARIO: 'rollout' }, /natural expiry requires the production control role/],
   ['CI development fallback', { CI: 'true', SHUTDOWN_ROLE: 'development', SHUTDOWN_SCENARIO: 'rollout' }, /CI requires production confinement/],
 ]) {
   test(`shutdown harness refuses unsafe setup: ${name}`, () => {

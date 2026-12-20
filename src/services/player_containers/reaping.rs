@@ -342,6 +342,23 @@ pub(crate) async fn destroy_managed_container_row(
     candidate: &container::Model,
     honor_refresh: bool,
 ) -> AppResult<bool> {
+    destroy_owned(st, candidate, honor_refresh, None).await
+}
+
+pub(crate) async fn destroy_preview(
+    st: &SharedState,
+    candidate: &container::Model,
+    challenge_id: i32,
+) -> AppResult<bool> {
+    destroy_owned(st, candidate, false, Some(challenge_id)).await
+}
+
+async fn destroy_owned(
+    st: &SharedState,
+    candidate: &container::Model,
+    honor_refresh: bool,
+    expected_preview: Option<i32>,
+) -> AppResult<bool> {
     let owner = resolve_managed_container_owner(
         st.pg(),
         candidate.id,
@@ -350,6 +367,16 @@ pub(crate) async fn destroy_managed_container_row(
         candidate.exercise_instance_id,
     )
     .await?;
+    if expected_preview.is_some()
+        && (owner.as_ref().and_then(|o| o.test_challenge_id) != expected_preview
+            || candidate.ad_team_service_id.is_some()
+            || candidate.game_instance_id.is_some()
+            || candidate.exercise_instance_id.is_some())
+    {
+        return Err(AppError::conflict(
+            "Preview ownership changed. Retry the operation.",
+        ));
+    }
     let flight_key = owner.as_ref().map(|owner| owner.lock_key.as_str());
     let _flight = if let Some(key) = flight_key {
         Some(crate::utils::single_flight::coalesce(key).await)
@@ -363,6 +390,19 @@ pub(crate) async fn destroy_managed_container_row(
     };
 
     let reap_claim = if let (Some(owner), Some(lock)) = (owner.as_ref(), distributed.as_mut()) {
+        if let Some(challenge) = owner.test_challenge_id {
+            if !crate::services::challenge_lifecycle::preview::still_owned(
+                lock.transaction_mut(),
+                &owner.lock_key,
+                challenge,
+                candidate.id,
+                &candidate.container_id,
+            )
+            .await?
+            {
+                return Ok(false);
+            }
+        }
         let player_operation_active = if let Some(instance_id) = owner.game_instance_id {
             sqlx::query_scalar::<_, bool>(
                 r#"SELECT EXISTS(

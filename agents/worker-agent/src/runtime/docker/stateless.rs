@@ -13,6 +13,17 @@ pub(super) fn check_image(image: &ImageInspect) -> Result<(), RuntimeError> {
             "Hosted A&D ZIP-patch images must not declare persistent volumes",
         ));
     }
+    if config
+        .env
+        .iter()
+        .flatten()
+        .any(|entry| entry.split('=').next() == Some("RSCTF_FLAG"))
+    {
+        return Err(RuntimeError::new(
+            CommandErrorCode::SpecConflict,
+            "Hosted A&D images must not set RSCTF_FLAG. Read the file at RSCTF_FLAG_FILE instead.",
+        ));
+    }
     Ok(())
 }
 
@@ -22,13 +33,32 @@ impl DockerRuntime {
         containers: &[ContainerSummary],
     ) -> Result<(), RuntimeError> {
         for container in containers {
-            self.check_stateless(container.id.as_deref().ok_or_else(conflict)?)
+            self.inspect_stateless_environment(container.id.as_deref().ok_or_else(conflict)?)
                 .await?;
         }
         Ok(())
     }
 
-    pub(super) async fn check_stateless(&self, id: &str) -> Result<(), RuntimeError> {
+    /// Same-generation retries must check Docker's effective environment
+    /// even if the older assignment still has a matching spec hash.
+    pub(super) async fn check_hosted_launch(
+        &self,
+        id: Option<&str>,
+        flag_path: Option<&str>,
+    ) -> Result<(), RuntimeError> {
+        let env = self
+            .inspect_stateless_environment(id.ok_or_else(conflict)?)
+            .await?;
+        if !rsctf_worker_protocol::hosted_docker_environment_matches(&env, flag_path) {
+            return Err(RuntimeError::new(
+                CommandErrorCode::SpecConflict,
+                "Hosted A&D requires file-only flag delivery. Replace the legacy service with a new stateless generation.",
+            ));
+        }
+        Ok(())
+    }
+
+    async fn inspect_stateless_environment(&self, id: &str) -> Result<Vec<String>, RuntimeError> {
         let info = self
             .admission
             .read("inspect_container", self.docker.inspect_container(id, None))
@@ -48,8 +78,17 @@ impl DockerRuntime {
         {
             return Err(conflict());
         }
-        Ok(())
+        Ok(config.env.unwrap_or_default())
     }
+}
+
+#[test]
+fn worker_rejects_an_image_with_a_baked_in_flag() {
+    let image = |entry: &str| {
+        serde_json::from_value(serde_json::json!({"Config":{"Env":[entry]}})).unwrap()
+    };
+    assert!(check_image(&image("RSCTF_FLAG=fixture")).is_err());
+    assert!(check_image(&image("RSCTF_FLAG_FILE=/flag")).is_ok());
 }
 
 #[test]

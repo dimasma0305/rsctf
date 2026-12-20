@@ -848,3 +848,5 @@ mod tests;
 #[cfg(test)]
 #[path = "cache/redis_interruption_tests.rs"]
 mod redis_interruption_tests;
+#[cfg(test)]
+pub(crate) use redis_interruption_tests::Proxy as RedisTestProxy;

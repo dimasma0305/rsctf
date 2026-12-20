@@ -44,6 +44,7 @@ impl AttachmentHarness {
               name TEXT NOT NULL DEFAULT 'attachment',
               reference_count BIGINT NOT NULL
             );
+            CREATE TABLE "TrafficCaptureFiles" (local_file_id INTEGER);
             CREATE TABLE "AdServiceSnapshots" (
               id BIGSERIAL PRIMARY KEY, local_file_id INTEGER NOT NULL
             );

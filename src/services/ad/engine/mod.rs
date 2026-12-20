@@ -196,9 +196,10 @@ pub(crate) use flag_delivery::{
     FLAG_DELIVERY_PUBLICATION_RESERVE_SECONDS, PUBLICATION_DEADLINE_REASON,
 };
 pub(crate) use koth_auth::{
-    acquire_game_lock as acquire_ad_game_lock, clear_challenge_control_locked, game_lock_key,
-    reconcile_koth_capability_revocations, revoke_koth_capabilities,
-    revoke_koth_capabilities_locked, GameControlLock, KothCapabilityCacheInvalidation,
+    acquire_game_control, acquire_game_lock as acquire_ad_game_lock,
+    clear_challenge_control_locked, game_lock_key, reconcile_koth_capability_revocations,
+    revoke_koth_capabilities, revoke_koth_capabilities_locked, GameControlLock,
+    KothCapabilityCacheInvalidation,
 };
 pub(crate) use persistence::{complete_missing_koth_results, finalize_ended_round_checks};
 pub use reducers::*;
@@ -209,7 +210,7 @@ pub(crate) use round_completion::{
 };
 pub use rounds::*;
 pub(crate) use service_reset::{
-    checkpoint_reset_replacement, prepare_service_reset, publish_service_reset, WorkerReplacement,
+    checkpoint_reset_replacement, prepare_service_reset, publish_service_reset, ResetPublication,
 };
 
 /// Clear one hill's published holder through the canonical game-control

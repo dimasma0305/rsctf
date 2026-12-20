@@ -266,7 +266,8 @@ async fn archive_round_trips_a_multi_format_event_through_the_real_schema() {
     assert_eq!(rows("staticFlagProgress"), 1);
     assert_eq!(rows("firstSolves"), 1);
     assert_eq!(rows("adRounds"), 2);
-    assert_eq!(rows("adFlags"), 1);
+    assert_eq!(rows("adSlaDecisions"), 1);
+    assert_eq!(rows("adFlags"), 2);
     assert_eq!(rows("kothTokens"), 1);
     assert_eq!(rows("writeups"), 1);
     assert_eq!(rows("kothOfficialConfigs"), 1);

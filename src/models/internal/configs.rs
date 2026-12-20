@@ -155,9 +155,31 @@ impl FromStr for RuntimeRole {
     }
 }
 
+/// Physical owner of container lifecycle HTTP requests. Both modes use the
+/// same authenticated endpoints and durable operation receipts.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeRouting {
+    #[default]
+    Direct,
+    Control,
+}
+
+impl FromStr for RuntimeRouting {
+    type Err = anyhow::Error;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "direct" => Ok(Self::Direct),
+            "control" => Ok(Self::Control),
+            _ => anyhow::bail!("RSCTF_RUNTIME_ROUTING must be direct or control"),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct AppConfig {
     pub runtime_role: RuntimeRole,
+    pub runtime_routing: RuntimeRouting,
     runtime_role_error: Option<String>,
     pub bind_addr: String,
     pub database_url: String,
@@ -269,12 +291,23 @@ impl AppConfig {
             Ok(value) => (value, None),
             Err(error) => (Default::default(), Some(error.to_string())),
         };
-        let (runtime_role, runtime_role_error) = match env::var("RSCTF_ROLE") {
+        let (runtime_role, mut runtime_role_error) = match env::var("RSCTF_ROLE") {
             Ok(value) => match value.parse::<RuntimeRole>() {
                 Ok(role) => (role, None),
                 Err(error) => (RuntimeRole::All, Some(error.to_string())),
             },
             Err(_) => (RuntimeRole::All, None),
+        };
+        let runtime_routing = match env::var_os("RSCTF_RUNTIME_ROUTING")
+            .unwrap_or_else(|| "direct".into())
+            .to_string_lossy()
+            .parse::<RuntimeRouting>()
+        {
+            Ok(routing) => routing,
+            Err(error) => {
+                runtime_role_error = Some(error.to_string());
+                RuntimeRouting::Direct
+            }
         };
         let (jwt_ttl_secs, jwt_ttl_error) = parse_jwt_ttl(env::var("RSCTF_JWT_TTL_SECS").ok());
         let (asset_signed_url_ttl_secs, asset_signed_url_ttl_error) =
@@ -283,6 +316,7 @@ impl AppConfig {
             // Invalid values are rejected by `validate`. Keeping `from_env`
             // infallible preserves its existing public contract.
             runtime_role,
+            runtime_routing,
             runtime_role_error,
             bind_addr: env_or("RSCTF_BIND", "0.0.0.0:8080"),
             database_url: env_or(
@@ -363,6 +397,14 @@ impl AppConfig {
     pub fn validate_runtime_role(&self) -> anyhow::Result<()> {
         if let Some(error) = self.runtime_role_error.as_deref() {
             anyhow::bail!(error.to_string());
+        }
+        if self.runtime_routing == RuntimeRouting::Control
+            && !matches!(
+                self.runtime_role,
+                RuntimeRole::Web | RuntimeRole::Control | RuntimeRole::Migrate
+            )
+        {
+            anyhow::bail!("RSCTF_RUNTIME_ROUTING=control requires split web and control roles");
         }
         Ok(())
     }
@@ -484,6 +526,40 @@ impl Default for AppConfig {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn control_routes_require_the_exact_web_control_topology() {
+        use super::{AppConfig, RuntimeRole, RuntimeRouting};
+        assert_eq!(
+            "direct".parse::<RuntimeRouting>().unwrap(),
+            RuntimeRouting::Direct
+        );
+        assert_eq!(
+            "control".parse::<RuntimeRouting>().unwrap(),
+            RuntimeRouting::Control
+        );
+        for invalid in ["", "CONTROL", " control ", "engine", "true"] {
+            assert!(invalid.parse::<RuntimeRouting>().is_err());
+        }
+        let mut config = AppConfig {
+            runtime_routing: RuntimeRouting::Control,
+            runtime_role_error: None,
+            ..AppConfig::default()
+        };
+        for role in [RuntimeRole::Control, RuntimeRole::Web, RuntimeRole::Migrate] {
+            config.runtime_role = role;
+            assert!(config.validate_runtime_role().is_ok());
+        }
+        for role in [
+            RuntimeRole::Engine,
+            RuntimeRole::Network,
+            RuntimeRole::All,
+            RuntimeRole::Development,
+        ] {
+            config.runtime_role = role;
+            assert!(config.validate_runtime_role().is_err());
+        }
+    }
+
     use super::{
         parse_asset_signed_url_ttl, parse_jwt_ttl, validate_development_bind,
         validate_identity_hash_key, validate_jwt_secret, validate_koth_reporter_base_url,
