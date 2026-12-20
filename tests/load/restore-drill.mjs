@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
-import { randomBytes, randomUUID, createHash, createHmac } from 'node:crypto'
+import { randomBytes, createHash, createHmac } from 'node:crypto'
 import { cp, mkdir, mkdtemp, readFile, writeFile, rm, stat } from 'node:fs/promises'
 import { tmpdir, release } from 'node:os'
 import path from 'node:path'
@@ -12,6 +12,7 @@ import { setTimeout as pause } from 'node:timers/promises'
 import { blobFixture } from './restore-drill/blobs.mjs'
 import { archiveHistory, rejectHistoryLoss, replayHistory, seedHistory } from './restore-drill/history.mjs'
 import { workingFixture } from './restore-drill/working.mjs'
+import { restoreSeed } from './restore-drill/seed.mjs'
 
 const execute = promisify(execFile)
 const binary = process.env.ARCHITECTURE_RUNTIME_BINARY
@@ -44,11 +45,7 @@ const config = {
   RSCTF_MIGRATE: '0', RSCTF_DB_MAX_CONNECTIONS: '40', TOKIO_WORKER_THREADS: '2',
   RUST_LOG: 'warn',
 }
-const user = randomUUID()
-// A synthetic empty file header, with no packet bodies or live event data.
-const payloads = [Buffer.from('restore drill poster\n'), Buffer.from('%PDF-1.4\nrestore drill writeup\n'),
-  Buffer.from('d4c3b2a1020004000000000000000000ffff000001000000', 'hex')]
-const hashes = payloads.map(bytes => createHash('sha256').update(bytes).digest('hex'))
+const { user, payloads, hashes, statement } = await restoreSeed()
 const pg = (tool, args, options = {}) => execute('docker', [
   'exec', '-i', container, tool, '-U', decodeURIComponent(database.username), ...args,
 ], { timeout: 90_000, maxBuffer: 64 * 1024 * 1024, ...options })
@@ -183,12 +180,7 @@ try {
   objects = await blobFixture(directory, id, [files, recovered], backend)
   await create(source)
   await start(source, files, 'migrate')
-  const seed = await readFile(new URL('./restore-drill/seed.sql', import.meta.url), 'utf8')
-  await sql(source, seed.replaceAll(':USER:', user).replaceAll(':POSTER:', hashes[0])
-    .replaceAll(':WRITEUP:', hashes[1]).replaceAll(':POSTER_SIZE:', String(payloads[0].length))
-    .replaceAll(':WRITEUP_SIZE:', String(payloads[1].length))
-    .replaceAll(':CAPTURE:', hashes[2]).replaceAll(':CAPTURE_SIZE:', String(payloads[2].length))
-    .replaceAll(':CLOSED:', randomUUID()))
+  await sql(source, statement)
   if (objects.versioned) await seedHistory(objects, files, hashes[0])
   for (const [i, hash] of hashes.entries()) {
     await objects.write(files, hash, payloads[i])

@@ -8,6 +8,20 @@ import { fileURLToPath } from 'node:url'
 import { blobFixture } from '../restore-drill/blobs.mjs'
 import { replayHistory, validateVersions } from '../restore-drill/history.mjs'
 import { workingFixture } from '../restore-drill/working.mjs'
+import { restoreSeed } from '../restore-drill/seed.mjs'
+
+test('restore and shutdown seed all object references including the closed capture', async () => {
+  const { statement, user, hashes, payloads } = await restoreSeed()
+  assert.doesNotMatch(statement, /:[A-Z][A-Z_0-9]*:/)
+  assert.ok(statement.includes(user))
+  assert.equal(payloads.length, 3)
+  assert.equal(new Set(hashes).size, 3)
+  for (const [i, bytes] of payloads.entries()) {
+    assert.ok(statement.includes(`(${i + 1},'${hashes[i]}',now(),${bytes.length},`))
+  }
+  assert.match(statement, /'fixture\.pcap',24,now\(\),'[a-f0-9-]{36}',3\)/)
+  assert.notEqual((await restoreSeed()).user, user)
+})
 
 const script = fileURLToPath(new URL('../restore-drill.mjs', import.meta.url))
 const parser = fileURLToPath(new URL('../restore-drill/list-versions.py', import.meta.url))

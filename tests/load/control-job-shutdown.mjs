@@ -14,6 +14,7 @@ import { rolloutShutdown } from './control-job-shutdown/rollout.mjs'
 import { waitForLease } from './control-job-shutdown/lease.mjs'
 import { readMetrics } from './metrics-contract.js'
 import { requireStateless } from './control-job-shutdown/cleanup.mjs'
+import { restoreSeed } from './restore-drill/seed.mjs'
 
 const execute = promisify(execFile)
 const binary = process.env.ARCHITECTURE_RUNTIME_BINARY
@@ -302,9 +303,7 @@ try {
     gateServer.listen(0, gateHost, resolve)
   })
   await start('migrate')
-  let seed = await readFile(new URL('./restore-drill/seed.sql', import.meta.url), 'utf8')
-  for (const [key, value] of Object.entries({ USER: randomUUID(), POSTER: 'a'.repeat(64), WRITEUP: 'b'.repeat(64), POSTER_SIZE: 1, WRITEUP_SIZE: 1 })) seed = seed.replaceAll(`:${key}:`, String(value))
-  await sql(seed)
+  await sql((await restoreSeed()).statement)
   await sql(`UPDATE "Games" SET start_time_utc=now()-interval '1 hour',end_time_utc=now()+interval '1 day',ad_scoring_paused=true;
     UPDATE "GameChallenges" SET "Type"=1;
     INSERT INTO "GameChallenges" SELECT (jsonb_populate_record(NULL::"GameChallenges",to_jsonb(c)||'{"id":2,"Type":4,"title":"Reset shutdown","ad_allow_self_reset":true}')).* FROM "GameChallenges" c WHERE id=1;
