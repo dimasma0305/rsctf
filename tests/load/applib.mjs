@@ -124,6 +124,19 @@ async function must(r, what) {
 }
 const unwrap = (r) => (r.json && 'data' in r.json ? r.json.data : r.json);
 
+// Setup writes can briefly contend with the round engine for the game lock.
+// Replay the same operation and revision, without retrying other 503s or conflicts.
+async function writeGameConfiguration(method, path, request) {
+  for (let attempt = 1; ; attempt++) {
+    const response = await api(method, path, request);
+    const delay = retryAfterSeconds(response);
+    if (attempt >= 3 || response.status !== 503 ||
+        response.json?.title !== 'Game configuration capacity is busy; retry shortly' ||
+        !Number.isInteger(delay) || delay < 1 || delay > 2) return response;
+    await sleep(delay * 1000);
+  }
+}
+
 export async function createGame(body) {
   const r = await must(
     await api('POST', '/api/edit/games', {
@@ -143,7 +156,7 @@ export async function setGameSchedule(gid, start, end) {
     await must(await api('GET', `/api/edit/games/${gid}`, jwtOpt()), 'getGame')
   );
   return must(
-    await api('PUT', `/api/edit/games/${gid}`, {
+    await writeGameConfiguration('PUT', `/api/edit/games/${gid}`, {
       ...jwtOpt(),
       body: { ...current, start, end, operationId: randomUUID() },
     }),
@@ -152,7 +165,7 @@ export async function setGameSchedule(gid, start, end) {
 }
 export async function createChallenge(gid, body) {
   const r = await must(
-    await api('POST', `/api/edit/games/${gid}/challenges`, {
+    await writeGameConfiguration('POST', `/api/edit/games/${gid}/challenges`, {
       ...jwtOpt(),
       body: { ...body, operationId: body.operationId || randomUUID() },
     }),
@@ -165,7 +178,7 @@ export async function setChallenge(gid, cid, body, auth = jwtOpt()) {
     await must(await api('GET', `/api/edit/games/${gid}/challenges/${cid}`, auth), 'getChallenge')
   );
   return must(
-    await api('PUT', `/api/edit/games/${gid}/challenges/${cid}`, {
+    await writeGameConfiguration('PUT', `/api/edit/games/${gid}/challenges/${cid}`, {
       ...auth,
       body: {
         ...body,

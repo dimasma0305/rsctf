@@ -102,6 +102,18 @@ test('database/Redis fixtures must be independent disposable loopback services',
   }
 })
 
+test('proxy link acceptance runs the same binary on an isolated interface-capable Docker daemon', () => {
+  const workflow = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8')
+  const step = workflow.split('      - name: Exercise isolated Docker proxy link ownership')[1].split('      - name:')[0]
+  const dind = workflow.match(/docker\.io\/library\/docker@sha256:[0-9a-f]{64}/)[0]
+  assert.ok(step.includes(dind))
+  assert.match(step, /dockerd --host=unix:\/\/\/var\/run\/docker\.sock/)
+  assert.doesNotMatch(step, /--mount|--volume\b|--network[ =]host|--host=tcp:/)
+  assert.match(step, /docker cp ci-artifacts\/rsctf-tests "\$daemon:\/ci\/rsctf-tests"/)
+  assert.match(step, /"\$daemon" docker compose -p "\$project"/)
+  assert.match(step, /docker rm --force --volumes "\$daemon"/)
+})
+
 test('coverage keeps the established environment-only exclusions and complete instrumented target selection', () => {
   const workflow = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8')
   const job = workflow.split('  coverage:\n')[1].split('\n  byoc-agent:\n')[0]

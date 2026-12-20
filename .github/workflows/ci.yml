@@ -1543,22 +1543,37 @@ jobs:
           filter=docker_isolated_proxy_links_recover_and_reject_reused_addresses
           ./ci-artifacts/rsctf-tests "$filter" --ignored --list | grep -Eq '^1 test, 0 benchmarks$'
           project="rsctf-px-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          export RSCTF_LINK_TEST_BINARY="$PWD/ci-artifacts/rsctf-tests"
-          docker build --label "rsctf.test.proxy=$project" --tag "$project:service" \
-            -f tests/fixtures/proxy-links/service.Dockerfile tests/fixtures/proxy-links
-          export RSCTF_LINK_TEST_IMAGE="$(docker image inspect "$project:service" --format '{{.Id}}')"
-          compose=(docker compose -p "$project" -f tests/fixtures/proxy-links/compose.yml -f deploy/compose.proxy-links.yml)
-          cleanup() {
-            docker ps -aq --filter "label=rsctf.test.proxy=$project" \
-              --filter "ancestor=$RSCTF_LINK_TEST_IMAGE" | xargs -r docker rm --force
-            "${compose[@]}" down --volumes --timeout 10
-          }
-          trap cleanup EXIT
+          # interface_name requires Engine >=28.1. Run both Compose and the
+          # daemon inside the pinned Docker 28.5.2 fixture, with no host mounts.
+          daemon="$(docker run --detach --privileged --memory 3g --cpus 2 --name "$project-dind" \
+            docker.io/library/docker@sha256:2a232a42256f70d78e3cc5d2b5d6b3276710a0de0596c145f627ecfae90282ac \
+            dockerd --host=unix:///var/run/docker.sock --storage-driver=vfs)"
+          trap 'docker rm --force --volumes "$daemon" >/dev/null' EXIT
+          docker exec "$daemon" mkdir /ci
+          docker cp tests/fixtures/proxy-links "$daemon:/ci/fixtures"
+          docker cp deploy/compose.proxy-links.yml "$daemon:/ci/compose.proxy-links.yml"
+          docker cp ci-artifacts/rsctf-tests "$daemon:/ci/rsctf-tests"
+          docker exec "$daemon" chmod 0555 /ci/rsctf-tests
+          inner=(docker exec --workdir /ci "$daemon" docker)
+          for _ in {1..30}; do
+            if "${inner[@]}" info >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          "${inner[@]}" version
+          "${inner[@]}" compose version
+          "${inner[@]}" build --label "rsctf.test.proxy=$project" --tag "$project:service" \
+            -f fixtures/service.Dockerfile fixtures
+          image="$("${inner[@]}" image inspect "$project:service" --format '{{.Id}}')"
+          compose=(docker exec --workdir /ci --env RSCTF_LINK_TEST_BINARY=/ci/rsctf-tests \
+            --env "RSCTF_LINK_TEST_IMAGE=$image" "$daemon" docker compose -p "$project" \
+            -f fixtures/compose.yml -f compose.proxy-links.yml)
           "${compose[@]}" build rsctf
           "${compose[@]}" up --wait --wait-timeout 65 database
           "${compose[@]}" run --rm --no-deps -T rsctf /usr/local/bin/rsctf-tests \
             "$filter" --ignored --test-threads=1 --nocapture
-          test -z "$(docker ps -aq --filter "label=rsctf.test.proxy=$project")"
+          remaining="$("${inner[@]}" ps -aq --filter "label=rsctf.test.proxy=$project")"
+          test -z "$remaining"
+          "${compose[@]}" down --volumes --timeout 10
 
       - name: Restore disposable database, files and secrets
         env:
