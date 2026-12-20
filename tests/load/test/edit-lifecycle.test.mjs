@@ -383,7 +383,9 @@ function sampleResponse(operation) {
   const status = operation.expectedStatuses[0];
   return {
     status,
-    body: objectBody(operation.responseKind),
+    body: operation.responseKind === "error"
+      ? { title: "Operation rejected", status }
+      : objectBody(operation.responseKind),
     headers:
       operation.responseKind === "tar"
         ? { "content-type": "application/gzip" }
@@ -404,34 +406,46 @@ function sampleResponse(operation) {
   };
 }
 
-test("catalog has exactly all 99 edit method/path operations", () => {
-  assert.equal(EDIT_OPERATIONS.length, 99);
-  assert.equal(new Set(EDIT_OPERATION_IDS).size, 99);
+test("catalog has exactly all 101 edit method/path operations", () => {
+  assert.equal(EDIT_OPERATIONS.length, 101);
+  assert.equal(new Set(EDIT_OPERATION_IDS).size, 101);
   assert.equal(
     new Set(EDIT_OPERATIONS.map(({ method, path }) => `${method} ${path}`))
       .size,
-    99,
+    101,
   );
   assert.deepEqual(
     EDIT_OPERATIONS.reduce((counts, operation) => {
       counts[operation.method] = (counts[operation.method] || 0) + 1;
       return counts;
     }, {}),
-    { GET: 37, POST: 42, PUT: 8, PATCH: 1, DELETE: 11 },
+    { GET: 37, POST: 44, PUT: 8, PATCH: 1, DELETE: 11 },
   );
   assert.deepEqual(
     EDIT_OPERATIONS.reduce((counts, operation) => {
       counts[operation.auth] = (counts[operation.auth] || 0) + 1;
       return counts;
     }, {}),
-    { manager: 81, admin: 16, "managed-list": 1, "user-submit": 1 },
+    { manager: 81, admin: 16, "super-admin": 2, "managed-list": 1, "user-submit": 1 },
   );
 });
 
 test("catalog and every production controller source have exact bidirectional coverage", () => {
   const sources = controllerSources();
-  assert.deepEqual(assertEditRouterCoverage(sources), { operations: 99 });
-  assert.equal(parseEditRouterOperations(sources).length, 99);
+  assert.deepEqual(assertEditRouterCoverage(sources), { operations: 101 });
+  assert.equal(parseEditRouterOperations(sources).length, 101);
+});
+
+test("bonus operations require Super Admin and never accept an Admin write", () => {
+  for (const action of ["preview", "remove"]) {
+    const item = EDIT_OPERATIONS.find((op) => op.id === "edit_bonus_" + action);
+    assert.equal(item.auth, "super-admin");
+    assert.equal(item.mutation, action === "remove");
+    assert.deepEqual(item.expectedStatuses, [403]);
+    assert.equal(resolveEditOperationPath(item, context),
+      `/api/edit/games/${context.gameId}/blood-bonus/${action}`);
+    assert.throws(() => validateEditResponse(item, { status: 200, body: {} }), /expected 403/);
+  }
 });
 
 test("control-plane edit routes retain exact production paths and distinct fixture parameters", () => {
@@ -545,7 +559,7 @@ test("Admin probes for game-scoped operations require a manager of that exact ga
   ]);
   let scopedOperations = 0;
   for (const operation of EDIT_OPERATIONS.filter(
-    ({ auth }) => auth === "admin",
+    ({ auth }) => auth === "admin" || auth === "super-admin",
   )) {
     const gameContextKey = operation.params.id;
     const expectedGameId =
@@ -619,8 +633,8 @@ test("every declared response contract has an accepting and rejecting unit sampl
 
 test("coverage accounting rejects missing, duplicate, and unknown operation ids", () => {
   assert.deepEqual(assertCompleteEditCoverage(EDIT_OPERATION_IDS), {
-    covered: 99,
-    required: 99,
+    covered: 101,
+    required: 101,
   });
   assert.throws(
     () => assertCompleteEditCoverage(EDIT_OPERATION_IDS.slice(1)),
@@ -646,7 +660,7 @@ test("the disposable orchestrator has one explicit positive call for every catal
     "utf8",
   );
   const invoked = positiveCallExpressions(source).map(({ id }) => id);
-  assert.equal(invoked.length, 99);
+  assert.equal(invoked.length, 101);
   assert.deepEqual(new Set(invoked), new Set(EDIT_OPERATION_IDS));
   assert.equal(
     new Set(invoked).size,

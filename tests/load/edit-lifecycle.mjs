@@ -355,6 +355,8 @@ function fixtureFingerprint() {
   const value = sql(
     `SELECT json_build_object(` +
       `'title',(SELECT title FROM "Games" WHERE id=${context.gameId}),` +
+      `'bonus',(SELECT blood_bonus_value FROM "Games" WHERE id=${context.gameId}),` +
+      `'revision',(SELECT configuration_revision FROM "Games" WHERE id=${context.gameId}),` +
       `'challenges',(SELECT count(*) FROM "GameChallenges" WHERE game_id=${context.gameId}),` +
       `'notices',(SELECT count(*) FROM "GameNotices" WHERE game_id=${context.gameId}),` +
       `'divisions',(SELECT count(*) FROM "Divisions" WHERE game_id=${context.gameId}),` +
@@ -427,6 +429,7 @@ function authorizationProbeRequest(operation) {
     edit_maintenance_resume: { operationId: randomUUID() },
     edit_maintenance_cancel: { operationId: randomUUID() },
     edit_game_update: primaryGameModel,
+    edit_bonus_remove: { previewId: randomUUID() },
     edit_challenge_add: {
       title: "authorization probe",
       category: "Misc",
@@ -499,7 +502,7 @@ async function authorizationMatrix() {
 
     let token;
     let expected;
-    if (operation.auth === "admin") {
+    if (operation.auth === "admin" || operation.auth === "super-admin") {
       assertEditAdminProbeScope(operation, context, identities.managerGameIds);
       token = identities.managerJwt;
       expected = [403];
@@ -1470,6 +1473,13 @@ async function positiveReadAndMutationSurface() {
     body: { title: `Edit acceptance updated ${runKey}`, isPinned: true },
   });
   const game = await call("edit_game_get", { jwt: identities.managerJwt });
+  const beforeBonusProbes = fixtureFingerprint();
+  await call("edit_bonus_preview");
+  await call("edit_bonus_remove", { body: { previewId: randomUUID() } });
+  requireCondition(
+    JSON.stringify(fixtureFingerprint()) === JSON.stringify(beforeBonusProbes),
+    "rejected bonus operations changed the disposable event",
+  );
   await call("edit_game_purge", {
     body: {
       operationId: "00000000-0000-0000-0000-000000000000",

@@ -576,7 +576,7 @@ tests/load/
   admin-lifecycle.mjs destructive disposable admin lifecycle (npm run admin-lifecycle)
   admin-dashboard.js bounded dashboard/trend/activity response contracts
   admin-dashboard.mjs tagged large-history fixture and cleanup (npm run admin-dashboard)
-  edit-lifecycle.js exact 79-operation `/api/edit` catalog + wire validators
+  edit-lifecycle.js exact `/api/edit` catalog + wire validators
   edit-lifecycle.mjs future/A&D/KotH organizer lifecycle (npm run edit-lifecycle)
   multi-domain-acceptance.js pure two-service/two-hill isolation contracts
   multi-domain-acceptance.mjs focused multi-domain acceptance (npm run multi-domain)
@@ -956,10 +956,12 @@ ledger row only when before and after use this same harness, fixture shape, and 
 
 This destructive acceptance gate owns the separate `/api/edit` surface. Its catalog is
 checked bidirectionally against production controller source and currently contains all
-67 method/path operations (21 GET, 29 POST, 6 PUT, 11 DELETE). The runner creates one
+101 method/path operations (37 GET, 44 POST, 8 PUT, 1 PATCH, 11 DELETE). The runner creates one
 future mutable event, one active managed A&D event, and one active KotH event. It then
 validates every positive response contract and, for every route, proves missing-token
-rejection plus the exact Admin/game-manager/authenticated-user boundary. Real runtime
+rejection plus the applicable role boundary. For both Super Admin bonus routes,
+the runner checks manager and Admin denial against the disposable future game and
+verifies that its bonus and revision stay unchanged. Real runtime
 coverage includes challenge rebuild and test-container teardown, A&D provisioning,
 filesystem drift/TAR export, service restart and checker override, and KotH durable-cycle
 recovery. The KotH fixture creates its referee key before the official snapshot, submits

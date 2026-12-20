@@ -108,6 +108,21 @@ export const EDIT_OPERATIONS = Object.freeze([
     // request before claiming a durable purge operation.
     expectedStatuses: [400, 403],
   }),
+  // The disposable runner has an ordinary Admin. It must never be able to
+  // obtain a scoring preview or confirm one, even for its own fixture.
+  operation("edit_bonus_preview", "POST", "/api/edit/games/{id}/blood-bonus/preview", {
+    auth: "super-admin",
+    params: game,
+    responseKind: "error",
+    expectedStatuses: [403],
+  }),
+  operation("edit_bonus_remove", "POST", "/api/edit/games/{id}/blood-bonus/remove", {
+    auth: "super-admin",
+    params: game,
+    mutation: true,
+    responseKind: "error",
+    expectedStatuses: [403],
+  }),
   operation("edit_game_hash_salt", "GET", "/api/edit/games/{id}/HashSalt", {
     params: game,
     responseKind: "private-string",
@@ -880,7 +895,7 @@ export function assertEditAdminProbeScope(
       ? operationById.get(operationOrId)
       : operationOrId;
   if (!item) throw new Error(`unknown edit operation ${operationOrId}`);
-  if (item.auth !== "admin") return null;
+  if (item.auth !== "admin" && item.auth !== "super-admin") return null;
 
   const gameContextKey = item.params.id;
   const isGameContext =
