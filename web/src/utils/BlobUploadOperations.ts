@@ -1,3 +1,5 @@
+import { createUuid } from './Uuid'
+
 export const BLOB_OPERATION_HEADER = 'X-RSCTF-Operation-Id'
 
 export interface BlobUploadOperation {
@@ -12,7 +14,7 @@ const fileFingerprint = (file: File): string => [file.name, file.size, file.last
 export const retainBlobUploadOperation = (
   current: BlobUploadOperation | null,
   file: File,
-  createId: () => string = () => crypto.randomUUID()
+  createId: () => string = createUuid
 ): BlobUploadOperation => {
   const fingerprint = fileFingerprint(file)
   return current?.fingerprint === fingerprint ? current : { fingerprint, id: createId() }

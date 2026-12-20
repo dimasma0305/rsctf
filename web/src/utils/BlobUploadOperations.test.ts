@@ -33,6 +33,21 @@ test('blob upload retries retain identity and different files rotate it', () => 
   assert.equal(BLOB_OPERATION_HEADER, 'X-RSCTF-Operation-Id')
 })
 
+test('writeup uploads on HTTP retain a valid operation ID without randomUUID', () => {
+  const file = new File(['test'], 'writeup.pdf', { type: 'application/pdf' })
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'crypto')
+  const getRandomValues = globalThis.crypto.getRandomValues.bind(globalThis.crypto)
+  Object.defineProperty(globalThis, 'crypto', { configurable: true, value: { getRandomValues } })
+  try {
+    const upload = retainBlobUploadOperation(null, file)
+    assert.match(upload.id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    assert.equal(retainBlobUploadOperation(upload, file), upload)
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'crypto', original)
+    else Reflect.deleteProperty(globalThis, 'crypto')
+  }
+})
+
 test('every replayable blob API requires and owns its operation header', () => {
   const api = source('src/Api.ts')
   for (const name of ['accountAvatar', 'adminUpdateLogo', 'editUpdateGamePoster', 'gameSubmitWriteup']) {
