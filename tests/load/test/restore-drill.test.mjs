@@ -51,9 +51,9 @@ test('S3 listing preserves delete-marker order and rejects truncated, ambiguous 
   const allowed = new Map([['poster', 'hash']])
   const xml = `<ListVersionsResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
     <IsTruncated>false</IsTruncated>
-    <Version><Key>owned/poster</Key><VersionId>a</VersionId><IsLatest>true</IsLatest></Version>
-    <DeleteMarker><Key>owned/poster</Key><VersionId>b</VersionId><IsLatest>false</IsLatest></DeleteMarker>
-    <Version><Key>owned/poster</Key><VersionId>c</VersionId><IsLatest>false</IsLatest></Version>
+    <Version><Key>owned/poster</Key><VersionId>a</VersionId><IsLatest>true</IsLatest><LastModified>2026-12-01T00:00:00.003Z</LastModified></Version>
+    <DeleteMarker><Key>owned/poster</Key><VersionId>b</VersionId><IsLatest>false</IsLatest><LastModified>2026-12-01T00:00:00.002Z</LastModified></DeleteMarker>
+    <Version><Key>owned/poster</Key><VersionId>c</VersionId><IsLatest>false</IsLatest><LastModified>2026-12-01T00:00:00.001Z</LastModified></Version>
   </ListVersionsResult>`
   const parse = async input => {
     await writeFile(file, input)
@@ -64,7 +64,11 @@ test('S3 listing preserves delete-marker order and rejects truncated, ambiguous 
   const rows = JSON.parse(result.stdout)
   const versions = validateVersions(rows, 'owned', allowed)
   assert.deepEqual(versions.map(v => [v.version, v.deleted]), [['a', false], ['b', true], ['c', false]])
+  assert.deepEqual(validateVersions([rows[1], rows[0], rows[2]], 'owned', allowed), versions)
+  assert.throws(() => validateVersions(rows.slice(1), 'owned', allowed), /ambiguous/)
   for (const replacement of [
+    { modified: null }, { modified: 'invalid' }, { modified: rows[0].modified },
+    { modified: '2026-12-01T00:00:00.004Z' },
     { key: 'owned-other/poster' }, { key: 'owned/unseen' }, { version: 'null' },
     { version: 'c' }, { latest: 'true' }, { version: 'a&versionId=b' },
   ]) {

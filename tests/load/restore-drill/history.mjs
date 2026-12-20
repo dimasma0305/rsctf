@@ -12,17 +12,26 @@ const retiredHash = digest(retired)
 
 export function validateVersions(rows, prefix, allowed) {
   assert.ok(Array.isArray(rows) && rows.length <= 64, 'version inventory exceeds fixture bound')
-  const heads = new Set()
+  // RustFS lists delete markers separately from ordinary versions. Reconstruct
+  // each key's timeline from the server timestamps before checking IsLatest.
+  const ordered = rows.map(row => {
+    assert.match(row.modified, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/, 'invalid version timestamp')
+    const time = Date.parse(row.modified)
+    assert.ok(Number.isFinite(time), 'invalid version timestamp')
+    return { ...row, time }
+  }).sort((a, b) => b.time - a.time)
+  const previousTime = new Map()
   const seen = new Set()
-  return rows.map(({ key, version, deleted, latest }) => {
+  return ordered.map(({ key, version, deleted, latest, time }) => {
     assert.ok(typeof key === 'string' && key.startsWith(prefix + '/'), 'foreign version prefix')
     const name = key.slice(prefix.length + 1)
     assert.ok(allowed.has(name), 'unknown version key')
     assert.ok(typeof version === 'string' && version !== 'null' &&
       /^[a-zA-Z0-9+/=_.~-]{1,1024}$/.test(version), 'invalid object version')
     assert.equal(typeof deleted, 'boolean')
-    assert.equal(latest, heads.has(name) ? 'false' : 'true', 'ambiguous object version order')
-    heads.add(name)
+    assert.notEqual(time, previousTime.get(name), 'ambiguous object version timestamps')
+    assert.equal(latest, previousTime.has(name) ? 'false' : 'true', 'ambiguous object version order')
+    previousTime.set(name, time)
     const identity = name + ':' + version
     assert.ok(!seen.has(identity), 'duplicate object version')
     seen.add(identity)

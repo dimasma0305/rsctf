@@ -24,6 +24,7 @@ def decode(payload):
                 "version": item.findtext("VersionId"),
                 "deleted": item.tag == "DeleteMarker",
                 "latest": item.findtext("IsLatest"),
+                "modified": item.findtext("LastModified"),
             })
     return rows
 
