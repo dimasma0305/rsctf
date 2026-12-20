@@ -5553,7 +5553,9 @@ export class Api<
         path: `/api/errors/challenge/${gameId}/${challengeId}`, method:'POST', type:ContentType.Json, body,
       })).data),
     list: async (status?: IssueStatus, cursor?: {before:number;beforeId:string}, reference?: string) => parseIssues((await this.request<unknown>({path:'/api/admin/errors',method:'GET',query:{status,...cursor,reference}})).data),
-    detail: async (id: string) => parseDetail((await this.request<unknown>({path:`/api/admin/errors/${encodeURIComponent(id)}`,method:'GET'})).data),
+    detail: async (id: string, reference?: string) => parseDetail((await this.request<unknown>({
+      path:`/api/admin/errors/${encodeURIComponent(id)}`,method:'GET',query:{reference},
+    })).data, reference),
     update: (id: string, status: IssueStatus) => this.request<void>({path:`/api/admin/errors/${encodeURIComponent(id)}`,method:'PATCH',type:ContentType.Json,body:{status}}),
     feedback: (body: {reference:string;trying:string;expected:string;contact:boolean}) => this.request<void>({path:'/api/errors/feedback',method:'POST',type:ContentType.Json,body}),
   };

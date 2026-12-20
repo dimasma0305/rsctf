@@ -6,6 +6,44 @@ location. A new occurrence reopens a resolved issue as recurring; ignored issues
 stay ignored. Details show occurrences, hourly retained counts, releases,
 request/operation/job references, and participant feedback.
 
+## Investigate one occurrence
+
+Paste the full `ERR-…` reference into **Find an issue**, then open **View issue**.
+The matching occurrence and its feedback are selected across all retained
+records. Without a reference, browse the 50 most recent occurrences, newest
+first. The hourly counts and **Issue status** apply to the entire group.
+
+**Copy trace** copies diagnostic fields from the selected occurrence. It omits
+participant text, contact information, routes and raw locations. Keep traces
+within the team responsible for the service.
+
+| Source | Useful details |
+| --- | --- |
+| API | Matched route template, method, HTTP status, time to response headers and a numeric retry delay when available |
+| Control job | Job kind, execution time, failure category and originating request and operation IDs |
+| ZIP build | Failed attempt, service ID, revision, execution time and build failure code |
+| Browser | Document build, resource category and up to eight numeric positions. A script error without a stack can still include a line and column. |
+
+The timestamp uses UTC. Durations exclude queue time. A suggested next check
+is a diagnostic lead. Some failures have only a general category. Missing
+fields mean the occurrence did not record that information.
+
+For an internal error with a **Source ID** and a build commit, run the command
+shown in the trace from a local RSCTF checkout containing that commit.
+
+```sh
+python3 scripts/resolve-error-site.py <full-commit> <source-id>
+```
+
+The command reads the Git tree at the reported commit without changing your
+checkout. It matches the opaque source ID to a tracked Rust file and prints
+the line and column when available. The position identifies where RSCTF
+constructed or recorded the error. Inspect the surrounding code and correlate
+the reference with operational logs. A dependency outside the repository may
+have no match.
+
+## Automatic reporting
+
 Every HTTP response carries a server-generated `x-rsctf-request-id` beginning
 with `ERR-`. Internal JSON errors also include `reference`. Supplied request IDs
 are replaced. Share the reference with administrators instead of copying error

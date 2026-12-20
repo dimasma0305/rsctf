@@ -8,6 +8,7 @@ import { AccessibleModal } from '@Components/AccessibleModal'
 import { Empty } from '@Components/Empty'
 import { RequestError } from '@Components/RequestError'
 import { AdminPage } from '@Components/admin/AdminPage'
+import { ErrorTrace } from '@Components/admin/ErrorTrace'
 import { PageFilter } from '@Components/admin/PageFilter'
 import { LoadingState } from '@Components/ui/LoadingState'
 import { SectionCard } from '@Components/ui/SectionCard'
@@ -31,16 +32,18 @@ const issueTitle = (issue: ErrorIssue) => {
 
 function IssueDetails({
   issue,
+  reference,
   close,
   refresh,
 }: {
   issue: ErrorIssue
+  reference?: string
   close: () => void
   refresh: () => Promise<unknown>
 }) {
   const { data, error, mutate, isLoading } = useSWR(
-    ['admin-error-detail', issue.id],
-    () => api.errorInbox.detail(issue.id),
+    ['admin-error-detail', issue.id, reference],
+    () => api.errorInbox.detail(issue.id, reference),
     // Each explicit open needs current occurrences and participant feedback,
     // even if an administrator closed this issue only a moment ago.
     { revalidateOnFocus: false, dedupingInterval: 0 }
@@ -87,8 +90,9 @@ function IssueDetails({
         </Text>
         {isLoading && <LoadingState />}
         {error && <RequestError name="issue details" onRetry={mutate} />}
-        {data && (
+        {data && !error && (
           <>
+            <ErrorTrace issue={issue} occurrences={data.occurrences} exact={Boolean(reference)} />
             <SectionCard title="Last 24 hours" order={2} density="sm">
               {data.trend.length ? (
                 <Group gap="sm">
@@ -104,102 +108,6 @@ function IssueDetails({
                   No recent occurrences.
                 </Text>
               )}
-            </SectionCard>
-            <SectionCard title="Recent occurrences" order={2} density="sm">
-              <Stack gap="sm">
-                {data.occurrences.map((occurrence) => (
-                  <Stack key={occurrence.id} gap={4}>
-                    <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
-                      ERR-{occurrence.id}
-                    </Text>
-                    <Text size="xs" c="dimmed">
-                      {new Date(occurrence.seen).toLocaleString()} · v{occurrence.release}
-                    </Text>
-                    <Text size="xs" style={{ overflowWrap: 'anywhere' }}>
-                      Build: {occurrence.gitSha}
-                    </Text>
-                    {occurrence.context.gameId && (
-                      <Anchor size="sm" href={`/admin/games/${occurrence.context.gameId}`}>
-                        Open event #{occurrence.context.gameId}
-                      </Anchor>
-                    )}
-                    {occurrence.context.jobId && (
-                      <Text size="xs" style={{ overflowWrap: 'anywhere' }}>
-                        Job: {occurrence.context.jobId}
-                      </Text>
-                    )}
-                    {occurrence.context.requestId && (
-                      <Text size="xs" style={{ overflowWrap: 'anywhere' }}>
-                        Request: ERR-{occurrence.context.requestId}
-                      </Text>
-                    )}
-                    {occurrence.context.workerId && (
-                      <Anchor size="sm" href="/admin/workers">
-                        Worker: {occurrence.context.workerId}
-                      </Anchor>
-                    )}
-                    {occurrence.context.bindingId && (
-                      <Anchor size="sm" href="/admin/repo-bindings">
-                        Repository binding #{occurrence.context.bindingId}
-                      </Anchor>
-                    )}
-                    {issue.source === 'Build' && (
-                      <Anchor size="sm" href="/admin/builds">
-                        Open builds
-                      </Anchor>
-                    )}
-                    {occurrence.context.operationId && (
-                      <Text size="xs" style={{ overflowWrap: 'anywhere' }}>
-                        Operation: {occurrence.context.operationId}
-                      </Text>
-                    )}
-                    {occurrence.context.challengeId && (
-                      ['ChallengeAssetUnavailable', 'ChallengeReport'].includes(issue.code) && occurrence.context.gameId ? (
-                        <Anchor size="sm" href={`/admin/games/${occurrence.context.gameId}/challenges/${occurrence.context.challengeId}`}>
-                          Open challenge #{occurrence.context.challengeId}
-                          {issue.code === 'ChallengeAssetUnavailable' && ' to rebuild or reconcile its image'}
-                        </Anchor>
-                      ) : <Text size="xs">Challenge #{occurrence.context.challengeId}</Text>
-                    )}
-                    {occurrence.context.lifecyclePhase && <Text size="xs">Phase: {occurrence.context.lifecyclePhase}</Text>}
-                    {occurrence.context.browser && (
-                      <Text size="xs">
-                        {occurrence.context.browser} · {occurrence.context.os}
-                      </Text>
-                    )}
-                    {occurrence.context.documentRelease && (
-                      <Text size="xs">
-                        {({
-                          Previous: 'Page from an older release',
-                          Current: 'Page from the current release',
-                          Newer: 'Page newer than the reporting server',
-                          DifferentBuild: 'Different frontend build',
-                          Unknown: 'Page release unknown',
-                        })[occurrence.context.documentRelease]}
-                      </Text>
-                    )}
-                    {occurrence.context.assetKind && (
-                      <Text size="xs">
-                        {occurrence.context.assetKind}
-                        {occurrence.context.extensionOrigin ? ' · browser extension'
-                          : occurrence.context.sameOrigin === true ? ' · same origin'
-                            : occurrence.context.sameOrigin === false ? ' · external' : ''}
-                        {occurrence.context.hashedStaticAsset && ' · hashed static asset'}
-                      </Text>
-                    )}
-                    {occurrence.context.documentBeforeRelease != null && (
-                      <Text size="xs">
-                        {occurrence.context.documentBeforeRelease ? 'Opened before rollout' : 'Opened after rollout'}
-                      </Text>
-                    )}
-                    {occurrence.context.frames?.map((frame, index) => (
-                      <Text key={index} size="xs">
-                        Stack frame {index + 1}: line {frame.line}, column {frame.column}
-                      </Text>
-                    ))}
-                  </Stack>
-                ))}
-              </Stack>
             </SectionCard>
             <SectionCard title="Participant feedback" order={2} density="sm">
               {data.feedback.length ? (
@@ -376,7 +284,13 @@ export default function Errors() {
         )}
       </Stack>
       {selected && (
-        <IssueDetails key={selected.id} issue={selected} close={() => setSelected(undefined)} refresh={mutate} />
+        <IssueDetails
+          key={selected.id}
+          issue={selected}
+          reference={reference}
+          close={() => setSelected(undefined)}
+          refresh={mutate}
+        />
       )}
     </AdminPage>
   )

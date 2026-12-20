@@ -42,6 +42,23 @@
   text-align: end;
 }
 
+.trace {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.traceFields > :global(.mantine-Text-root),
+.command {
+  font-family: var(--mantine-font-family-monospace);
+}
+
+.command {
+  background: var(--app-subtle-surface);
+  border-radius: var(--mantine-radius-md);
+  padding: var(--mantine-spacing-xs);
+  user-select: all;
+}
+
 @container (max-width: 48rem) {
   .issue {
     grid-template-columns: 1fr auto;

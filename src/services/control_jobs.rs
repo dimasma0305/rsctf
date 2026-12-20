@@ -58,7 +58,7 @@ const PURGE_TERMINAL_SQL: &str = r#"WITH expired AS (
 DELETE FROM "ControlPlaneJobs" job
  USING expired WHERE job.id = expired.id"#;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub enum ControlJobKind {
     ChallengeBuild,
     BuildBatch,

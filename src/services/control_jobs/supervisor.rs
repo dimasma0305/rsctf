@@ -175,6 +175,7 @@ async fn execute_one(state: &StateHandle, job: ClaimedControlJob) -> AppResult<(
             .unwrap_or_default(),
     );
     let _timer = metrics::CONTROL_JOB_EXECUTION.timer();
+    let started = std::time::Instant::now();
     let execution = tokio::time::timeout(
         Duration::from_secs(CONTROL_JOB_EXECUTION_BUDGET_SECONDS),
         execution::execute_claimed(state, &job),
@@ -187,7 +188,12 @@ async fn execute_one(state: &StateHandle, job: ClaimedControlJob) -> AppResult<(
             }
         }
         Ok(Err(error)) => {
-            crate::services::error_inbox::capture::control_failure(state, &job, "ControlJobFailed");
+            crate::services::error_inbox::capture::control_failure(
+                state,
+                &job,
+                started.elapsed(),
+                Some(&error),
+            );
             metrics::CONTROL_JOB_FAILED.fetch_add(1, Relaxed);
             fail(
                 state.pg(),
@@ -202,7 +208,8 @@ async fn execute_one(state: &StateHandle, job: ClaimedControlJob) -> AppResult<(
             crate::services::error_inbox::capture::control_failure(
                 state,
                 &job,
-                "ControlJobTimeout",
+                started.elapsed(),
+                None,
             );
             metrics::CONTROL_JOB_FAILED.fetch_add(1, Relaxed);
             fail(

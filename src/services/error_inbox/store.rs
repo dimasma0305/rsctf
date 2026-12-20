@@ -148,6 +148,8 @@ pub struct Occurrence {
     pub release: String,
     pub git_sha: String,
     pub context: serde_json::Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trace: Option<sqlx::types::Json<trace::Trace>>,
 }
 #[derive(Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
@@ -171,7 +173,7 @@ pub struct Detail {
     pub feedback: Vec<Feedback>,
     pub trend: Vec<Trend>,
 }
-pub async fn detail(pool: &PgPool, id: Uuid) -> AppResult<Detail> {
+pub async fn detail(pool: &PgPool, id: Uuid, reference: Option<Uuid>) -> AppResult<Detail> {
     if !sqlx::query_scalar::<_, bool>(r#"SELECT EXISTS(SELECT 1 FROM "ErrorIssues" WHERE id=$1)"#)
         .bind(id)
         .fetch_one(pool)
@@ -179,10 +181,29 @@ pub async fn detail(pool: &PgPool, id: Uuid) -> AppResult<Detail> {
     {
         return Err(AppError::not_found("Issue not found"));
     }
-    let occurrences=sqlx::query_as(r#"SELECT id,seen,release,git_sha,context FROM "ErrorOccurrences" WHERE issue_id=$1 ORDER BY seen DESC,id DESC LIMIT 50"#)
-        .bind(id).fetch_all(pool).await?;
-    let feedback=sqlx::query_as(r#"SELECT reference,seen,trying,expected,contact_user FROM "ErrorFeedback" WHERE issue_id=$1 ORDER BY seen DESC LIMIT 50"#)
-        .bind(id).fetch_all(pool).await?;
+    // Keep the context shape stable for existing clients. An exact reference
+    // must be selected before applying the recent-occurrence limit.
+    let occurrences = sqlx::query_as(
+        r#"SELECT id,seen,release,git_sha,context - 'trace' AS context,context->'trace' AS trace
+           FROM "ErrorOccurrences" WHERE issue_id=$1 AND ($2::uuid IS NULL OR id=$2)
+           ORDER BY seen DESC,id DESC LIMIT 50"#,
+    )
+    .bind(id)
+    .bind(reference)
+    .fetch_all(pool)
+    .await?;
+    if reference.is_some() && occurrences.is_empty() {
+        return Err(AppError::not_found("Occurrence not found for this issue"));
+    }
+    let feedback = sqlx::query_as(
+        r#"SELECT reference,seen,trying,expected,contact_user FROM "ErrorFeedback"
+           WHERE issue_id=$1 AND ($2::uuid IS NULL OR reference=$2)
+           ORDER BY seen DESC,reference DESC LIMIT 50"#,
+    )
+    .bind(id)
+    .bind(reference)
+    .fetch_all(pool)
+    .await?;
     let mut trend: Vec<Trend> = sqlx::query_as(
         r#"SELECT seen/3600000*3600000 AS hour,count(*)::bigint AS count FROM "ErrorOccurrences"
         WHERE issue_id=$1 AND seen>$2 GROUP BY hour ORDER BY hour DESC LIMIT 24"#,

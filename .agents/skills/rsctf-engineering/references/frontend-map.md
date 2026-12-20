@@ -125,7 +125,10 @@ The challenge modal also hosts the [team ZIP browser](../../../../web/src/compon
 above the responsive layout so changing width preserves the current search and page.
 [Report browser checks](../../../../web/e2e/challenge-report.spec.mjs) cover rotation, reopening and retry.
 The [admin inbox](../../../../web/src/pages/admin/errors.tsx)
-uses typed, validated API responses. See the [operator guide](../../../../docs/deploy/error-inbox.md).
+uses [validated responses](../../../../web/src/utils/ErrorInbox.ts) and an
+[occurrence trace](../../../../web/src/components/admin/ErrorTrace.tsx) with
+exact-reference lookup and a diagnostic-only copy action.
+See the [operator guide](../../../../docs/deploy/error-inbox.md).
 
 Admin Users applies [account role controls](../../../../web/src/utils/AccountRoles.ts).
 Admin Users and Teams share [directory search and paging](../../../../web/src/hooks/useAdminDirectory.ts)

@@ -24,12 +24,18 @@ async fn list(
 ) -> AppResult<Json<Vec<store::Issue>>> {
     Ok(Json(store::list(state.pg(), query).await?))
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DetailQuery {
+    reference: Option<Uuid>,
+}
 async fn detail(
     _: AdminUser,
     State(state): State<SharedState>,
     Path(id): Path<Uuid>,
+    Query(query): Query<DetailQuery>,
 ) -> AppResult<Json<store::Detail>> {
-    Ok(Json(store::detail(state.pg(), id).await?))
+    Ok(Json(store::detail(state.pg(), id, query.reference).await?))
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

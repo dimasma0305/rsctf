@@ -13,6 +13,7 @@ import {
   parseReportReceipt,
   resetErrorSession,
   safeStackFrames,
+  scriptFrames,
   subscribeErrors,
   reportBrowserFailure,
   installBrowserErrorListeners,
@@ -107,6 +108,16 @@ test('stack projection discards names, URLs and messages, and bounds frames', ()
     },
   })
   assert.deepEqual(safeStackFrames(error), [])
+})
+
+test('script coordinates survive a missing stack without raw location or duplicate frames', () => {
+  assert.deepEqual(scriptFrames(null, 14, 7), [{ line: 14, column: 7 }])
+  assert.deepEqual(scriptFrames(null, 0, 7), [])
+  assert.deepEqual(scriptFrames(null, 14, 10_000_001), [])
+  assert.deepEqual(scriptFrames(null, -1, 0), [])
+  const script = new Error('private')
+  script.stack = 'Error: private\n at sensitive (https://private.invalid/example.js:18:42)'
+  assert.deepEqual(scriptFrames(script, 14, 7), [{ line: 18, column: 42 }])
 })
 
 test('API 5xx keeps only the server reference; expected errors and cancellations produce no incident', async () => {

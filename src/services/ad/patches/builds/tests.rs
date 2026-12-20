@@ -13,7 +13,7 @@ pub(crate) async fn exercise_failure(state: &SharedState) {
     let job = queue::claim(&mut db, 10).await.unwrap().unwrap();
     let (stop, rx) = watch::channel(false);
     let writer = crate::services::error_inbox::start(state, rx);
-    report_failure(state, 10, &job, Failure::Base);
+    report_failure(state, 10, &job, Failure::Base, Duration::from_millis(321));
     queue::fail(&mut db, &job, Failure::Base, Duration::ZERO)
         .await
         .unwrap();
@@ -33,6 +33,9 @@ pub(crate) async fn exercise_failure(state: &SharedState) {
     assert_eq!(context["gameId"], 1);
     assert_eq!(context["challengeId"], 10);
     assert_eq!(context["jobId"], job.attempt.to_string());
+    assert_eq!(context["trace"]["serviceId"], job.service_id);
+    assert_eq!(context["trace"]["revision"], job.revision);
+    assert_eq!(context["trace"]["elapsedMs"], 321);
     stop.send_replace(true);
     writer.await.unwrap();
     db.close().await.unwrap();

@@ -63,8 +63,14 @@ pub(crate) fn process_failure(source: &'static str, code: &'static str, context:
 pub(crate) fn control_failure(
     state: &SharedState,
     job: &crate::services::control_jobs::ClaimedControlJob,
-    code: &'static str,
+    elapsed: std::time::Duration,
+    error: Option<&crate::utils::error::AppError>,
 ) {
+    let code = if error.is_some() {
+        "ControlJobFailed"
+    } else {
+        "ControlJobTimeout"
+    };
     linked_failure(
         state,
         "Job",
@@ -72,6 +78,7 @@ pub(crate) fn control_failure(
         job.model.id,
         job.error_session_hash.clone(),
         Context {
+            trace: Some(trace::Trace::job(&job.model.kind, elapsed, error)),
             request_id: job.error_request_id,
             job_id: Some(job.model.id),
             operation_id: Some(job.model.operation_id),
@@ -87,6 +94,8 @@ pub async fn middleware(
     mut request: Request<axum::body::Body>,
     next: Next,
 ) -> Response {
+    let started = std::time::Instant::now();
+    let method = trace::Verb::from(request.method());
     let context = RequestContext {
         id: Uuid::new_v4(),
         route: request
@@ -139,6 +148,18 @@ pub async fn middleware(
                     .get::<FailureContext>()
                     .map_or_else(super::Context::default, |failure| failure.0.clone());
                 event.context.request_id = Some(context.id);
+                let retry_after = response
+                    .headers()
+                    .get(axum::http::header::RETRY_AFTER)
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|value| value.parse::<u32>().ok())
+                    .filter(|seconds| *seconds <= 86_400);
+                event.context.trace.get_or_insert_default().http(
+                    method,
+                    response.status(),
+                    started.elapsed(),
+                    retry_after,
+                );
                 event.route = context.route;
                 event.session_hash = context.session;
                 if state.error_inbox.send(event) {
@@ -253,13 +274,20 @@ where
         if let Some(scope) = ctx.event_scope(event) {
             for span in scope.from_root() {
                 if let Some(ids) = span.extensions().get::<Identifiers>() {
-                    captured.context = ids.0.clone();
+                    let context = &mut captured.context;
+                    context.game_id = ids.0.game_id.or(context.game_id);
+                    context.challenge_id = ids.0.challenge_id.or(context.challenge_id);
+                    context.operation_id = ids.0.operation_id.or(context.operation_id);
+                    context.job_id = ids.0.job_id.or(context.job_id);
                 }
             }
         }
         let mut ids = Identifiers(captured.context);
         event.record(&mut ids);
         captured.context = ids.0;
+        if let (Some(file), Some(line)) = (meta.file(), meta.line()) {
+            captured.context.trace = Some(trace::Trace::at(file, line, 0));
+        }
         state.error_inbox.send(captured);
     }
 }
@@ -287,6 +315,10 @@ pub fn install_panic_hook() {
         if let Some(state) = STATE.get().and_then(Weak::upgrade) {
             // Never inspect panic payloads: they may contain private runtime values.
             let mut event = Event::new("Process", "Panic");
+            if let Some(site) = info.location() {
+                event.context.trace =
+                    Some(trace::Trace::at(site.file(), site.line(), site.column()));
+            }
             if let Ok(context) = REQUEST.try_with(Clone::clone) {
                 event.id = context.id;
                 event.context.request_id = Some(context.id);

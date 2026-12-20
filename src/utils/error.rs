@@ -15,6 +15,25 @@ pub enum ContainerRuntimePhase {
     NetworkAttach,
 }
 
+/// The path itself stays in the build. Developers can resolve this identifier
+/// against the matching commit with scripts/resolve-error-site.py.
+pub(crate) fn site_id(file: &str, line: u32, column: u32) -> String {
+    let path = file.replace('\\', "/");
+    let path = path
+        .rsplit_once("/src/")
+        .map_or(path.as_str(), |(_, name)| name);
+    let relative = path.strip_prefix("src/").unwrap_or(path);
+    let digest = crate::utils::codec::sha256_str(relative);
+    format!("{}-{line}-{column}", &digest[..16])
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("{message}")]
+pub(crate) struct InternalMessage {
+    message: String,
+    pub(crate) site: String,
+}
+
 /// True if a `sqlx` error is a Postgres unique-constraint violation (SQLSTATE 23505).
 /// Lets a concurrent-insert race (e.g. a double-clicked round advance hitting
 /// `ux_adrounds_game_number`) be treated as a no-op / 409 rather than a 500.
@@ -98,8 +117,13 @@ impl AppError {
     pub fn conflict(msg: impl Into<String>) -> Self {
         AppError::Conflict(msg.into())
     }
+    #[track_caller]
     pub fn internal(msg: impl Into<String>) -> Self {
-        AppError::Internal(anyhow::anyhow!(msg.into()))
+        let caller = std::panic::Location::caller();
+        AppError::Internal(anyhow::Error::new(InternalMessage {
+            message: msg.into(),
+            site: site_id(caller.file(), caller.line(), caller.column()),
+        }))
     }
     pub fn payload_too_large(msg: impl Into<String>) -> Self {
         AppError::PayloadTooLarge(msg.into())
@@ -235,6 +259,11 @@ impl IntoResponse for AppError {
         };
         let mut response = (status, Json(body)).into_response();
         if status.is_server_error() {
+            use crate::services::error_inbox::{capture::FailureContext, trace::Trace, Context};
+            let mut context = Context {
+                trace: Some(Trace::failure(&self)),
+                ..Default::default()
+            };
             let code = match self {
                 Self::Database(_) | Self::SqlDatabase(_) => "DatabaseFailure",
                 Self::Internal(_) => "InternalFailure",
@@ -246,15 +275,8 @@ impl IntoResponse for AppError {
                         "x-rsctf-asset-unavailable",
                         HeaderValue::from_static("challenge-image"),
                     );
-                    response.extensions_mut().insert(
-                        crate::services::error_inbox::capture::FailureContext(
-                            crate::services::error_inbox::Context {
-                                game_id: Some(game_id),
-                                challenge_id: Some(challenge_id),
-                                ..Default::default()
-                            },
-                        ),
-                    );
+                    context.game_id = Some(game_id);
+                    context.challenge_id = Some(challenge_id);
                     "ChallengeAssetUnavailable"
                 }
                 Self::ContainerRuntimeUnavailable {
@@ -267,21 +289,15 @@ impl IntoResponse for AppError {
                         "x-rsctf-runtime-unavailable",
                         HeaderValue::from_static("container"),
                     );
-                    response.extensions_mut().insert(
-                        crate::services::error_inbox::capture::FailureContext(
-                            crate::services::error_inbox::Context {
-                                game_id,
-                                challenge_id,
-                                operation_id,
-                                lifecycle_phase: Some(phase),
-                                ..Default::default()
-                            },
-                        ),
-                    );
+                    context.game_id = game_id;
+                    context.challenge_id = challenge_id;
+                    context.operation_id = operation_id;
+                    context.lifecycle_phase = Some(phase);
                     "ContainerRuntimeUnavailable"
                 }
                 _ => "ServiceUnavailable",
             };
+            response.extensions_mut().insert(FailureContext(context));
             response
                 .extensions_mut()
                 .insert(crate::services::error_inbox::capture::FailureCode(code));

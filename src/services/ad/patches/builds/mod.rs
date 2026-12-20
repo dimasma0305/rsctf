@@ -193,14 +193,21 @@ async fn run_pass(st: &SharedState) -> anyhow::Result<()> {
             .unwrap_or(Err(Failure::Timeout)),
     };
     if let Err(failure) = result {
-        report_failure(st, challenge, &job, failure);
-        queue::fail(&mut db, &job, failure, started.elapsed()).await?;
+        let elapsed = started.elapsed();
+        report_failure(st, challenge, &job, failure, elapsed);
+        queue::fail(&mut db, &job, failure, elapsed).await?;
     }
     db.close().await?;
     Ok(())
 }
 
-fn report_failure(st: &SharedState, challenge: i32, job: &queue::Job, failure: Failure) {
+fn report_failure(
+    st: &SharedState,
+    challenge: i32,
+    job: &queue::Job,
+    failure: Failure,
+    elapsed: Duration,
+) {
     crate::services::error_inbox::capture::linked_failure(
         st,
         "Build",
@@ -208,6 +215,11 @@ fn report_failure(st: &SharedState, challenge: i32, job: &queue::Job, failure: F
         job.attempt,
         job.error_session_hash.clone(),
         crate::services::error_inbox::Context {
+            trace: Some(crate::services::error_inbox::trace::Trace::patch(
+                job.service_id,
+                job.revision,
+                elapsed,
+            )),
             request_id: job.error_request_id,
             job_id: Some(job.attempt),
             game_id: Some(job.game_id),

@@ -1,6 +1,54 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::*;
 
+#[test]
+fn traces_only_keep_fixed_reasons_timing_and_opaque_sites() {
+    use crate::utils::error::{site_id, AppError};
+    use std::time::Duration;
+    use trace::{Trace, Verb};
+
+    let error = AppError::internal("password=private /host/private.rs flag{hidden}");
+    let mut detail = Trace::failure(&error);
+    let custom_method = axum::http::Method::from_bytes(b"PRIVATE").unwrap();
+    detail.http(
+        Verb::from(&custom_method),
+        axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+        Duration::MAX,
+        None,
+    );
+    let json = serde_json::to_value(detail).unwrap();
+    assert_eq!(json["cause"], "Internal");
+    assert_eq!(json["method"], "OTHER");
+    assert_eq!(json["elapsedMs"], u32::MAX);
+    let site = json["site"].as_str().unwrap();
+    assert_eq!(site.split('-').next().unwrap().len(), 16);
+    assert_eq!(
+        site_id("src/utils/error.rs", 12, 3),
+        site_id(r"C:\build\src\utils\error.rs", 12, 3)
+    );
+    let trace = Trace::job("AdReset", Duration::from_millis(75), Some(&error));
+    let job = serde_json::to_value(trace).unwrap();
+    assert_eq!(job["jobKind"], "AdReset");
+    assert_eq!(job["elapsedMs"], 75);
+    assert_eq!(job["site"], site);
+    let timeout = serde_json::to_value(Trace::job("private", Duration::ZERO, None)).unwrap();
+    assert!(timeout.get("jobKind").is_none());
+    assert_eq!(timeout["cause"], "JobTimeout");
+    for secret in [
+        "PRIVATE", "private", "flag{", "password", "tests.rs", "src/",
+    ] {
+        assert!(!format!("{json}{job}{timeout}").contains(secret));
+    }
+    for (error, reason) in [
+        (sqlx::Error::PoolTimedOut, "PoolTimeout"),
+        (sqlx::Error::PoolClosed, "DatabaseConnection"),
+        (sqlx::Error::RowNotFound, "MissingRow"),
+    ] {
+        let trace = Trace::failure(&AppError::SqlDatabase(error));
+        assert_eq!(serde_json::to_value(trace).unwrap()["cause"], reason);
+    }
+}
+
 #[tokio::test]
 #[ignore = "requires RSCTF_TEST_DATABASE_URL"]
 async fn configuration_failure_is_limited_per_challenge_across_replicas() {
@@ -222,7 +270,7 @@ async fn grouping_recurrence_feedback_ownership_and_retention() {
     store::feedback(&db.pool, "one", Some(Uuid::new_v4()), input())
         .await
         .unwrap();
-    let details = store::detail(&db.pool, issue).await.unwrap();
+    let details = store::detail(&db.pool, issue, None).await.unwrap();
     assert_eq!(details.feedback.len(), 1);
     assert!(details.feedback[0].contact_user.is_none());
     let mut next = event.clone();
@@ -270,7 +318,7 @@ async fn grouping_recurrence_feedback_ownership_and_retention() {
         .await
         .unwrap();
     }
-    let trend = store::detail(&db.pool, issue).await.unwrap().trend;
+    let trend = store::detail(&db.pool, issue, None).await.unwrap().trend;
     assert_eq!(trend.len(), 24);
     assert_eq!(
         trend.last().unwrap().hour,
@@ -287,12 +335,12 @@ async fn grouping_recurrence_feedback_ownership_and_retention() {
         .await
         .unwrap();
     store::write_batch(&db.pool, &[]).await.unwrap();
-    assert!(store::detail(&db.pool, issue)
+    assert!(store::detail(&db.pool, issue, None)
         .await
         .unwrap()
         .occurrences
         .is_empty());
-    assert!(store::detail(&db.pool, issue)
+    assert!(store::detail(&db.pool, issue, None)
         .await
         .unwrap()
         .feedback
@@ -350,6 +398,29 @@ async fn total_storage_caps_and_equal_timestamp_pagination() {
         .await
         .unwrap();
     assert_eq!(count, store::MAX_OCCURRENCES);
+    let oldest: Uuid = sqlx::query_scalar(
+        r#"SELECT id FROM "ErrorOccurrences" WHERE issue_id=$1 ORDER BY seen,id LIMIT 1"#,
+    )
+    .bind(issue)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    let recent = store::detail(&db.pool, issue, None).await.unwrap();
+    assert_eq!(recent.occurrences.len(), 50);
+    assert!(recent.occurrences.iter().all(|item| item.id != oldest));
+    let exact = store::detail(&db.pool, issue, Some(oldest)).await.unwrap();
+    assert_eq!(exact.occurrences.len(), 1);
+    assert_eq!(exact.occurrences[0].id, oldest);
+    assert!(exact.occurrences[0].trace.is_none());
+    let other: Uuid = sqlx::query_scalar(r#"SELECT id FROM "ErrorIssues" WHERE id <> $1 LIMIT 1"#)
+        .bind(issue)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert!(matches!(
+        store::detail(&db.pool, other, Some(oldest)).await,
+        Err(crate::utils::error::AppError::NotFound(_))
+    ));
     let first = store::list(
         &db.pool,
         store::ListQuery {

@@ -6,6 +6,7 @@ pub(crate) mod challenge;
 pub(crate) mod store;
 #[cfg(test)]
 mod tests;
+pub(crate) mod trace;
 mod writer;
 
 use serde::{Deserialize, Serialize};
@@ -27,6 +28,8 @@ type ConfigurationKey = (i32, i32, &'static str);
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Context {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) trace: Option<trace::Trace>,
     pub request_id: Option<Uuid>,
     pub operation_id: Option<Uuid>,
     pub job_id: Option<Uuid>,

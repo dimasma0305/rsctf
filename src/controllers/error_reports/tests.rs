@@ -123,11 +123,22 @@ async fn http_references_privacy_feedback_and_admin_authorization() {
     let body = to_bytes(response.into_body(), 4096).await.unwrap();
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(json["reference"], reference);
+    assert!(json.get("trace").is_none());
+    assert!(json.get("site").is_none());
     assert!(!String::from_utf8_lossy(&body).contains("secret"));
     let mut receiver = state.error_inbox.test_receiver().unwrap();
     let event = receiver.try_recv().unwrap();
     assert_eq!(event.route, "/fixture/{id}");
     assert_eq!(event.code, "InternalFailure");
+    let trace = serde_json::to_value(&event.context.trace).unwrap();
+    assert_eq!(trace["method"], "GET");
+    assert_eq!(trace["httpStatus"], 500);
+    assert_eq!(trace["cause"], "Internal");
+    assert!(trace["elapsedMs"].is_u64());
+    assert!(trace["site"].is_string());
+    for forbidden in ["private", "secret", "token", "flag{", ".rs", "/host/"] {
+        assert!(!trace.to_string().contains(forbidden));
+    }
     store::write_batch(state.pg(), &[event]).await.unwrap();
     let issue: Uuid = sqlx::query_scalar(r#"SELECT id FROM "ErrorIssues" LIMIT 1"#)
         .fetch_one(state.pg())
@@ -221,7 +232,10 @@ async fn http_references_privacy_feedback_and_admin_authorization() {
         .clone()
         .oneshot(request(
             "GET",
-            &format!("/api/admin/errors/{issue}"),
+            &format!(
+                "/api/admin/errors/{issue}?reference={}",
+                reference.trim_start_matches("ERR-")
+            ),
             Some(&admin),
             session,
             serde_json::Value::Null,
@@ -238,6 +252,8 @@ async fn http_references_privacy_feedback_and_admin_authorization() {
     );
     assert_eq!(detail["feedback"][0]["trying"], "view challenge");
     assert_eq!(detail["occurrences"].as_array().unwrap().len(), 1);
+    assert_eq!(detail["occurrences"][0]["trace"], trace);
+    assert!(detail["occurrences"][0]["context"].get("trace").is_none());
     let valid =
         serde_json::json!({"code":"ReactFailure","route":"Game","browser":"Firefox","os":"Linux"});
     let response = app

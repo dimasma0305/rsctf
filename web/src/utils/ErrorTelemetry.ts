@@ -30,7 +30,7 @@ let attempts = new WeakMap<object, number>()
 let handledRequests = new WeakSet<object>()
 const MAX_ATTEMPTS = 3
 const recentAssets = new Map<string, { at: number; key: object }>()
-let metadata = new WeakMap<object, AssetDetails>()
+let metadata = new WeakMap<object, AssetDetails & Pick<BrowserReport, 'frames'>>()
 
 export const errorSession = (): string | undefined => {
   try {
@@ -154,6 +154,15 @@ export function safeStackFrames(error: unknown): { line: number; column: number 
   }
 }
 
+/** Script errors may have coordinates even when the browser withholds the stack. */
+export function scriptFrames(error: unknown, line: number, column: number) {
+  const frames = safeStackFrames(error)
+  if (frames.length) return frames
+  if (!Number.isInteger(line) || line < 1 || line > 10_000_000) return []
+  if (!Number.isInteger(column) || column < 0 || column > 10_000_000) return []
+  return [{ line, column }]
+}
+
 function startReport(code: BrowserCode, error: unknown, key: object): Promise<string | undefined> {
   const attempt = (attempts.get(key) ?? 0) + 1
   if (attempt > MAX_ATTEMPTS) return Promise.resolve(undefined)
@@ -172,13 +181,14 @@ function startReport(code: BrowserCode, error: unknown, key: object): Promise<st
     try {
       const release = import.meta.env.VITE_APP_GIT_NAME?.replace(/^v/, '')
       const sha = import.meta.env.VITE_APP_GIT_SHA
+      const details = metadata.get(key)
       const payload = {
         ...(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(release ?? '') ? { release } : {}),
         ...(/^[0-9a-f]{40}$/i.test(sha ?? '') ? { gitSha: sha } : {}),
         ...safeBrowserReport(code, window.location.pathname, navigator.userAgent),
         documentBeforeRelease,
-        ...metadata.get(key),
-        frames: safeStackFrames(error),
+        ...details,
+        frames: details?.frames ?? safeStackFrames(error),
       }
       const result = await client.post<unknown>('/api/errors/report', payload, { timeout: 3000 })
       if (generation !== session) return undefined
@@ -291,7 +301,10 @@ export function installBrowserErrorListeners(): () => void {
     const key = typeof error === 'object' && error !== null ? error : event
     const asset = failedImport(error)
     if (asset) return assetFailure(asset, key)
-    metadata.set(key, classifyAsset('script', event.filename).details)
+    metadata.set(key, {
+      ...classifyAsset('script', event.filename).details,
+      frames: scriptFrames(error, event.lineno, event.colno),
+    })
     void reportBrowserFailure('RuntimeScriptFailure', key)
   }
   const onFont = (event: Event) => assetFailure(classifyAsset('font'), event)

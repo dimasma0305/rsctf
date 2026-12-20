@@ -135,6 +135,14 @@ cdp.on("Fetch.requestPaused", (event) => {
                 seen: Date.now(),
                 release: "0.1.208",
                 gitSha: detailBuild,
+                trace: {
+                  method: "POST",
+                  httpStatus: 503,
+                  elapsedMs: 240,
+                  retryAfterSeconds: 5,
+                  cause: "Runtime",
+                  site: "1234567890abcdef-42-8",
+                },
                 context: {
                   gameId: 58,
                   challengeId: 953,
@@ -239,6 +247,10 @@ try {
     await click("View issue");
     await wait('document.querySelector("[role=dialog]")');
     await wait('document.body.innerText.includes("Phase: NetworkAttach") && document.body.innerText.includes("Challenge #953")');
+    await wait('document.body.innerText.includes("POST 503") && document.body.innerText.includes("240 ms")');
+    await wait('document.body.innerText.includes("1234567890abcdef-42-8") && document.body.innerText.includes("Copy trace")');
+    await evaluate('Array.from(document.querySelectorAll("[role=dialog] button")).find(b=>b.textContent.trim()==="Copy trace").focus()');
+    assert.equal(await evaluate('document.activeElement?.textContent.trim()'), "Copy trace");
     await wait('document.body.innerText.includes("hashed static asset") && document.body.innerText.includes("Page from an older release")');
     // A fast close/reopen must fetch current detail even inside SWR's
     // default deduplication window. Keep the issue identity unchanged.
