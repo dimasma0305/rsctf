@@ -260,6 +260,24 @@ async fn profile_edits_preserve_instances_and_replacement_resumes_after_teardown
         recovery.runtime_transition_pending,
         "a reloaded editor must offer recovery"
     );
+    // A failed destroy retains the preview claim during the retry delay.
+    // An immediate retry must not race the original runtime owner.
+    assert_eq!(
+        apply(replacement.clone()).await.unwrap_err().status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert!(docker.destroyed.lock().unwrap().is_empty());
+    let expired = sqlx::query(
+        r#"UPDATE "ManagedContainerReapOperations"
+           SET lease_expires_at_utc=clock_timestamp()-interval '1 second'
+           WHERE container_id=$1 AND backend_id=$2 AND last_error IS NOT NULL"#,
+    )
+    .bind(container_id)
+    .bind(&original.id)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(expired.rows_affected(), 1);
     let replaced = apply(replacement.clone()).await.unwrap().data;
     assert!(replaced.is_enabled);
     assert_eq!(*docker.destroyed.lock().unwrap(), vec!["original-runtime"]);

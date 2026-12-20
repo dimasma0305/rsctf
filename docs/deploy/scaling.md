@@ -74,7 +74,7 @@ uses the original receipt without extending the observation window.
 Launch admission, replacement and teardown remain coordinated across
 replicas. While a reaper or configuration writer has exclusive access, the
 client may receive a retry delay. Retry the same operation ID. Measure with
-the [shared instance load check](../../tests/load/README.md#shared-instance-reopen-and-retry)
+the [shared instance load check](https://github.com/dimasma0305/rsctf/blob/main/tests/load/README.md#shared-instance-reopen-and-retry)
 after all web replicas have upgraded.
 
 ### Team profile and membership changes
@@ -142,7 +142,7 @@ review path only. It does not establish a production pool size.
 ![Choose all, web with control, or web and engine with a single network owner. The role matrix below lists the responsibilities.](/diagrams/rsctf-architecture.svg)
 
 [Open the role diagram](/diagrams/rsctf-architecture.svg) ·
-[Download the Mermaid architecture source](/diagrams/rsctf-architecture.mmd)
+[View the Mermaid architecture source](https://github.com/dimasma0305/rsctf/blob/main/docs/public/diagrams/rsctf-architecture.mmd)
 
 Each column is a separate deployment choice. `N` means one or more replicas.
 Only the [socket-free web](#socket-free-web) overlay moves the named Docker
@@ -207,7 +207,7 @@ a matching handle left one generation behind by an older executor. It cannot
 skip generations or overwrite a replaced handle. Both changed and unchanged
 definitions wait for the assigned generation on a live worker session before
 they count as ready. Inspect the per-workload outcome counts on the receipt.
-Use the [native worker restart drill](../../tests/load/README.md#native-worker-restart)
+Use the [native worker restart drill](https://github.com/dimasma0305/rsctf/blob/main/tests/load/README.md#native-worker-restart)
 to measure readiness, reconnection and lease recovery separately.
 
 Ended A&D/KotH workloads have a separate cleanup supervisor. A pass claims at most
@@ -517,8 +517,8 @@ shared daemon acknowledgement. Keep the firewall sidecar. A Docker socket
 confers host-level authority. Restrict direct connections to control and keep
 the proxy trust range limited to the ingress network.
 
-The [Caddy matchers](../../deploy/Caddyfile) send the original request directly
-to the [owner router](../../src/server.rs). They cover player and exercise
+The [Caddy matchers](https://github.com/dimasma0305/rsctf/blob/main/deploy/Caddyfile) send the original request directly
+to the [owner router](https://github.com/dimasma0305/rsctf/blob/main/src/server.rs). They cover player and exercise
 containers, A&D reset, rollback, candidate verification and snapshots, runtime
 administration, and deletion paths that tear down workloads. Authentication,
 CSRF, Event VPN checks, rate limits, receipts and capacity admission still run
@@ -587,7 +587,7 @@ guard exclusively on the singleton control role using control routing.
 Never add the combined example to a split web service. The pool accepts
 1–64 named links. Count each as a dedicated network and allow for the extra
 Docker inspections on connect. Keep the default until the
-[fixed-rate comparison](../../tests/load/README.md#docker-proxy-comparison)
+[fixed-rate comparison](https://github.com/dimasma0305/rsctf/blob/main/tests/load/README.md#docker-proxy-comparison)
 and authenticated proxy checks pass. Drain active and retained workloads
 before adding or removing the overlay or changing names, addresses or order.
 Retries reject a change in placement or link identity. Keep the original
@@ -1130,7 +1130,7 @@ live A&D/KotH event.
 
 Use a disposable event, isolated namespaces and dedicated test clients on
 a second host. Record the build digest, role layout, client versions and
-monotonic elapsed times. Run the [process and kernel checks](../../tests/load/README.md#network-recovery-drill)
+monotonic elapsed times. Run the [process and kernel checks](https://github.com/dimasma0305/rsctf/blob/main/tests/load/README.md#network-recovery-drill)
 first. Exercise owner loss, loss of database replies with the session held
 open, and graceful replacement separately. Keep the old namespace alive in
 one run, then repeat with namespace teardown. Use the supported singleton

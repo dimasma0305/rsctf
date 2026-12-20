@@ -451,11 +451,28 @@ mod tests {
                 );
             }
             if active {
-                assert!(crate::services::control_jobs::complete(
+                use crate::services::control_jobs::{claim_next, complete, ControlJobKind};
+                assert!(!complete(pool, id, id, 1, serde_json::json!({}))
+                    .await
+                    .unwrap());
+                let reclaimed = claim_next(
+                    pool,
+                    ControlJobKind::AdReset,
+                    std::time::Duration::from_secs(60),
+                )
+                .await
+                .unwrap()
+                .unwrap();
+                assert_eq!(reclaimed.model.id, id);
+                assert_ne!(reclaimed.lease_token, id);
+                assert!(super::runtime_has_durable_owner(pool, &candidate)
+                    .await
+                    .unwrap());
+                assert!(complete(
                     pool,
                     id,
-                    id,
-                    1,
+                    reclaimed.lease_token,
+                    reclaimed.input_revision,
                     serde_json::json!({})
                 )
                 .await

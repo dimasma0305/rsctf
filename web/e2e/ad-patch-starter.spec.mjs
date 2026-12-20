@@ -938,18 +938,27 @@ test('patch preview recovers past three failed reads and retains controls on ref
   await expect(retry).toBeVisible()
   await expect(page.getByText(/Patch settings could not refresh/)).toBeVisible()
   for (const n of [2, 3, 4]) {
-    await page.clock.fastForward(n === 4 ? 22_000 : 6000)
-    await expect.poll(() => reads).toBe(n)
+    // The route counts requests before the client can schedule its next retry.
+    // Let the response reach the panel before advancing the simulated clock.
+    await expect(retry).toBeEnabled()
+    const [preview] = await Promise.all([
+      page.waitForResponse(response => response.url().toLowerCase().includes('/patch-preview')),
+      page.clock.fastForward(n === 4 ? 22_000 : 6000),
+    ])
+    expect(preview.status()).toBe(n === 4 ? 200 : 503)
+    expect(reads).toBe(n)
   }
   const starter = panel.getByRole('button', { name: 'Download starter ZIP' })
   await expect(starter).toBeVisible()
   await page.clock.fastForward(12_000)
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await expect(retry).toBeVisible()
+  await expect(retry).toBeEnabled()
   await expect(starter).toBeVisible()
   await page.clock.fastForward(6000)
   await expect(retry).toHaveCount(0)
   await expect(starter).toBeVisible()
+  expect(reads).toBe(6)
 })
 
 test('private deployments retain the starter and team counts without ZIP sharing controls', async ({ page }) => {

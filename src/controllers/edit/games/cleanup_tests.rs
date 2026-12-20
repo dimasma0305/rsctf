@@ -66,11 +66,13 @@ async fn editor_fixture() -> (
         (id, user_name, normalized_user_name, email, normalized_email, email_confirmed,
          phone_number_confirmed, two_factor_enabled, lockout_enabled, access_failed_count,
          role, ip, last_signed_in_utc, last_visited_utc, register_time_utc, bio,
-         real_name, std_number, exercise_visible)
+         real_name, std_number, exercise_visible, security_stamp)
         VALUES ($1, 'fixture', 'FIXTURE', 'fixture@example.test', 'FIXTURE@EXAMPLE.TEST', TRUE,
-            FALSE, FALSE, FALSE, 0, 1, '', now(), now(), now(), '', '', '', TRUE)"#,
+            FALSE, FALSE, FALSE, 0, $2, '', now(), now(), now(), '', '', '', TRUE, $3)"#,
     )
     .bind(admin.id)
+    .bind(admin.role as i16)
+    .bind(&admin.security_stamp)
     .execute(&db.pool)
     .await
     .unwrap();
