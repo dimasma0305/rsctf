@@ -76,6 +76,67 @@ class ReleaseVersionsTest(unittest.TestCase):
         self.assertEqual(release.release_number("1.2.11", tags, "new"), "1.2.11")
         self.assertEqual(release.release_number("1.2.10", tags, "reserved"), "1.2.10")
 
+    def test_main_push_prepares_once_and_dispatches_only_for_unreleased_inputs(self):
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
+
+        with tempfile.TemporaryDirectory() as remote, patch.object(release, "ROOT", self.root):
+            git("init", "-q", "-b", "main")
+            git("config", "user.name", "Release test")
+            git("config", "user.email", "test@example.invalid")
+            git("init", "--bare", "-q", remote)
+            git("remote", "add", "origin", remote)
+
+            def commit(path):
+                target = self.root / path
+                target.parent.mkdir(exist_ok=True, parents=True)
+                target.write_text("fixture")
+                git("add", ".")
+                git("commit", "-qm", path)
+                git("push", "-q", "origin", "main", "--tags")
+                return git("rev-parse", "HEAD")
+
+            initial = commit("src/removed.rs")
+            git("tag", "-a", "v1.2.3", "-m", "Released")
+            real_output = release.output
+            requests = []
+            runs = [{"databaseId": 1, "displayTitle": "Container image"}]
+
+            def run(*args, cwd=None):
+                if args[:3] == ("gh", "run", "list"):
+                    self.assertEqual(args[7:11], ("--branch", "main", "--commit", git("rev-parse", "HEAD")))
+                    return json.dumps(runs)
+                if args[0] == "gh":
+                    requests.append(args)
+                    return ""
+                return real_output(*args, cwd=cwd or self.root)
+
+            with patch.object(release, "output", side_effect=run):
+                for path in ("docs/help.md", "tests/load/file.js", "web/src/foo/example.test.ts"):
+                    head = commit(path)
+                    release.prepare_main("owner/rsctf", head)
+                    self.assertEqual(git("rev-parse", "HEAD"), head)
+                with self.assertRaisesRegex(ValueError, "Checkout differs"):
+                    release.prepare_main("owner/rsctf", initial)
+                self.assertEqual(requests, [])
+                git("rm", "-q", "src/removed.rs")
+                commit("TODO.md")
+                # A later docs push can supersede the original product push.
+                head = commit("docs/other.md")
+                release.prepare_main("owner/rsctf", head)
+                prepared = git("rev-parse", "HEAD")
+                self.assertNotEqual(prepared, head)
+                self.assertEqual(check_versions(self.root), "1.2.4")
+                self.assertEqual(git("ls-remote", "origin", "refs/heads/main").split()[0], prepared)
+                self.assertEqual(release.remote_tags(self.root), {"1.2.3": initial})
+                self.assertEqual(requests, [("gh", "workflow", "run", "image.yml", "--repo",
+                                            "owner/rsctf", "--ref", "main", "-f", "publish_release=true",
+                                            "-f", f"expected_sha={prepared}")])
+                runs.append({"databaseId": 2, "displayTitle": f"Verify release {prepared}"})
+                release.prepare_main("owner/rsctf", prepared)
+                self.assertEqual(len(requests), 1)
+                self.assertEqual(git("rev-parse", "HEAD"), prepared)
+
     def test_verified_publish_resumes_only_missing_tag_workflows(self):
         repo = "owner/rsctf"
         tags = {"1.2.2": "previous"}
@@ -226,7 +287,7 @@ class ReleaseVersionsTest(unittest.TestCase):
         good = {"headSha": "abc", "headBranch": "main", "event": "workflow_dispatch", "conclusion": "success"}
         for field in good:
             with self.subTest(field=field), patch.object(release, "output", side_effect=[
-                '[{"databaseId":1}]', json.dumps({**good, field: "wrong"}),
+                '[{"databaseId":1,"displayTitle":"Verify release abc"}]', json.dumps({**good, field: "wrong"}),
             ]), patch.object(subprocess, "run"), self.assertRaises(ValueError):
                 release.workflow("owner/rsctf", "image.yml", "main", "abc", "workflow_dispatch")
 

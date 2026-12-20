@@ -3,6 +3,10 @@ name: Validate coordinated publication
 on:
   workflow_call:
     inputs:
+      expected_sha:
+        description: Reject a dispatch that landed on a different commit
+        type: string
+        default: ""
       require_main:
         description: Require the selected commit to be reachable from origin/main
         required: false
@@ -23,6 +27,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - name: Require the prepared revision
+        if: inputs.expected_sha != '' && inputs.expected_sha != github.sha
+        run: |
+          echo "::error::The branch advanced before image verification started."
+          exit 1
+
       - name: Skip validation when no release policy applies
         if: github.ref_type != 'tag' && !inputs.require_main
         run: echo "No release policy applies to ${GITHUB_REF}."

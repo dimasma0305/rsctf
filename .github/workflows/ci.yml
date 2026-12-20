@@ -614,7 +614,7 @@ jobs:
 
       - name: Score two teams and exercise both worker rollback targets
         env:
-          PATCH_REGISTRY: 127.0.0.1:${{ job.services.patchregistry.ports[5000] }}
+          PATCH_REGISTRY: 127.0.0.1:${{ job.services.patchregistry.ports['5000'] }}
           RSCTF_AD_VPN_SERVICES_CIDR: 10.214.103.0/24
           RSCTF_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/rsctf_test
         run: |
@@ -1702,7 +1702,7 @@ jobs:
           test "$(printf '%s\n' "$builder_pins" | sort -u | wc -l)" -eq 1
           grep -q '^  workflow_dispatch:$' "$workflow"
           if grep -q '^    branches:' "$workflow" || grep -q '^  pull_request:' "$workflow"; then
-            echo "::error::Native container builds must remain manual; normal pushes and pull requests use application CI only."
+            echo "::error::Native builds require a release dispatch. Never trigger them directly on branch pushes or pull requests."
             exit 1
           fi
           grep -q 'platforms: linux/amd64,linux/arm64' "$workflow"

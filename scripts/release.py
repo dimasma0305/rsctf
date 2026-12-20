@@ -14,6 +14,19 @@ ROOT = Path(__file__).resolve().parents[1]
 versions = runpy.run_path(str(ROOT / "scripts/check-release-versions.py"))
 STABLE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 
+# Inputs to the server, agents, chart and deployment bundle. Compare the full
+# range since the last tag, including deletions and both sides of renames.
+RELEASE_INPUTS = (
+    "Cargo.toml", "Cargo.lock", "build.rs", "rust-toolchain.toml", "src", "lib",
+    "agents", "Dockerfile", ".dockerignore", "web", "charts/rsctf", "deploy",
+    "LICENSE.txt", "LICENSING.md", "NOTICE", "rsctf",
+    "scripts/bootstrap-worker.*", "scripts/install-worker.*", "scripts/install.sh",
+    "scripts/manage.py", "scripts/rsctf_services.py", "scripts/docker-proxy-firewall.sh",
+    "scripts/*-maintenance-cutover.sh",
+    ":(exclude)web/e2e", ":(exclude)web/playwright.config.mjs",
+    ":(exclude)web/src/*.test.ts", ":(exclude)web/src/*.test.tsx",
+)
+
 
 def publishers(number):
     return {
@@ -107,16 +120,60 @@ def main_worktree():
             subprocess.run(["git", "worktree", "remove", "--force", path], cwd=ROOT, check=True)
 
 
-def find_run(repo, file, ref, head):
+def find_run(repo, file, ref, head, *, release_only=False):
     result = output("gh", "run", "list", "--repo", repo, "--workflow", file, "--branch", ref,
-                    "--commit", head, "--limit", "1", "--json", "databaseId")
+                    "--commit", head, "--limit", "20" if release_only else "1",
+                    "--json", "databaseId,displayTitle")
     runs = json.loads(result)
+    if release_only:
+        runs = [run for run in runs if run["displayTitle"] == f"Verify release {head}"]
     return runs[0]["databaseId"] if runs else None
 
 
 def require_current_main(root, head):
     if output("git", "ls-remote", "--exit-code", "origin", "refs/heads/main", cwd=root).split()[0] != head:
         raise ValueError("main advanced during verification. Run the release command again.")
+
+
+def prepare_commit(root, head, current, number):
+    if number == current:
+        return head
+    paths = prepare_files(root, current, number)
+    output("git", "add", "--", *paths, cwd=root)
+    output("git", "commit", "-m", f"Prepare RSCTF v{number}", cwd=root)
+    head = output("git", "rev-parse", "HEAD", cwd=root)
+    push(root, "HEAD:refs/heads/main")
+    return head
+
+
+def prepare_main(repo, head):
+    """Only prepare and dispatch. The verified image workflow owns tagging."""
+    if output("git", "rev-parse", "HEAD", cwd=ROOT) != head:
+        raise ValueError("Checkout differs from the triggering commit.")
+    if output("git", "ls-remote", "--exit-code", "origin", "refs/heads/main", cwd=ROOT).split()[0] != head:
+        print("Superseded by a newer main push.")
+        return
+    tags = remote_tags(ROOT)
+    if not tags:
+        raise ValueError("Prepare the first stable release explicitly.")
+    latest = ".".join(map(str, latest_version(tags)))
+    if not output("git", "diff", "--name-only", "--no-renames", tags[latest], head,
+                  "--", *RELEASE_INPUTS, cwd=ROOT):
+        print(f"No unreleased product changes since v{latest}.")
+        return
+    current = versions["check_versions"](ROOT)
+    number = release_number(current, tags, head)
+    if number in tags:
+        raise ValueError("Refusing to republish an older release.")
+    prepared = prepare_commit(ROOT, head, current, number)
+    require_current_main(ROOT, prepared)
+    existing = find_run(repo, "image.yml", "main", prepared, release_only=True)
+    if existing:
+        print(f"Already requested verification in run {existing}. Rerun failed jobs there.")
+        return
+    print(f"Requesting full verification for v{number} at {prepared}.", flush=True)
+    output("gh", "workflow", "run", "image.yml", "--repo", repo, "--ref", "main",
+           "-f", "publish_release=true", "-f", f"expected_sha={prepared}")
 
 
 def publish_prepared(repo, head):
@@ -147,14 +204,15 @@ def publish_prepared(repo, head):
 
 
 def workflow(repo, file, ref, head, event):
-    run = find_run(repo, file, ref, head)
+    run = find_run(repo, file, ref, head, release_only=event == "workflow_dispatch")
     if not run and event == "workflow_dispatch":
-        output("gh", "workflow", "run", file, "--repo", repo, "--ref", ref, "-f", "publish_release=true")
+        output("gh", "workflow", "run", file, "--repo", repo, "--ref", ref,
+               "-f", "publish_release=true", "-f", f"expected_sha={head}")
     for _ in range(30):
         if run:
             break
         time.sleep(3)
-        run = find_run(repo, file, ref, head)
+        run = find_run(repo, file, ref, head, release_only=event == "workflow_dispatch")
     if not run:
         raise ValueError(f"No {file} run found for {ref} at {head}. Check Actions before retrying.")
     print(f"Verifying {file}: https://github.com/{repo}/actions/runs/{run}", flush=True)
@@ -175,17 +233,13 @@ def release(dry_run):
         number = release_number(current, tags, head)
         tag = "v" + number
         print(f"origin/main {head}: {tag}", flush=True)
-        paths = prepare_files(root, current, number) if number != current else []
         if dry_run:
+            paths = prepare_files(root, current, number) if number != current else []
             print(f"Preview: {len(paths)} version files would change.")
             return
         remote = output("git", "remote", "get-url", "origin", cwd=root)
         repo = output("gh", "repo", "view", remote, "--json", "nameWithOwner", "--jq", ".nameWithOwner")
-        if paths:
-            output("git", "add", "--", *paths, cwd=root)
-            output("git", "commit", "-m", f"Prepare RSCTF {tag}", cwd=root)
-            head = output("git", "rev-parse", "HEAD", cwd=root)
-            push(root, "HEAD:refs/heads/main")
+        head = prepare_commit(root, head, current, number)
         if tags.get(number) != head:
             workflow(repo, "image.yml", "main", head, "workflow_dispatch")
             published = remote_tags(root).get(number)

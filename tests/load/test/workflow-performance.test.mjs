@@ -77,6 +77,20 @@ test('manual and tag publication reuse one attested quality decision', () => {
   )
 })
 
+test('main pushes prepare a release but cannot skip exact revision verification', () => {
+  const prepare = readFileSync(new URL('../../../.github/workflows/release-main.yml', import.meta.url), 'utf8')
+  const validation = readFileSync(new URL('../../../.github/workflows/release-validation.yml', import.meta.url), 'utf8')
+  assert.match(prepare, /^  push:\n    branches: \[main\]$/m)
+  assert.doesNotMatch(prepare, /pull_request|^    tags:|gh release|git tag|publish_prepared/m)
+  assert.match(prepare, /group: prepare-release-main\s+cancel-in-progress: false/)
+  assert.match(prepare, /fetch-depth: 0\s+persist-credentials: false/)
+  assert.match(prepare, /prepare_main\(os.environ\["GITHUB_REPOSITORY"\], os.environ\["GITHUB_SHA"\]\)/)
+  assert.match(imageWorkflow, /format\('Verify release \{0\}', github.sha\)/)
+  assert.match(job(imageWorkflow, 'validate-release'), /expected_sha: .*inputs.expected_sha/)
+  assert.match(validation, /inputs.expected_sha != '' && inputs.expected_sha != github.sha[\s\S]*?exit 1/)
+  for (const name of ['quality', 'prepare']) assert.match(job(imageWorkflow, name), /needs: \[validate-release\]/)
+})
+
 test('only verified main can auto-tag and tag dispatches cannot recurse', () => {
   const publish = job(imageWorkflow, 'publish-prepared')
   assert.match(imageWorkflow, /publish_release:[\s\S]*?type: boolean\s+default: true/)

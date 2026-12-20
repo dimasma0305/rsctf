@@ -28,11 +28,18 @@ publication and deployment. State the scope in the handoff.
    three Rust manifests and lockfiles against both Helm version fields.
 2. Run the applicable [local gates](checks-map.md) and repository conventions,
    including the Rust file-size limit, then push the verified changes.
-3. Run `python3 scripts/release.py` from a maintainer checkout. The
-   [release command](../../../../scripts/release.py) prepares the next patch or
-   resumes the current release. It waits for the versioned image, Helm chart,
-   and GitHub Release. Confirm the release is public and record its URL, commit
-   and immutable image digest. A green main image build alone is insufficient.
+3. On a push to `main`, [automatic preparation](../../../../.github/workflows/release-main.yml)
+   checks shipped inputs against the latest stable tag. With no pending product
+   changes it stops here. Otherwise it prepares the next patch or reuses an
+   unpublished version and requests full verification for that exact commit.
+   Follow the **Verify release** run, then the image, chart and release jobs.
+   Confirm the public release URL, commit and immutable image digest.
+
+If preparation was interrupted, dispatch **Prepare automatic release** on
+`main`. For a failed verification, fix the underlying problem and push the
+correction, or rerun the failed jobs for a transient error. The maintainer
+[release command](../../../../scripts/release.py) can also explicitly request a
+release and wait for the publishers. Use `--dry-run` for a preview.
 
 The [image workflow](../../../../.github/workflows/image.yml) automatically tags
 a new coordinated stable version after CI and image verification on the current
@@ -41,7 +48,7 @@ by the Actions token does not trigger push workflows. If dispatch is interrupted
 rerun the failed tagging job to start missing publishers only. Fix a failed
 publisher in its own workflow. Never move an existing release tag.
 
-Ordinary pushes do not start native builds. For an image-only run, disable
+For an image-only run, disable
 `publish_release` when dispatching the image workflow. The managed KotH load
 workflow does this automatically.
 
