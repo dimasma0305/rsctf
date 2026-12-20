@@ -365,7 +365,12 @@ async function openLiveBonuses(page, role) {
     return route.fulfill({ status: response.status ?? 200, json: response.body ?? null })
   })
   await page.goto(server.origin + '/admin/games/19/challenges')
-  await page.getByRole('button', { name: 'More actions', exact: true }).press('Enter')
+  // Keyboard presses can resolve while the challenge toolbar is still inert.
+  const actions = page.locator('[aria-busy="false"]:not([inert])')
+    .getByRole('button', { name: 'More actions', exact: true })
+  await expect(actions).toBeEnabled()
+  await actions.press('Enter')
+  await expect(actions).toHaveAttribute('aria-expanded', 'true')
   await page.getByRole('menuitem', { name: 'Triple Blood Bonus' }).press('Enter')
   const dialog = page.getByRole('dialog', { name: 'Triple Blood Bonus' })
   await expect(dialog.getByText('5% / 3% / 1%', { exact: true })).toBeVisible()

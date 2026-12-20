@@ -32,7 +32,10 @@ async function settings(page, { role = 'SuperAdmin', enabled = true, state = 'li
     return route.fulfill({ status: result.status ?? 200, json: result.body ?? {} })
   })
   await page.goto(server.origin + '/admin/games/19/info')
-  await page.getByRole('button', { name: 'Event actions' }).press('Enter')
+  const actions = page.getByRole('button', { name: 'Event actions' })
+  await expect(actions).toBeEnabled()
+  await actions.press('Enter')
+  await expect(actions).toHaveAttribute('aria-expanded', 'true')
   return writes
 }
 
