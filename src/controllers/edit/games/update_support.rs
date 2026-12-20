@@ -284,12 +284,11 @@ pub(super) async fn enqueue_effects(
 pub(crate) use crate::services::configuration_effects::process_configuration_effects;
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
-    #[test]
-    fn metadata_only_edits_do_not_flush_scoreboards() {
-        let mut current: game::Model = serde_json::from_str(
+    pub(in crate::controllers::edit::games) fn event_fixture() -> game::Model {
+        serde_json::from_str(
             r#"{
                 "id": 1, "title": "Event", "public_key": "public", "private_key": "private",
                 "hidden": false, "practice_mode": true, "poster_hash": null,
@@ -315,7 +314,12 @@ mod tests {
                 "koth_champion_cooldown_ticks": 1, "koth_claim_confirmation_ticks": 2
             }"#,
         )
-        .unwrap();
+        .unwrap()
+    }
+
+    #[test]
+    fn metadata_only_edits_do_not_flush_scoreboards() {
+        let mut current = event_fixture();
         let original = current.clone();
         current.summary = "new".into();
         current.content = "new".into();

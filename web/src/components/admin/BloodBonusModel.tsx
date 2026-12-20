@@ -4,7 +4,10 @@ import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { BloodBonus } from '@Utils/Shared'
 import { OnceSWRConfig } from '@Hooks/useConfig'
-import api, { SubmissionType } from '@Api'
+import api, { Role, SubmissionType } from '@Api'
+import { useUser } from '@Hooks/useUser'
+import { useServerNow } from '@Utils/ServerClock'
+import { RemoveBloodBonus } from './RemoveBloodBonus'
 import {
   buildGameInfoUpdatePayload,
   type GameInfoSaveOperation,
@@ -30,6 +33,9 @@ export const BloodBonusModel: FC<ModalProps> = (props) => {
   const saveOperation = useRef<GameInfoSaveOperation | null>(null)
 
   const { t } = useTranslation()
+  const { user } = useUser()
+  const now = useServerNow().valueOf()
+  const live = gameSource && gameSource.start <= now && now < gameSource.end
 
   useEffect(() => {
     if (gameSource) {
@@ -70,7 +76,17 @@ export const BloodBonusModel: FC<ModalProps> = (props) => {
   }
 
   return (
-    <Modal {...props}>
+    <Modal {...props} onClose={() => { if (!disabled) props.onClose() }}>
+      {live ? <Stack>
+        <Text>{t('admin.bonus.current', 'First / second / third blood bonuses')}</Text>
+        <Text fw={600}>{firstBloodBonus / 10}% / {secondBloodBonus / 10}% / {thirdBloodBonus / 10}%</Text>
+        {props.opened && user?.role === Role.SuperAdmin && !!gameSource.bloodBonus && (!gameSource.freeze || now < gameSource.freeze)
+          ? <RemoveBloodBonus key={numId} gameId={numId} setPending={setDisabled} onSaved={() => {
+              void mutate({ ...gameSource, bloodBonus: 0 }).catch(() => undefined)
+              props.onClose()
+            }} />
+          : <Text size="sm">{t('admin.bonus.locked', 'Scoring settings are locked during play.')}</Text>}
+      </Stack> :
       <Stack>
         <Text>{t('admin.content.games.challenges.bonus.description')}</Text>
         <NumberInput
@@ -114,7 +130,7 @@ export const BloodBonusModel: FC<ModalProps> = (props) => {
             {t('admin.button.save')}
           </Button>
         </Group>
-      </Stack>
+      </Stack>}
     </Modal>
   )
 }

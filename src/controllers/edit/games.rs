@@ -12,10 +12,12 @@ mod creation;
 pub use creation::add_game;
 #[cfg(test)]
 pub(crate) use creation::apply_ad_creation_settings;
+mod bonus;
 #[cfg(test)]
 #[path = "games/cleanup_tests.rs"]
 mod cleanup_tests;
 mod update_support;
+pub(super) use bonus::{preview_bonus, remove_bonus};
 
 /// RSCTF `Models/Request/Edit/GameInfoModel` — used for both create/update
 /// (inbound) and the get/delete responses (outbound). The `start`/`end`/

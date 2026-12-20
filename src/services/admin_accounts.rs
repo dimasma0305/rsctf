@@ -79,7 +79,7 @@ fn decode(role: i16) -> AppResult<Role> {
 
 // Recheck the current credential inside the write transaction. Managed tokens
 // carry at most Admin authority, even for a Super Admin owner.
-async fn require_actor(db: &mut PgConnection, actor: &CurrentUser) -> AppResult<()> {
+pub(crate) async fn require_actor(db: &mut PgConnection, actor: &CurrentUser) -> AppResult<()> {
     let live: Option<i16> = sqlx::query_scalar(
         r#"SELECT role FROM "AspNetUsers" WHERE id=$1 AND security_stamp=$2 FOR SHARE"#,
     )

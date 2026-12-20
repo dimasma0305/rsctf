@@ -93,6 +93,8 @@ pub struct AdTeamServiceStateModel {
     pub previous_image_available: bool,
     pub zip_patch_enabled: bool,
     pub ssh_requires_flag: bool,
+    /// First round where the team's most recent qualifying SSH proof no longer counts.
+    pub ssh_proof_expires_at_round: Option<i32>,
     pub reset_cooldown_seconds_remaining: Option<i64>,
     pub snapshot_available: bool,
     pub self_hosted: Option<bool>,
@@ -641,6 +643,7 @@ pub async fn state(
                 previous_image_available: !archived && !self_hosted && s.previous_image_available,
                 zip_patch_enabled: s.zip_patch_enabled,
                 ssh_requires_flag: s.ssh_requires_flag,
+                ssh_proof_expires_at_round: s.ssh_proof_expires_at_round.filter(|_| !archived),
                 reset_cooldown_seconds_remaining: (!archived && cooldown_remaining > 0)
                     .then_some(cooldown_remaining),
                 snapshot_available,

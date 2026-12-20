@@ -623,6 +623,14 @@ pub fn router() -> Router<SharedState> {
         )
         .route("/api/edit/games/{id}/purge", post(purge_game))
         .route(
+            "/api/edit/games/{id}/blood-bonus/preview",
+            limited(Policy::Concurrency, post(preview_bonus)),
+        )
+        .route(
+            "/api/edit/games/{id}/blood-bonus/remove",
+            limited(Policy::Concurrency, post(remove_bonus)),
+        )
+        .route(
             "/api/edit/games/{id}/preflight",
             get(get_image_preflight)
                 .merge(limited(Policy::Concurrency, post(start_image_preflight))),

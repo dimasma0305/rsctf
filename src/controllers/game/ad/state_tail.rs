@@ -21,6 +21,7 @@ pub(super) struct AdStateService {
     pub(super) previous_image_available: bool,
     pub(super) zip_patch_enabled: bool,
     pub(super) ssh_requires_flag: bool,
+    pub(super) ssh_proof_expires_at_round: Option<i32>,
     pub(super) last_reset_at: Option<DateTime<Utc>>,
     pub(super) current_flag: Option<String>,
     pub(super) last_check_status: Option<i16>,
@@ -63,12 +64,14 @@ struct AdStateTailRow {
     previous_image_available: Option<bool>,
     zip_patch_enabled: Option<bool>,
     ssh_requires_flag: Option<bool>,
+    ssh_proof_expires_at_round: Option<i32>,
     last_reset_at: Option<DateTime<Utc>>,
     current_flag: Option<String>,
     last_check_status: Option<i16>,
 }
 
-const STATE_TAIL_SQL: &str = r#"
+const STATE_TAIL_SQL: &str = concat!(
+    r#"
 WITH current_round AS (
     SELECT id, number, start_time_utc, end_time_utc,
            flags_published_at IS NOT NULL AS flags_ready,
@@ -78,7 +81,8 @@ WITH current_round AS (
      ORDER BY number DESC, id DESC
      LIMIT 1
 ), game_state AS (
-    SELECT start_time_utc <= clock_timestamp() AS event_started,
+    SELECT id, LEAST(50, GREATEST(COALESCE(ad_flag_lifetime_ticks, $6), 1)) AS lifetime,
+           start_time_utc <= clock_timestamp() AS event_started,
            end_time_utc <= clock_timestamp() AS event_ended,
            ad_scoring_paused, ad_scoring_paused_at
       FROM "Games"
@@ -87,8 +91,15 @@ WITH current_round AS (
     SELECT service.id, service.challenge_id, service.host, service.port,
            service.container_id, service.last_reset_at, challenge.ad_ssh_requires_flag AS ssh_requires_flag,
            NOT challenge.ad_self_hosted AND COALESCE(starter.zip_patch_enabled, FALSE) AS zip_patch_enabled,
-           unlock.service_id IS NOT NULL AS patch_unlocked
+           unlock.service_id IS NOT NULL AS patch_unlocked,
+           CASE WHEN challenge.ad_ssh_requires_flag AND NOT challenge.ad_self_hosted
+                     AND NOT COALESCE(starter.zip_patch_enabled, FALSE)
+                THEN ("#,
+    include_str!("../../../services/ad/ssh/recent_flag_gate.sql"),
+    r#") END AS ssh_proof_expires_at_round
       FROM "AdTeamServices" service
+      JOIN game_state game ON game.id = service.game_id
+      CROSS JOIN LATERAL (SELECT game.lifetime AS lifetime) policy
       JOIN "Participations" participation
         ON participation.id = service.participation_id
        AND participation.game_id = service.game_id
@@ -118,6 +129,7 @@ SELECT game.event_started, game.event_ended,
        snapshot.id IS NOT NULL AND snapshot_file.reference_count > 0
            AS snapshot_available,
        service.last_reset_at, service.zip_patch_enabled, service.ssh_requires_flag,
+       service.ssh_proof_expires_at_round,
        flag.flag AS current_flag, latest.status AS last_check_status
   FROM (VALUES (1)) singleton(dummy)
   LEFT JOIN current_round round ON TRUE
@@ -141,7 +153,8 @@ SELECT game.event_started, game.event_ended,
        LIMIT 1
   ) latest ON service.id IS NOT NULL
  ORDER BY service.id
-"#;
+"#
+);
 
 pub(super) async fn load<'e, E>(
     executor: E,
@@ -157,6 +170,7 @@ where
         .bind(ParticipationStatus::Accepted as i16)
         .bind(ChallengeReviewStatus::Active as i16)
         .bind(ChallengeType::AttackDefense as i16)
+        .bind(crate::services::ad::AD_FLAG_LIFETIME_TICKS_DEFAULT)
         .fetch_all(executor)
         .await
         .map_err(|error| AppError::internal(error.to_string()))?;
@@ -197,6 +211,7 @@ fn reduce(rows: Vec<AdStateTailRow>) -> AppResult<AdStateTail> {
             previous_image_available: row.previous_image_available.unwrap_or(false),
             zip_patch_enabled: row.zip_patch_enabled.unwrap_or(false),
             ssh_requires_flag: row.ssh_requires_flag.unwrap_or(false),
+            ssh_proof_expires_at_round: row.ssh_proof_expires_at_round,
             last_reset_at: row.last_reset_at,
             current_flag: row.current_flag,
             last_check_status: row.last_check_status,
@@ -231,6 +246,7 @@ mod tests {
             previous_image_available: Some(false),
             zip_patch_enabled: None,
             ssh_requires_flag: None,
+            ssh_proof_expires_at_round: None,
             last_reset_at: None,
             current_flag: None,
             last_check_status: None,
@@ -280,7 +296,7 @@ mod tests {
               id INTEGER PRIMARY KEY, ad_scoring_paused BOOLEAN NOT NULL,
               ad_scoring_paused_at TIMESTAMPTZ,
               start_time_utc TIMESTAMPTZ NOT NULL,
-              end_time_utc TIMESTAMPTZ NOT NULL
+              end_time_utc TIMESTAMPTZ NOT NULL, ad_flag_lifetime_ticks INTEGER
             );
             CREATE TEMP TABLE "Participations" (
               id INTEGER PRIMARY KEY, game_id INTEGER NOT NULL, status SMALLINT NOT NULL
@@ -304,8 +320,12 @@ mod tests {
               last_reset_at TIMESTAMPTZ
             );
             CREATE TEMP TABLE "AdFlags" (
+              id SERIAL UNIQUE,
               round_id INTEGER NOT NULL, team_service_id INTEGER NOT NULL, flag TEXT NOT NULL,
               PRIMARY KEY (round_id, team_service_id)
+            );
+            CREATE TEMP TABLE "AdAttacks" (
+              attacker_participation_id INTEGER, victim_team_service_id INTEGER, flag_id INTEGER
             );
             CREATE TEMP TABLE "AdCheckResults" (
               round_id INTEGER NOT NULL, team_service_id INTEGER NOT NULL,
@@ -379,7 +399,7 @@ mod tests {
         .await
         .unwrap();
         sqlx::query(
-            r#"INSERT INTO "AdFlags" VALUES
+            r#"INSERT INTO "AdFlags" (round_id, team_service_id, flag) VALUES
                (100, 21, 'old-flag'), (101, 21, 'current-flag'),
                (101, 23, 'disabled-service-flag')"#,
         )
@@ -438,5 +458,30 @@ mod tests {
         assert!(!no_round.services[0].zip_patch_enabled);
         assert_eq!(no_round.services[0].last_check_status, Some(1));
         assert_eq!(no_round.services[0].current_flag, None);
+
+        sqlx::raw_sql(r#"
+            UPDATE "GameChallenges" SET ad_ssh_requires_flag=TRUE WHERE id=10;
+            UPDATE "Games" SET ad_flag_lifetime_ticks=2 WHERE id=1;
+            INSERT INTO "AdTeamServices" VALUES (32,1,9,10,'',80,NULL,NULL);
+            INSERT INTO "AdFlags"(round_id,team_service_id,flag) VALUES (100,32,'old'),(101,32,'new');
+            INSERT INTO "AdAttacks" VALUES (7,32,4),(7,21,2),(9,32,5),(7,23,3);
+        "#).execute(&mut connection).await.unwrap();
+        let read = |tail: AdStateTail| tail.services[0].ssh_proof_expires_at_round;
+        assert_eq!(read(load(&mut connection, 1, 7).await.unwrap()), None);
+        sqlx::raw_sql(r#"UPDATE "AdPatchStarters" SET zip_patch_enabled=false"#)
+            .execute(&mut connection)
+            .await
+            .unwrap();
+        assert_eq!(read(load(&mut connection, 1, 7).await.unwrap()), Some(8));
+        sqlx::raw_sql(r#"UPDATE "Games" SET ad_flag_lifetime_ticks=1"#)
+            .execute(&mut connection)
+            .await
+            .unwrap();
+        assert_eq!(read(load(&mut connection, 1, 7).await.unwrap()), None);
+        sqlx::raw_sql(r#"INSERT INTO "AdAttacks" VALUES (7,32,5)"#)
+            .execute(&mut connection)
+            .await
+            .unwrap();
+        assert_eq!(read(load(&mut connection, 1, 7).await.unwrap()), Some(8));
     }
 }

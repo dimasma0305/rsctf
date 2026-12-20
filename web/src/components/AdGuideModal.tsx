@@ -1,3 +1,4 @@
+import { sshCommand } from '@Utils/AdSshEndpoint'
 import {
   Accordion,
   Anchor,
@@ -267,8 +268,8 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({
     URL.revokeObjectURL(url)
   }
 
-  const jumpHost = sshKey?.jumpHost ?? 'host:22022'
-  const sshExample = `ssh <challenge-id>@${jumpHost.split(':')[0]} -p ${jumpHost.split(':')[1] ?? '22022'} -i ~/.ssh/your-key`
+  const command = sshCommand(null, sshKey?.jumpHost)
+  const sshExample = command ? `${command} -i ~/.ssh/your-key` : null
 
   const apiUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}/api/Game/${gameId}/Ad`
 
@@ -517,10 +518,10 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({
                         {t('game.content.ad.guide.ssh.connect', 'Connect')}
                       </Text>
                       <Code block tabIndex={0} className={misc.ffmono} style={{ fontSize: '0.75rem' }}>
-                        {sshExample}
+                        {sshExample ?? t('game.ad.ssh.unconfigured', 'The SSH address is unavailable. Ask the organizer to check the SSH endpoint.')}
                       </Code>
                       <Group justify="flex-end">
-                        <CopyButton value={sshExample}>
+                        {sshExample && <CopyButton value={sshExample}>
                           {({ copied, copy }) => (
                             <Button
                               size="xs"
@@ -531,7 +532,7 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({
                               {copied ? t('game.tooltip.copy.copied', 'Copied') : t('common.button.copy', 'Copy')}
                             </Button>
                           )}
-                        </CopyButton>
+                        </CopyButton>}
                       </Group>
                       <Text size="xs" c="dimmed">
                         {t(

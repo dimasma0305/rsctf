@@ -351,6 +351,9 @@ const SSH_ACCESS_SQL: &str = concat!(
          JOIN "Participations" participation
            ON participation.id = ssh_key.participation_id
          JOIN "Games" game ON game.id = participation.game_id
+         CROSS JOIN LATERAL (
+             SELECT LEAST(50, GREATEST(COALESCE(game.ad_flag_lifetime_ticks, $9), 1)) AS lifetime
+         ) policy
          JOIN "Teams" team ON team.id = participation.team_id
          JOIN "GameChallenges" challenge
            ON challenge.id = $3 AND challenge.game_id = game.id
@@ -370,9 +373,10 @@ const SSH_ACCESS_SQL: &str = concat!(
           AND (challenge.ad_self_hosted OR NOT EXISTS (
               SELECT 1 FROM "AdPatchStarters" starter
                WHERE starter.challenge_id = challenge.id AND starter.zip_patch_enabled
-          ))"#,
+          ))
+          AND (NOT challenge.ad_ssh_requires_flag OR EXISTS ("#,
     include_str!("ssh/recent_flag_gate.sql"),
-    r#"
+    r#"))
         LIMIT 1"#
 );
 

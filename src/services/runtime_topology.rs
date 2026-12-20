@@ -315,11 +315,63 @@ async fn heartbeat_and_observe(
     .execute(pool)
     .await?;
 
+    // A local development web process can share the single combined owner.
+    // Combined owners do not emit split-role heartbeats. Check their real
+    // readiness endpoint and capabilities on every beat, without redirects.
+    #[cfg(debug_assertions)]
+    if role == RuntimeRole::Web && std::env::var_os("RSCTF_DEV_COMBINED_PORT").is_some() {
+        let port = std::env::var("RSCTF_DEV_COMBINED_PORT")?.parse::<u16>()?;
+        let bind = std::env::var("RSCTF_BIND")?.parse::<std::net::SocketAddr>()?;
+        anyhow::ensure!(bind.ip().is_loopback() && port > 0 && port != bind.port());
+        let response = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(2))
+            .build()?
+            .get(format!("http://127.0.0.1:{port}/healthz"))
+            .send()
+            .await?;
+        anyhow::ensure!(combined_headers(response.status(), response.headers()));
+        anyhow::ensure!(
+            response.content_length() == Some(2) && response.bytes().await?.as_ref() == b"ok"
+        );
+        probe.observe(RolePresence {
+            control_present: true,
+            ..RolePresence::default()
+        });
+        return Ok(());
+    }
     if probe.requires_peer_observation() {
         let presence = load_presence(pool, FRESHNESS_SECONDS, BUILD_PROTOCOL_FINGERPRINT).await?;
         probe.observe(presence);
     }
     Ok(())
+}
+
+#[cfg(debug_assertions)]
+fn combined_headers(status: reqwest::StatusCode, headers: &reqwest::header::HeaderMap) -> bool {
+    status == reqwest::StatusCode::OK
+        && headers.get("x-rsctf-role").is_some_and(|v| v == "all")
+        && headers
+            .get("x-rsctf-capabilities")
+            .is_some_and(|v| v == RuntimeRole::All.capability_header())
+}
+
+#[cfg(all(test, debug_assertions))]
+#[test]
+fn local_combined_owner_requires_healthy_full_capabilities() {
+    use reqwest::{header::HeaderMap, StatusCode};
+    let mut headers = HeaderMap::new();
+    headers.insert("x-rsctf-role", "all".parse().unwrap());
+    assert!(!combined_headers(StatusCode::OK, &headers));
+    headers.insert(
+        "x-rsctf-capabilities",
+        RuntimeRole::All.capability_header().parse().unwrap(),
+    );
+    assert!(combined_headers(StatusCode::OK, &headers));
+    assert!(!combined_headers(StatusCode::SERVICE_UNAVAILABLE, &headers));
+    headers.insert("x-rsctf-role", "web".parse().unwrap());
+    assert!(!combined_headers(StatusCode::OK, &headers));
 }
 
 async fn load_presence(

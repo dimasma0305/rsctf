@@ -108,6 +108,7 @@ fn ad_state_wire_distinguishes_managed_and_connected_byoc_services() {
             previous_image_available: false,
             zip_patch_enabled: id == 1,
             ssh_requires_flag: id != 1,
+            ssh_proof_expires_at_round: None,
             reset_cooldown_seconds_remaining: None,
             snapshot_available: !self_hosted,
             self_hosted: Some(self_hosted),

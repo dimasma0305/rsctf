@@ -2962,6 +2962,8 @@ export interface AdTeamServiceStateModel {
   previousImageAvailable?: boolean;
   zipPatchEnabled?: boolean;
   sshRequiresFlag?: boolean;
+  /** First round without a valid team SSH proof. Null when locked. */
+  sshProofExpiresAtRound?: number | null;
   resetCooldownSecondsRemaining?: number | null;
   /** True once a post-game snapshot exists for this service — team can download their own box. */
   snapshotAvailable: boolean;

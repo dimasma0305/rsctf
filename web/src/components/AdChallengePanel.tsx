@@ -13,10 +13,12 @@ import { ByocSourceHistory } from '@Components/competition/ByocSourceHistory'
 import { CompetitionPanelHeader } from '@Components/competition/CompetitionPanelHeader'
 import { CompetitionValue } from '@Components/competition/CompetitionValue'
 import { FlagDeliveryNotice } from '@Components/competition/FlagDeliveryNotice'
+import { AdSshProof } from '@Components/competition/AdSshProof'
 import { CooldownDescription, ServiceCooldown } from '@Components/competition/ServiceCooldown'
 import { LoadingState } from '@Components/ui/LoadingState'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { serviceAddress } from '@Utils/AdServiceAddress'
+import { sshCommand } from '@Utils/AdSshEndpoint'
 import { downloadBlob } from '@Utils/ApiHelper'
 import { assertJsonResponse, isChallengePollRetryable } from '@Utils/ChallengePolling'
 import { createOperationId, recoverAdServiceJob, waitForControlJob } from '@Utils/ControlJobs'
@@ -226,10 +228,10 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
     },
     [gameId]
   )
-  const { data: sshKey } = useChallengePolling<AdSshKeyInfoModel>({
+  const { data: sshKey, error: sshError, mutate: refreshKey } = useChallengePolling<AdSshKeyInfoModel>({
     key: gameId > 0 ? `/api/Game/${gameId}/Ad/Ssh/Key` : null,
     active: active && !snapshotOnly && !selfHosted && !!service && !service.selfHosted && !service.zipPatchEnabled,
-    refreshInterval: 0,
+    refreshInterval: 30_000,
     request: sshRequest,
   })
   const [resetting, setResetting] = useState<'starter' | 'previous' | null>(null)
@@ -369,16 +371,19 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
     )
   }
 
-  // Render the `ssh <id>@host -p <port>` snippet the player runs to shell
-  // into their container for THIS challenge. Host/port come from the SSH
-  // key info endpoint (operator-configured Ad:Ssh:PublicHost/Port). We
-  // only show the snippet once they've registered a key — otherwise it
-  // would just confuse a player whose first auth would fail anyway.
   const renderSshHint = () => {
-    if (!sshKey?.jumpHost) return null
-    const [host, port] = sshKey.jumpHost.split(':')
-    const cmd = `ssh ${challengeId}@${host} -p ${port ?? '22022'}`
+    if (sshError || !sshKey) return sshError ? (
+      <StatusAlert tone="warning">
+        {t('game.ad.ssh.failed', 'Could not load SSH access.')}
+        <Button variant="subtle" onClick={() => void refreshKey().catch(() => undefined)}>{t('common.retry', 'Retry')}</Button>
+      </StatusAlert>
+    ) : <Text size="sm" role="status">{t('game.ad.ssh.loading', 'Checking SSH access…')}</Text>
+    const cmd = sshCommand(challengeId, sshKey.jumpHost)
+    if (!cmd) return <StatusAlert tone="warning">
+      {t('game.ad.ssh.unconfigured', 'The SSH address is unavailable. Ask the organizer to check the SSH endpoint.')}
+    </StatusAlert>
     return (
+      <Stack gap="xs">
       <CompetitionValue
         value={cmd}
         copyLabel={t('game.tooltip.copy.ssh_cmd', 'Copy ssh command')}
@@ -398,6 +403,10 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
           </Tooltip>
         }
       />
+      <Text size="sm">{sshKey.exists
+        ? t('game.ad.ssh.use', 'Use the private key that matches your team’s registered SSH key.')
+        : t('game.tooltip.ad.ssh_not_ready', 'Register an SSH key in the Toolkit first')}</Text>
+      </Stack>
     )
   }
 
@@ -641,13 +650,16 @@ export const AdChallengePanel: FC<AdChallengePanelProps> = ({
         )}
 
         {!isSelfHosted && !service.zipPatchEnabled && renderSshHint()}
-        {active && !service.zipPatchEnabled && service.sshRequiresFlag && (
-          <Text size="sm">
-            {t(
-              'game.ad.patch.ssh_proof',
-              'Toolkit SSH requires a registered team key and an accepted flag submission for this challenge. Access expires when the flag expires.'
-            )}
-          </Text>
+        {active && !snapshotOnly && !isSelfHosted && !service.zipPatchEnabled && service.sshRequiresFlag && (
+          <AdSshProof
+            key={`${gameId}:${challengeId}:${service.adTeamServiceId}`}
+            gameId={gameId}
+            service={service}
+            state={adState}
+            hasKey={sshKey?.exists}
+            available={!sshError && !!sshKey && !!sshCommand(challengeId, sshKey.jumpHost)}
+            refresh={() => Promise.all([mutateState(), refreshKey()])}
+          />
         )}
         {!isSelfHosted && service.zipPatchEnabled && (
           <div className={`${panel.divider} ${panel.label}`}>

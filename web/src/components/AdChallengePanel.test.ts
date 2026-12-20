@@ -11,6 +11,16 @@ import api, { AdServiceDeliveryState, type AdStateModel } from '../Api'
 import { installTestDom } from '../test/installDom'
 import { AdChallengePanel, adServicePresentationState } from './AdChallengePanel'
 import { cooldownDeadline } from './competition/ServiceCooldown'
+import { proofTime } from './competition/AdSshProof'
+import { sshCommand } from '../utils/AdSshEndpoint'
+
+test('SSH uses the selected challenge and advertised port without inventing an endpoint', () => {
+  assert.equal(sshCommand(8, '10.0.0.1:2222'), 'ssh 8@10.0.0.1 -p 2222')
+  assert.equal(sshCommand(7, 'vpn.example:2223'), 'ssh 7@vpn.example -p 2223')
+  for (const host of [undefined, null, '', 'host', 'host:0', 'host:65536', 'host;cmd:22']) {
+    assert.equal(sshCommand(8, host), null)
+  }
+})
 
 test('service cooldown stays anchored across polling offsets and respects partial samples', () => {
   const reset = 1700000000789
@@ -45,6 +55,15 @@ const state: AdStateModel = {
 const flush = async () => {
   for (let index = 0; index < 8; index += 1) await Promise.resolve()
 }
+
+test('SSH proof follows the planted round, pause clock and next poll at rollover', () => {
+  const clock = { ...state, roundStartedAt: 1000, roundEndsAt: 121000 }
+  assert.equal(proofTime(clock, 12, 1000), '10:00')
+  assert.equal(proofTime(clock, 8, 120001), '0:01')
+  assert.equal(proofTime(clock, 8, 121000), null)
+  assert.equal(proofTime(clock, 7, 1000), null)
+  assert.equal(proofTime({ ...clock, scoringPaused: true, scoringPausedAt: 61000 }, 8, 150000), '1:00')
+})
 
 test('A&D presentation states keep managed and BYOC lifecycle guidance distinct', () => {
   const base = state.services[0]

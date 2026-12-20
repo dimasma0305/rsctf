@@ -7,6 +7,8 @@
 use super::*;
 use crate::models::data::OverallWeights;
 use axum::http::HeaderMap;
+mod bonus;
+pub(crate) use bonus::{preview_zero_bonus, BonusImpact};
 
 const SCORE_UNITS_PER_POINT: i64 = 10_000;
 const MAX_COMPONENT_UNITS: i64 = 100 * SCORE_UNITS_PER_POINT;
@@ -362,10 +364,10 @@ fn rank_items(items: &mut [RankableItem]) {
 
 fn combine_scoreboards(
     game: &game::Model,
-    jeopardy: ScoreboardModel,
-    ad: Option<crate::services::ad::scoring::AdScoreboard>,
-    koth: Option<koth::KothScoreboardModel>,
-    divisions: HashMap<i32, DivisionAccess>,
+    jeopardy: &ScoreboardModel,
+    ad: Option<&crate::services::ad::scoring::AdScoreboard>,
+    koth: Option<&koth::KothScoreboardModel>,
+    divisions: &HashMap<i32, DivisionAccess>,
     counts: ModeChallengeCounts,
 ) -> CombinedScoreboardModel {
     let weights = counts.weights(game.overall_weights);
@@ -405,7 +407,7 @@ fn combine_scoreboards(
         .iter()
         .map(|item| {
             let attainable = if counts.jeopardy > 0 {
-                jeopardy_attainable_points(item, &jeopardy, &divisions)
+                jeopardy_attainable_points(item, jeopardy, divisions)
             } else {
                 0
             };
@@ -519,8 +521,19 @@ pub(crate) async fn build_combined_scoreboard(
     is_monitor: bool,
 ) -> AppResult<CombinedScoreboardModel> {
     let jeopardy = build_scoreboard_cached(st, game, is_monitor).await?;
+    let project = projector(st, game, is_monitor, &jeopardy).await?;
+    Ok(project(&jeopardy))
+}
+
+// Preview both policies against the very same division, A&D and KotH snapshots.
+async fn projector<'a>(
+    st: &SharedState,
+    game: &'a game::Model,
+    is_monitor: bool,
+    jeopardy: &ScoreboardModel,
+) -> AppResult<impl Fn(&ScoreboardModel) -> CombinedScoreboardModel + 'a> {
     // Eligibility and default shares use the event-wide approved challenge set.
-    let counts = ModeChallengeCounts::from_board(&jeopardy);
+    let counts = ModeChallengeCounts::from_board(jeopardy);
     let ad_future = async {
         if counts.attack_defense > 0 {
             ad::build_ad_scoreboard_cached(st, game.id, is_monitor)
@@ -541,9 +554,9 @@ pub(crate) async fn build_combined_scoreboard(
     };
     let (ad, koth, divisions) =
         tokio::try_join!(ad_future, koth_future, load_division_access(st, game.id))?;
-    Ok(combine_scoreboards(
-        game, jeopardy, ad, koth, divisions, counts,
-    ))
+    Ok(move |board: &ScoreboardModel| {
+        combine_scoreboards(game, board, ad.as_ref(), koth.as_ref(), &divisions, counts)
+    })
 }
 
 async fn encode_combined_scoreboard(

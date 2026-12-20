@@ -5,10 +5,11 @@ import misc from '@Styles/Misc.module.css'
 
 interface FlagInputProps extends Omit<TextInputProps, 'label' | 'placeholder' | 'type'> {
   challengeId?: number
+  masked?: boolean
   ref?: Ref<HTMLInputElement>
 }
 
-export function FlagInput({ challengeId, ...props }: FlagInputProps) {
+export function FlagInput({ challengeId, masked, ...props }: FlagInputProps) {
   const { t } = useTranslation()
   const [placeholder, setPlaceholder] = useState('flag{...}')
   useEffect(() => {
@@ -19,7 +20,7 @@ export function FlagInput({ challengeId, ...props }: FlagInputProps) {
   return (
     <TextInput
       {...props}
-      type="text"
+      type={masked ? 'password' : 'text'}
       label={t('challenge.label.flag', 'Flag')}
       placeholder={placeholder}
       autoComplete="off"
