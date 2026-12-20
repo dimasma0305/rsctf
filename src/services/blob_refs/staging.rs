@@ -320,13 +320,8 @@ async fn mark_failed(pool: &PgPool, operation_id: Uuid, error: &str) {
 mod upload;
 pub(crate) use upload::{stage_blob, stage_capture};
 
-pub(crate) async fn load_ready_upload_stage(
-    pool: &PgPool,
-    operation_id: Uuid,
-    owner_user_id: Uuid,
-    expected_hash: &str,
-) -> AppResult<StagedBlob> {
-    let row = sqlx::query_as::<_, StageRow>(
+async fn lookup_stage(pool: &PgPool, operation_id: Uuid) -> AppResult<Option<StageRow>> {
+    sqlx::query_as::<_, StageRow>(
         r#"SELECT owner_scope, owner_user_id, content_hash, file_name, file_size,
                   state, lease_expires_at_utc, published_owner_scope
              FROM "BlobStagingOperations"
@@ -335,8 +330,53 @@ pub(crate) async fn load_ready_upload_stage(
     .bind(operation_id)
     .fetch_optional(pool)
     .await
-    .map_err(database_error)?
-    .ok_or_else(|| AppError::conflict("Upload operation expired"))?;
+    .map_err(database_error)
+}
+
+/// Read an existing receipt without claiming storage capacity. The caller must
+/// still verify the current reference and receipt under the publication locks.
+pub(super) async fn published_writeup(
+    pool: &PgPool,
+    operation_id: Uuid,
+    owner_scope: &str,
+    owner_user_id: Uuid,
+    name: &str,
+    bytes: &[u8],
+) -> AppResult<Option<StagedBlob>> {
+    let Some(row) = lookup_stage(pool, operation_id).await? else {
+        return Ok(None);
+    };
+    if row.state != "Published" || row.lease_expires_at_utc <= Utc::now() {
+        return Ok(None);
+    }
+    if row.published_owner_scope.as_deref() != Some(owner_scope) {
+        return Err(AppError::conflict(
+            "Writeup receipt belongs to another owner",
+        ));
+    }
+    let size =
+        i64::try_from(bytes.len()).map_err(|_| AppError::payload_too_large("Blob is too large"))?;
+    exact_stage(
+        operation_id,
+        &row,
+        owner_scope,
+        Some(owner_user_id),
+        &sha256_hex(bytes),
+        name,
+        size,
+    )
+    .map(Some)
+}
+
+pub(crate) async fn load_ready_upload_stage(
+    pool: &PgPool,
+    operation_id: Uuid,
+    owner_user_id: Uuid,
+    expected_hash: &str,
+) -> AppResult<StagedBlob> {
+    let row = lookup_stage(pool, operation_id)
+        .await?
+        .ok_or_else(|| AppError::conflict("Upload operation expired"))?;
     if row.owner_user_id != Some(owner_user_id)
         || !row.owner_scope.starts_with("asset-upload:")
         || row.content_hash != expected_hash

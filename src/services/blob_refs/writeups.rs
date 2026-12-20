@@ -331,20 +331,26 @@ pub(crate) async fn store_and_replace_writeup(
     // Player-facing storage names embed the required request UUID. Older
     // internal callers without that suffix retain independent one-shot stages.
     let operation_root = writeup_operation_root(name).unwrap_or_else(uuid::Uuid::new_v4);
-    let staged = stage_blob(
-        pool,
-        storage,
-        scoped_operation_id(
-            operation_root,
-            &format!("writeup:{}:{}", caller.game_id, caller.participation_id),
-            0,
-        ),
-        &format!("writeup:{}:{}", caller.game_id, caller.participation_id),
-        Some(caller.user_id),
-        name,
-        bytes,
-    )
-    .await?;
+    let scope = format!("writeup:{}:{}", caller.game_id, caller.participation_id);
+    let operation = scoped_operation_id(operation_root, &scope, 0);
+    let published =
+        staging::published_writeup(pool, operation, &scope, caller.user_id, name, bytes).await?;
+    let replay_only = published.is_some();
+    let staged = match published {
+        Some(receipt) => receipt,
+        None => {
+            stage_blob(
+                pool,
+                storage,
+                operation,
+                &scope,
+                Some(caller.user_id),
+                name,
+                bytes,
+            )
+            .await?
+        }
+    };
     let mut transaction = crate::utils::database::begin_sqlx_transaction(pool)
         .await
         .map_err(database_error)?;
@@ -366,6 +372,9 @@ pub(crate) async fn store_and_replace_writeup(
     let same_content = old
         .as_ref()
         .is_some_and(|(_, hash)| hash == &staged.blob.hash);
+    if replay_only && !same_content {
+        return Err(AppError::conflict("The writeup has been replaced"));
+    }
     let revoked_hash = if same_content {
         None
     } else {
@@ -378,6 +387,9 @@ pub(crate) async fn store_and_replace_writeup(
             &staged.owner_scope,
         )
         .await?;
+        if replay_only && !receipt.replayed {
+            return Err(AppError::conflict("Writeup receipt changed during replay"));
+        }
         (None, receipt.replayed)
     } else {
         let new_id = publish_staged_blob(&mut transaction, &staged).await?;

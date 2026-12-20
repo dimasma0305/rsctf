@@ -102,6 +102,16 @@ async fn writeup_lost_reply_reuses_one_published_reference(
     assert!(read(&f, &f.outsider).await.is_err());
 
     assert_eq!(submission_counts(&f).await?, (1, 1, 1, 1));
+    // Hold admission on a separate connection so the race is deterministic.
+    // A fresh upload still needs capacity. Both published replays must succeed.
+    let mut busy = f.pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('rsctf:blob-stage-admission', 0))")
+        .execute(&mut *busy)
+        .await?;
+    assert!(matches!(
+        send(&f, Uuid::new_v4(), PDF).await,
+        Err(AppError::RetryableUnavailable { retry_after: 1, .. })
+    ));
     let (first_retry, second_retry) =
         tokio::join!(send(&f, operation, PDF), send(&f, operation, PDF));
     assert_eq!(first_retry?, StatusCode::OK);
@@ -110,6 +120,7 @@ async fn writeup_lost_reply_reuses_one_published_reference(
         send(&f, operation, b"%PDF-1.7\ndifferent\n%%EOF").await,
         Err(AppError::Conflict(_))
     ));
+    busy.rollback().await?;
     let saved = read(&f, &f.alice).await?;
     assert!(saved.submitted);
     assert_eq!(saved.name, first.name);
