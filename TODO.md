@@ -111,6 +111,20 @@ in source. Execution and rollout are tracked separately.
 
 ### P0 — Competition fairness and recovery
 
+- [ ] Record who submits each A&D flag through the player UI or API, including
+  each item in a batch. Store the authenticated player ID, team at submission,
+  challenge, server timestamp and verdict. Support player-specific API tokens
+  for automated submissions. Mark shared team submissions and historical
+  records without a verified player as team-only. Never infer identity from
+  an IP address or log raw flags or tokens.
+- [ ] Award first blood once per event and challenge across all teams, opponents
+  and rounds. Use the first eligible accepted A&D capture or the first eligible
+  full Jeopardy solve. Credit that same result once to the team and once to
+  the verified submitter. If the winner is team-only, leave the individual
+  credit unassigned. Use this rule for live announcements and combined team
+  and individual standings. Test simultaneous submissions, retries, multiple
+  opponents, later rounds, partial solves and missing player identities.
+
 - [ ] Fix the A&D deployment race when a round changes after reset preparation.
   Reproduce the Field Notes round 49 failure by advancing the round after the
   old endpoint is withdrawn. Restore service automatically at the same address
