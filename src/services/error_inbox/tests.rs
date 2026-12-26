@@ -358,12 +358,42 @@ async fn grouping_recurrence_feedback_ownership_and_retention() {
             .is_err()
     );
     assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    // A brief stall exceeding one lock attempt must recover within the
+    // batch deadline, without duplicating the recovered occurrence.
+    let recovered = Event::new("Job", "StorageRecovered");
+    let reference = recovered.id;
+    let pool = db.pool.clone();
+    let write = tokio::spawn(async move { store::write_batch(&pool, &[recovered]).await });
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                 WHERE datname=current_database() AND pg_backend_pid()=ANY(pg_blocking_pids(pid)))",
+            )
+            .fetch_one(&mut *held)
+            .await
+            .unwrap();
+            if waiting {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(130)).await;
     sqlx::query("SELECT pg_advisory_unlock($1)")
         .bind(0x455252494e424f58_i64)
         .execute(&mut *held)
         .await
         .unwrap();
     drop(held);
+    write.await.unwrap().unwrap();
+    let recovered = store::list(&db.pool, by_reference(reference))
+        .await
+        .unwrap();
+    assert_eq!(recovered.len(), 1);
+    assert_eq!(recovered[0].occurrences, 1);
     db.close().await;
 }
 

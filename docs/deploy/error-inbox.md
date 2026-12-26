@@ -178,8 +178,9 @@ voluntary free text.
 Each process has a 256-event queue, a 600-event/minute limit and a 20-event/minute
 limit per hashed session bucket. Collisions conservatively share quota. The
 browser sends at most ten reports per minute. Batches contain at most 32 events,
-with a two-second database budget and 100ms writer-lock budget. Gameplay only
-attempts a non-blocking queue handoff; failure/saturation can drop diagnostics.
+with a two-second database budget. A nonempty background batch can retry a
+100 ms writer-lock timeout twice, only before any writes. Gameplay only
+attempts a non-blocking queue handoff. Failure or saturation can drop diagnostics.
 
 Across replicas, PostgreSQL retains at most 20,000 occurrences, 2,000 summaries
 and 2,000 feedback rows. Occurrences/feedback expire after 30 days and inactive

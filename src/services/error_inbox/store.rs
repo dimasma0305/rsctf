@@ -22,8 +22,26 @@ async fn lock(tx: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
     Ok(())
 }
 pub(crate) async fn write_batch(pool: &PgPool, events: &[Event]) -> Result<(), sqlx::Error> {
-    let mut tx = crate::utils::database::begin_sqlx_transaction(pool).await?;
-    lock(&mut tx).await?;
+    // Only the background writer may retry a contended advisory lock. A
+    // timeout aborts the transaction, so release it before waiting. Never
+    // replay writes or a commit with an uncertain result.
+    let mut backoff = [15, 45].into_iter();
+    let mut tx = loop {
+        let mut tx = crate::utils::database::begin_sqlx_transaction(pool).await?;
+        let Err(error) = lock(&mut tx).await else {
+            break tx;
+        };
+        if events.is_empty()
+            || error.as_database_error().and_then(|e| e.code()).as_deref() != Some("55P03")
+        {
+            return Err(error);
+        }
+        let Some(delay) = backoff.next() else {
+            return Err(error);
+        };
+        tx.rollback().await?;
+        tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+    };
     write_events(&mut tx, events).await?;
     tx.commit().await
 }
