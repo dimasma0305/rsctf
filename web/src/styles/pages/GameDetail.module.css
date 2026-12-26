@@ -66,7 +66,17 @@
   text-transform: uppercase;
 }
 
+/* Status and approval share one row in every language, so the event name below
+   does not move when approval arrives. */
+.statusPair {
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+  gap: var(--mantine-spacing-xs);
+}
+
 .statusBadge {
+  min-width: 0;
   text-transform: none;
 }
 
@@ -361,6 +371,19 @@
   /* Approval takes the team-size slot instead of adding a row above the name. */
   .badges:has([data-participation]) [data-team-size] {
     display: none;
+  }
+
+  .statusPair {
+    gap: 0.375rem;
+  }
+
+  .statusPair .statusBadge {
+    padding-inline: 0.5rem;
+    font-size: 0.75rem;
+  }
+
+  .statusPair .statusBadge :global(.mantine-Badge-section) {
+    margin-inline-end: 0.3rem;
   }
 
   .facts {

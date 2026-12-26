@@ -322,35 +322,39 @@ const GameDetail: FC = () => {
                 {String(game?.id ?? numId).padStart(3, '0')}
               </Text>
               <Group gap="xs" mt="xs" className={classes.badges}>
-                <Badge
-                  color={eventStatusColor}
-                  variant="light"
-                  size="lg"
-                  className={classes.statusBadge}
-                  data-game-status={gameStatus}
-                  leftSection={<span className={classes.statusDot} data-status={gameStatus} aria-hidden="true" />}
-                >
-                  {eventStatusLabel}
-                </Badge>
-                {accepted && (
+                <span className={classes.statusPair}>
                   <Badge
+                    color={eventStatusColor}
                     variant="light"
-                    color="teal"
                     size="lg"
                     className={classes.statusBadge}
-                    leftSection={<Icon path={mdiCheck} size={0.6} aria-hidden="true" />}
-                    data-participation={status}
+                    data-game-status={gameStatus}
+                    leftSection={<span className={classes.statusDot} data-status={gameStatus} aria-hidden="true" />}
                   >
-                    {GameActionMap.get(status)}
+                    {eventStatusLabel}
+                  </Badge>
+                  {accepted && (
+                    <Badge
+                      variant="light"
+                      color="teal"
+                      size="lg"
+                      className={classes.statusBadge}
+                      leftSection={<Icon path={mdiCheck} size={0.6} aria-hidden="true" />}
+                      data-participation={status}
+                    >
+                      {GameActionMap.get(status)}
+                    </Badge>
+                  )}
+                </span>
+                {game && (
+                  <Badge variant="outline" data-team-size>
+                    {game.limit === 0
+                      ? t('game.tag.multiplayer')
+                      : game.limit === 1
+                        ? t('game.tag.individual')
+                        : t('game.tag.limited', { count: game.limit })}
                   </Badge>
                 )}
-                <Badge variant="outline" data-team-size>
-                  {!game || game.limit === 0
-                    ? t('game.tag.multiplayer')
-                    : game.limit === 1
-                      ? t('game.tag.individual')
-                      : t('game.tag.limited', { count: game.limit })}
-                </Badge>
                 {game?.practiceMode && (
                   <Badge variant="light" color="violet">
                     {t('game.tag.practice', 'Practice mode')}
