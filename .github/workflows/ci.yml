@@ -1386,7 +1386,9 @@ jobs:
     needs: [plan, rust]
     if: needs.plan.outputs.server == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # Serial recovery drills take about 15 minutes before artifact upload
+    # and teardown. Keep the individual scenario deadlines independent.
+    timeout-minutes: 25
     services:
       patchregistry:
         image: registry:3.1.2@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c
