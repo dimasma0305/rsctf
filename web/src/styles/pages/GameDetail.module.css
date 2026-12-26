@@ -340,34 +340,27 @@
   }
 
   .heroCopy {
-    order: 2;
     padding: 1.35rem;
   }
 
+  /* The poster loads late, so it follows the event name and its main action. */
   .visual {
-    order: 1;
     min-height: 0;
-    margin: 0.65rem 0.65rem 0;
+    margin: 0 0.65rem 0.65rem;
     border-radius: var(--mantine-radius-md);
+  }
+
+  .visual:not([data-poster]) {
+    display: none;
   }
 
   .poster {
     min-height: 11rem;
   }
 
-  /* Decoration must not push the event name and its main action below the fold. */
-  .posterFallback {
-    min-height: 5.5rem;
-  }
-
-  .visual:not([data-poster]) :is(.fallbackCode, .fallbackLabel) {
+  /* Approval takes the team-size slot instead of adding a row above the name. */
+  .badges:has([data-participation]) [data-team-size] {
     display: none;
-  }
-
-  .fallbackIcon {
-    width: 3.75rem;
-    height: 3.75rem;
-    border-radius: var(--mantine-radius-lg);
   }
 
   .facts {
@@ -392,10 +385,6 @@
 }
 
 @media (max-width: $mantine-breakpoint-xs) {
-  .visual:not([data-poster]) {
-    display: none;
-  }
-
   .facts {
     gap: 0.5rem;
   }

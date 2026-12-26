@@ -53,6 +53,7 @@ async function expectAboveFold(page, action) {
 const HOUR = 3_600_000
 const landingCases = [
   { name: 'an approved player opens challenges', game: {}, primary: 'Challenges' },
+  { name: 'a poster stays clear of the main action', game: { poster: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>' }, primary: 'Challenges' },
   { name: 'a finished event leads to the scoreboard', game: { start: Date.now() - 3 * HOUR, end: Date.now() - HOUR }, primary: 'Scoreboard' },
   { name: 'a new player joins', game: { status: 'Unsubmitted' }, primary: /./ },
 ]

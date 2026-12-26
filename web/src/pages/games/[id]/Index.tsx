@@ -277,7 +277,13 @@ const GameDetail: FC = () => {
           {!isGameOpenForJoin ? t('game.button.finished') : GameActionMap.get(status)}
         </Button>
       )}
-      {started && (
+      {!game && (
+        // Holds the second action's place, so the facts below stay put on phones.
+        <Button disabled variant="default" leftSection={<Icon path={mdiChartLine} size={0.8} aria-hidden="true" />}>
+          {t('game.button.scoreboard')}
+        </Button>
+      )}
+      {game && started && (
         <Button
           component={Link}
           to={`/games/${numId}/scoreboard`}
@@ -315,7 +321,7 @@ const GameDetail: FC = () => {
                 {t('game.content.competition_brief', 'Competition brief')} · #
                 {String(game?.id ?? numId).padStart(3, '0')}
               </Text>
-              <Group gap="xs" mt="xs">
+              <Group gap="xs" mt="xs" className={classes.badges}>
                 <Badge
                   color={eventStatusColor}
                   variant="light"
@@ -338,7 +344,7 @@ const GameDetail: FC = () => {
                     {GameActionMap.get(status)}
                   </Badge>
                 )}
-                <Badge variant="outline">
+                <Badge variant="outline" data-team-size>
                   {!game || game.limit === 0
                     ? t('game.tag.multiplayer')
                     : game.limit === 1

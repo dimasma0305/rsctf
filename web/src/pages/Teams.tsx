@@ -67,8 +67,8 @@ const Teams: FC = () => {
     setEditOpened(true)
   }
 
-  const teamActions = (className: string) => (
-    <Group gap="sm" className={className}>
+  const teamActions = (
+    <Group gap="sm" className={classes.headerActions}>
       <Button
         leftSection={<Icon path={mdiHumanGreetingVariant} size={1} />}
         variant="default"
@@ -104,8 +104,8 @@ const Teams: FC = () => {
                     'Join a team with an organizer-provided invite and manage your roster.'
                   )
             }
-            // The empty state below owns these actions until there is a team to list.
-            actions={teams?.length === 0 ? undefined : teamActions(classes.headerActions)}
+            // Always here, so nothing moves when the team list arrives.
+            actions={teamActions}
           />
           {teamsError || userError ? (
             <Center className={classes.stateSection}>
@@ -160,7 +160,6 @@ const Teams: FC = () => {
                             'Your organizer creates teams. Use the invitation code they provide to join yours.'
                           )
                     }
-                    action={teamActions(classes.emptyActions)}
                   />
                 </div>
               </Center>
