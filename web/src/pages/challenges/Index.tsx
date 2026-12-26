@@ -12,11 +12,11 @@ import {
   VisuallyHidden,
 } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
-import { mdiClose, mdiRefresh } from '@mdi/js'
+import { mdiClose, mdiFlagOutline, mdiRefresh } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Navigate, useLocation, useNavigate } from 'react-router'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { ChallengeCard } from '@Components/ChallengeCard'
 import { Empty } from '@Components/Empty'
 import { GameChallengeModal } from '@Components/GameChallengeModal'
@@ -316,13 +316,31 @@ const ChallengeCatalog: FC = () => {
               ))}
             </SimpleGrid>
           ) : catalog.data.length === 0 ? (
-            <Empty
-              description={
-                filtersActive
-                  ? t('challenge.catalog.no_match', 'No joined-event challenges match these filters.')
-                  : t('challenge.catalog.empty', 'Join an event and wait for it to start to see its challenges here.')
-              }
-            />
+            filtersActive ? (
+              <Empty
+                bordered
+                description={t('challenge.catalog.no_match', 'No joined-event challenges match these filters.')}
+                action={
+                  <Button variant="default" onClick={clearFilters}>
+                    {t('common.button.reset_filters', 'Reset filters')}
+                  </Button>
+                }
+              />
+            ) : (
+              <Empty
+                bordered
+                mdiPath={mdiFlagOutline}
+                description={t(
+                  'challenge.catalog.empty',
+                  'Join an event and wait for it to start to see its challenges here.'
+                )}
+                action={
+                  <Button component={Link} to="/games">
+                    {t('common.button.browse_events', 'Browse events')}
+                  </Button>
+                }
+              />
+            )
           ) : (
             <div
               className={classes.challengeGrid}

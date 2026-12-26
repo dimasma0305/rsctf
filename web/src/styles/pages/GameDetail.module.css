@@ -346,18 +346,40 @@
 
   .visual {
     order: 1;
-    min-height: 13.5rem;
+    min-height: 0;
     margin: 0.65rem 0.65rem 0;
     border-radius: var(--mantine-radius-md);
   }
 
-  .poster,
+  .poster {
+    min-height: 11rem;
+  }
+
+  /* Decoration must not push the event name and its main action below the fold. */
   .posterFallback {
-    min-height: 13.5rem;
+    min-height: 5.5rem;
+  }
+
+  .visual:not([data-poster]) :is(.fallbackCode, .fallbackLabel) {
+    display: none;
+  }
+
+  .fallbackIcon {
+    width: 3.75rem;
+    height: 3.75rem;
+    border-radius: var(--mantine-radius-lg);
+  }
+
+  .facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fact:last-child {
+    grid-column: 1 / -1;
   }
 
   .title {
-    font-size: clamp(2.1rem, 12vw, 3.2rem);
+    font-size: clamp(1.75rem, 8.5vw, 3rem);
   }
 
   .actions {
@@ -370,6 +392,10 @@
 }
 
 @media (max-width: $mantine-breakpoint-xs) {
+  .visual:not([data-poster]) {
+    display: none;
+  }
+
   .facts {
     gap: 0.5rem;
   }

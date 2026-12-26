@@ -1744,6 +1744,14 @@ const AdOps: FC = () => {
                         const sm = statusMeta(cell?.lastCheckStatus)
                         const checking = cell?.lastCheckStatus === 'Checking'
                         const exempt = cell?.lastCheckStatus === 'AdminReset'
+                        // Announce the same status the badge shows.
+                        const statusLabel = checking
+                          ? checkingLabel
+                          : exempt
+                            ? adminResetLabel
+                            : cell?.lastCheckStatus === 'InternalError'
+                              ? t('admin.ad_console.checker_error')
+                              : (cell?.lastCheckStatus ?? t('admin.content.ad_ops.health_unchecked', 'Unchecked'))
                         return (
                           <Table.Td key={c.challengeId} data-ad-cell={cell?.adTeamServiceId}>
                             {cell ? (
@@ -1761,7 +1769,7 @@ const AdOps: FC = () => {
                                         className={tableClasses.statusControl}
                                         aria-label={checking ? checkingLabel : t('admin.tooltip.ad_ops.override_status', {
                                           defaultValue: 'Override SLA verdict. Current status: {{status}}',
-                                          status: exempt ? adminResetLabel : (cell.lastCheckStatus ?? '—'),
+                                          status: statusLabel,
                                         })}
                                       >
                                         <Badge
@@ -1771,10 +1779,7 @@ const AdOps: FC = () => {
                                           variant={cell.lastCheckStatus ? 'light' : 'outline'}
                                           leftSection={<Icon path={sm.icon} size={0.55} />}
                                         >
-                                          {checking ? checkingLabel : exempt ? adminResetLabel : cell.lastCheckStatus === 'InternalError'
-                                            ? t('admin.ad_console.checker_error')
-                                            : (cell.lastCheckStatus ??
-                                              t('admin.content.ad_ops.health_unchecked', 'Unchecked'))}
+                                          {statusLabel}
                                         </Badge>
                                       </UnstyledButton>
                                     </Menu.Target>
@@ -1922,7 +1927,7 @@ const AdOps: FC = () => {
                                       >
                                         <UnstyledButton
                                           onClick={copy}
-                                          aria-label={t('game.tooltip.copy.ip_port', 'Copy IP:port')}
+                                          aria-label={`${t('game.tooltip.copy.ip_port', 'Copy IP:port')}: ${address}`}
                                           className={tableClasses.copyControl}
                                         >
                                           <Text className={misc.ffmono} size="xs">

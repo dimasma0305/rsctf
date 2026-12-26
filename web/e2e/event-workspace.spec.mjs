@@ -321,7 +321,7 @@ test('pending checks stay out of errors until a live verdict arrives', async ({ 
   await expect(table.getByText('SLA exempt', { exact: true })).toHaveCount(1)
   await expect(table.getByRole('button', { name: /Override SLA verdict.*SLA exempt/ })).toBeEnabled()
   await expect(table.getByText('Checker error', { exact: true })).toHaveCount(1)
-  await expect(table.getByRole('button', { name: /Override SLA verdict.*InternalError/ })).toBeEnabled()
+  await expect(table.getByRole('button', { name: /Override SLA verdict.*Checker error/ })).toBeEnabled()
   await expect(summary).toHaveText('1Checker error')
 })
 

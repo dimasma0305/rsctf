@@ -27,6 +27,7 @@ import { CSSProperties, FC, useEffect, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useSWRConfig } from 'swr'
+import { confirmationProps } from '@Components/ui/confirmationProps'
 import { GameColorMap, getGameStatusLabel } from '@Components/GameCard'
 import { GameJoinModal } from '@Components/GameJoinModal'
 import { GameProgress } from '@Components/GameProgress'
@@ -225,6 +226,7 @@ const GameDetail: FC = () => {
 
   const onLeave = () =>
     modals.openConfirmModal({
+      ...confirmationProps(t, t('game.button.leave')),
       title: t('game.content.leave.confirm'),
       children: (
         <Stack gap="xs">
@@ -236,9 +238,27 @@ const GameDetail: FC = () => {
       confirmProps: { color: 'red' },
     })
 
+  const accepted = status === ParticipationStatus.Accepted
+  // One next step at a time: join, then play, then read the final standings.
+  const challengesVariant = isGameOpenForJoin ? 'filled' : 'default'
+  const scoreboardVariant = isGameOpenForJoin ? 'default' : 'filled'
+  const eventVpnAvailable = accepted && game?.vpnAccessRequired && !finished && config.adVpnEnabled !== false
+
   const ControlButtons = (
     <>
-      {!user && isGameOpenForJoin ? (
+      {accepted ? (
+        started && (
+          <Button
+            component={Link}
+            to={`/games/${numId}/challenges`}
+            variant={challengesVariant}
+            leftSection={<Icon path={mdiFlagOutline} size={0.8} aria-hidden="true" />}
+            data-guide="event-challenges"
+          >
+            {t('game.button.challenges')}
+          </Button>
+        )
+      ) : !user && isGameOpenForJoin ? (
         <Button
           component={Link}
           to={`/account/login?from=${encodeURIComponent(`/games/${numId}`)}`}
@@ -261,7 +281,7 @@ const GameDetail: FC = () => {
         <Button
           component={Link}
           to={`/games/${numId}/scoreboard`}
-          variant="default"
+          variant={scoreboardVariant}
           leftSection={<Icon path={mdiChartLine} size={0.8} aria-hidden="true" />}
         >
           {t('game.button.scoreboard')}
@@ -272,25 +292,11 @@ const GameDetail: FC = () => {
           {t('game.button.leave')}
         </Button>
       )}
-      {status === ParticipationStatus.Accepted && started && (
-        <Button
-          component={Link}
-          to={`/games/${numId}/challenges`}
-          variant="default"
-          leftSection={<Icon path={mdiFlagOutline} size={0.8} aria-hidden="true" />}
-          data-guide="event-challenges"
-        >
-          {t('game.button.challenges')}
+      {eventVpnAvailable && (
+        <Button variant="default" onClick={onDownloadVpnConfig} data-guide="event-vpn-download">
+          {t('game.button.event_vpn', 'Download event VPN')}
         </Button>
       )}
-      {status === ParticipationStatus.Accepted &&
-        game?.vpnAccessRequired &&
-        !finished &&
-        config.adVpnEnabled !== false && (
-          <Button variant="default" onClick={onDownloadVpnConfig} data-guide="event-vpn-download">
-            {t('game.button.event_vpn', 'Download event VPN')}
-          </Button>
-        )}
     </>
   )
 
@@ -320,6 +326,18 @@ const GameDetail: FC = () => {
                 >
                   {eventStatusLabel}
                 </Badge>
+                {accepted && (
+                  <Badge
+                    variant="light"
+                    color="teal"
+                    size="lg"
+                    className={classes.statusBadge}
+                    leftSection={<Icon path={mdiCheck} size={0.6} aria-hidden="true" />}
+                    data-participation={status}
+                  >
+                    {GameActionMap.get(status)}
+                  </Badge>
+                )}
                 <Badge variant="outline">
                   {!game || game.limit === 0
                     ? t('game.tag.multiplayer')
@@ -349,6 +367,8 @@ const GameDetail: FC = () => {
                 {game?.summary || t('game.content.no_summary', 'Open the event briefing for competition details.')}
               </Text>
             </Stack>
+
+            {(!accepted || started || eventVpnAvailable) && <Group className={classes.actions}>{ControlButtons}</Group>}
 
             <dl className={classes.facts}>
               <div className={classes.fact}>
@@ -395,11 +415,9 @@ const GameDetail: FC = () => {
                 ariaLabel={t('game.content.event_progress_label', 'Event progress')}
               />
             </div>
-
-            <Group className={classes.actions}>{ControlButtons}</Group>
           </Stack>
 
-          <div className={classes.visual} aria-hidden="true">
+          <div className={classes.visual} data-poster={game?.poster ? true : undefined} aria-hidden="true">
             {game?.poster ? (
               <BackgroundImage className={classes.poster} src={game.poster}>
                 <span className={classes.posterShade} />
@@ -457,7 +475,7 @@ const GameDetail: FC = () => {
           </header>
           {game?.content ? (
             <div className={classes.briefingBody}>
-              <Markdown source={game.content} />
+              <Markdown source={game.content} headingBase={3} />
             </div>
           ) : (
             <Text c="dimmed">{t('game.content.no_briefing', 'No additional briefing has been published yet.')}</Text>

@@ -158,7 +158,7 @@ export function UserActions(props: {
               disabled={props.disabled}
               onClick={() => void confirm()}
             >
-              {t('common.modal.confirm')}
+              {action ? actions[action].label : t('common.modal.confirm')}
             </Button>
           </Group>
         </Stack>

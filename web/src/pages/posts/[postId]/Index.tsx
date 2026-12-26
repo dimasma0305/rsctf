@@ -86,7 +86,7 @@ const Post: FC = () => {
         </header>
 
         <div className={classes.content}>
-          <Markdown source={post?.content ?? ''} />
+          <Markdown source={post?.content ?? ''} headingBase={2} />
         </div>
 
         {post?.tags && post.tags.length > 0 && (

@@ -1726,6 +1726,7 @@ const GameInfoEdit: FC = () => {
                       disabled={disabled || eventSecurityAction !== null}
                       onClick={() =>
                         modals.openConfirmModal({
+                          ...confirmationProps(t, t('admin.event_security.purge_action', 'Purge raw telemetry')),
                           title: t('admin.event_security.purge_confirm_title', 'Purge raw event telemetry?'),
                           children: (
                             <Text size="sm">

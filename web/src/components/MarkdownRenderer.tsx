@@ -2,6 +2,7 @@ import { Skeleton, Text, TextProps, Typography } from '@mantine/core'
 import 'katex/dist/katex.min.css'
 import { Marked } from 'marked'
 import { forwardRef, memo, useMemo, Suspense, FC } from 'react'
+import { HeadingBase, HeadingBaseExtension } from '@Utils/marked/HeadingBaseExtension'
 import { KatexExtension } from '@Utils/marked/KatexExtension'
 import { ShikiExtension } from '@Utils/marked/ShikiExtension'
 import { sanitizeMarkdownDocumentHtml, sanitizeMarkdownHtml } from '@Utils/sanitize'
@@ -9,6 +10,8 @@ import classes from '@Styles/Typography.module.css'
 
 export interface MarkdownProps extends React.ComponentPropsWithoutRef<'div'> {
   source: string
+  /** Highest heading level the document may use, so it nests under the page's own headings. */
+  headingBase?: HeadingBase
 }
 
 interface InlineMarkdownProps extends TextProps {
@@ -49,12 +52,16 @@ export const ContentPlaceholder: FC = () => (
   </>
 )
 
-const MarkdownRenderer: FC<Pick<MarkdownProps, 'source'>> = memo(function MarkdownRenderer({ source }) {
+const MarkdownRenderer: FC<Pick<MarkdownProps, 'source' | 'headingBase'>> = memo(function MarkdownRenderer({
+  source,
+  headingBase,
+}) {
   const marked = useMemo(() => {
     const instance = new Marked()
     instance.use(KatexExtension()).use(ShikiExtension()).setOptions({ silent: true })
+    if (headingBase) instance.use(HeadingBaseExtension(headingBase))
     return instance
-  }, [])
+  }, [headingBase])
 
   const html = useMemo(() => sanitizeMarkdownDocumentHtml((marked.parse(source) as string) ?? ''), [marked, source])
 
@@ -62,12 +69,12 @@ const MarkdownRenderer: FC<Pick<MarkdownProps, 'source'>> = memo(function Markdo
 })
 
 export const Markdown = forwardRef<HTMLDivElement, MarkdownProps>((props, ref) => {
-  const { source, ...others } = props
+  const { source, headingBase, ...others } = props
 
   return (
     <Typography ref={ref} {...others}>
       <Suspense fallback={<ContentPlaceholder />}>
-        <MarkdownRenderer source={source} />
+        <MarkdownRenderer source={source} headingBase={headingBase} />
       </Suspense>
     </Typography>
   )

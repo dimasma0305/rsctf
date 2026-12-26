@@ -262,6 +262,11 @@ checks that calendars stay inside the screen without shifting the mobile dock.
 | Public globe countries across all modes | [arenaCountries.ts](../../../../web/src/pages/games/%5Bid%5D/arenaCountries.ts), [arenaGlobe.ts](../../../../web/src/pages/games/%5Bid%5D/arenaGlobe.ts) |
 | Guidance, Markdown, diagrams and PDF | [web/src/components/guide/](../../../../web/src/components/guide/), [web/src/components/MarkdownRenderer.tsx](../../../../web/src/components/MarkdownRenderer.tsx), [web/src/components/admin/](../../../../web/src/components/admin/) |
 
+The [next-action checks](../../../../web/e2e/next-actions.spec.mjs) cover the event
+page's main action, breadcrumbs, empty player pages, the missing-page fallback and
+heading levels. [HeadingBaseExtension](../../../../web/src/utils/marked/HeadingBaseExtension.ts)
+nests author Markdown under the page title.
+
 Before introducing a library or helper, inspect [web/package.json](../../../../web/package.json) and nearby
 usage: Mantine for UI/dialogs, SWR for reads, React Router for navigation, i18next
 for languages, SignalR for hubs, DOMPurify/marked for Markdown, react-pdf/pdfjs for

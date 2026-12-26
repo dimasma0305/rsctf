@@ -71,8 +71,17 @@
   align-items: flex-end;
 }
 
-.alignSelfEnd {
+.formLink {
+  display: inline-flex;
+  align-items: center;
   align-self: end;
+  min-height: 24px;
+}
+
+@media (pointer: coarse) {
+  .formLink {
+    min-height: var(--app-touch-target);
+  }
 }
 
 .justifyEnd {

@@ -242,7 +242,6 @@
     "snapshot_time": "Loaded at {{time}}.",
     "manual_progress": "{{done}} of {{total}} confirmed",
     "manual_local": "Tick each item once you have checked it yourself; ticks are saved in this browser only.",
-    "open_check": "Review {{check}} settings",
     "runtime_title": "Still to verify",
     "runtime_note": "Not tested by this page. No services are started, scores changed, or settings saved by these checks.",
     "states": {

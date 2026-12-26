@@ -6,6 +6,7 @@ import { Icon } from '@mdi/react'
 import { FC, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
+import { confirmationProps } from '@Components/ui/confirmationProps'
 import { Empty } from '@Components/Empty'
 import { InlineMarkdown } from '@Components/MarkdownRenderer'
 import { GameNoticeEditCard } from '@Components/admin/GameNoticeEditCard'
@@ -30,7 +31,7 @@ const GameNoticeEdit: FC = () => {
   const modals = useModals()
   const onDeleteGameNotice = (gameNotice: GameNotice) => {
     modals.openConfirmModal({
-      title: t('admin.button.notices.delete'),
+      ...confirmationProps(t, t('admin.button.notices.delete')),
       children: (
         <Stack>
           <Text> {t('admin.content.games.notices.delete')}</Text>

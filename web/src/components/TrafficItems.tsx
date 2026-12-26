@@ -122,6 +122,7 @@ export const FileItem: FC<PropsWithItem<FileItemProps, FileRecord>> = (itemProps
         <ActionIconWithConfirm
           iconPath={mdiDeleteOutline}
           color="red"
+          confirmLabel={t('common.modal.delete')}
           message={t('game.content.traffic.delete_confirm')}
           disabled={disabled}
           onClick={() => onDelete(item)}

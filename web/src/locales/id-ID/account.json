@@ -56,7 +56,9 @@
     },
     "registration_only_description": "Akun baru harus dibuat melalui penyedia eksternal yang disetujui.",
     "registration_only_notice": "Pilih Google atau Discord di bawah untuk membuat akun. Pengguna lama dapat kembali ke halaman masuk dengan kata sandi.",
-    "registration_unavailable": "Pendaftaran OAuth sedang tidak tersedia. Hubungi administrator."
+    "registration_unavailable": "Pendaftaran OAuth sedang tidak tersedia. Hubungi administrator.",
+    "fingerprint_disabled_title": "Login eksternal tidak tersedia",
+    "fingerprint_disabled_detail": "Browser Fingerprinting aktif, tetapi pengalihan penyedia eksternal tidak dapat mengembalikan fingerprint yang tervalidasi. Gunakan nama pengguna atau email dan kata sandi Anda."
   },
   "button": {
     "change_avatar": "Ubah avatar",
@@ -69,7 +71,9 @@
     "reset": "Atur ulang Kata Sandi",
     "save_profile": "Simpan profil",
     "update_email": "Ubah email",
-    "verify_account": "Verifikasi akun"
+    "verify_account": "Verifikasi akun",
+    "retry_captcha": "Coba muat tantangan lagi",
+    "toggle_password_visibility": "Tampilkan atau sembunyikan kata sandi"
   },
   "content": {
     "confirm": {
@@ -92,7 +96,23 @@
       },
       "title": "Verifikasi Email"
     },
-    "welcome": "Halo, {{decodeEmail}}👋"
+    "welcome": "Halo, {{decodeEmail}}👋",
+    "login": {
+      "description": "Selamat datang kembali. Masukkan detail akun Anda untuk melanjutkan."
+    },
+    "avatar_preview_alt": "Pratinjau avatar yang Anda pilih",
+    "recovery": {
+      "description": "Kami akan mengirim petunjuk reset kata sandi ke email Anda."
+    },
+    "register": {
+      "description": "Buat akun dan bersiaplah untuk tantangan berikutnya.",
+      "bootstrap_token": "Salin token penyiapan dari installer atau dari log Docker saat pertama kali dijalankan. Untuk Kubernetes, ikuti catatan Helm."
+    },
+    "reset": {
+      "description": "Pilih kata sandi baru yang kuat untuk akun Anda.",
+      "retry_exact": "Respons sebelumnya terputus. Kata sandi Anda dikunci agar tombol ini hanya mengulang percobaan reset yang sama.",
+      "new_link_required": "Tautan ini sudah terikat pada percobaan kata sandi lain. Minta tautan reset baru untuk memilih kata sandi berbeda."
+    }
   },
   "registration": {
     "resend_title": "Kirim ulang email konfirmasi",
@@ -116,7 +136,9 @@
     "real_name": "Nama asli",
     "student_id": "Kartu Pelajar",
     "username": "Username",
-    "username_or_email": "Username atau email"
+    "username_or_email": "Username atau email",
+    "password_current": "Kata sandi saat ini",
+    "bootstrap_token": "Token penyiapan"
   },
   "notification": {
     "captcha": {
@@ -136,12 +158,19 @@
       "success": {
         "message": "Kembali ke halaman sebelumnya sebelum login",
         "title": "Berhasil masuk"
-      }
+      },
+      "check_input": "Periksa kembali isian Anda"
     },
     "logout": "Berhasil logout",
     "profile": {
       "password_updated": "Password telah diubah, silahkan login kembali",
-      "profile_updated": "Profil diperbarui"
+      "profile_updated": "Profil diperbarui",
+      "password_reconcile_title": "Status kata sandi perlu dikonfirmasi",
+      "password_reconcile_message": "Respons terputus. Masuk dengan kata sandi baru yang Anda maksud sebelum mencoba perubahan lain.",
+      "email_updated": {
+        "title": "Email diperbarui",
+        "message": "Alamat email Anda telah diubah."
+      }
     },
     "register": {
       "logged_in": "Berhasil mendaftar",
@@ -168,7 +197,8 @@
     "include_symbol": "Sertakan special karakter",
     "include_uppercase": "Sertakan huruf besar",
     "min_length": "Setidaknya 6 karakter",
-    "not_match": "Password yang diulang salah"
+    "not_match": "Password yang diulang salah",
+    "strength": "Kekuatan kata sandi"
   },
   "placeholder": {
     "bio": "Orang ini Malas, tidak ada yang ditulis",
@@ -184,5 +214,23 @@
     "reset": "Atur ulang kata sandi",
     "verify": "Verifikasi Akun",
     "verify_email": "Menunggu Verifikasi Email"
+  },
+  "stats": {
+    "error": "Statistik Anda gagal dimuat. Coba lagi.",
+    "total_solves": "Total penyelesaian",
+    "first_bloods": "First blood",
+    "games": "Event diikuti",
+    "solve_count": "{{count}} penyelesaian",
+    "top_category": "Kategori teratas",
+    "by_category": "Penyelesaian per kategori",
+    "game_history": "Riwayat event",
+    "solves": "Penyelesaian",
+    "open_game": "Buka {{game}}",
+    "empty": "Belum ada penyelesaian — ayo ikuti CTF!",
+    "browse_games": "Lihat event"
+  },
+  "validation": {
+    "username_required": "Masukkan nama pengguna atau email Anda",
+    "password_min_length": "Kata sandi minimal 6 karakter"
   }
 }

@@ -88,14 +88,23 @@
     "retry": "Coba lagi",
     "select_file": "Pilih File",
     "try_again": "Coba Lagi",
-    "uploading": "Mengunggah"
+    "uploading": "Mengunggah",
+    "close": "Tutup",
+    "back_home": "Kembali ke beranda",
+    "open": "Buka menu",
+    "expand_navigation": "Perluas navigasi",
+    "collapse_navigation": "Ciutkan navigasi",
+    "back": "Kembali ke tampilan tim",
+    "reset_filters": "Atur ulang filter",
+    "confirm": "Konfirmasi",
+    "refresh": "Muat ulang"
   },
   "content": {
     "page_error_help": "Halaman ini tidak dapat ditampilkan. Coba lagi, atau kembali ke daftar event.",
     "report_error_help": "Jika masalah berulang, kirim detail ini kepada panitia.",
     "error_message": "Pesan kesalahan",
     "404": {
-      "text": "Sebuah kehampaan, mengapa ini ada di sini",
+      "text": "Tautan ini mungkin sudah usang atau salah ketik.",
       "title": "Halaman tidak ada"
     },
     "about": {
@@ -146,7 +155,8 @@
         "label": "Warna tema",
         "managed": "Disediakan oleh Admin"
       },
-      "title": "Sesuaikan warna"
+      "title": "Sesuaikan warna",
+      "eye_dropper": "Pilih warna dari layar"
     },
     "drop_zone": {
       "content": "Seret dan lepas gambar atau klik di sini untuk memilih {{type}}",
@@ -163,7 +173,8 @@
       "description": "Temukan event, siapkan tim, dan baca pengumuman terbaru.",
       "recent_games": "Event terbaru",
       "news_unavailable": "Pengumuman gagal diperbarui",
-      "retry_hint": "Periksa koneksi lalu coba lagi."
+      "retry_hint": "Periksa koneksi lalu coba lagi.",
+      "no_recent_games": "Tidak ada event terbaru"
     },
     "donations": {
       "description": "Rayakan semua orang yang mendukung platform dan baca pesan publik mereka.",
@@ -189,12 +200,37 @@
     "wider": {
       "text": "Cobalah gunakan perangkat yang lebih lebar",
       "title": "Tidak cukup lebar"
+    },
+    "relogin": "Silakan masuk lagi.",
+    "loading": "Memuat",
+    "competition_workspace": "Area kompetisi",
+    "account_context": "Masuk untuk bergabung dengan tim, menyelesaikan tantangan, dan mengikuti kompetisi secara langsung.",
+    "copied": "Disalin",
+    "workspace_context": "Konteks area",
+    "anonymous": "Anonim",
+    "skip_to_main": "Langsung ke konten utama",
+    "language": {
+      "mt": {
+        "title": "🤖 Terjemahan Mesin",
+        "description": "Terjemahan ini dibuat oleh mesin dan AI, sehingga mungkin tidak akurat."
+      },
+      "wip": {
+        "title": "🚀 Terjemahan Belum Lengkap",
+        "description": "Bahasa ini masih dikerjakan, beberapa bagian mungkin belum diterjemahkan."
+      },
+      "help": "Jika Anda ingin membantu menerjemahkan:",
+      "current": "Bahasa saat ini:",
+      "contact": "Hubungi kami di",
+      "track": "Ikuti perkembangannya di",
+      "switch_to_english": "Ganti ke bahasa Inggris"
     }
   },
   "download": {
     "failed": "Gagal mengunduh",
     "started": "Mengunduh",
-    "success": "Terunduh"
+    "success": "Terunduh",
+    "cancel_progress": "Batalkan unduhan ({{progress}})",
+    "cancel_short": "Batalkan {{progress}}"
   },
   "email": {
     "sent": {
@@ -223,7 +259,8 @@
     "param_unknown": "Parameter tidak diketahui",
     "request_too_frequent": "Terlalu banyak permintaan",
     "try_later": "Silakan coba beberapa saat lagi",
-    "unknown": "Kesalahan tidak diketahui"
+    "unknown": "Kesalahan tidak diketahui",
+    "session_expired": "Sesi berakhir"
   },
   "error_report": {
     "title": "Terjadi kesalahan",
@@ -253,7 +290,10 @@
     "team": "Tim",
     "time": "Waktu",
     "user": "Pengguna",
-    "fingerprint": "Sidik jari"
+    "fingerprint": "Sidik jari",
+    "like": "Direkomendasikan",
+    "dislike": "Tidak direkomendasikan",
+    "not_available": "verifikator yang dikonfigurasi"
   },
   "modal": {
     "cancel": "Batal",
@@ -272,7 +312,8 @@
       "clean_cache": "Hapus Cache",
       "login": "Masuk",
       "logout": "Keluar",
-      "profile": "Profil"
+      "profile": "Profil",
+      "title": "Akun"
     },
     "admin": "Admin",
     "challenge_catalog": "Challenge saya",
@@ -286,8 +327,14 @@
     "theme": {
       "dark": "mode gelap",
       "light": "mode terang",
-      "switch_to": "Ubah ke {{theme}}"
-    }
+      "switch_to": "Ubah ke {{theme}}",
+      "title": "Tampilan"
+    },
+    "navigation": "Navigasi",
+    "preferences": "Preferensi",
+    "mobile_navigation": "Navigasi seluler",
+    "wsrx": "Alat koneksi",
+    "language": "Bahasa"
   },
   "title": {
     "404": "Tempat yang Tidak Ada",
@@ -302,5 +349,10 @@
     "last": "Halaman terakhir",
     "page": "Halaman {{page}}",
     "page_of": "Halaman {{page}} dari {{total}}"
+  },
+  "retry": "Coba lagi",
+  "cancel": "Batal",
+  "placeholder": {
+    "unknown_division": "Tidak diketahui"
   }
 }

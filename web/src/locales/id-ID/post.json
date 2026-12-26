@@ -33,11 +33,14 @@
     "delete": "Apakah kamu yakin ingin menghapus postingan {{title}}?",
     "details": "Lihat detail",
     "metadata": "{{author}} dipublikasikan pada {{date}}",
-    "pinned": "[Pinned]",
+    "pinned": "[Disematkan]",
     "updated": {
       "content": "Postingan telah diubah. Simpan?",
       "title": "Postingan telah diubah"
-    }
+    },
+    "anonymous_author": "Anonim",
+    "author_avatar": "Avatar {{author}}",
+    "tags": "Tag postingan"
   },
   "label": {
     "add_tag": "Tekan enter untuk menambahkan tag",

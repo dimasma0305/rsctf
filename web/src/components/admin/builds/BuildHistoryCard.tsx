@@ -159,7 +159,7 @@ export const BuildHistoryCard: FC<BuildHistoryCardProps> = ({
             leftSection={<Icon path={mdiTextBoxOutline} size={0.8} />}
             disabled={!build.logTail && !build.errorMessage && !build.imageRef}
             onClick={onViewLog}
-            aria-label={t('admin.button.builds.view_log')}
+            aria-label={`${t('admin.button.builds.view_log_short', 'View log')}: ${challengeName}`}
           >
             {t('admin.button.builds.view_log_short', 'View log')}
           </Button>

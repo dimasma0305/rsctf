@@ -226,7 +226,6 @@
     "snapshot_time": "Dimuat pukul {{time}}.",
     "manual_progress": "{{done}} dari {{total}} dikonfirmasi",
     "manual_local": "Centang setiap item setelah Anda memeriksanya sendiri; centang hanya disimpan di browser ini.",
-    "open_check": "Periksa pengaturan {{check}}",
     "runtime_title": "Masih perlu diverifikasi",
     "runtime_note": "Belum diuji oleh halaman ini. Pemeriksaan ini tidak memulai layanan, mengubah skor, atau menyimpan pengaturan.",
     "states": {

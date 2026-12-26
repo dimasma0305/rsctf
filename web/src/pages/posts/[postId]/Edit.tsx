@@ -7,6 +7,7 @@ import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router'
 import { useSWRConfig } from 'swr'
+import { confirmationProps } from '@Components/ui/confirmationProps'
 import { WithNavBar } from '@Components/WithNavbar'
 import { WithRole } from '@Components/WithRole'
 import { invalidatePostPageCaches } from '@Utils/PostFeed'
@@ -200,8 +201,8 @@ const PostEdit: FC = () => {
       <WithRole requiredRole={Role.Admin}>
         <Stack mt={isMobile ? 25 : 30}>
           <Group justify="space-between" align="center" wrap="wrap">
-            <Title order={1} size="h2" c="dimmed">
-              {`> ${postId === 'new' ? t('post.button.new') : t('post.button.edit')}`}
+            <Title order={1} size="h2">
+              {postId === 'new' ? t('post.button.new') : t('post.button.edit')}
             </Title>
             <Group justify="right">
               {postId?.length === 8 && (
@@ -213,7 +214,7 @@ const PostEdit: FC = () => {
                     variant="subtle"
                     onClick={() =>
                       modals.openConfirmModal({
-                        title: t('post.button.delete'),
+                        ...confirmationProps(t, t('post.button.delete')),
                         children: (
                           <Text size="sm">
                             {t('post.content.delete', {
@@ -230,10 +231,12 @@ const PostEdit: FC = () => {
                   </Button>
                   <Button
                     disabled={disabled}
+                    variant="default"
                     leftSection={<Icon path={mdiFileCheckOutline} size={1} />}
                     onClick={() => {
                       if (hasChanged) {
                         modals.openConfirmModal({
+                          ...confirmationProps(t, t('post.button.save')),
                           title: t('post.content.updated.title'),
                           children: <Text size="sm">{t('post.content.updated.content')}</Text>,
                           onConfirm: async () => {

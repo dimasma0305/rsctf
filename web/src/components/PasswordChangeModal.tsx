@@ -101,7 +101,6 @@ export const PasswordChangeModal: FC<ModalProps> = (props) => {
         <PasswordInput
           required
           label={t('account.label.password_old')}
-          placeholder="P4ssW@rd"
           w="100%"
           value={oldPwd}
           disabled={pending}
@@ -111,7 +110,6 @@ export const PasswordChangeModal: FC<ModalProps> = (props) => {
         <PasswordInput
           required
           label={t('account.label.password_retype')}
-          placeholder="P4ssW@rd"
           w="100%"
           value={retypedPwd}
           disabled={pending}

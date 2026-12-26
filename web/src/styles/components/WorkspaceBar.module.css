@@ -19,14 +19,21 @@
   line-height: 1.4;
 }
 .bar .breadcrumbs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   color: var(--app-text-muted);
 }
 .bar .breadcrumbs a:hover {
   color: var(--app-accent-text);
 }
 .breadcrumbs [aria-current] {
+  max-width: min(28rem, 100%);
+  overflow: hidden;
   color: var(--app-text-primary);
   font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .breadcrumbs > svg {
   flex-shrink: 0;
@@ -147,18 +154,17 @@
   .searchHelp {
     display: none;
   }
-  .breadcrumbs > :not(:first-child) {
-    display: none;
-  }
-  .breadcrumbs[data-admin] > * {
-    display: none;
-  }
-  .breadcrumbs[data-admin] > :nth-last-child(-n + 3) {
-    display: block;
-  }
-  .breadcrumbs[data-admin] {
-    overflow-wrap: anywhere;
+  /* Keep the parent link and the current page. */
+  .breadcrumbs {
     flex: 1 1 0;
+    flex-wrap: nowrap;
+  }
+  .bar .breadcrumbs > :not(:nth-last-child(-n + 3)) {
+    display: none;
+  }
+  .bar .breadcrumbs a:nth-last-child(-n + 3) {
+    flex-shrink: 0;
+    min-height: var(--app-touch-target);
   }
   .bar .trigger {
     border-color: transparent;

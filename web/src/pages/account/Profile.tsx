@@ -496,7 +496,7 @@ const Profile: FC = () => {
                 {t('common.modal.cancel')}
               </Button>
               <Button type="submit" disabled={disabled || !email.trim() || !emailPassword} loading={disabled}>
-                {t('common.modal.confirm')}
+                {t('account.button.update_email')}
               </Button>
             </Group>
           </Stack>

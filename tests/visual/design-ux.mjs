@@ -591,7 +591,7 @@ try {
       state.allowWrites = true;
       state.holdWrites = true;
       await chooseUserAction(group, "Send password setup link");
-      await clickText("[role=dialog] button", "Confirm");
+      await clickText("[role=dialog] button", "Send password setup link");
       await pause(200);
       assert.equal(state.writes.length, 1);
       await press("Escape");
@@ -618,7 +618,7 @@ try {
       const group = `[data-user-actions="${state.users[1].id}"]`;
       const send = async () => {
         await chooseUserAction(group, "Send password setup link");
-        await clickText("[role=dialog] button", "Confirm");
+        await clickText("[role=dialog] button", "Send password setup link");
         await wait('!document.querySelector("[role=dialog]")');
         await wait(
           `${find(group + " button:last-child")} === document.activeElement`,

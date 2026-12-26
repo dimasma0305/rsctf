@@ -21,6 +21,7 @@ import { Icon } from '@mdi/react'
 import { FC, PropsWithChildren, useEffect, useId, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
+import { confirmationProps } from '@Components/ui/confirmationProps'
 import { Empty } from '@Components/Empty'
 import { AttachmentRemoteEditModal } from '@Components/admin/AttachmentRemoteEditModal'
 import { AttachmentUploadModal } from '@Components/admin/AttachmentUploadModal'
@@ -174,7 +175,7 @@ const AttachmentTypeSelector: FC<AttachmentTypeSelectorProps> = ({ value, disabl
   const selectType = (next: FileType) => {
     if (next === FileType.None) {
       modals.openConfirmModal({
-        title: t('admin.content.games.challenges.attachment.clear.title'),
+        ...confirmationProps(t, t('admin.content.games.challenges.attachment.clear.title')),
         children: <Text size="sm">{t('admin.content.games.challenges.attachment.clear.description')}</Text>,
         onConfirm: onConfirmClear,
         confirmProps: { color: 'orange' },
@@ -622,7 +623,7 @@ const GameChallengeEdit: FC = () => {
 
   const onDeleteFlag = (flag: FlagInfoModel) => {
     modals.openConfirmModal({
-      title: t('admin.button.challenges.flag.delete'),
+      ...confirmationProps(t, t('admin.button.challenges.flag.delete')),
       size: 'min(35rem, calc(100vw - 2rem))',
       children: (
         <Stack>

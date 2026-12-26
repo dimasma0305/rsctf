@@ -146,7 +146,8 @@
 
 @media (max-width: 23rem) {
   .dock[data-player-dock] {
-    grid-template-columns: 1fr 1fr 1.55fr 1fr 1fr;
+    /* Follow the label lengths, which differ by language. */
+    grid-template-columns: repeat(5, minmax(var(--app-touch-target), auto));
   }
   .dock[data-admin-dock] {
     grid-template-columns: 1.35fr repeat(4, 1fr);

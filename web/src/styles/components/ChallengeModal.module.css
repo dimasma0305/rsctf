@@ -4,6 +4,21 @@
   min-width: 0;
 }
 
+.titleIcon,
+.titleScore {
+  flex-shrink: 0;
+}
+
+.titleScore {
+  white-space: nowrap;
+}
+
+/* The name says which challenge is open, so it wraps instead of being cut. */
+.titleText {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
 .header {
   display: flex;
   align-items: center;

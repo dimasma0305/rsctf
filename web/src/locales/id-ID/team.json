@@ -6,7 +6,7 @@
     "join": "Gabung ke Tim",
     "leave": "Keluar dari tim",
     "save": "Perbarui Info",
-    "copy_invite_link": "Copy Invite Link"
+    "copy_invite_link": "Salin tautan undangan"
   },
   "content": {
     "create": "Kamu bisa membuat tim dan mengundang orang lain untuk bergabung.",
@@ -35,7 +35,8 @@
     },
     "no_team": {
       "hint": "Buat tim baru atau bergabung dengan tim yang sudah ada untuk memulai",
-      "title": "Belum ada tim"
+      "title": "Belum ada tim",
+      "organizer_managed": "Tim dibuat oleh panitia. Gunakan kode undangan dari panitia untuk bergabung dengan tim Anda."
     },
     "role": {
       "captain": "Kapten",
@@ -46,16 +47,39 @@
         "message": "Apakah kamu yakin ingin mentransfer tim '{{team}}' ke '{{user}}'?",
         "title": "Konfirmasi Transfer"
       }
-    }
+    },
+    "create_name_hint": "Ketik nama tim. Tombol Buat tim aktif setelah kolom terisi.",
+    "avatar_upload": {
+      "title": "Ganti avatar {{team}}"
+    },
+    "avatar_alt": "Avatar {{team}}",
+    "locked": {
+      "note": "Tim Anda terkunci selama event berlangsung. Perubahan anggota dan tim dinonaktifkan."
+    },
+    "avatar_preview_alt": "Pratinjau avatar yang dipilih untuk {{team}}",
+    "join_code_hint": "Tempel kode undangan lengkap dari rekan tim Anda, lalu pilih Gabung.",
+    "token_copy_hint": "Pilih kolom untuk menyalin token",
+    "workspace": "Area Anda",
+    "index_description": "Buat tim, bergabung dengan undangan, dan kelola anggota tim Anda.",
+    "index_description_organizer_managed": "Bergabung dengan tim melalui undangan panitia dan kelola anggota tim Anda.",
+    "load_failed": {
+      "title": "Daftar tim gagal dimuat",
+      "hint": "Terjadi kesalahan saat memuat tim Anda. Coba lagi."
+    },
+    "loading": "Memuat tim…"
   },
   "label": {
     "bio": "Biografi",
     "invite_code": "Kode Undangan",
-    "kick": "Keluarkannya dari grup",
+    "kick": "Keluarkan",
     "members": "Anggota",
     "name": "Nama Tim",
-    "role": "Role",
-    "transfer": "Transfer"
+    "role": "Peran",
+    "transfer": "Alihkan",
+    "locked": "Terkunci",
+    "refresh_code": "Perbarui kode undangan",
+    "copy_code": "Salin kode undangan",
+    "token": "Token tim"
   },
   "notification": {
     "create": {
@@ -70,7 +94,7 @@
     "invite_code": {
       "copied": "Kode undangan telah disalin ke clipboard",
       "updated": "Token undangan tim telah diperbarui",
-      "link_copied": "Invite link copied to clipboard"
+      "link_copied": "Tautan undangan disalin ke clipboard"
     },
     "join": {
       "success": "Berhasil bergabung dengan tim",
@@ -91,9 +115,16 @@
     "updated": "Informasi tim telah diperbarui"
   },
   "placeholder": {
-    "bio": "Tim ini Malas, tidak ada yang ditulis"
+    "bio": "Tim ini Malas, tidak ada yang ditulis",
+    "name": "Ketik nama tim Anda"
   },
   "title": {
     "index": "Manajemen tim"
+  },
+  "invitation": {
+    "sign_in": "Anda memiliki undangan tim. Masuk atau buat akun, lalu konfirmasi Gabung. Undangan Anda tersimpan di tautan ini."
+  },
+  "error": {
+    "invite_code_load": "Kode undangan gagal dimuat. Aman untuk dicoba lagi."
   }
 }

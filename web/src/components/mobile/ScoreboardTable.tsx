@@ -307,10 +307,7 @@ export const MobileScoreboardTable: FC<ScoreboardProps> = ({
           </Text>
         </Paper>
 
-        <Group justify="space-between" wrap="wrap" gap="xs">
-          <Text size="xs" c="dimmed">
-            {t('game.content.scoreboard_tip')}
-          </Text>
+        <Group justify="center">
           <ScoreboardPagination
             disabled={paging.pending}
             value={activePage}

@@ -104,7 +104,8 @@ const Teams: FC = () => {
                     'Join a team with an organizer-provided invite and manage your roster.'
                   )
             }
-            actions={teamActions(classes.headerActions)}
+            // The empty state below owns these actions until there is a team to list.
+            actions={teams?.length === 0 ? undefined : teamActions(classes.headerActions)}
           />
           {teamsError || userError ? (
             <Center className={classes.stateSection}>

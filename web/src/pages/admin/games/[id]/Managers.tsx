@@ -18,6 +18,7 @@ import { Icon } from '@mdi/react'
 import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
+import { confirmationProps } from '@Components/ui/confirmationProps'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
 import { TableViewport } from '@Components/ui/TableViewport'
 import { ACTION_COLORS } from '@Components/ui/buttonScale'
@@ -128,7 +129,7 @@ export const Managers: FC = () => {
 
   const onConfirmRemove = (userId: string, userName: string | null | undefined) => {
     modals.openConfirmModal({
-      title: t('admin.content.games.managers.delete_title'),
+      ...confirmationProps(t, t('admin.content.games.managers.delete_title')),
       children: (
         <Text size="sm">{t('admin.content.games.managers.delete_confirm', { name: userName || 'this manager' })}</Text>
       ),

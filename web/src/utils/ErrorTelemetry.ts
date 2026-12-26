@@ -263,6 +263,9 @@ export function installErrorTelemetry(instance: AxiosInstance): void {
   })
 }
 
+/** Browsers raise this when an observer callback resizes something; it is delivered next frame, nothing failed. */
+const RESIZE_OBSERVER_NOTICE = /^ResizeObserver loop (?:completed with undelivered notifications|limit exceeded)/
+
 export function installBrowserErrorListeners(): () => void {
   const assetFailure = (asset: BrowserAsset, value: unknown) => {
     const key = typeof value === 'object' && value !== null ? value : {}
@@ -298,6 +301,7 @@ export function installBrowserErrorListeners(): () => void {
       return
     }
     const error: unknown = event.error
+    if (!error && RESIZE_OBSERVER_NOTICE.test(event.message)) return
     const key = typeof error === 'object' && error !== null ? error : event
     const asset = failedImport(error)
     if (asset) return assetFailure(asset, key)

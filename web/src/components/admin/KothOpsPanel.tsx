@@ -785,7 +785,7 @@ export const KothOpsPanel: FC<KothOpsPanelProps> = ({
                             >
                               <UnstyledButton
                                 onClick={copy}
-                                aria-label={t('game.tooltip.copy.ip_port', 'Copy IP:port')}
+                                aria-label={`${t('game.tooltip.copy.ip_port', 'Copy IP:port')}: ${hill.containerIp}:${hill.containerPort ?? ''}`}
                               >
                                 <Text className={misc.ffmono} size="xs">
                                   {hill.containerIp}:{hill.containerPort}

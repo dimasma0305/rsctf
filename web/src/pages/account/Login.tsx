@@ -250,16 +250,11 @@ const Login: FC = () => {
           void executeLogin(true)
         }}
       />
-      <Anchor fz="xs" className={misc.alignSelfEnd} component={Link} to={accountPath('/account/recovery', from)}>
+      <Anchor fz="xs" className={misc.formLink} component={Link} to={accountPath('/account/recovery', from)}>
         {t('account.anchor.recovery')}
       </Anchor>
       {(config.allowRegister === false || config.allowPasswordRegistration === false) && (
-        <Anchor
-          fz="xs"
-          className={misc.alignSelfEnd}
-          component={Link}
-          to={accountPath('/account/register?resend=1', from)}
-        >
+        <Anchor fz="xs" className={misc.formLink} component={Link} to={accountPath('/account/register?resend=1', from)}>
           {t('account.registration.resend_title')}
         </Anchor>
       )}

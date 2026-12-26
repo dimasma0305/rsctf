@@ -46,7 +46,7 @@ const EmailConfirmationPending: FC = () => {
         </Anchor>
         <Anchor
           fz="xs"
-          className={misc.alignSelfEnd}
+          className={misc.formLink}
           component={Link}
           to={accountPath('/account/login', params.get('from'))}
           mt="sm"

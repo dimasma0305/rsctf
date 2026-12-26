@@ -584,6 +584,7 @@ const Instances: FC = () => {
                             <ActionIconWithConfirm
                               iconPath={mdiPackageVariantClosedRemove}
                               color={ACTION_COLORS.destructive}
+                              confirmLabel={t('admin.button.challenges.test_container.destroy')}
                               message={t('admin.content.instances.destroy', {
                                 name: inst.containerGuid?.slice(0, 8),
                               })}

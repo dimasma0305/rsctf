@@ -126,7 +126,9 @@
       "collusion": "Kemiripan",
       "identity": "Kesamaan identitas"
     },
-    "search_label": "Cari dan filter hasil analisis"
+    "search_label": "Cari dan filter hasil analisis",
+    "accept": "Terima",
+    "suspend": "Tangguhkan"
   },
   "vpn_unavailable": "WireGuard dan pengaturan BYOC belum tersedia. Minta penyelenggara mengaktifkan VPN A&D.",
   "ad": {
@@ -160,7 +162,10 @@
       "failed": "Gagal memuat informasi akses SSH.",
       "loading": "Memeriksa akses SSH…",
       "use": "Gunakan kunci privat yang sesuai dengan kunci SSH terdaftar milik tim Anda.",
-      "own_retry": "Gunakan flag terbaru yang diterbitkan setelah fitur pembukaan SSH dengan flag sendiri diaktifkan."
+      "own_retry": "Gunakan flag terbaru yang diterbitkan setelah fitur pembukaan SSH dengan flag sendiri diaktifkan.",
+      "history": "Riwayat perubahan SSH",
+      "observed": "Kode sumber SSH terpantau",
+      "empty": "Belum ada perubahan SSH yang tercatat. File sumber harus didaftarkan sebelum event dimulai."
     },
     "patch": {
       "cooldown": "Reset ke image awal tersedia dalam {{seconds}} detik.",
@@ -253,7 +258,69 @@
       "compare_retry": "Perbandingan sedang sibuk. Kami akan mencoba lagi secara otomatis.",
       "download": "Unduh ZIP awal",
       "clear": "Hapus pilihan ZIP patch",
-      "size": "Pilih ZIP berukuran maksimal 72 MiB."
+      "size": "Pilih ZIP berukuran maksimal 72 MiB.",
+      "ssh_disabled": "SSH dinonaktifkan untuk tantangan ini. Gunakan patch ZIP untuk mengubah layanan Anda.",
+      "flag_accepted": "Patch ZIP sudah terbuka untuk tim Anda.",
+      "flag_denied": "Masukkan flag terbaru yang valid dari layanan Anda sendiri.",
+      "continue_to_zip": "Lanjut ke patch ZIP",
+      "activity_recovering": "Aktivitas patch gagal diperbarui. Mencoba lagi secara otomatis.",
+      "loading_build": "Memuat status build…",
+      "build_unavailable": "Status build tidak tersedia. Minta panitia memeriksa builder tantangan.",
+      "preparing": "Menyiapkan input build yang terverifikasi…",
+      "verifying": "Memverifikasi image hasil build…",
+      "failure": {
+        "unavailable": "Builder terisolasi tidak tersedia. Minta panitia memeriksa prasyarat server.",
+        "source": "Kode sumber yang disimpan tidak lagi memenuhi kebijakan tantangan. Muat ulang lalu unggah patch yang diizinkan.",
+        "base": "Image awal yang disetujui tidak tersedia. Panitia harus memulihkannya sebelum Anda mencoba lagi.",
+        "base_size": "Image build yang disetujui melebihi batas server. Minta panitia memperkecil image atau menyesuaikan anggaran build.",
+        "output_size": "Image hasil build melebihi batas server. Kurangi file yang dihasilkan atau minta panitia meninjau anggaran build.",
+        "storage_limit": "Build melebihi anggaran penyimpanan atau ruang kosong server tidak cukup. Minta panitia meninjau kapasitas build.",
+        "memory_limit": "Build melebihi anggaran memori. Minta panitia meninjau kapasitas build.",
+        "capacity": "Server tidak dapat menjalankan build ini dengan aman dalam anggaran sumber dayanya. Minta panitia meninjau kapasitas build.",
+        "configuration": "Batas build server tidak konsisten. Panitia harus memperbaikinya sebelum Anda mencoba lagi.",
+        "recipe": "Resep build dari panitia tidak ada atau memerlukan image dasar yang belum disetujui.",
+        "compile": "Build offline gagal. Periksa patch Anda terhadap instruksi build awal.",
+        "image": "Image hasil gagal diverifikasi atau melebihi batas ukuran.",
+        "timeout": "Build melebihi batas lima menit.",
+        "storage": "Hasil build gagal disimpan. Coba build lagi.",
+        "unknown": "Coba build lagi. Jika gagal lagi, minta panitia memeriksa builder."
+      },
+      "build": {
+        "persistent_volumes": "Image patch ZIP A&D yang di-host tidak boleh mendeklarasikan volume persisten"
+      },
+      "elapsed": "Berjalan: {{seconds}} d",
+      "more": "Tampilkan lebih banyak file",
+      "recompare": "Rekan tim menyimpan revisi. Bandingkan file lagi sebelum menyimpan.",
+      "save_revision": "Simpan revisi privat",
+      "saved_build": "Build revisi tersimpan",
+      "saved_revision": "Revisi {{number}} disimpan. Layanan Anda tetap berjalan.",
+      "build_deploy_note": "Build tidak mengubah layanan yang sedang berjalan. Deploy revisi terverifikasi saat Anda siap.",
+      "history_retry": "Muat ulang riwayat revisi",
+      "history": "Riwayat revisi tim",
+      "revision_changes": "Perubahan pada revisi {{number}}",
+      "older": "Revisi lebih lama",
+      "changes_retry": "Muat ulang perubahan file",
+      "loading_changes": "Memuat perubahan file…",
+      "download_revision": "Unduh ZIP revisi {{number}}",
+      "retry": "Coba lagi pratinjau patch",
+      "preview_recovering": "Pengaturan patch gagal diperbarui. Mencoba lagi secara otomatis.",
+      "preview_failed": "Pengaturan patch gagal dimuat. Coba lagi.",
+      "dev_unlocked": "Playtest dibuka. Tindakan admin dicatat.",
+      "dev_ready": "ZIP uji siap. Bandingkan file sebelum menyimpan.",
+      "edit_only": "Ubah hanya file di dalam",
+      "keep_files": "Jangan diubah:",
+      "more_protected": "File terlindungi lainnya ({{count}})",
+      "locked": "Ambil flag terbaru dari layanan Anda sendiri, lalu kirimkan untuk membuka patch ZIP bagi tim Anda.",
+      "download_after": "ZIP awal tersedia setelah patch dibuka.",
+      "unlock": "Buka patch ZIP",
+      "dev_notice": "Khusus admin dev. Buka patch ZIP untuk Playtest pada tantangan ini. Tindakan ini dicatat dan tidak memberi poin.",
+      "dev_unlock": "Buka untuk Playtest",
+      "dev_sample": "Buat ZIP uji dari ZIP awal",
+      "zip_format": "Unggah seluruh konteks build dengan Dockerfile di root ZIP (maksimal {{mib}} MiB).",
+      "zip_too_large": "Pilih ZIP berukuran maksimal {{mib}} MiB.",
+      "policy_unchecked": "Aturan patch gagal diperiksa. Bandingkan file lagi sebelum menyimpan.",
+      "no_starter": "Unduhan ZIP awal dinonaktifkan untuk tantangan ini.",
+      "latest": "Revisi terbaru"
     }
   },
   "timeline": {
@@ -305,7 +372,7 @@
     "select_challenge": "Pilih tantangan",
     "select_description": "Jelajahi globe atau buka daftar. Detail, berkas, dan tindakan tantangan akan muncul di sini.",
     "solve_count": "{{count}} penyelesaian",
-    "solves": "Penyelesaian",
+    "solves": "Solve",
     "sort": "Urutkan berdasarkan",
     "sort_name": "Nama A–Z",
     "sort_points": "Poin tertinggi",
@@ -321,10 +388,24 @@
   "button": {
     "ad": {
       "retry_state": "Muat ulang status A&D",
-      "rollback_previous": "Pulihkan image sebelumnya"
+      "rollback_previous": "Pulihkan image sebelumnya",
+      "byoc": {
+        "download": "Unduh skrip penyiapan",
+        "byo": "Gunakan layanan sendiri"
+      },
+      "download_snapshot": "Unduh .tar.gz",
+      "reset": "Reset",
+      "rotate_token": "Ganti token",
+      "generate_token": "Buat token",
+      "hide_token": "Sembunyikan",
+      "reveal_token": "Tampilkan",
+      "copy_token": "Salin token",
+      "forget_token": "Lupakan",
+      "download_vpn": "Unduh .conf",
+      "open_toolkit": "Toolkit A&D"
     },
     "export_scoreboard": "Ekspor papan skor",
-    "challenges": "Challenges",
+    "challenges": "Tantangan",
     "delete": {
       "all_traffic": "Hapus semua traffic yang ada di list"
     },
@@ -334,7 +415,7 @@
       "submissionsheet": "Submission"
     },
     "finished": "Game telah Berakhir",
-    "hide_solved": "Hide Solved",
+    "hide_solved": "Sembunyikan yang selesai",
     "join": "Gabung",
     "leave": "Meninggalkan game",
     "login_required": "Silahkan masuk",
@@ -345,7 +426,16 @@
       "uploading": "Mengunggah..."
     },
     "attack": "Live Attack",
-    "find_my_team": "Cari Tim Saya"
+    "find_my_team": "Cari Tim Saya",
+    "event_vpn": "Unduh VPN event",
+    "koth": {
+      "rotate_capability": "Ganti token",
+      "open_toolkit": "Toolkit KotH"
+    },
+    "kind": {
+      "all": "Semua"
+    },
+    "mine": "Milik saya"
   },
   "content": {
     "ad": {
@@ -370,10 +460,50 @@
         "meaning": "Pada ronde {{round}}, RSCTF tidak dapat memastikan flag pertahanan baru telah sampai ke beberapa layanan tim. Jumlah ini mencakup seluruh acara, bukan jumlah serangan gagal atau selalu berarti tim kamu bermasalah.",
         "impact": "Layanan yang terdampak mungkin masih menyimpan flag lama. Pemberitahuan ini tidak menyebutkan tim yang terdampak dan tidak membuktikan adanya penalti skor.",
         "action": "Buka tantangan A&D kamu untuk memeriksa layanan dan koneksinya. Jika ada masalah, hubungi penyelenggara dengan menyertakan ronde dan nama tantangan. Penyelenggara perlu memeriksa operasi A&D dan log pengiriman flag sebelum mengubah atau memulai ulang layanan."
-      }
+      },
+      "byoc": {
+        "setup_title": "Siapkan layanan BYOC Anda",
+        "waiting_description": "Unduh skrip penyiapan lalu jalankan {{command}} di host layanan tim Anda. Docker Compose menjalankan layanan dan agen pelapor di latar belakang.",
+        "connecting_title": "Agen BYOC sedang terhubung",
+        "connecting_description": "Layanan tim Anda sudah terdaftar. Terminal penyiapan boleh ditutup. Biarkan Docker tetap berjalan selagi RSCTF memeriksa koneksi.",
+        "healthy_title": "Layanan BYOC online",
+        "healthy_description": "Agen BYOC sudah terhubung dan pemeriksaan layanan terakhir berhasil. Biarkan layanan dan agen tetap berjalan selama event.",
+        "stale_title": "Layanan BYOC perlu diperiksa",
+        "stale_description": "Pemeriksaan relay atau layanan terakhir tidak lagi sehat. Mulai ulang stack BYOC di host layanan Anda dan periksa log-nya; Anda tidak memerlukan operator untuk menyiapkan container."
+      },
+      "snapshot": "Snapshot setelah event",
+      "defend_target": "Layanan Anda",
+      "multiplier_badge": "Skor ×{{multiplier}}",
+      "flags_syncing": {
+        "description": "Flag ronde ini masih disinkronkan. Tunggu sebelum menyerang atau memperbarui flag yang Anda pertahankan.",
+        "label": "Flag disinkronkan — tunggu sebelum menyerang"
+      },
+      "flag_to_defend": "Bertahan",
+      "no_token_yet": "Belum ada token",
+      "never_used": "tidak pernah",
+      "saved_token": "Token tersimpan",
+      "saved_token_note": "Hanya disimpan di sesi halaman ini untuk contoh perintah Anda. Token dihapus saat halaman dimuat ulang, saat keluar, atau saat akun/event berganti. “Ganti” membatalkan token sebelumnya; “Lupakan” menghapus salinan ini sekarang.",
+      "saved_token_hint": "Buat atau ganti token agar dapat dipakai dalam contoh perintah di sesi halaman ini.",
+      "target": "Target",
+      "round": "Ronde",
+      "checker_error": "Kesalahan checker",
+      "no_checks_yet": "belum ada pemeriksaan",
+      "scoring_paused_description": "Pergantian ronde, penilaian checker, dan pengiriman flag hasil serangan sedang dijeda oleh operator event.",
+      "warmup_pill": "Pemanasan — penilaian belum aktif",
+      "round_ends": "Ronde berakhir"
     },
     "scoreboard": {
-      "refresh_error": "Papan skor gagal diperbarui. Hasil sebelumnya ditampilkan."
+      "refresh_error": "Papan skor gagal diperbarui. Hasil sebelumnya ditampilkan.",
+      "ad": {
+        "no_teams": "Belum ada tim di peringkat."
+      },
+      "pagination_label": "Halaman hasil papan skor",
+      "load_error": "Papan skor event ini gagal dimuat.",
+      "filter_division": "Saring papan skor menurut divisi",
+      "board_selector": "Jenis papan skor",
+      "tab": {
+        "overall": "Keseluruhan"
+      }
     },
     "starts_compact": "Mulai {{time}}",
     "ends_compact": "Berakhir {{time}}",
@@ -502,7 +632,90 @@
       "title": "Manajemen Writeup",
       "unsubmitted": "Belum disubmit",
       "unsubmitted_note": "Tim kamu belum mengirimkan apa pun"
-    }
+    },
+    "challenge_load_failed": {
+      "title": "Daftar tantangan gagal dimuat",
+      "description": "Anda mungkin tidak memiliki akses ke event ini, atau permintaan gagal. Periksa keanggotaan Anda, lalu coba lagi."
+    },
+    "section": {
+      "jeopardy": "Tantangan Jeopardy",
+      "ad": "Attack & Defense",
+      "koth": "King of the Hill"
+    },
+    "untitled": "Event tanpa judul",
+    "join_pending": "Menunggu",
+    "join_suspended": "Ditangguhkan",
+    "join_rejected": "Ditolak",
+    "not_joined": "Belum bergabung",
+    "no_summary": "Buka event untuk melihat detail kompetisi.",
+    "until": "sampai {{time}}",
+    "time_remaining": "Sisa waktu event",
+    "countdown_value": "{{hours}}j {{minutes}}m {{seconds}}d",
+    "event_progress_label": "Kemajuan event",
+    "koth": {
+      "rotate_capability_title": "Ganti token arena?",
+      "rotate_capability_warning": "Token lama langsung berhenti menghasilkan skor. Poin RSCTF Anda yang sudah final tetap ada, tetapi Anda harus terhubung lagi ke arena dengan token baru.",
+      "live_load_error": "Informasi hill gagal dimuat.",
+      "your_arena_capability": "Token arena Anda",
+      "your_token_short": "Token siklus Anda",
+      "live_partial_error": "Sebagian informasi hill gagal diperbarui.",
+      "api_arena": "Leaderboard",
+      "hill": "Hill",
+      "multiplier_badge": "Skor ×{{multiplier}}",
+      "you_hold_it": "Anda adalah king terkonfirmasi",
+      "api_persistent_arena": "Arena permanen · kesehatan dipantau",
+      "token_loading": "memuat…",
+      "warmup": "Ronde event belum dimulai",
+      "token_preparing": "Menyiapkan token untuk siklus crown ini…",
+      "no_api_token": "Token arena belum diterbitkan",
+      "no_token": "Tidak ada token yang diterbitkan untuk siklus crown ini",
+      "no_hill": "Hill belum berjalan. Jika terus terjadi, minta operator memastikan container berjalan.",
+      "api_capability_lifetime": "Gunakan hanya token ini untuk masuk ke arena; RSCTF mengirim identitas tim Anda secara otomatis. Token berlaku selama event kecuali Anda menggantinya setelah bocor.",
+      "patch_lifetime": "Patch dianjurkan, tetapi setiap patch dan foothold hanya bertahan sampai reset siklus crown berikutnya."
+    },
+    "recent_games": {
+      "untitled": "Event tanpa judul",
+      "resume_slides": "Lanjutkan slide",
+      "pause_slides": "Jeda slide",
+      "rotation_paused": "Rotasi slide otomatis dijeda",
+      "rotation_enabled": "Rotasi slide otomatis aktif",
+      "label": "Event terbaru",
+      "slide_label": "Event {{index}} dari {{count}}: {{title}}"
+    },
+    "event_progress": "Kemajuan event: {{value}}%",
+    "schedule_title": "Jadwal kompetisi",
+    "schedule_window_count": "{{count}} dalam rentang ini",
+    "no_recent_games": "Belum ada event dalam jadwal ini.",
+    "schedule_scroll_label": "Jadwal event tujuh minggu yang dapat digulir",
+    "event": "Event",
+    "status_and_format": "Status · format",
+    "event_schedule_range": "{{title}}, {{status}}, {{start}} sampai {{end}}",
+    "scheduled": "Terjadwal",
+    "outside_schedule": "Di luar rentang 7 minggu ini",
+    "schedule_swipe_hint": "Geser ke samping untuk melihat jadwal lengkap.",
+    "remaining_compact": "{{duration}} tersisa",
+    "duration_compact": "total {{duration}}",
+    "scoreboard_bonus_legend": "Keterangan bonus skor",
+    "lifecycle": {
+      "summary": "Event menurut status di halaman ini"
+    },
+    "search_placeholder_compact": "Judul, ringkasan, atau ID event",
+    "membership_filter": "Partisipasi",
+    "membership_all": "Semua",
+    "membership_joined": "Diikuti",
+    "membership_not_joined": "Belum diikuti",
+    "no_game": "Tidak ada event",
+    "pagination_label": "Halaman hasil event",
+    "archive": {
+      "title": "Arsip event",
+      "description": "Tantangan dan hasil akhir tetap dapat dilihat. Pengiriman flag dan layanan tantangan sudah ditutup."
+    },
+    "competition_brief": "Ringkasan kompetisi",
+    "registered_teams": "Tim terdaftar",
+    "event_briefing_eyebrow": "Berkas misi",
+    "event_briefing": "Pengarahan event",
+    "no_briefing": "Pengarahan tambahan belum dipublikasikan.",
+    "joined": "Diikuti"
   },
   "event": {
     "answer": {
@@ -510,7 +723,8 @@
       "cheat": "Kecurangan",
       "not_found": "Tak diketahui",
       "submitted": "Berhasil dikirimkan",
-      "wrong": "Salah bendera"
+      "wrong": "Salah bendera",
+      "partial": "Kemajuan sebagian"
     },
     "challenge_opened": "Tantangan dibuka {{chal}}",
     "cheat_detected": "Kecurangan terdeteksi dalam tantangan {{chal}}, tim {{team}} menggunakan bendera {{steam}}.",
@@ -530,21 +744,37 @@
       "all": "Semua",
       "challenge": "Challenge",
       "events": "Berita",
-      "game": "Notice"
+      "game": "Pengumuman",
+      "filter": "Saring pengumuman menurut jenis"
     },
     "score": "Skor",
     "score_formatter": "{value} poin",
     "score_table": {
       "all_teams": "Semua Tim",
       "rank_division": "Ranking",
-      "rank_total": "Overall",
+      "rank_total": "Keseluruhan",
       "score": "Skor",
       "score_total": "Skor",
       "solved_count": "Solved",
       "team": "Tim",
-      "type": "Jenis"
+      "type": "Jenis",
+      "solve_history": "Riwayat tantangan yang diselesaikan",
+      "open_user_detail": "Tampilkan kontribusi {{user}}",
+      "empty": "Tidak ada tim yang cocok dengan filter saat ini.",
+      "bloods": "Blood",
+      "contribution": "Kontribusi",
+      "scroll_region": "Peringkat tim dan skor tantangan yang dapat digulir",
+      "caption": "Peringkat tim dan skor tantangan",
+      "solved_progress": "Tantangan diselesaikan",
+      "radar_chart": "Skor per kategori tantangan untuk {{team}}",
+      "division": "Divisi",
+      "rank": "Peringkat"
     },
-    "traffic": "Traffic"
+    "traffic": "Traffic",
+    "challenge_results": "Daftar tantangan",
+    "notices": "Pengumuman event",
+    "challenge_category": "Kategori",
+    "challenge_type": "Jenis tantangan"
   },
   "notice": {
     "blood": "Selamat kepada {{team}} atas {{blood}} di {{chal}}.",
@@ -585,14 +815,17 @@
     },
     "writeup": {
       "submitted": "Writeup berhasil di submit"
+    },
+    "koth": {
+      "capability_rotated": "Token arena diganti. Hubungkan kembali dengan token baru."
     }
   },
   "participation": {
     "actions": {
-      "accepted": "Approved",
+      "accepted": "Disetujui",
       "pending": "Tinjauan tertunda",
       "rejected": "Daftar ulang",
-      "suspended": "Banned",
+      "suspended": "Ditangguhkan",
       "unsubmitted": "Bergabung dalam game"
     },
     "alert": {
@@ -619,10 +852,10 @@
       }
     },
     "status": {
-      "accepted": "Approved",
-      "pending": "Pending",
+      "accepted": "Disetujui",
+      "pending": "Menunggu",
       "rejected": "Ditolak",
-      "suspended": "Banned"
+      "suspended": "Ditangguhkan"
     }
   },
   "placeholder": {
@@ -630,25 +863,90 @@
     "search_team": "Cari tim"
   },
   "tab": {
-    "challenge": "Challenges",
+    "challenge": "Tantangan",
     "live_arena": "Arena langsung",
     "monitor": {
       "cheat": "Deteksi kecurangan",
       "cheatinfo": "Kecurangan",
       "events": "Event",
       "index": "Pengawasan",
-      "submissions": "Submissions",
-      "traffic": "Traffic"
+      "submissions": "Pengiriman",
+      "traffic": "Traffic",
+      "ai_chats": "Chat AI",
+      "solvers": "Solver"
     },
-    "scoreboard": "Papan Skor"
+    "scoreboard": "Papan Skor",
+    "submit": "Ajukan tantangan",
+    "navigation": "Bagian event"
   },
   "tag": {
     "hidden": "Sembunyikan",
     "individual": "Pribadi",
     "limited": "{{count}} pemain",
-    "multiplayer": "Tim"
+    "multiplayer": "Tim",
+    "practice": "Mode latihan",
+    "vpn_required": "Wajib VPN event"
   },
   "title": {
-    "index": "Games"
+    "index": "Event"
+  },
+  "tooltip": {
+    "ad": {
+      "byoc": {
+        "byo": "Simpan compose.yaml di sebuah folder untuk tantangan ini. Jalankan docker compose up -d di folder tersebut untuk memulai layanan dan agen Anda."
+      },
+      "snapshot": "Unduh filesystem akhir container sebagai arsip TAR.",
+      "ssh_key_registered": "SSH key Anda sudah terdaftar",
+      "ssh_not_ready": "Daftarkan SSH key di Toolkit terlebih dahulu",
+      "reset": "Bangun ulang container ini ke kondisi awal (Anda kehilangan SLA selama proses berlangsung)"
+    },
+    "copy": {
+      "ssh_cmd": "Salin perintah ssh",
+      "ip_port": "Salin IP:port",
+      "flag": "Salin flag",
+      "target": "Salin alamat hill",
+      "koth_api_token": "Salin token ini — tempelkan sebagai satu-satunya nilai login arena",
+      "koth_token": "Salin token hill ini — tulis ke /koth/king di hill ini"
+    }
+  },
+  "ai_chat": {
+    "pending_banner": {
+      "title": "{{count}} tantangan yang diselesaikan memerlukan pernyataan chat AI",
+      "description": "Event ini mewajibkan pernyataan setelah setiap penyelesaian. Buka tantangan untuk menambahkan tautan chat AI yang digunakan tim Anda, atau nyatakan bahwa AI tidak digunakan.",
+      "open": "Tambahkan pernyataan: {{title}}"
+    },
+    "disclosure_needed": "Perlu pernyataan"
+  },
+  "vpn": {
+    "challenge_list_title": "Hubungkan VPN event untuk memuat tantangan",
+    "challenge_list_description": "Event ini melindungi API tantangannya dengan WireGuard. Unduh dan impor profil pribadi Anda, hubungkan, lalu coba lagi.",
+    "title": "Event ini menggunakan VPN sendiri",
+    "description": "Impor konfigurasi WireGuard pribadi Anda. Selama event berlangsung, API pemain yang dilindungi memerlukan bukti berumur pendek dari tunnel tersebut."
+  },
+  "byoc": {
+    "source": {
+      "history": "Riwayat kode sumber",
+      "stale": "Laporan sudah usang.",
+      "retry": "Coba lagi riwayat kode sumber",
+      "loading": "Memuat riwayat kode sumber…",
+      "observed": "Memantau kode sumber tantangan",
+      "unavailable": "Kode sumber gagal dibaca",
+      "unregistered": "Tidak ada file sumber terdaftar",
+      "legacy": "Versi agen ini tidak melaporkan kode sumber",
+      "present": "Ada",
+      "missing": "Tidak ada",
+      "created": "Dibuat",
+      "deleted": "Dihapus",
+      "registered": "Mulai dipantau",
+      "removed": "Berhenti dipantau",
+      "modified": "Diubah",
+      "empty": "Belum ada laporan agen yang diterima.",
+      "last": "Laporan terakhir {{time}}",
+      "waiting": "Menunggu file sumber di direktori yang dipantau.",
+      "setup": "Bundel BYOC baru mengaktifkan riwayat kode sumber saat dijalankan. Jika Anda memakai .rsctf-files, cantumkan path yang ingin dipantau.",
+      "files": "{{count}} file",
+      "latest": "Laporan terbaru",
+      "older": "Laporan lebih lama"
+    }
   }
 }

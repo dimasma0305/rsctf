@@ -18,7 +18,17 @@ import { useIsMobile } from '@Utils/ThemeOverride'
 import { useConfig } from '@Hooks/useConfig'
 import { useUser } from '@Hooks/useUser'
 import { isPlatformAdmin } from '@Utils/AccountRoles'
+import api from '@Api'
 import classes from '@Styles/WorkspaceBar.module.css'
+
+/** Read the event the page already loaded. The breadcrumb never starts its own request. */
+const CACHED_EVENT_READ = {
+  refreshInterval: 0,
+  revalidateIfStale: false,
+  revalidateOnFocus: false,
+  revalidateOnMount: false,
+  revalidateOnReconnect: false,
+}
 
 export const WorkspaceBar: FC = () => {
   const { t } = useTranslation()
@@ -33,6 +43,7 @@ export const WorkspaceBar: FC = () => {
   const searchRef = useRef<HTMLInputElement>(null)
   const isAdmin = location.pathname.startsWith('/admin/')
   const eventId = location.pathname.match(/^\/(?:admin\/)?games\/(\d+)(?:\/|$)/)?.[1]
+  const { data: event } = api.game.useGameGame(Number(eventId ?? 0), CACHED_EVENT_READ, Boolean(eventId) && !isAdmin)
   const context = getAdminEventContext(location.pathname)
   const items = useMemo(
     () =>
@@ -131,6 +142,26 @@ export const WorkspaceBar: FC = () => {
       : []),
   ]
 
+  const playerCrumbs = [
+    { link: '/', title: t('common.workspace.player', 'Player workspace') },
+    ...(active ? [{ link: active.link, title: active.title }] : []),
+    ...(/^\/account\/(?:profile|stats)$/.test(location.pathname)
+      ? [{ link: location.pathname, title: t('account.title.profile') }]
+      : []),
+    ...(eventId
+      ? [
+          {
+            link: `/games/${eventId}`,
+            title: event?.title || t('common.workspace.event_id', 'Event #{{id}}', { id: eventId }),
+          },
+        ]
+      : []),
+  ]
+  const crumbs = isAdmin ? adminCrumbs : playerCrumbs
+  // A page without its own crumb (a post, the profile) keeps its parent as a link.
+  const isCurrentCrumb = (index: number) =>
+    index === crumbs.length - 1 && (isAdmin || crumbs[index].link === location.pathname)
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !event.altKey && !event.isComposing) {
@@ -170,46 +201,21 @@ export const WorkspaceBar: FC = () => {
           <nav
             aria-label={t('common.workspace.breadcrumbs', 'Breadcrumbs')}
             className={classes.breadcrumbs}
-            data-admin={isAdmin || undefined}
           >
-            {isAdmin ? (
-              adminCrumbs.map((crumb, index) => (
-                <Fragment key={`${index}-${crumb.link}`}>
-                  {index > 0 && <Icon path={mdiChevronRight} size={0.65} aria-hidden="true" />}
-                  {index === adminCrumbs.length - 1 ? (
-                    <Text size="xs" aria-current="page">
-                      {crumb.title}
-                    </Text>
-                  ) : (
-                    <Anchor component={Link} to={crumb.link}>
-                      {crumb.title}
-                    </Anchor>
-                  )}
-                </Fragment>
-              ))
-            ) : (
-              <>
-                <Anchor component={Link} to="/">
-                  {t('common.workspace.player', 'Player workspace')}
-                </Anchor>
-                {active && (
-                  <>
-                    <Icon path={mdiChevronRight} size={0.65} aria-hidden="true" />
-                    <Text size="xs" aria-current={eventId ? undefined : 'page'}>
-                      {active.title}
-                    </Text>
-                  </>
+            {crumbs.map((crumb, index) => (
+              <Fragment key={`${index}-${crumb.link}`}>
+                {index > 0 && <Icon path={mdiChevronRight} size={0.65} aria-hidden="true" />}
+                {isCurrentCrumb(index) ? (
+                  <Text size="xs" aria-current="page" title={crumb.title}>
+                    {crumb.title}
+                  </Text>
+                ) : (
+                  <Anchor component={Link} to={crumb.link}>
+                    {crumb.title}
+                  </Anchor>
                 )}
-                {eventId && (
-                  <>
-                    <Icon path={mdiChevronRight} size={0.65} aria-hidden="true" />
-                    <Anchor component={Link} to={`/games/${eventId}`}>
-                      {t('common.workspace.event_id', 'Event #{{id}}', { id: eventId })}
-                    </Anchor>
-                  </>
-                )}
-              </>
-            )}
+              </Fragment>
+            ))}
           </nav>
         )}
         {isMobile ? (

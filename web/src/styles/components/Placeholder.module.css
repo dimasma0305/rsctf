@@ -5,6 +5,18 @@
   align-items: center;
 }
 
+/* Inside the app shell the header and dock already use part of the viewport. */
+.board[data-in-page] {
+  height: auto;
+  min-height: calc(100dvh - 12rem);
+}
+
+/* Leave room for the message and its actions on short screens. */
+.board[data-in-page] > svg {
+  max-width: 100%;
+  height: min(22rem, 30dvh);
+}
+
 .board > * {
   text-align: center;
 }

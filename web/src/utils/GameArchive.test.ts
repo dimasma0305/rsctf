@@ -22,7 +22,8 @@ test('ended challenge archives keep reads while hiding mutation controls', () =>
   assert.match(header, /game\?\.allowUserSubmissions === false \|\| archived/)
   assert.match(modal, /readOnlyArchive[\s\S]*submissions and workloads are closed/)
   assert.match(modal, /!readOnlyArchive && \(\s*<>[\s\S]*<form/)
-  assert.match(overview, /status === ParticipationStatus\.Accepted && started/)
+  assert.match(overview, /const accepted = status === ParticipationStatus\.Accepted/)
+  assert.match(overview, /accepted \? \(\s*started && \(\s*<Button[\s\S]*?\/challenges`/)
 })
 
 test('event access, archives, and challenge modals use the server-corrected lifecycle clock', () => {

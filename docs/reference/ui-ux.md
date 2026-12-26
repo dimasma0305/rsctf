@@ -82,6 +82,10 @@ target without overlapping neighboring controls.
   secondary actions and a subtle button for lower-priority actions. Give every
   icon button an accessible name. Add a tooltip for unfamiliar icons and
   visible text for high-impact actions.
+- On an event page, lead with the player's next step: join, open challenges,
+  then the final scoreboard. Show approval as a status badge and keep the
+  main action above the fold on phones. In an empty state, offer the next
+  step there and leave the duplicate out of the page header.
 - Show hover, keyboard focus, pressed, disabled and pending states where
   applicable. Explain a blocked action near the control. While saving, prevent
   repeat submissions, preserve button width and announce the outcome.

@@ -199,7 +199,7 @@ export const GameNoticeEditModal: FC<GameNoticeEditModalProps> = (props) => {
             loading={disabled}
             onClick={onConfirm}
           >
-            {t('common.modal.confirm')}
+            {gameNotice ? t('admin.button.save') : t('admin.button.notices.new')}
           </Button>
         </Group>
       </Stack>

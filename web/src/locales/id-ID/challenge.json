@@ -19,7 +19,8 @@
   },
   "button": {
     "download": {
-      "attachment": "Download Lampiran"
+      "attachment": "Download Lampiran",
+      "now": "Unduh sekarang"
     },
     "go_to_event": "Buka event",
     "instance": {
@@ -31,7 +32,8 @@
         "proxied": "Beralih ke lokal proxy entri"
       }
     },
-    "submit_flag": "Submit flag"
+    "submit_flag": "Submit flag",
+    "open": "Buka tantangan: {{title}}"
   },
   "category": {
     "ai": "AI security",
@@ -106,6 +108,9 @@
       },
       "test": {
         "no_container": "Test container tidak berjalan"
+      },
+      "shared": {
+        "note": "Digunakan bersama semua tim — hanya admin yang dapat menghentikannya."
       }
     },
     "solved": "<1>{{solved}}</1> SOLVES",
@@ -133,7 +138,17 @@
       "Tenang tenang, ini cuman pesan error salah flag.",
       "Flag yang benar masih belum didapatkan.",
       "Angin sangat pahit dan dingin, dan flag masih belum ada di tanganmu."
-    ]
+    ],
+    "archived": "DIARSIPKAN",
+    "load_failed": {
+      "title": "Tantangan gagal dimuat"
+    },
+    "read_only_archive": "Event ini telah berakhir. Materi tantangan hanya dapat dibaca; pengiriman flag dan layanan sudah ditutup.",
+    "earliest_solvers": "Menampilkan {{count}} penyelesaian paling awal.",
+    "attachment": {
+      "resumable": "Dapat dilanjutkan"
+    },
+    "solve_receipt": "Bukti sekali pakai dari {{issuer}}. Bukti ini terikat pada jawaban ini dan kedaluwarsa setelah 10 menit."
   },
   "file_type": {
     "local": "File lokal",
@@ -156,7 +171,19 @@
         "message": "Harap hubungi admin untuk mengonfirmasi pengumpulan: {{id}}",
         "title": "status flag tidak diketahui"
       },
-      "wrong": "flag salah"
+      "wrong": "flag salah",
+      "partial": {
+        "title": "Flag dikenali",
+        "message": "Kemajuan Anda disimpan. Kirim flag berbeda yang tersisa untuk menyelesaikan tantangan ini. Flag yang sama tidak menambah nilai."
+      },
+      "cheat": {
+        "title": "Kecurangan terdeteksi",
+        "message": "Pengiriman ini ditandai sebagai kecurangan. Hubungi administrator jika menurut Anda ini keliru."
+      },
+      "not_found": {
+        "title": "Pengiriman tidak ditemukan",
+        "message": "Pengiriman tidak ditemukan. Coba kirim lagi."
+      }
     },
     "instance": {
       "copied": {
@@ -214,6 +241,9 @@
       "status": "Status",
       "result": "Flag salah",
       "retry": "Coba lagi"
+    },
+    "partial": {
+      "description": "Flag dikenali. Kemajuan Anda disimpan; kirim flag berbeda yang tersisa untuk menyelesaikan tantangan. Flag yang sama tidak menambah nilai."
     }
   },
   "type": {
@@ -232,6 +262,184 @@
     "static_container": {
       "desrc": "Container yang dibagikan, fkag mana pun bisa disubmit",
       "label": "Container statis"
+    },
+    "attack_defense": {
+      "label": "Attack & Defense",
+      "desrc": "Setiap tim mendapat container persisten; pemain menyerang tim lain dan mempertahankan milik sendiri. Dinilai dari serangan + pertahanan + SLA per ronde."
+    },
+    "king_of_the_hill": {
+      "label": "King of the Hill"
     }
+  },
+  "ai_chat": {
+    "reason": {
+      "invalid": "Masukkan tautan lengkap yang diawali https://",
+      "https_required": "Hanya tautan https:// yang diterima",
+      "credentials": "Tautan yang berisi nama pengguna atau kata sandi tidak diterima",
+      "port": "Tautan dengan port khusus tidak diterima",
+      "too_long": "Tautan ini terlalu panjang",
+      "unsupported": "Penyedia AI ini tidak diterima",
+      "duplicate": "Tautan ini sudah ada di daftar",
+      "full": "Anda dapat melampirkan hingga {{count}} tautan"
+    },
+    "copied": "Tautan disalin",
+    "no_ai": {
+      "saved": "Pernyataan disimpan: tidak menggunakan AI",
+      "declared": "Dinyatakan: tidak menggunakan AI",
+      "change_hint": "Ternyata menggunakan AI? Tambahkan tautannya di atas lalu simpan; tautan itu menggantikan pernyataan ini.",
+      "button": "Kami tidak menggunakan AI",
+      "confirm": "Nyatakan bahwa tim Anda tidak menggunakan asisten AI apa pun untuk tantangan ini? Panitia dapat melihat pernyataan ini dan waktu pembuatannya.",
+      "cancel": "Batal",
+      "confirm_button": "Konfirmasi: tidak menggunakan AI"
+    },
+    "saved": "Tautan chat AI disimpan",
+    "conflict": {
+      "title": "Tautan berubah",
+      "message": "Rekan tim mengubah tautan ini. Daftar terbaru sudah ditampilkan; tambahkan lagi perubahan Anda."
+    },
+    "loading": "Memuat…",
+    "load_failed": "Tautan chat AI gagal dimuat.",
+    "count": "{{count}} dari {{max}} tautan",
+    "title": "Tautan chat AI",
+    "hide": "Sembunyikan",
+    "manage": "Kelola",
+    "show": "Tampilkan",
+    "pending": {
+      "title": "Pernyataan wajib diisi",
+      "description": "Event ini mewajibkan pernyataan untuk setiap tantangan yang diselesaikan. Tambahkan tautan chat AI yang digunakan tim Anda, atau nyatakan bahwa AI tidak digunakan."
+    },
+    "description": "Bagikan tautan publik chat AI yang digunakan tim Anda untuk tantangan ini. Panitia dapat meninjaunya.",
+    "timing": {
+      "both": "Diselesaikan {{solved}}, dinyatakan {{disclosed}}",
+      "solved": "Diselesaikan {{solved}}"
+    },
+    "closed": "Batas waktu untuk mengubah tautan chat AI sudah lewat.",
+    "unsolved": "Selesaikan tantangan ini untuk melampirkan tautan chat AI.",
+    "input_label": "Tautan berbagi",
+    "matched": "Cocok dengan {{provider}}",
+    "add": "Tambah",
+    "supported": "Didukung: {{providers}}",
+    "no_providers": "Saat ini tidak ada penyedia AI yang diterima.",
+    "empty": "Belum ada tautan terlampir.",
+    "unknown_provider": "Penyedia tidak dikenal",
+    "provider_blocked": "Penyedia tidak lagi diterima",
+    "unsaved_link": "Belum disimpan",
+    "copy": "Salin tautan",
+    "open": "Buka tautan di tab baru",
+    "remove": "Hapus tautan",
+    "clear_warning": "Menyimpan daftar kosong akan menghapus pernyataan Anda. Event ini mewajibkannya, sehingga tantangan ini akan memerlukan pernyataan lagi.",
+    "replace_declaration": "Menyimpan tautan ini menggantikan pernyataan \"Tidak menggunakan AI\".",
+    "unsaved": "Perubahan belum disimpan",
+    "last_saved_by": "Terakhir disimpan oleh {{user}}",
+    "discard": "Buang perubahan",
+    "save": "Simpan tautan",
+    "requirement_label": "Pernyataan chat AI"
+  },
+  "flags": {
+    "card_progress": "{{progress}} flag selesai",
+    "progress": "{{progress}} flag selesai. Setiap flag yang berbeda memberi sebagian dari nilai tantangan saat ini.",
+    "short": "{{progress}} flag"
+  },
+  "review": {
+    "required_to_close": "Beri penilaian untuk tantangan ini sebelum menutup",
+    "label": "Nilai tantangan ini",
+    "required_notice": "Beri penilaian untuk tantangan ini — Anda dapat menutupnya setelah mengirim.",
+    "comment": "Komentar",
+    "placeholder": "Tulis komentar...",
+    "submit_and_continue": "Kirim & lanjutkan",
+    "submit_and_close": "Kirim & tutup",
+    "update": "Perbarui ulasan",
+    "save": "Simpan ulasan",
+    "submitted": "Ulasan dikirim"
+  },
+  "close_blocked": {
+    "both": "Beri penilaian dan lengkapi {{requirement}} sebelum menutup",
+    "requirement": "Lengkapi {{requirement}} sebelum menutup"
+  },
+  "vpn": {
+    "required": {
+      "title": "Hubungkan VPN event terlebih dahulu",
+      "instructions": "Unduh dan impor profil WireGuard pribadi Anda, hubungkan, lalu coba lagi. Target tantangan tetap tersembunyi sampai koneksi VPN terverifikasi."
+    },
+    "retry": "Sudah terhubung — coba lagi"
+  },
+  "label": {
+    "solve_receipt": "Bukti penyelesaian tepercaya",
+    "flag": "Flag"
+  },
+  "error": {
+    "request_trace_reference": "Jejak permintaan/server",
+    "request_reference": "Referensi permintaan",
+    "server_trace": "jejak server",
+    "invalid_response": "Server mengirim respons yang tidak valid. Percobaan ulang otomatis dihentikan.",
+    "unauthorized": "Sesi Anda berakhir. Masuk lagi untuk melanjutkan.",
+    "forbidden": "Akses tantangan Anda dicabut atau tidak lagi berlaku. Bergabunglah kembali ke event atau minta panitia memeriksa partisipasi Anda.",
+    "not_found": "Tantangan ini tidak lagi tersedia.",
+    "solvers_not_found": "Riwayat penyelesaian tidak tersedia untuk tantangan ini.",
+    "rate_limited_seconds": "Terlalu banyak permintaan. Coba lagi dalam sekitar {{seconds}} detik.",
+    "rate_limited": "Terlalu banyak permintaan. Coba lagi setelah masa tunggu server selesai.",
+    "server_temporary": "Layanan tantangan sementara tidak tersedia (HTTP {{status}}). Percobaan ulang otomatis dibatasi.",
+    "solver_temporary": "Riwayat penyelesaian sementara tidak tersedia (HTTP {{status}}); tantangan tetap dapat digunakan.",
+    "request_rejected": "Permintaan tantangan gagal (HTTP {{status}}).",
+    "solver_rejected": "Riwayat penyelesaian gagal dimuat (HTTP {{status}}).",
+    "network": "Permintaan tantangan gagal karena jaringan. Percobaan ulang otomatis dibatasi.",
+    "solver_network": "Riwayat penyelesaian gagal diperbarui; tantangan tetap dapat digunakan.",
+    "vpn_rate_limited": "Verifikasi VPN event sedang dibatasi. Coba lagi setelah jeda yang ditentukan.",
+    "attachment_grant": "Unduhan lampiran gagal diotorisasi. Coba unduh lagi.",
+    "vpn_disconnected": "Hubungkan VPN event, lalu coba tantangan lagi.",
+    "vpn_unavailable": "Verifikasi VPN event sementara tidak tersedia. Coba lagi sebentar lagi."
+  },
+  "solver": {
+    "too_large": "Ukuran file maksimal {{size}}.",
+    "empty": "File kosong.",
+    "uploaded": "Solver diunggah",
+    "loading": "Memuat…",
+    "load_failed": "Unggahan solver gagal dimuat.",
+    "none": "Opsional",
+    "count": "{{count}} dari {{max}} versi",
+    "title": "Solver",
+    "hide": "Sembunyikan",
+    "manage": "Unggah",
+    "show": "Tampilkan",
+    "description": "Jika mau, unggah skrip atau catatan yang digunakan tim Anda untuk menyelesaikan tantangan ini agar panitia dapat memverifikasinya. Setiap unggahan disimpan sebagai versi baru; panitia dapat melihat semua versi beserta waktu unggahnya.",
+    "unsolved": "Selesaikan tantangan ini untuk mengunggah solver.",
+    "full": "Tim Anda telah mengunggah jumlah versi maksimum.",
+    "quota_full": "Tim Anda telah memakai seluruh penyimpanan solver untuk event ini.",
+    "closed": "Batas waktu untuk mengunggah solver sudah lewat.",
+    "select_label": "File solver",
+    "select_placeholder": "Pilih file",
+    "limits": "Maksimal {{size}} per file. Tim Anda telah memakai {{used}} dari {{limit}} untuk event ini.",
+    "clear_file": "Hapus file yang dipilih",
+    "upload": "Unggah solver",
+    "empty_list": "Belum ada solver yang diunggah.",
+    "version": "v{{version}}",
+    "uploaded_by": "Diunggah oleh {{user}} pada {{time}}"
+  },
+  "catalog": {
+    "pagination": "Halaman hasil tantangan",
+    "title": "Challenge saya",
+    "eyebrow": "Area pemain",
+    "description": "Cari tantangan dari semua event yang Anda ikuti. Konten event yang akan datang, tersembunyi, atau tanpa akses tetap privat.",
+    "total": "{{count}} tantangan",
+    "clear_search": "Hapus pencarian tantangan",
+    "search_label": "Cari tantangan",
+    "search_placeholder": "Tantangan, event, atau ID persis",
+    "category": "Kategori",
+    "all_categories": "Semua kategori",
+    "type": "Jenis",
+    "all_types": "Semua jenis",
+    "progress": "Kemajuan",
+    "progress_all": "Semua",
+    "progress_open": "Belum",
+    "progress_solved": "Selesai",
+    "clear_filters": "Hapus",
+    "filtered_total": "{{count}} tantangan cocok",
+    "load_failed": "Tantangan dari event yang Anda ikuti gagal dimuat. Periksa sesi Anda, lalu coba lagi.",
+    "no_match": "Tidak ada tantangan yang cocok dengan filter ini.",
+    "empty": "Ikuti sebuah event dan tunggu sampai dimulai untuk melihat tantangannya di sini.",
+    "link_title": "Tautan tantangan",
+    "link_failed": "Tantangan ini gagal dimuat. Coba lagi.",
+    "link_unavailable": "Tantangan ini tidak tersedia atau Anda tidak memiliki akses.",
+    "link_loading": "Memuat tantangan…"
   }
 }

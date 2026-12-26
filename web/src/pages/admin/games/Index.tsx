@@ -427,7 +427,7 @@ const Games: FC = () => {
                               size="xs"
                               leftSection={<Icon path={mdiPencilOutline} size={0.8} aria-hidden="true" />}
                               to={`/admin/games/${game.id}/info`}
-                              aria-label={t('admin.button.games.edit', 'Edit {{name}}', { name: game.title })}
+                              aria-label={`${t('admin.button.games.edit_short', 'Edit game')}: ${game.title}`}
                             >
                               {t('admin.button.games.edit_short', 'Edit game')}
                             </Button>

@@ -147,7 +147,7 @@ try {
   scenario = 'normal'
   await evaluate(`document.querySelector('[data-readiness-refresh]').click()`)
   await wait(`document.body.innerText.includes('failed latest build')`)
-  await evaluate(`document.querySelector('a[aria-label="Review Latest build results settings"]').focus()`)
+  await evaluate(`document.querySelector('a[aria-label$=": Latest build results"]').focus()`)
   for (const type of ['keyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type, key: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r', unmodifiedText: '\r' } : {}) })
   await wait(`location.pathname === '/admin/games/19/challenges'`)
   assert.deepEqual(writes, [])

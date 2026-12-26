@@ -117,7 +117,13 @@ export const HintList: FC<HintListProps> = (props) => {
               </Stack>
             )
           })}
-          <Button mr={4} leftSection={<Icon path={mdiPlus} size={1} />} disabled={disabled} onClick={handleAdd}>
+          <Button
+            variant="default"
+            mr={4}
+            leftSection={<Icon path={mdiPlus} size={1} />}
+            disabled={disabled}
+            onClick={handleAdd}
+          >
             {t('admin.button.challenges.hint.add')}
           </Button>
         </Stack>

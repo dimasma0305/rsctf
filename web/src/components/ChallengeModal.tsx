@@ -447,19 +447,21 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
     competitionTitle
   ) : (
     <Stack gap="xs">
-      <Group wrap="nowrap" w="100%" justify="space-between" gap="sm">
-        <Group wrap="nowrap" gap="sm" w="calc(100% - 6.75rem)">
-          {cateData && <Icon path={cateData.icon} size={1.2} color={theme.colors[cateData.color][5]} />}
-          <Title order={2} size="h4" lineClamp={1} title={challenge?.title ?? ''}>
+      <Group w="100%" justify="space-between" gap="xs">
+        <Group wrap="nowrap" gap="sm" flex="1 1 10rem" miw={0}>
+          {cateData && (
+            <Icon path={cateData.icon} size={1.2} color={theme.colors[cateData.color][5]} className={classes.titleIcon} />
+          )}
+          <Title order={2} size="h4" lineClamp={3} className={classes.titleText} title={challenge?.title ?? ''}>
             {challenge?.title ?? ''}
           </Title>
         </Group>
         {readOnlyArchive ? (
-          <Text miw="6rem" fw="bold" c="dimmed" ff="monospace" ta="right">
+          <Text className={classes.titleScore} fw="bold" c="dimmed" ff="monospace" ta="right">
             {t('challenge.content.archived', 'ARCHIVED')}
           </Text>
         ) : (
-          <Text miw="6rem" fw="bold" ff="monospace" ta="right">
+          <Text className={classes.titleScore} fw="bold" ff="monospace" ta="right">
             {challenge?.score ?? 0} pts
           </Text>
         )}

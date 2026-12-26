@@ -254,7 +254,7 @@ const Register: FC = () => {
             <Text size="sm">{t('account.registration.policy_error')}</Text>
           </StatusAlert>
         )}
-        <Anchor fz="xs" className={misc.alignSelfEnd} component={Link} to={accountPath('/account/login', from)}>
+        <Anchor fz="xs" className={misc.formLink} component={Link} to={accountPath('/account/login', from)}>
           {t('account.anchor.login')}
         </Anchor>
       </AccountView>
@@ -287,7 +287,7 @@ const Register: FC = () => {
           </Text>
         </StatusAlert>
         {providerAvailable && <OAuthButtons />}
-        <Anchor fz="xs" className={misc.alignSelfEnd} component={Link} to={accountPath('/account/login', from)}>
+        <Anchor fz="xs" className={misc.formLink} component={Link} to={accountPath('/account/login', from)}>
           {t('account.anchor.login')}
         </Anchor>
       </AccountView>
@@ -384,7 +384,7 @@ const Register: FC = () => {
           void executeRegister(true)
         }}
       />
-      <Anchor fz="xs" className={misc.alignSelfEnd} component={Link} to={accountPath('/account/login', from)}>
+      <Anchor fz="xs" className={misc.formLink} component={Link} to={accountPath('/account/login', from)}>
         {t('account.anchor.login')}
       </Anchor>
       <Button type="submit" fullWidth disabled={disabled}>

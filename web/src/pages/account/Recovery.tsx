@@ -127,12 +127,7 @@ const Recovery: FC = () => {
         onChange={(event) => setEmail(event.currentTarget.value)}
       />
       <Captcha action="recovery" ref={captchaRef} />
-      <Anchor
-        fz="xs"
-        className={misc.alignSelfEnd}
-        component={Link}
-        to={accountPath('/account/login', params.get('from'))}
-      >
+      <Anchor fz="xs" className={misc.formLink} component={Link} to={accountPath('/account/login', params.get('from'))}>
         {t('account.anchor.login')}
       </Anchor>
       <Button type="submit" disabled={disabled} fullWidth>

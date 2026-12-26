@@ -75,7 +75,6 @@ export const StrengthPasswordInput: FC<StrengthPasswordInputProps> = (props) => 
       <Popover.Target>
         <PasswordInput
           required
-          placeholder="P4ssW@rd"
           w="100%"
           {...inputProps}
           aria-describedby={describedBy || undefined}

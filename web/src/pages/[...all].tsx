@@ -1,6 +1,7 @@
-import { Stack, Text, Title } from '@mantine/core'
+import { Button, Group, Stack, Text, Title } from '@mantine/core'
 import { FC } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { WithNavBar } from '@Components/WithNavbar'
 import { Icon404 } from '@Components/icon/404Icon'
 import { usePageTitle } from '@Hooks/usePageTitle'
@@ -16,10 +17,18 @@ const Error404: FC = () => {
 
   return (
     <WithNavBar>
-      <Stack gap={0} className={classes.board}>
+      <Stack gap={0} className={classes.board} data-in-page>
         <Icon404 />
         <Title order={1}>{t('common.content.404.title')}</Title>
-        <Text fw="bold">{t('common.content.404.text')}</Text>
+        <Text c="dimmed">{t('common.content.404.text')}</Text>
+        <Group justify="center" gap="sm" mt="lg">
+          <Button component={Link} to="/">
+            {t('common.button.back_home', 'Back to home')}
+          </Button>
+          <Button component={Link} to="/games" variant="default">
+            {t('common.button.browse_events', 'Browse events')}
+          </Button>
+        </Group>
       </Stack>
     </WithNavBar>
   )

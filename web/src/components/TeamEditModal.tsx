@@ -28,6 +28,7 @@ import { Icon } from '@mdi/react'
 import { FC, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { KeyedMutator } from 'swr'
+import { confirmationProps } from '@Components/ui/confirmationProps'
 import { ScrollingText } from '@Components/ScrollingText'
 import { createUuid } from '@Utils/Uuid'
 import { showErrorMsg, tryGetErrorMsg } from '@Utils/Shared'
@@ -653,6 +654,7 @@ export const TeamEditModal: FC<TeamEditModalProps> = (props) => {
                   user={user}
                   onTransferCaptain={(user: TeamUserInfoModel) => {
                     modals.openConfirmModal({
+                      ...confirmationProps(t, t('team.label.transfer')),
                       title: t('team.content.transfer.confirm.title'),
                       children: (
                         <Text size="sm">
@@ -669,6 +671,7 @@ export const TeamEditModal: FC<TeamEditModalProps> = (props) => {
                   }}
                   onKick={(user: TeamUserInfoModel) => {
                     modals.openConfirmModal({
+                      ...confirmationProps(t, t('team.label.kick')),
                       title: t('team.content.kick.confirm.title'),
                       children: (
                         <Text size="sm">
@@ -695,6 +698,7 @@ export const TeamEditModal: FC<TeamEditModalProps> = (props) => {
             disabled={disabled || (isCaptain && locked)}
             onClick={() => {
               modals.openConfirmModal({
+                ...confirmationProps(t, isCaptain ? t('team.button.disband') : t('team.button.leave')),
                 title: isCaptain ? t('team.content.disband.confirm.title') : t('team.content.leave.confirm.title'),
                 children: (
                   <Text size="sm">

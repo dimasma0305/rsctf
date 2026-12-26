@@ -8,6 +8,7 @@ import {
   Input,
   MultiSelect,
   ScrollArea,
+  SimpleGrid,
   Stack,
   Text,
   TextInput,
@@ -263,7 +264,7 @@ export const DivisionEditDrawer: FC<DivisionEditDrawerProps> = ({
       overlayProps={overlayProps}
     >
       <Stack gap="sm">
-        <Group gap="sm" grow>
+        <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm">
           <TextInput
             label={t('admin.content.games.divisions.form.name.label')}
             description={t('admin.content.games.divisions.form.name.description')}
@@ -290,7 +291,7 @@ export const DivisionEditDrawer: FC<DivisionEditDrawerProps> = ({
               </ActionIcon>
             }
           />
-        </Group>
+        </SimpleGrid>
 
         <Input.Wrapper
           label={t('admin.content.games.divisions.form.default_permissions.label')}
@@ -361,7 +362,7 @@ export const DivisionEditDrawer: FC<DivisionEditDrawerProps> = ({
             {t('common.modal.cancel')}
           </Button>
           <Button onClick={handleSubmit} loading={loading}>
-            {division ? t('common.modal.confirm_update') : t('common.modal.confirm')}
+            {division ? t('admin.button.save') : t('admin.button.divisions.new')}
           </Button>
         </Group>
       </Stack>

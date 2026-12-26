@@ -67,6 +67,7 @@ export const DivisionCard: FC<DivisionCardProps> = ({
             <ActionIconWithConfirm
               iconPath={mdiDeleteOutline}
               color="red"
+              confirmLabel={t('common.modal.delete')}
               message={t('admin.content.games.divisions.delete_confirm', { name: division.name })}
               onClick={() => onDelete(division)}
             />

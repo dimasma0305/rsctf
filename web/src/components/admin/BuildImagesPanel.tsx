@@ -22,6 +22,7 @@ import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
 import { FC, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { confirmationProps } from '@Components/ui/confirmationProps'
 import { LoadingState } from '@Components/ui/LoadingState'
 import { tableScrollProps } from '@Components/ui/TableViewport'
 import { StatusAlert } from '@Components/ui/StatusAlert'
@@ -135,6 +136,7 @@ export const BuildImagesPanel: FC = () => {
       const status = (e as { response?: { status?: number } })?.response?.status
       if (status === 409 && !force) {
         modals.openConfirmModal({
+          ...confirmationProps(t, t('admin.content.builds.images.force_delete', 'Force delete')),
           title: t('admin.content.builds.images.in_use_title', 'Image in use'),
           children: (
             <Text size="sm">
@@ -160,7 +162,7 @@ export const BuildImagesPanel: FC = () => {
 
   const onDelete = (img: BuildImageModel) => {
     modals.openConfirmModal({
-      title: t('admin.content.builds.images.delete_title', 'Delete image'),
+      ...confirmationProps(t, t('admin.content.builds.images.delete_title', 'Delete image')),
       children: (
         <Stack gap={6}>
           <Code style={{ wordBreak: 'break-all' }}>{img.tags.join('\n')}</Code>

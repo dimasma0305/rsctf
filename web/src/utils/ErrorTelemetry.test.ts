@@ -193,6 +193,12 @@ test('script and rejection listeners automatically report each failure once with
     script.stack = 'Error: flag{private}\n at privateFunction (https://private.invalid/source.ts:12:3)'
     browser.dispatchEvent(new browser.ErrorEvent('error', { error: script }))
     browser.dispatchEvent(new browser.ErrorEvent('error', { error: script }))
+    // Harmless browser layout notices are not failures.
+    for (const message of [
+      'ResizeObserver loop completed with undelivered notifications.',
+      'ResizeObserver loop limit exceeded',
+    ])
+      browser.dispatchEvent(new browser.ErrorEvent('error', { message }))
     const rejection = new Error('password=secret')
     const rejected = (reason: unknown) => {
       const event = new browser.Event('unhandledrejection')

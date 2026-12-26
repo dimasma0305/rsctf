@@ -37,6 +37,7 @@ import dayjs from 'dayjs'
 import { FC, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import { confirmationProps } from '@Components/ui/confirmationProps'
 import { HintList } from '@Components/HintList'
 import { InstanceEntry } from '@Components/InstanceEntry'
 import { RequestError } from '@Components/RequestError'
@@ -761,7 +762,7 @@ const GameChallengeEdit: FC = () => {
                   leftSection={<Icon path={mdiDeleteOutline} size={1} aria-hidden="true" />}
                   onClick={() =>
                     modals.openConfirmModal({
-                      title: t('admin.button.challenges.delete'),
+                      ...confirmationProps(t, t('admin.button.challenges.delete')),
                       children: (
                         <Text size="sm">
                           {t('admin.content.games.challenges.delete', {

@@ -222,6 +222,7 @@ const Teams: FC = () => {
                             <ActionIconWithConfirm
                               iconPath={team.locked ? mdiLockOpenVariantOutline : mdiLockOutline}
                               color={team.locked ? 'gray' : 'yellow'}
+                              confirmLabel={team.locked ? t('admin.button.teams.do_unlock') : t('admin.button.teams.do_lock')}
                               message={t('admin.content.teams.lock', {
                                 name: team.name,
                                 action: team.locked
@@ -235,6 +236,7 @@ const Teams: FC = () => {
                             <ActionIconWithConfirm
                               iconPath={mdiDeleteOutline}
                               color="alert"
+                              confirmLabel={t('common.modal.delete')}
                               message={t('admin.content.teams.delete', {
                                 name: team.name,
                               })}
@@ -358,6 +360,7 @@ const Teams: FC = () => {
                       <ActionIconWithConfirm
                         iconPath={team.locked ? mdiLockOpenVariantOutline : mdiLockOutline}
                         color={team.locked ? 'gray' : 'yellow'}
+                        confirmLabel={team.locked ? t('admin.button.teams.do_unlock') : t('admin.button.teams.do_lock')}
                         message={t('admin.content.teams.lock', {
                           name: displayName,
                           action: lockAction,
@@ -371,6 +374,7 @@ const Teams: FC = () => {
                       <ActionIconWithConfirm
                         iconPath={mdiDeleteOutline}
                         color="alert"
+                        confirmLabel={t('common.modal.delete')}
                         message={t('admin.content.teams.delete', { name: displayName })}
                         disabled={disabled}
                         onClick={() => onDelete(team)}

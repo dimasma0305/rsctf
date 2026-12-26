@@ -309,7 +309,7 @@ export default function EventReadiness() {
                     variant={issues.includes(check) ? 'default' : 'subtle'}
                     size="xs"
                     mih={44}
-                    aria-label={t('admin.readiness.open_check', { check: t(`admin.readiness.checks.${check.key}`) })}
+                    aria-label={`${t(`admin.readiness.actions.${check.section}`)}: ${t(`admin.readiness.checks.${check.key}`)}`}
                   >
                     {t(`admin.readiness.actions.${check.section}`)}
                   </Button>

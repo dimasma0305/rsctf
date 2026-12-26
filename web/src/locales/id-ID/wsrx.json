@@ -52,5 +52,6 @@
     "ready": "Tunnel lokal siap digunakan dengan netcat.",
     "requesting": "Meminta capability tunnel sementara…",
     "unhealthy": "Pemeriksaan kesehatan tunnel lokal gagal. Buat ulang tunnel sebelum menghubungkan."
-  }
+  },
+  "event_vpn": "Event ini mewajibkan WireGuard. Untuk A&D, buka Toolkit A&D → konfigurasi VPN. WSRX tidak menggantikan VPN event."
 }
