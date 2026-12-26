@@ -378,12 +378,8 @@
   }
 
   .statusPair .statusBadge {
-    padding-inline: 0.5rem;
-    font-size: 0.75rem;
-  }
-
-  .statusPair .statusBadge :global(.mantine-Badge-section) {
-    margin-inline-end: 0.3rem;
+    padding-inline: 0.4rem;
+    font-size: 0.7rem;
   }
 
   .facts {
