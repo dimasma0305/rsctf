@@ -59,6 +59,28 @@ test('trace shows only the selected occurrence and excludes participant text fro
   assert.equal(resolveSiteCommand({ ...selected, gitSha: 'untrusted' }), undefined)
 })
 
+test('admin UI locations are bounded, first party and omitted from copied traces', () => {
+  const location = { file: 'web/src/pages/admin/games/[id]/Info.tsx', line: 42, column: 12, component: 'GameInfo' }
+  const detail = (source: unknown) => parseDetail({
+    occurrences: [{
+      id: 'example', seen: 1, release: '1', gitSha: 'abc',
+      context: { frames: [{ line: 9, column: 16, source }] },
+    }],
+    feedback: [],
+    trend: [],
+  })
+  const occurrence = detail(location).occurrences[0]
+  assert.deepEqual(occurrence.context.frames?.[0].source, location)
+  const copied = diagnosticText({ source: 'Browser', code: 'ReactFailure' }, occurrence)
+  assert.match(copied, /Frame 9:16/)
+  assert.doesNotMatch(copied, /GameInfo|Info.tsx|web\/src|42:12/)
+  for (const invalid of [
+    { file: '/host/private.tsx' }, { file: 'web/src/pages/../secret.tsx' },
+    { file: 'web/src/lib/creepjs/src/index.ts' }, { component: 'User<private>' },
+    { line: 0 }, { column: -1 }, { code: 'secret' },
+  ]) assert.throws(() => detail({ ...location, ...invalid }))
+})
+
 test('legacy occurrences remain readable and trace fields reject arbitrary content', () => {
   const entry = { id: 'example', seen: 1, release: '1', gitSha: 'abc', context: {} }
   const response = { occurrences: [entry], feedback: [], trend: [] }

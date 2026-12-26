@@ -248,7 +248,11 @@ is covered by `error_inbox_job_reference_survives_claim_and_idempotent_retry`;
 the native revision queue test covers build correlation across lease recovery.
 [The browser journey](../../../../tests/visual/error-inbox.mjs) checks populated,
 empty, detail and feedback views at desktop/320px, status changes and reporting
-transport failures with intercepted APIs. Run it after building the client.
+transport failures with intercepted APIs. It also checks the real build for
+public map leakage, bundle identity, and keyboard access to mapped frames.
+Run it after building the client. [UI index fixtures](../../../../web/src/utils/UiTrace.test.ts)
+cover vendor boundaries and banner offsets. [Resolver regressions](../../../../src/services/error_inbox/ui_traces/tests.rs)
+cover exact matches, stale builds and PostgreSQL occurrence storage.
 
 Use the bounded wrapper for every local Cargo invocation, including agent crates.
 These are examples, not a command to run every suite after a small docs edit:

@@ -1,4 +1,5 @@
 import type { AssetKind } from './BrowserAssets'
+import { isComponentName, isUiSource } from './UiTrace'
 
 export type IssueStatus = 'New' | 'Recurring' | 'Resolved' | 'Ignored'
 const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', 'OTHER'] as const
@@ -57,6 +58,11 @@ export interface ErrorIssue {
   lastRelease: string
   affectedSessions: number
 }
+export interface TraceFrame {
+  line: number
+  column: number
+  source?: { file: string; line: number; column: number; component?: string }
+}
 export interface ErrorOccurrence {
   id: string
   seen: number
@@ -80,7 +86,7 @@ export interface ErrorOccurrence {
     documentRelease?: 'Previous' | 'Current' | 'Newer' | 'DifferentBuild' | 'Unknown'
     browser?: string
     os?: string
-    frames?: { line: number; column: number }[]
+    frames?: TraceFrame[]
   }
 }
 export interface ErrorFeedback {
@@ -103,6 +109,25 @@ const integer = (x: unknown, min: number, max: number) => number(x) && Number.is
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 const siteId = /^[0-9a-f]{16}-\d{1,10}-\d{1,10}$/
 const buildId = /^[0-9a-f]{40}$/
+function validFrame(frame: unknown): frame is TraceFrame {
+  if (
+    !object(frame) ||
+    !Object.keys(frame).every((key) => ['line', 'column', 'source'].includes(key)) ||
+    !integer(frame.line, 0, 10_000_000) ||
+    !integer(frame.column, 0, 10_000_000)
+  ) return false
+  const source = frame.source
+  return source === undefined || (
+    object(source) &&
+    Object.keys(source).every((key) => ['file', 'line', 'column', 'component'].includes(key)) &&
+    text(source.file) &&
+    isUiSource(source.file) &&
+    integer(source.line, 1, 10_000_000) &&
+    integer(source.column, 1, 10_000_000) &&
+    (source.component === undefined || (text(source.component) && isComponentName(source.component)))
+  )
+}
+
 function validTrace(trace: unknown): trace is DiagnosticTrace {
   return (
     object(trace) &&
@@ -155,15 +180,7 @@ export function parseDetail(value: unknown, reference?: string): ErrorDetail {
       return typeof value === 'boolean'
     if (key === 'lifecyclePhase')
       return value === null || ['Create', 'Start', 'NetworkAttach'].includes(value as string)
-    if (key === 'frames')
-      return (
-        Array.isArray(value) &&
-        value.length <= 8 &&
-        value.every(
-          (frame: unknown) =>
-            object(frame) && integer(frame.line, 0, 10_000_000) && integer(frame.column, 0, 10_000_000)
-        )
-      )
+    if (key === 'frames') return Array.isArray(value) && value.length <= 8 && value.every(validFrame)
     if (['gameId', 'challengeId', 'bindingId'].includes(key)) return value === null || number(value)
     return (
       ['requestId', 'operationId', 'jobId', 'workerId', 'browser', 'os'].includes(key) &&

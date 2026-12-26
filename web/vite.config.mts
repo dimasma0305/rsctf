@@ -11,6 +11,7 @@ import webfontDownload from 'vite-plugin-webfont-dl'
 import { fetchContributors } from './plugins/vite-fetch-contributors.ts'
 import { devHoneypots } from './plugins/vite-honeypots.mjs'
 import { i18nVirtualManifest } from './plugins/vite-i18n-virtual-manifest.ts'
+import { manifestName, privateUiTraces } from './plugins/vite-private-ui-traces.ts'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd())
@@ -50,6 +51,19 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       port: 63000,
+      // Vite compiles this list before configResolved. Keep its built-in
+      // denials when adding the private file next to the public build.
+      fs: {
+        deny: [
+          '.env',
+          '.env.*',
+          '*.{crt,pem,key,p12,pfx,cer,der}',
+          '.npmrc',
+          '.yarnrc.yml',
+          '**/.git/**',
+          '**/' + manifestName,
+        ],
+      },
       // Allow tunneling via cloudflared/ngrok/etc for remote preview.
       allowedHosts: true,
       proxy: {
@@ -81,7 +95,8 @@ export default defineConfig(({ mode }) => {
       cssCodeSplit: false,
       chunkSizeWarningLimit: 2400,
       reportCompressedSize: true,
-      rolldownOptions: { output },
+      sourcemap: 'hidden',
+      rolldownOptions: { output: { ...output, sourcemapExcludeSources: true } },
     },
     plugins: [
       devHoneypots(TARGET),
@@ -100,6 +115,7 @@ export default defineConfig(({ mode }) => {
       i18nVirtualManifest(),
       fetchContributors(),
       optimizeCssModules(),
+      privateUiTraces(BANNER, env.VITE_APP_GIT_SHA, env.VITE_APP_GIT_NAME),
     ],
   }
 })

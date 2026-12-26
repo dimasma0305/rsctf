@@ -10,6 +10,7 @@
 
 # production
 /build
+/.rsctf-ui-traces.json
 
 # misc
 .DS_Store

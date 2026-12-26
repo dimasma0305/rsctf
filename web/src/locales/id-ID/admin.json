@@ -443,6 +443,11 @@
     "exclusion_CheckerNotReady": "Checker belum siap"
   },
   "inbox": {
+    "ui_source": "Lokasi pertama di kode UI",
+    "component": "Komponen · {{name}}",
+    "compiled_frame": "Frame {{number}} · Hasil kompilasi {{line}}:{{column}}",
+    "browser_frames": "Stack peramban ({{count}})",
+    "unmapped": "Tidak ada lokasi kode yang cocok untuk kejadian ini.",
     "trace": "Jejak kejadian",
     "matching_trace": "Kejadian yang sesuai",
     "browse_trace": "Telusuri kejadian dari yang terbaru",

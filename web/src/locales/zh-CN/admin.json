@@ -1,4 +1,11 @@
 {
+  "inbox": {
+    "ui_source": "首个匹配的界面源码位置",
+    "component": "组件 · {{name}}",
+    "compiled_frame": "第 {{number}} 帧 · 编译后位置 {{line}}:{{column}}",
+    "browser_frames": "浏览器调用栈（{{count}}）",
+    "unmapped": "此事件没有匹配的源码位置。"
+  },
   "bonus": {
     "unavailable": "无法加载当前奖励设置。",
     "current": "一血 / 二血 / 三血奖励",

@@ -459,6 +459,11 @@
     "exclusion_CheckerNotReady": "Checker not ready"
   },
   "inbox": {
+    "ui_source": "UI source location",
+    "component": "Component · {{name}}",
+    "compiled_frame": "Frame {{number}} · Compiled {{line}}:{{column}}",
+    "browser_frames": "Browser stack ({{count}})",
+    "unmapped": "No matching source location for this occurrence.",
     "trace": "Occurrence trace",
     "matching_trace": "Matching occurrence",
     "browse_trace": "Browse occurrences, newest first",

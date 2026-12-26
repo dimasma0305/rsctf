@@ -14,7 +14,7 @@ records. Without a reference, browse the 50 most recent occurrences, newest
 first. The hourly counts and **Issue status** apply to the entire group.
 
 **Copy trace** copies diagnostic fields from the selected occurrence. It omits
-participant text, contact information, routes and raw locations. Keep traces
+participant text, contact information, routes, source paths and component names. Keep traces
 within the team responsible for the service.
 
 | Source | Useful details |
@@ -22,11 +22,37 @@ within the team responsible for the service.
 | API | Matched route template, method, HTTP status, time to response headers and a numeric retry delay when available |
 | Control job | Job kind, execution time, failure category and originating request and operation IDs |
 | ZIP build | Failed attempt, service ID, revision, execution time and build failure code |
-| Browser | Document build, resource category and up to eight numeric positions. A script error without a stack can still include a line and column. |
+| Browser | Document build, resource category, up to eight compiled positions and the matching UI source locations when available |
 
 The timestamp uses UTC. Durations exclude queue time. A suggested next check
 is a diagnostic lead. Some failures have only a general category. Missing
 fields mean the occurrence did not record that information.
+
+### Browser source locations
+
+In **View issue**, select the occurrence and look for **UI source location**.
+The first matching application frame shows the repository file and one-based
+line and column. A named JSX component appears when the position is inside its
+definition. If a utility failed, the next matching component has its own frame
+number and position. Expand **Browser stack** to inspect the original frame
+order. Check the code at the displayed build commit. A frame identifies a
+location in the reported stack and cannot prove root cause on its own.
+
+The release build converts hidden source maps into a private index and excludes
+the maps and index from the public frontend. The Docker image places
+`/app/web/.rsctf-ui-traces.json` beside the static directory. For a custom
+build, supply the same full Git commit to `VITE_APP_GIT_SHA` and
+`RSCTF_GIT_SHA`, set `VITE_APP_GIT_NAME` to the server package version,
+and keep `web/.rsctf-ui-traces.json` in the parent of `RSCTF_STATIC_DIR`.
+Never serve the parent directory. The inbox writer loads this file once at
+startup. Only matches from the same release, commit and bundle are saved with
+the occurrence. Those matches remain available after a rollout.
+
+Older reports, stale tabs, missing indexes, browser extensions, vendor code
+and failures with no usable JavaScript position may have only numeric frames
+or no location. A failed resource download can occur before any code executes.
+
+### Server source locations
 
 For an internal error with a **Source ID** and a build commit, run the command
 shown in the trace from a local RSCTF checkout containing that commit.
@@ -120,10 +146,13 @@ reference, choose **Add more details** to keep the feedback on that issue.
 
 Automatic events contain fixed categories, code-authored route templates and
 locations, typed identifiers, release metadata, and coarse browser/OS families.
-Browser stack frames retain only bounded numeric line/column positions; messages,
-function names, filenames and URLs are discarded before transmission. The server
-validates the closed payload again. Browser release metadata is browser-reported,
-not an authenticated build attestation.
+Browser frames send bounded line and column numbers and, for recognized same-origin
+bundles, a 128-bit hash of the public asset path. Messages, function names,
+filenames, URLs and raw stacks are discarded before transmission. The server
+rejects source fields in reports and discards the lookup hash after use. Only
+the private build index supplies repository paths and component names to the
+administrator detail view. The index contains no source text. Treat browser
+positions and build metadata as unverified diagnostic hints.
 
 Automatic reports exclude bodies, flags, submissions, cookies, tokens, VPN/SSH
 configuration, attachment or patch content, raw IPs, console output, DOM,

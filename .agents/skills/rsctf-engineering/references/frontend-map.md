@@ -151,6 +151,10 @@ The [admin inbox](../../../../web/src/pages/admin/errors.tsx)
 uses [validated responses](../../../../web/src/utils/ErrorInbox.ts) and an
 [occurrence trace](../../../../web/src/components/admin/ErrorTrace.tsx) with
 exact-reference lookup and a diagnostic-only copy action.
+The [private UI trace plugin](../../../../web/plugins/vite-private-ui-traces.ts)
+maps release assets to application modules and enclosing JSX components.
+Keep maps and the index outside public assets. Send only bounded coordinates
+and the [opaque asset identifier](../../../../web/src/utils/UiTrace.ts).
 See the [operator guide](../../../../docs/deploy/error-inbox.md).
 
 Admin Users applies [account role controls](../../../../web/src/utils/AccountRoles.ts).

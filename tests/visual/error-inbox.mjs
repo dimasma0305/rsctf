@@ -13,6 +13,14 @@ mkdirSync(output, { recursive: true });
 // A banner added after hashing used to give two different scripts the
 // same immutable URL. Cover the real bundle, including workers and PDFs.
 const staticDir = resolve(repositoryRoot, "web/build/static");
+const traceIndex = JSON.parse(readFileSync(resolve(repositoryRoot, "web/.rsctf-ui-traces.json"), "utf8"));
+assert.equal(
+  readdirSync(resolve(repositoryRoot, "web/build"), { recursive: true })
+    .some((file) => file.endsWith(".map") || file.endsWith(".rsctf-ui-traces.json")),
+  false,
+  "public frontend must contain neither source maps nor the private index",
+);
+let mappedFrame;
 let bannerFiles = 0;
 for (const file of readdirSync(staticDir)) {
   if (!/\.(?:[mc]?js|css)$/.test(file)) continue;
@@ -21,9 +29,18 @@ for (const file of readdirSync(staticDir)) {
   const banner = body.slice(0, body.indexOf("*/") + 2);
   const hash = createHash("sha256").update(banner).digest("hex").slice(0, 16);
   assert.ok(file.split(".").includes(hash), `Missing banner identity in ${file}`);
+  const assetId = createHash("sha256").update("/static/" + file).digest("hex").slice(0, 32);
+  const range = traceIndex.assets[assetId]?.find((row) => row[6] > 0);
+  if (!mappedFrame && range) {
+    const [line, column, end] = range;
+    assert.ok(line > banner.split("\n").length);
+    assert.ok(end - 1 <= body.split(/\r\n?|\n|\u2028|\u2029/)[line - 1].length);
+    mappedFrame = { file, line, column, assetId };
+  }
   bannerFiles++;
 }
 assert.ok(bannerFiles > 0, "Expected versioned assets in the production build");
+assert.ok(mappedFrame, "Expected a first-party component in the private release index");
 const server = await serveAccountBuild(resolve(repositoryRoot, "web/build"));
 const browser = await launchBrowser();
 const { cdp } = browser;
@@ -151,7 +168,12 @@ cdp.on("Fetch.requestPaused", (event) => {
                   browser: "Firefox",
                   documentRelease: "Previous", assetKind: "script", sameOrigin: true, hashedStaticAsset: true,
                   os: "Linux",
-                  frames: [{ line: 120, column: 7 }],
+                  frames: detailBuild.startsWith("a") ? [
+                    { line: 120, column: 7 },
+                    { line: 34, column: 98, source: {
+                      file: "web/src/pages/admin/games/[id]/Info.tsx", line: 42, column: 12, component: "GameInfo",
+                    } },
+                  ] : [{ line: 120, column: 7 }],
                 },
               },
             ],
@@ -252,6 +274,18 @@ try {
     await evaluate('Array.from(document.querySelectorAll("[role=dialog] button")).find(b=>b.textContent.trim()==="Copy trace").focus()');
     assert.equal(await evaluate('document.activeElement?.textContent.trim()'), "Copy trace");
     await wait('document.body.innerText.includes("hashed static asset") && document.body.innerText.includes("Page from an older release")');
+    await wait('document.body.innerText.includes("GameInfo") && document.body.innerText.includes("web/src/pages/admin/games/[id]/Info.tsx:42:12")');
+    await cdp.send("Page.bringToFront");
+    await evaluate('document.querySelector("[role=dialog] summary").focus()');
+    assert.equal(await evaluate('document.activeElement.matches("[role=dialog] summary")'), true);
+    for (const type of ["keyDown", "keyUp"]) {
+      await cdp.send("Input.dispatchKeyEvent", {
+        type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13,
+        ...(type === "keyDown" ? { text: "\r" } : {}),
+      });
+    }
+    await wait('document.querySelector("[role=dialog] details[open]")?.innerText.includes("120:7")');
+    await audit(`source-trace-${width}`);
     // A fast close/reopen must fetch current detail even inside SWR's
     // default deduplication window. Keep the issue identity unchanged.
     await evaluate('document.querySelector("[role=dialog] button[aria-label=Close]").click()');
@@ -259,6 +293,7 @@ try {
     detailBuild = "b".repeat(40);
     await click("View issue");
     await wait('document.querySelector("[role=dialog]")?.innerText.includes("b".repeat(40))');
+    await wait('document.body.innerText.includes("No matching source location") && !document.body.innerText.includes("GameInfo")');
     await audit(`detail-${width}`);
     await evaluate(
       'document.querySelector("[role=dialog] [role=combobox]").focus();document.querySelector("[role=dialog] [role=combobox]").click()',
@@ -285,7 +320,11 @@ try {
     await wait('!document.querySelector("[role=dialog]")');
     assert.equal(issue.status, "Resolved");
     await evaluate(
-      `window.dispatchEvent(new ErrorEvent('error',{error:new Error('flag{do-not-send} https://private.invalid/?token=do-not-send')}))`,
+      `(() => {
+        const error = new Error('flag{do-not-send} https://private.invalid/?token=do-not-send')
+        error.stack = 'Error: do-not-send\\n at privateFn (' + location.origin + '/static/${mappedFrame.file}?token=do-not-send:${mappedFrame.line}:${mappedFrame.column})'
+        window.dispatchEvent(new ErrorEvent('error',{error}))
+      })()`,
     );
     await wait(
       `document.body.innerText.includes("This error was automatically reported")`,
@@ -294,6 +333,9 @@ try {
       writes.filter((write) => write.path === "/api/errors/report").length,
       width === 1440 ? 1 : 2,
     );
+    assert.deepEqual(writes.at(-1).input.frames, [
+      { line: mappedFrame.line, column: mappedFrame.column, assetId: mappedFrame.assetId },
+    ]);
     const beforeDetails = writes.length;
     if (width === 320) {
       await evaluate(

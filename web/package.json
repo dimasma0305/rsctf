@@ -73,6 +73,7 @@
     "swr": "^2.5.1"
   },
   "devDependencies": {
+    "@jridgewell/sourcemap-codec": "1.6.0",
     "@playwright/test": "^1.65.1",
     "@trivago/prettier-plugin-sort-imports": "^6.0.3",
     "@types/chroma-js": "^3.1.3",

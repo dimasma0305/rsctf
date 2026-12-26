@@ -76,6 +76,7 @@ try {
       'react-dom/*',
       'react-i18next',
       'swr',
+      'typescript',
     ],
   })
   const outFiles = entries.map((entry) => join(outDir, relative('src', entry).replace(/\.ts$/, '.mjs')))

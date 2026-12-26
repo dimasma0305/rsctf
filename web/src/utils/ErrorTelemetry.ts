@@ -1,5 +1,6 @@
 import axios, { type AxiosInstance, type AxiosError } from 'axios'
 import { classifyAsset, failedImport, resourceFailure, type AssetDetails, type BrowserAsset } from './BrowserAssets'
+import { uiAssetId, type BrowserFrame } from './UiTrace'
 import { createUuid } from './Uuid'
 
 export type BrowserCode = 'ReactFailure' | 'ScriptFailure' | 'RuntimeScriptFailure' | 'DynamicChunkFailure' | 'AssetLoadFailure' | 'UnhandledRejection' | 'NetworkFailure' | 'GatewayFailure'
@@ -8,7 +9,7 @@ export interface BrowserReport extends Partial<AssetDetails> {
   documentBeforeRelease?: boolean
   release?: string
   gitSha?: string
-  frames?: { line: number; column: number }[]
+  frames?: BrowserFrame[]
   code: BrowserCode
   route: BrowserRoute
   browser: 'Chromium' | 'Firefox' | 'Safari' | 'Other'
@@ -136,17 +137,41 @@ export function safeBrowserReport(code: BrowserCode, pathname: string, agent: st
   return { code, route, browser, os }
 }
 
-export function safeStackFrames(error: unknown): { line: number; column: number }[] {
+function browserFrame(line: number, column: number, raw?: string): BrowserFrame {
+  const frame: BrowserFrame = { line, column }
+  if (!raw || raw.length > 4096 || !column) return frame
+  try {
+    const url = new URL(raw)
+    if (
+      (url.protocol === 'https:' || url.protocol === 'http:') &&
+      url.origin === window.location.origin &&
+      !url.username &&
+      !url.password
+    ) {
+      const id = uiAssetId(url.pathname)
+      if (id) frame.assetId = id
+    }
+  } catch {
+    // Script coordinates are still useful without an identifiable asset.
+  }
+  return frame
+}
+
+export function safeStackFrames(error: unknown): BrowserFrame[] {
   try {
     if (!(error instanceof Error) || typeof error.stack !== 'string') return []
-    return error.stack
-      .slice(0, 16_384)
-      .split('\n')
-      .slice(1, 17)
+    const lines = error.stack.slice(0, 16_384).split('\n')
+    // Firefox and Safari can start directly with a frame. Skip Chromium's
+    // message line. Never serialize the original stack, URL or function name.
+    const start = /^[^\s@]*@https?:\/\//.test(lines[0]) ? 0 : 1
+    return lines
+      .slice(start, start + 16)
       .flatMap((line) => {
-        // Only numeric locations survive. No function names, filenames or URLs leave the browser.
         const match = /:(\d{1,7}):(\d{1,7})\)?$/.exec(line)
-        return match ? [{ line: Number(match[1]), column: Number(match[2]) }] : []
+        if (!match) return []
+        const prefix = line.slice(0, match.index).trimStart()
+        const url = /^(?:at (?:async )?(?:[^()]*\()?|[^@]*@)(https?:\/\/[^\s]+)$/.exec(prefix)?.[1]
+        return [browserFrame(Number(match[1]), Number(match[2]), url)]
       })
       .slice(0, 8)
   } catch {
@@ -155,12 +180,12 @@ export function safeStackFrames(error: unknown): { line: number; column: number 
 }
 
 /** Script errors may have coordinates even when the browser withholds the stack. */
-export function scriptFrames(error: unknown, line: number, column: number) {
+export function scriptFrames(error: unknown, line: number, column: number, filename?: string) {
   const frames = safeStackFrames(error)
   if (frames.length) return frames
   if (!Number.isInteger(line) || line < 1 || line > 10_000_000) return []
   if (!Number.isInteger(column) || column < 0 || column > 10_000_000) return []
-  return [{ line, column }]
+  return [browserFrame(line, column, filename)]
 }
 
 function startReport(code: BrowserCode, error: unknown, key: object): Promise<string | undefined> {
@@ -307,7 +332,7 @@ export function installBrowserErrorListeners(): () => void {
     if (asset) return assetFailure(asset, key)
     metadata.set(key, {
       ...classifyAsset('script', event.filename).details,
-      frames: scriptFrames(error, event.lineno, event.colno),
+      frames: scriptFrames(error, event.lineno, event.colno, event.filename),
     })
     void reportBrowserFailure('RuntimeScriptFailure', key)
   }

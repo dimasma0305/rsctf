@@ -1,6 +1,7 @@
 import axios, { AxiosError, AxiosHeaders } from 'axios'
 import { Window } from 'happy-dom'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { installTestDom } from '../test/installDom'
 import { scrubFeedback } from './ErrorFeedback'
@@ -108,6 +109,36 @@ test('stack projection discards names, URLs and messages, and bounds frames', ()
     },
   })
   assert.deepEqual(safeStackFrames(error), [])
+})
+
+test('browser frames identify only first-party release assets and never send raw source details', () => {
+  const browser = new Window({ url: 'https://rsctf.test/games/secret' })
+  const restore = installTestDom(browser)
+  try {
+    const path = '/static/index.79eca180086bb030.i72mmxs8.js'
+    const url = 'https://rsctf.test' + path + '?secret=password#flag'
+    const frame = { line: 11, column: 29, assetId: createHash('sha256').update(path).digest('hex').slice(0, 32) }
+    const error = new Error('flag{secret}')
+    for (const stack of [
+      `PrivateView@${url}:11:29`,
+      `Error: secret\n    at PrivateView (${url}:11:29)`,
+      `Error: secret\n    at async ${url}:11:29`,
+    ]) {
+      error.stack = stack
+      assert.deepEqual(safeStackFrames(error), [frame])
+    }
+    assert.deepEqual(scriptFrames(null, 11, 29, url), [frame])
+    for (const foreign of [
+      'https://foreign.test' + path,
+      'https://user:secret@rsctf.test' + path,
+      'https://rsctf.test/secret.tsx',
+      'chrome-extension://private' + path,
+    ]) {
+      assert.deepEqual(scriptFrames(null, 11, 29, foreign), [{ line: 11, column: 29 }])
+    }
+  } finally {
+    restore()
+  }
 })
 
 test('script coordinates survive a missing stack without raw location or duplicate frames', () => {

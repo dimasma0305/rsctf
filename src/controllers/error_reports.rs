@@ -32,17 +32,13 @@ async fn report(
     headers: HeaderMap,
     Json(input): Json<Report>,
 ) -> AppResult<(StatusCode, Json<Receipt>)> {
-    if input.frames.len() > 8
-        || input
-            .frames
-            .iter()
-            .any(|f| f.line > 10_000_000 || f.column > 10_000_000)
-    {
+    if input.frames.len() > 8 || input.frames.iter().any(|f| !f.valid()) {
         return Err(AppError::bad_request("Invalid diagnostic frames"));
     }
     let session = error_inbox::session_hash(&headers, &state.config.jwt_secret)
         .ok_or_else(|| AppError::bad_request("Missing diagnostic session"))?;
     let mut event = Event::new("Browser", input.code.name());
+    let explicit_build = input.release.is_some() && input.git_sha.is_some();
     event.context.document_release = Some(error_inbox::document_release(
         input.release.as_deref(),
         input.git_sha.as_deref(),
@@ -100,6 +96,12 @@ async fn report(
             .push_str(&format!("browser:{}:{}", frame.line, frame.column));
     }
     event.context.frames = input.frames;
+    if !explicit_build {
+        // Event defaults describe the receiving server, not the loaded page.
+        for frame in &mut event.context.frames {
+            frame.asset_id = None;
+        }
+    }
     let reference = format!("ERR-{}", event.id);
     let accepted = state.error_inbox.send(event);
     Ok((

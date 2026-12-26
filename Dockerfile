@@ -87,6 +87,7 @@ COPY --from=builder /tmp/rsctf /usr/local/bin/rsctf
 COPY --from=builder /tmp/rsctf-event-sensor /usr/local/bin/rsctf-event-sensor
 COPY --chmod=0755 scripts/docker-proxy-firewall.sh /usr/local/sbin/rsctf-proxy-firewall
 COPY --from=web-builder /web/build /app/web/build
+COPY --from=web-builder /web/.rsctf-ui-traces.json /app/web/.rsctf-ui-traces.json
 COPY LICENSING.md LICENSE.txt NOTICE /app/web/build/legal/
 COPY web/src/lib/creepjs/LICENSE /app/web/build/legal/third-party/CreepJS-LICENSE.txt
 ENV RSCTF_BIND=0.0.0.0:8080

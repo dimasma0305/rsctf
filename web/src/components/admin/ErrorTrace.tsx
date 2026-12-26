@@ -4,13 +4,49 @@ import { useTranslation } from 'react-i18next'
 import { ErrorReference } from '@Components/ui/ErrorReference'
 import { ResultPagination } from '@Components/ui/ResultPagination'
 import { SectionCard } from '@Components/ui/SectionCard'
-import { diagnosticText, resolveSiteCommand, type ErrorIssue, type ErrorOccurrence } from '@Utils/ErrorInbox'
+import { diagnosticText, resolveSiteCommand, type ErrorIssue, type ErrorOccurrence, type TraceFrame } from '@Utils/ErrorInbox'
 import classes from '@Styles/AdminInbox.module.css'
 
 interface Props {
   issue: ErrorIssue
   occurrences: ErrorOccurrence[]
   exact: boolean
+}
+
+function BrowserFrames({ frames = [] }: { frames?: TraceFrame[] }) {
+  const { t } = useTranslation()
+  const first = frames.findIndex((frame) => frame.source)
+  const owner = frames.findIndex((frame) => frame.source?.component)
+  const row = ({ line, column, source }: TraceFrame, index: number) => (
+    <Stack gap={2} key={index} className={classes.frame}>
+      <Text size="xs" c="dimmed">
+        {t('admin.inbox.compiled_frame', { number: index + 1, line, column })}
+      </Text>
+      {source?.component && (
+        <Text size="sm" fw={600}>{t('admin.inbox.component', { name: source.component })}</Text>
+      )}
+      {source && (
+        <Text component="code" size="sm" ff="monospace" dir="ltr">
+          {source.file}:{source.line}:{source.column}
+        </Text>
+      )}
+    </Stack>
+  )
+  return (
+    <Stack gap="xs" className={classes.uiTrace}>
+      <Text size="sm" fw={600}>{t('admin.inbox.ui_source')}</Text>
+      {first >= 0 ? row(frames[first], first) : (
+        <Text size="sm" c="dimmed">{t('admin.inbox.unmapped')}</Text>
+      )}
+      {owner > first && row(frames[owner], owner)}
+      {frames.length > (first >= 0 ? 1 : 0) && (
+        <details>
+          <summary>{t('admin.inbox.browser_frames', { count: frames.length })}</summary>
+          {frames.map(row)}
+        </details>
+      )}
+    </Stack>
+  )
 }
 
 function BrowserDetails({ context }: { context: ErrorOccurrence['context'] }) {
@@ -46,11 +82,6 @@ function BrowserDetails({ context }: { context: ErrorOccurrence['context'] }) {
       {context.documentBeforeRelease != null && (
         <Text size="sm">{context.documentBeforeRelease ? 'Opened before rollout' : 'Opened after rollout'}</Text>
       )}
-      {context.frames?.map((frame, index) => (
-        <Text key={index} size="xs" ff="monospace">
-          Stack frame {index + 1}: line {frame.line}, column {frame.column}
-        </Text>
-      ))}
     </>
   )
 }
@@ -68,6 +99,10 @@ export function ErrorTrace({ issue, occurrences, exact }: Props) {
     )
   const { trace, context } = entry
   const resolver = resolveSiteCommand(entry)
+  const showUiTrace =
+    issue.source === 'Browser' &&
+    (Boolean(context.frames?.length) ||
+      ['ReactFailure', 'ScriptFailure', 'RuntimeScriptFailure', 'UnhandledRejection'].includes(issue.code))
   return (
     <SectionCard
       title={t(exact ? 'admin.inbox.matching_trace' : 'admin.inbox.trace')}
@@ -96,6 +131,7 @@ export function ErrorTrace({ issue, occurrences, exact }: Props) {
           {new Date(entry.seen).toISOString()} · v{entry.release}
         </Text>
         <ErrorReference value={`ERR-${entry.id}`} />
+        {showUiTrace && <BrowserFrames key={entry.id} frames={context.frames} />}
         {trace && (
           <Group gap="xs">
             {trace.httpStatus && (

@@ -4,6 +4,7 @@
 **/.env.*
 **/target
 **/build
+**/.rsctf-ui-traces.json
 **/dist
 **/node_modules
 **/.pnpm-store

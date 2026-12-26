@@ -355,6 +355,43 @@ async fn rollout_diagnostics_distinguish_resources_and_only_suppress_draining() 
     .await
     .unwrap();
     assert_eq!(distinct, 4);
+    let post_frame = |frame| {
+        let payload = serde_json::json!({
+            "code": "ReactFailure", "route": "Game", "browser": "Firefox",
+            "os": "Linux", "frames": [frame]
+        });
+        app.clone().oneshot(request(
+            "POST",
+            "/api/errors/report",
+            None,
+            session,
+            payload,
+        ))
+    };
+    let injected = serde_json::json!({
+        "line": 4, "column": 8, "source": {"file":"web/src/App.tsx","component":"Forged"}
+    });
+    assert_eq!(
+        post_frame(injected).await.unwrap().status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let mut frame = serde_json::json!({"line":4,"column":8,"assetId":"private/path"});
+    assert_eq!(
+        post_frame(frame.clone()).await.unwrap().status(),
+        StatusCode::BAD_REQUEST
+    );
+    frame["assetId"] = serde_json::json!("a".repeat(32));
+    let response = post_frame(frame).await.unwrap();
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    let receipt: serde_json::Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 1024).await.unwrap()).unwrap();
+    let event = receiver.try_recv().unwrap();
+    assert_eq!(
+        receipt,
+        serde_json::json!({"accepted":true, "reference":format!("ERR-{}", event.id)})
+    );
+    // Missing client build metadata cannot inherit the receiving server's identity.
+    assert!(event.context.frames[0].asset_id.is_none());
     assert!(receiver.try_recv().is_err());
     drop(state);
     db.close().await;

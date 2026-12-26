@@ -47,6 +47,30 @@
   font-variant-numeric: tabular-nums;
 }
 
+.uiTrace {
+  background: var(--app-subtle-surface);
+  padding: var(--mantine-spacing-sm);
+  border-radius: var(--mantine-radius-md);
+  min-width: 0;
+}
+
+.uiTrace summary {
+  cursor: pointer;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 500;
+  padding-block: var(--mantine-spacing-xs);
+}
+
+.frame {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.uiTrace details .frame {
+  border-top: 1px solid var(--app-border-subtle);
+  padding-block: var(--mantine-spacing-xs);
+}
+
 .traceFields > :global(.mantine-Text-root),
 .command {
   font-family: var(--mantine-font-family-monospace);

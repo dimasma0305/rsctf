@@ -7,6 +7,7 @@ pub(crate) mod store;
 #[cfg(test)]
 mod tests;
 pub(crate) mod trace;
+mod ui_traces;
 mod writer;
 
 use serde::{Deserialize, Serialize};
@@ -56,10 +57,29 @@ pub struct Context {
     pub frames: Vec<Frame>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Frame {
     pub line: u32,
     pub column: u32,
+    // Lookup key only. Never retain an arbitrary browser-supplied identifier.
+    #[serde(skip_serializing)]
+    pub(crate) asset_id: Option<String>,
+    // Only the writer can populate this field from the private release index.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    source: Option<ui_traces::Source>,
+}
+
+impl Frame {
+    pub(crate) fn valid(&self) -> bool {
+        self.line <= 10_000_000
+            && self.column <= 10_000_000
+            && self.asset_id.as_ref().is_none_or(|id| {
+                id.len() == 32
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            })
+    }
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]

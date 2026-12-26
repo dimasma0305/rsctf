@@ -19,7 +19,7 @@ use crate::{controllers, hubs};
 pub mod frontend_assets;
 mod seo;
 
-fn static_dir() -> std::path::PathBuf {
+pub(crate) fn static_dir() -> std::path::PathBuf {
     std::env::var_os("RSCTF_STATIC_DIR").map_or_else(|| "web/build".into(), Into::into)
 }
 

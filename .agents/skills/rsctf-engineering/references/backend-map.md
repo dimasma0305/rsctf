@@ -41,6 +41,9 @@ live beside the reporting controller; service regressions use real PostgreSQL.
 The [trace fields](../../../../src/services/error_inbox/trace.rs) are bounded
 per occurrence. [Source ID lookup](../../../../scripts/resolve-error-site.py)
 works locally against the matching commit without sending raw paths to the inbox.
+The [browser frame resolver](../../../../src/services/error_inbox/ui_traces.rs)
+uses a private release index in the queue writer. Source fields come exclusively
+from that index and stay in the administrator occurrence detail.
 The [player report handler](../../../../src/controllers/game/challenge_report.rs)
 uses [challenge reporting](../../../../src/services/error_inbox/challenge.rs)
 to save one occurrence and its feedback under the [live play authorization fence](../../../../src/services/play_scope.rs).

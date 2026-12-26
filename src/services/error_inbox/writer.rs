@@ -16,6 +16,11 @@ pub fn start(
     let state = state.clone();
     tokio::spawn(async move {
         let Some(mut receiver) = receiver else { return };
+        // Never touch the filesystem or parse source maps on the request path.
+        let ui_index = tokio::task::spawn_blocking(ui_traces::Index::load)
+            .await
+            .ok()
+            .flatten();
         let mut interval = tokio::time::interval(Duration::from_secs(60));
         loop {
             let mut batch = Vec::with_capacity(32);
@@ -26,6 +31,11 @@ pub fn start(
                 _=interval.tick()=>{}
             }
             let count = batch.len() as u64;
+            if let Some(index) = &ui_index {
+                for event in &mut batch {
+                    index.resolve(event);
+                }
+            }
             // No tracing of the failure: telemetry must never report itself recursively.
             if !matches!(
                 tokio::time::timeout(

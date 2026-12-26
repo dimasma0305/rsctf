@@ -91,6 +91,9 @@ authorities. A merged manifest does not prove a live setting was applied.
 For an `ERR-` reference, open the [error inbox](../../../../web/src/pages/admin/errors.tsx).
 The [monitoring guide](../../../../docs/deploy/error-inbox.md) describes grouping,
 capture scope, feedback access, sampling and retention bounds.
+For browser positions, follow the [asset projection](../../../../web/src/utils/ErrorTelemetry.ts),
+[private build index](../../../../web/plugins/vite-private-ui-traces.ts) and
+[writer lookup](../../../../src/services/error_inbox/ui_traces.rs).
 
 For security-sensitive changes, use the initial
 [route → policy → regression index](security-boundaries.md). Its scope and missing
