@@ -266,14 +266,14 @@ export async function rebuildChallengeImage(gid, cid, requestedImage, label = 'c
   if (!raw) throw new Error(`${label} disappeared after its immutable rebuild`);
   return assertImmutableBuildRecord(JSON.parse(raw), requestedImage, label);
 }
-export async function addFlags(gid, cid, flags) {
+export async function addFlags(gid, cid, flags, auth = jwtOpt()) {
   const body = {
     operationId: randomUUID(),
     flags: flags.map((f) => ({ flag: f })),
   };
   return must(
-    await api('POST', `/api/edit/games/${gid}/challenges/${cid}/flags`, {
-      ...jwtOpt(),
+    await writeGameConfiguration('POST', `/api/edit/games/${gid}/challenges/${cid}/flags`, {
+      ...auth,
       body,
     }),
     'addFlags'

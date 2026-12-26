@@ -1,19 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { setChallenge } from '../applib.mjs';
+import { addFlags, setChallenge } from '../applib.mjs';
 
 const busy = 'Game configuration capacity is busy; retry shortly';
 
-function fixture(t, respond) {
+function fixture(t, respond, importFlags = false) {
   const writes = [];
   let reads = 0;
   t.mock.method(globalThis, 'fetch', async (url, init) => {
-    assert.ok(url.endsWith('/api/edit/games/7/challenges/19'));
+    assert.ok(url.endsWith('/api/edit/games/7/challenges/19' + (importFlags ? '/flags' : '')));
     if (init.method === 'GET') {
       assert.equal(++reads, 1);
       return new Response(JSON.stringify({ revision: 8 }));
     }
-    assert.equal(init.method, 'PUT');
+    assert.equal(init.method, importFlags ? 'POST' : 'PUT');
     writes.push(init.body);
     const [status, title, delay] = respond(writes.length);
     return new Response(JSON.stringify({ title, status }), {
@@ -25,6 +25,22 @@ function fixture(t, respond) {
 }
 
 const enable = () => setChallenge(7, 19, { isEnabled: true }, {});
+
+test('flag imports retain the same operation and payload on game lock contention', async t => {
+  const writes = fixture(t, n => n === 1 ? [503, busy, '1'] : [200, 'ok'], true);
+  assert.equal((await addFlags(7, 19, ['fixture'], {})).status, 200);
+  assert.equal(writes.length, 2);
+  assert.equal(writes[0], writes[1]);
+  const request = JSON.parse(writes[0]);
+  assert.ok(request.operationId);
+  assert.deepEqual(request.flags, [{ flag: 'fixture' }]);
+});
+
+test('flag import conflicts are never replayed', async t => {
+  const writes = fixture(t, () => [409, 'operation conflict', '1'], true);
+  await assert.rejects(addFlags(7, 19, ['fixture'], {}), /addFlags → 409/);
+  assert.equal(writes.length, 1);
+});
 
 test('configuration contention replays one exact challenge edit after Retry-After', async t => {
   const writes = fixture(t, n => n === 1 ? [503, busy, '1'] : [200, 'ok']);
