@@ -16,9 +16,9 @@ async function checkAccessibility(page, region) {
   expect(issues).toEqual([])
 }
 
-async function roundFixture(page, ranked = false) {
+async function roundFixture(page, { ranked = false, jeopardyOnly = false } = {}) {
   const game = createCompetitionFixture()
-  game.challenges[0].type = 'AttackDefense'
+  if (!jeopardyOnly) game.challenges[0].type = 'AttackDefense'
   const rows = ranked ? Array.from({ length: 31 }, (_, i) => ({
     ...game.rank, id: i + 1, rank: i + 1, name: i === 30 ? game.rank.name : 'Other ' + i,
     firstBloods: i === 0 ? 2 : 0, projectedScore: 50, score: 50, components: { jeopardy: { score: 50 }, attackDefense: { score: 50 } },
@@ -81,7 +81,7 @@ async function roundFixture(page, ranked = false) {
 }
 
 test('Find My Team clears unmatched filters and locates the next page on all boards', async ({ page }) => {
-  await roundFixture(page, true)
+  await roundFixture(page, { ranked: true })
   for (const tab of ['ad', 'overall', 'jeopardy']) {
     await page.goto(server.origin + '/games/901/scoreboard#' + tab)
     const search = page.getByRole('searchbox', { name: /search team/i })
@@ -148,8 +148,38 @@ test('a stalled request times out and a fresh round arrives without a page reloa
   expect(reads.state).toBe(2)
 })
 
+test('first blood discovery does not push the scoreboard loader down', async ({ page }) => {
+  await roundFixture(page, { ranked: true, jeopardyOnly: true })
+  const details = Promise.withResolvers()
+  const board = Promise.withResolvers()
+  await page.route('**/api/game/901/details', async route => {
+    await details.promise
+    await route.fallback()
+  })
+  await page.route('**/api/game/901/scoreboard/page*', async route => {
+    await board.promise
+    await route.fallback()
+  })
+  try {
+    await page.goto(server.origin + '/games/901/scoreboard')
+    const loader = page.locator('main [data-loading-state="section"]').first()
+    await expect(loader).toBeVisible()
+    const y = (await loader.boundingBox()).y
+    details.resolve()
+    await expect(page.locator('[data-team-summary]')).toContainText('TCP1P')
+    await expect(loader).toBeVisible()
+    expect(Math.abs((await loader.boundingBox()).y - y)).toBeLessThanOrEqual(1)
+    await expect(page.getByRole('button', { name: 'First blood standings' })).toHaveCount(0)
+  } finally {
+    details.resolve()
+    board.resolve()
+  }
+  await expect(page.getByRole('button', { name: 'First blood standings' })).toBeVisible()
+  await expect(page.getByRole('searchbox', { name: /search team/i })).toBeVisible()
+})
+
 test('first blood standings separate player credit from team-only wins', async ({ page }) => {
-  await roundFixture(page, true)
+  await roundFixture(page, { ranked: true })
   await page.goto(server.origin + '/games/901/scoreboard#overall')
   const control = page.getByRole('button', { name: 'First blood standings' })
   await control.press('Enter')

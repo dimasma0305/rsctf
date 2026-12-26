@@ -22,10 +22,46 @@ const scoreboard = {
   timelines: [],
 };
 const grading = gradingFixture();
+const inactiveMode = { active: false, challengeCount: 0, weight: 0 };
+const inactiveScore = { active: false, score: 0, projectedScore: 0 };
 const responses = {
   ...player.responses,
   "/api/game/901/scoreboard": scoreboard,
   "/api/game/901/scoreboard/page": scoreboard,
+  "/api/game/901/scoreboard/combined": {
+    generatedAt: scoreboard.updateTimeUtc,
+    freeze: null,
+    isFrozenView: false,
+    fullySettled: false,
+    modes: {
+      jeopardy: { active: true, challengeCount: player.challenges.length, weight: 1 },
+      attackDefense: inactiveMode,
+      koth: inactiveMode,
+    },
+    divisions: scoreboard.divisions,
+    items: [
+      {
+        id: player.rank.id,
+        name: player.rank.name,
+        avatar: null,
+        divisionId: 1,
+        division: "Open",
+        divisionRank: 1,
+        rank: 1,
+        score: 50,
+        projectedScore: 50,
+        firstBloods: 1,
+        components: {
+          jeopardy: { active: true, score: 50, projectedScore: 50 },
+          attackDefense: inactiveScore,
+          koth: inactiveScore,
+        },
+      },
+    ],
+    individualFirstBloods: [
+      { name: player.profile.userName, rank: 1, firstBloods: 1 },
+    ],
+  },
   "/api/game/901/ad/scoreboard": arena.ad,
   "/api/game/901/ad/koth/scoreboard": arena.koth,
   "/api/team/selector": [{ id: 7, name: "TCP1P", captain: true }],

@@ -166,7 +166,12 @@ const Scoreboard: FC = () => {
     error: kothScoreboardError,
     mutate: mutateKothScoreboard,
   } = useKothScoreboard(numId, hasKothChallenges && effectiveTab === 'koth')
-  const showRecognition = showTabs ? effectiveTab === 'overall' : hasAdChallenges || hasJeopardyChallenges
+  // Team details can arrive before the public board. Keep the Jeopardy loader
+  // in place and reveal standings with the table or its error state.
+  const jeopardyReady = scoreboard != null || scoreboardError != null
+  const showRecognition = showTabs
+    ? effectiveTab === 'overall'
+    : hasAdChallenges || (hasJeopardyChallenges && jeopardyReady)
   const refreshCredits = showCredits && showRecognition
   const {
     combinedScoreboard,
