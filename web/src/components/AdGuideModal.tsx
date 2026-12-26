@@ -12,6 +12,7 @@ import {
   ModalProps,
   ScrollArea,
   Stack,
+  Switch,
   Tabs,
   Text,
   Textarea,
@@ -41,7 +42,7 @@ import dayjs from 'dayjs'
 import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AccessibleModal as Modal } from '@Components/AccessibleModal'
-import { AdTokenOwner, AdTokenSection, AdVpnSection, AdTokenRevealModal } from '@Components/AdToolkitSections'
+import { AdTokenOwner, usePersonalSubmissionToken, AdTokenSection, AdVpnSection, AdTokenRevealModal } from '@Components/AdToolkitSections'
 import { StatusAlert } from '@Components/ui/StatusAlert'
 import { adSubmitCurl, adUnknownFlagsResponse } from '@Utils/AdSubmissionExamples'
 import { eventChallengeHash } from '@Utils/ChallengeLinks'
@@ -87,6 +88,8 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({
 }) => {
   const { t } = useTranslation()
   const { scope } = useViewerIdentity()
+  const [personal, setPersonal] = useState(false)
+  const personalOwner = usePersonalSubmissionToken(gameId, personal && modalProps.opened)
   const activeSshViewerScope = useRef(scope)
   activeSshViewerScope.current = scope
   const {
@@ -99,7 +102,7 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({
     closeTokenModal,
     onRotate,
     revealSource,
-  } = tokenOwner
+  } = personal ? personalOwner : tokenOwner
   const { data: sshKey, mutate: mutateSshKey } = api.game.useAdGameGetSshKey(
     gameId,
     OnceSWRConfig,
@@ -285,7 +288,8 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({
   const curlExample = adSubmitCurl(apiUrl, exampleBearer)
   const responseExample = JSON.stringify(adUnknownFlagsResponse, null, 2)
 
-  const targetsCurlExample = [`curl -sS ${apiUrl}/Targets \\`, `  -H "Authorization: Bearer ${exampleBearer}"`].join(
+  const teamBearer = tokenOwner.freshToken ?? tokenOwner.storedToken ?? '<team-token>'
+  const targetsCurlExample = [`curl -sS ${apiUrl}/Targets \\`, `  -H "Authorization: Bearer ${teamBearer}"`].join(
     '\n'
   )
 
@@ -331,7 +335,7 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({
             <Text size="sm" c="dimmed">
               {t(
                 'game.content.ad.guide.intro',
-                'Everything you need to play A&D: your personal API token, your VPN config, the API contract, and the rules. The first two sections are actionable — token rotation and VPN config download.'
+                'Manage your API tokens, VPN access and service settings.'
               )}
             </Text>
 
@@ -360,17 +364,25 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({
               )}
               {/* TOKEN — shared with KotH (see AdToolkitSections) */}
               <AdTokenSection
+                scopeControl={
+                  <Switch
+                    label={t('game.recognition.personal', 'Personal submission token')}
+                    checked={personal}
+                    disabled={rotating}
+                    onChange={(event) => setPersonal(event.currentTarget.checked)}
+                  />
+                }
                 hint={adTokenHint}
                 rotating={rotating}
                 onRotate={() => void onRotate('ad')}
                 storedToken={storedToken}
                 onForget={forgetToken}
                 title={t('game.content.ad.guide.token.title', 'Your API token')}
-                intro={t(
-                  'game.content.ad.guide.token.intro',
-                  'A personal Bearer token scoped to you + this game. Your exploit scripts pass it as Authorization: Bearer <token> when submitting captured flags. Every team member manages their own — rotating yours does not affect anyone else, and if you get kicked from the team your token stops working immediately.'
-                )}
-                currentLabel={t('game.content.ad.guide.token.current', 'Your current token')}
+                intro={personal
+                  ? t('game.recognition.personal_note', 'Only for A&D submissions. Captures credit you and your team. Keep this token private.')
+                  : t('game.recognition.team_note', 'Shared team token for A&D and KotH. Captures credit only the team. Rotation affects everyone.')}
+
+                currentLabel={personal ? t('game.recognition.personal', 'Personal submission token') : t('game.recognition.shared', 'Shared team token')}
               />
 
               {/* VPN — shared with KotH (see AdToolkitSections) */}
@@ -933,7 +945,7 @@ export const AdGuideModal: FC<AdToolkitModalProps> = ({
         opened={tokenModalOpen && revealSource === 'ad'}
         onClose={closeTokenModal}
         freshToken={freshToken}
-        title={t('game.content.ad.token_modal.title', 'Your new A&D API token')}
+        title={personal ? t('game.recognition.personal', 'Personal submission token') : t('game.content.ad.token_modal.title', 'Your new A&D API token')}
         warning={t(
           'game.content.ad.token_modal.warning',
           'Copy this token now. It is kept only in this page session for the command examples; the platform stores only a hash and cannot show it after the page closes. The previous token (if any) has been invalidated.'

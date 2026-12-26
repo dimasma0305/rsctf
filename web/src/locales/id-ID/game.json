@@ -1,4 +1,16 @@
 {
+  "recognition": {
+    "personal": "Token pengiriman pribadi",
+    "shared": "Token bersama tim",
+    "personal_note": "Khusus pengiriman A&D. Keberhasilan dicatat untuk Anda dan tim Anda. Rahasiakan token ini.",
+    "team_note": "Token tim untuk A&D dan KotH. Keberhasilan hanya dicatat untuk tim. Penggantian token memengaruhi seluruh tim.",
+    "title": "Peringkat first blood",
+    "note": "Satu penghargaan per tantangan. Pengiriman dengan token bersama hanya dihitung untuk tim.",
+    "teams": "Tim",
+    "players": "Pemain",
+    "empty": "Belum ada penghargaan",
+    "unavailable": "Peringkat tidak tersedia."
+  },
   "cheat_analysis": {
     "honeypot": {
       "tab": "Aktivitas Honeypot",

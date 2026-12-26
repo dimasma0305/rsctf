@@ -109,6 +109,9 @@ async fn maximum_roster_solver_page_is_sql_bounded_and_freeze_aware() {
           submission_id INTEGER NOT NULL, PRIMARY KEY (participation_id, challenge_id)
         );
         CREATE INDEX ON "FirstSolves" (challenge_id, participation_id);
+        CREATE TEMP TABLE "ChallengeFirstBloods" (
+          game_id INTEGER, challenge_id INTEGER, submission_id INTEGER, submitted_at TIMESTAMPTZ
+        );
         "#,
     )
     .execute(&pool)
@@ -138,6 +141,8 @@ async fn maximum_roster_solver_page_is_sql_bounded_and_freeze_aware() {
             FROM generate_series(1, 500) n CROSS JOIN "Games" game WHERE game.id = 1;
         INSERT INTO "FirstSolves" (participation_id, challenge_id, submission_id)
           SELECT n, 9, n FROM generate_series(1, 500) n;
+        INSERT INTO "ChallengeFirstBloods"
+          SELECT game_id, challenge_id, id, submit_time_utc FROM "Submissions" WHERE id=2;
         INSERT INTO "Teams" (id, name) VALUES
           (501, 'Before event'), (502, 'At event end'), (503, 'After event');
         INSERT INTO "Participations" (id, game_id, team_id, status, division_id) VALUES
@@ -160,6 +165,13 @@ async fn maximum_roster_solver_page_is_sql_bounded_and_freeze_aware() {
     .await
     .unwrap();
 
+    let (_, leaders) = load_challenge_solver_page(&pool, 1, 9, None, 0, 3)
+        .await
+        .unwrap();
+    assert_eq!(
+        leaders.iter().map(|r| r.blood_position).collect::<Vec<_>>(),
+        [2, 1, 3]
+    );
     let (total, last_page) = load_challenge_solver_page(&pool, 1, 9, None, 480, 20)
         .await
         .unwrap();

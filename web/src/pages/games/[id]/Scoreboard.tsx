@@ -3,11 +3,12 @@ import { useLocalStorage } from '@mantine/hooks'
 import { mdiCrown, mdiFlagOutline, mdiScaleBalance, mdiSnowflake, mdiSwordCross } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import dayjs from 'dayjs'
-import { FC, useCallback, useEffect, useMemo } from 'react'
+import { FC, useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { AdScoreboardTable } from '@Components/AdScoreboardTable'
 import { CombinedScoreboardTable } from '@Components/CombinedScoreboardTable'
+import { FirstBloodStandings } from '@Components/FirstBloodStandings'
 import { GameStatus } from '@Components/GameCard'
 import { KothScoreboardTable } from '@Components/KothScoreboardTable'
 import { ScoreboardTable } from '@Components/ScoreboardTable'
@@ -79,6 +80,7 @@ const Scoreboard: FC = () => {
 
   const presentTabs = (hasJeopardyChallenges ? 1 : 0) + (hasAdChallenges ? 1 : 0) + (hasKothChallenges ? 1 : 0)
   const showTabs = presentTabs >= 2
+  const [showCredits, setShowCredits] = useState(false)
   // Mixed-format games open on the normalized Overall board. A single-format
   // game keeps the existing direct board without an unnecessary selector.
   const defaultTab: ScoreboardTab = showTabs
@@ -164,16 +166,19 @@ const Scoreboard: FC = () => {
     error: kothScoreboardError,
     mutate: mutateKothScoreboard,
   } = useKothScoreboard(numId, hasKothChallenges && effectiveTab === 'koth')
+  const showRecognition = showTabs ? effectiveTab === 'overall' : hasAdChallenges || hasJeopardyChallenges
+  const refreshCredits = showCredits && showRecognition
   const {
     combinedScoreboard,
     error: combinedScoreboardError,
     mutate: mutateCombinedScoreboard,
-  } = useCombinedScoreboard(numId, showTabs && effectiveTab === 'overall')
+  } = useCombinedScoreboard(numId, (showTabs && effectiveTab === 'overall') || refreshCredits)
   const onOverallTab = effectiveTab === 'overall' && showTabs
   const onAdTab = effectiveTab === 'ad' && hasAdChallenges
   const onKothTab = effectiveTab === 'koth' && hasKothChallenges
   const refreshActiveScoreboard = useCallback(async () => {
     if (onOverallTab) return mutateCombinedScoreboard()
+    if (refreshCredits) void mutateCombinedScoreboard()
     if (onAdTab) return mutateAdScoreboard()
     if (onKothTab) return mutateKothScoreboard()
     return mutateJeopardyScoreboard()
@@ -185,6 +190,7 @@ const Scoreboard: FC = () => {
     onAdTab,
     onKothTab,
     onOverallTab,
+    refreshCredits,
   ])
   useScoreboardLiveRefresh(numId, status === GameStatus.OnGoing, refreshActiveScoreboard)
   const frozenView = onOverallTab
@@ -289,6 +295,14 @@ const Scoreboard: FC = () => {
   const showAd = effectiveTab === 'ad' && hasAdChallenges
   const showKoth = effectiveTab === 'koth' && hasKothChallenges
   const showOverall = effectiveTab === 'overall' && showTabs
+  const recognition = showRecognition && (
+    <FirstBloodStandings
+      open={showCredits}
+      onChange={setShowCredits}
+      board={combinedScoreboard}
+      error={combinedScoreboardError}
+    />
+  )
 
   return (
     <WithNavBar width={GAME_PAGE_CONTENT_WIDTH} competition>
@@ -299,6 +313,7 @@ const Scoreboard: FC = () => {
           <Stack>
             {freezeBanner}
             {tabNavbar}
+            {recognition}
             {showOverall ? (
               <CombinedScoreboardTable numId={numId} scoreboard={combinedScoreboard} error={combinedScoreboardError} />
             ) : showAd ? (
@@ -319,6 +334,7 @@ const Scoreboard: FC = () => {
           <Stack pb="2rem">
             {freezeBanner}
             {tabNavbar}
+            {recognition}
             {showOverall ? (
               <CombinedScoreboardTable numId={numId} scoreboard={combinedScoreboard} error={combinedScoreboardError} />
             ) : showAd ? (

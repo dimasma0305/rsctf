@@ -475,6 +475,7 @@ struct ChallengeSolverPreviewQueryRow {
 const CHALLENGE_SOLVER_PAGE_SQL: &str = r#"
 WITH solver_base AS (
     SELECT participation.id AS participation_id,
+           winner.submission_id AS winner_id, submission.id AS submission_id,
            submission.submit_time_utc,
            team.name AS team_name,
            team.avatar_hash AS team_avatar_hash,
@@ -502,6 +503,9 @@ WITH solver_base AS (
        AND participation.status = $4
       JOIN "Teams" team ON team.id = participation.team_id
       LEFT JOIN "AspNetUsers" account ON account.id = submission.user_id
+      LEFT JOIN "ChallengeFirstBloods" winner
+        ON winner.game_id=submission.game_id AND winner.challenge_id=submission.challenge_id
+       AND ($6::timestamptz IS NULL OR winner.submitted_at < $6)
       JOIN "Games" game ON game.id = submission.game_id
       JOIN "GameChallenges" challenge
         ON challenge.id = first_solve.challenge_id
@@ -523,14 +527,15 @@ WITH solver_base AS (
            is_valid AND
              (permissions & $8) <> 0 AND
              (permissions & $9) <> 0 AS blood_eligible,
-           COUNT(*) FILTER (
-             WHERE is_valid
+           CASE WHEN winner_id = submission_id THEN 1 ELSE
+           (winner_id IS NOT NULL)::integer + COUNT(*) FILTER (
+             WHERE is_valid AND winner_id IS DISTINCT FROM submission_id
                AND (permissions & $8) <> 0
                AND (permissions & $9) <> 0
            ) OVER (
              ORDER BY submit_time_utc, participation_id
              ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
-           ) AS blood_position
+           ) END AS blood_position
       FROM solver_base
 ), paged AS (
     SELECT *

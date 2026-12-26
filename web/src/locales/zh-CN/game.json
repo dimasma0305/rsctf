@@ -1,4 +1,16 @@
 {
+  "recognition": {
+    "personal": "个人提交令牌",
+    "shared": "队伍共享令牌",
+    "personal_note": "仅用于攻防提交。成功提交会记入你和队伍的成绩。请妥善保管。",
+    "team_note": "攻防和山丘之王共用的队伍令牌。成功提交仅记入队伍成绩。重置会影响所有队员。",
+    "title": "一血榜",
+    "note": "每道题只奖励一次。使用共享令牌提交仅计入队伍成绩。",
+    "teams": "队伍",
+    "players": "选手",
+    "empty": "暂无记录",
+    "unavailable": "暂时无法获取榜单。"
+  },
   "arena": {
     "round_loading": "正在加载回合状态",
     "round_unavailable": "暂时无法获取回合状态",
@@ -339,11 +351,11 @@
       },
       "guide": {
         "title": "攻防对抗 — 工具箱",
-        "intro": "玩攻防所需的一切：你的个人 API Token、VPN 配置、API 协议、规则说明。前两部分是可操作项 — Token 重置与 VPN 配置下载。",
+        "intro": "管理 API 令牌、VPN 访问和服务设置。",
         "footer": "接口前缀：",
         "token": {
           "title": "你的 API Token",
-          "intro": "范围为你 + 本场比赛的个人 Bearer Token。利用脚本通过 Authorization: Bearer <token> 提交捕获的 flag。每个队员管理各自的 Token — 重置你的不会影响其他成员，被踢出队伍后你的 Token 会立即失效。",
+          "intro": "攻防和山丘之王共用的队伍令牌。成功提交仅记入队伍成绩。重置会影响所有队员。",
           "current": "你当前的 Token"
         },
         "vpn": {

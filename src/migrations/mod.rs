@@ -271,6 +271,7 @@ pub(crate) mod m0410_shared_open_receipts;
 pub(crate) mod m0411_team_removal_leases;
 pub(crate) mod m0412_session_authorization;
 pub(crate) mod m0413_capture_objects;
+pub(crate) mod m0414_submission_credit;
 
 #[cfg(test)]
 pub(crate) use m0261_control_plane_jobs::UP_SQL as CONTROL_JOBS_SQL;
@@ -580,6 +581,7 @@ impl MigratorTrait for Migrator {
             Box::new(m0411_team_removal_leases::Migration),
             Box::new(m0412_session_authorization::Migration),
             Box::new(m0413_capture_objects::Migration),
+            Box::new(m0414_submission_credit::Migration),
         ]
     }
 }
@@ -724,7 +726,7 @@ mod tests {
             .map(|migration| migration.name().to_owned())
             .collect::<Vec<_>>();
 
-        assert_eq!(names.len(), 244);
+        assert_eq!(names.len(), 245);
         assert_eq!(names.iter().collect::<HashSet<_>>().len(), names.len());
         let recent = [
             "m0108_koth_observer_rotation_operations",
@@ -864,6 +866,7 @@ mod tests {
             "m0411_team_removal_leases",
             "m0412_session_authorization",
             "m0413_capture_objects",
+            "m0414_submission_credit",
         ];
         assert_eq!(&names[names.len() - recent.len()..], recent);
     }

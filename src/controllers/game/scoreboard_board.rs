@@ -576,6 +576,12 @@ pub(crate) async fn build_scoreboard(
     // team above one with earlier eligible solves). Solves are iterated in ascending
     // time order, so the final insert wins.
     let mut last_solve: HashMap<i32, DateTime<Utc>> = HashMap::new();
+    let winners = crate::services::first_blood::solve_winners(
+        st.pg(),
+        crate::services::static_flags::GameId(game_id),
+        cutoff,
+    )
+    .await?;
     let mut blood_count: HashMap<i32, usize> = HashMap::new();
     let mut challenge_bloods: HashMap<i32, Vec<Blood>> = HashMap::new();
     for (time, part_id, chal_id, score_eligible, blood_eligible, user_id) in &solve_list {
@@ -595,21 +601,36 @@ pub(crate) async fn build_scoreboard(
         // legitimately-scoring solver after it (RSCTF gates blood on BloodEligible
         // && ScoreEligible).
         if *blood_eligible && *score_eligible {
-            let count = blood_count.entry(*chal_id).or_insert(0);
-            if *count < 3 {
-                sub_type = match *count {
+            // The first committed claim owns tier one even if a competing
+            // transaction started earlier. Preserve chronological timelines.
+            let winner = winners.get(chal_id);
+            let tier = if winner == Some(part_id) {
+                0
+            } else {
+                let count = blood_count
+                    .entry(*chal_id)
+                    .or_insert(usize::from(winner.is_some()));
+                let tier = *count;
+                *count += 1;
+                tier
+            };
+            if tier < 3 {
+                sub_type = match tier {
                     0 => SubmissionType::FirstBlood,
                     1 => SubmissionType::SecondBlood,
                     _ => SubmissionType::ThirdBlood,
                 };
-                *count += 1;
                 if let Some(team_id) = part_team.get(part_id) {
-                    challenge_bloods.entry(*chal_id).or_default().push(Blood {
-                        id: *team_id,
-                        name: team_names.get(team_id).cloned().unwrap_or_default(),
-                        avatar: team_avatars.get(team_id).cloned().flatten(),
-                        submit_time_utc: Some(*time),
-                    });
+                    let badges = challenge_bloods.entry(*chal_id).or_default();
+                    badges.insert(
+                        tier.min(badges.len()),
+                        Blood {
+                            id: *team_id,
+                            name: team_names.get(team_id).cloned().unwrap_or_default(),
+                            avatar: team_avatars.get(team_id).cloned().flatten(),
+                            submit_time_utc: Some(*time),
+                        },
+                    );
                 }
             }
         }

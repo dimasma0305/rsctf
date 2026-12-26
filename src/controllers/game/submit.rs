@@ -865,6 +865,17 @@ pub async fn submit(
                     .await?;
 
             let notice_type = blood_notice_type(claimed_first_solve, blood_eligible, prior);
+            let notice_type = if notice_type == Some(NoticeType::FirstBlood)
+                && !crate::services::first_blood::claim_solve(
+                    &mut transaction,
+                    SubmissionId(sub_id),
+                )
+                .await?
+            {
+                None
+            } else {
+                notice_type
+            };
             if let Some(notice_type) = notice_type {
                 // Allocate the canonical notice id only after the per-game lock.
                 // Otherwise a higher id from another challenge can commit and be

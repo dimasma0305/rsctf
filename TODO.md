@@ -12,6 +12,8 @@ in source. Execution and rollout are tracked separately.
 
 | Item | Implementation | Verification | Rollout |
 | --- | --- | --- | --- |
+| P0 submission identity | [Per-item evidence](src/controllers/game/ad/attribution.rs) and [personal token authentication](src/services/ad/api_token.rs) | Passed the [migrated event API test](src/controllers/game/ad/attribution_tests.rs) for sessions, personal and shared tokens, duplicates, rotation and revocation. [Toolkit browser tests](web/e2e/runtime-readiness.spec.mjs) passed on desktop and compact screens. | [Migration 0414](docs/deploy/operations.md#update-docker-compose) requires a coordinated cutover. Production deployment is separate. |
+| P0 first blood | [Canonical result](src/services/first_blood.rs) and [team and player standings](src/controllers/game/combined_scoreboard/recognition.rs) | Passed [PostgreSQL concurrency, retries, later rounds and historical team attribution](src/controllers/game/ad/submit_insert_tests.rs), [frozen solver pages](src/controllers/game/solver_page_tests.rs) and [desktop and compact standings](web/e2e/round-status.spec.mjs). | Earlier A&D captures stay team-only. No historical scores were rewritten. |
 | P0 round change | [Leased round checkpoint](src/services/ad/reset/recovery.rs), [publication retry](src/services/ad/reset.rs) and [atomic lease and receipt checks](src/services/ad/engine/service_reset.rs) | Passed locally for [PostgreSQL expiry and takeover](src/services/ad/engine/service_reset_pg_tests.rs), [round 49 and reclaimed candidate](src/services/ad/reset_runtime_tests.rs). Pending [hosted rollback](src/controllers/game/ad/player_native_patch_tests.rs) | Local only. Drain older executors before relying on the lease checks |
 | P0 SLA | [Delivery and organizer attribution across rounds](src/services/ad/reset/recovery.rs) and [verdict precedence](src/services/ad/scoring/evidence.rs) | Passed locally for [interruption, player downtime and restart spanning two ticks](src/services/ad/engine/service_reset_pg_tests.rs) and [cutoff](src/services/ad/scoring/evidence_cutoff_tests.rs) regressions | Local only. No historical corrections |
 | P0 timers | [Independent deadlines](src/migrations/m0407_ad_service_cooldowns.rs), [server](src/services/ad/engine/service_reset.rs) and [one job per card](web/src/components/competition/ServiceReplacement.tsx) | Passed the [0405 upgrade after a reset or recent deployment](src/controllers/game/ad/player_upgrade_tests.rs). Pending [activation](src/controllers/game/ad/player_activation_tests.rs), [reset](src/controllers/game/ad/player_reset_tests.rs) and [lost receipt, revision switches and rollback during slow history refresh](web/e2e/ad-patch-starter.spec.mjs) | [Exclusive cutover](docs/deploy/operations.md#update-docker-compose) required for 0407. Keep existing reset times and the remaining 30-second window for recorded ZIP deployments |
@@ -111,13 +113,13 @@ in source. Execution and rollout are tracked separately.
 
 ### P0 — Competition fairness and recovery
 
-- [ ] Record who submits each A&D flag through the player UI or API, including
+- [x] Record who submits each A&D flag through the player UI or API, including
   each item in a batch. Store the authenticated player ID, team at submission,
   challenge, server timestamp and verdict. Support player-specific API tokens
   for automated submissions. Mark shared team submissions and historical
   records without a verified player as team-only. Never infer identity from
   an IP address or log raw flags or tokens.
-- [ ] Award first blood once per event and challenge across all teams, opponents
+- [x] Award first blood once per event and challenge across all teams, opponents
   and rounds. Use the first eligible accepted A&D capture or the first eligible
   full Jeopardy solve. Credit that same result once to the team and once to
   the verified submitter. If the winner is team-only, leave the individual

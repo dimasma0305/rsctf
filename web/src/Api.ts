@@ -11877,9 +11877,11 @@ export class Api<
       id: number,
       data: PlayerCredentialMutationModel,
       params: RequestParams = {},
+      personal: boolean = false,
     ) =>
       this.request<AdTokenGenerateResultModel, RequestResponse>({
         path: `/api/Game/${id}/Ad/Token`,
+        query: personal ? { personal: true } : undefined,
         method: "POST",
         body: data,
         type: ContentType.Json,
@@ -11911,9 +11913,10 @@ export class Api<
       id: number,
       options?: SWRConfiguration,
       doFetch: boolean = true,
+      personal: boolean = false,
     ) =>
       useSWR<AdTokenHintModel, RequestResponse>(
-        doFetch ? `/api/Game/${id}/Ad/Token` : null,
+        doFetch ? `/api/Game/${id}/Ad/Token${personal ? "?personal=true" : ""}` : null,
         options,
       ),
 

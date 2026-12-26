@@ -45,7 +45,7 @@ const tokenRequests = new Map<string, Promise<TokenMutationResult>>()
  *
  * `freshToken` is kept in React state past the reveal-modal close so the
  * caller's curl examples can render with the real Bearer token for the rest
- * of the session; the DB only stores an HMAC hash, so it's gone on reload.
+ * of the session; the credential table stores only a hash, so it's gone on reload.
  *
  * `storedToken` is session-memory only. It is cleared on account/game changes
  * and disappears on reload, so a shared browser cannot reveal another
@@ -54,10 +54,11 @@ const tokenRequests = new Map<string, Promise<TokenMutationResult>>()
  * This hook is mounted once by the game page and shared by both toolkit modals.
  * The module request owner is a second fence for unusual duplicate mounts.
  */
-export const useAdToken = (gameId: number, doFetch: boolean = true) => {
+const useScopedAdToken = (gameId: number, doFetch: boolean, personal: boolean) => {
+  const kind = personal ? 'ad-personal-token' : 'ad-token'
   const { t } = useTranslation()
   const { scope } = useViewerIdentity()
-  const { adTokenHint, mutate: mutateHint } = useAdTokenHint(gameId, doFetch)
+  const { adTokenHint, mutate: mutateHint } = useAdTokenHint(gameId, doFetch, personal)
 
   const [rotating, setRotating] = useState(false)
   const [freshToken, setFreshToken] = useState<string | null>(null)
@@ -102,7 +103,7 @@ export const useAdToken = (gameId: number, doFetch: boolean = true) => {
 
   useEffect(() => {
     if (typeof window === 'undefined') return
-    const signalKey = playerCredentialRevisionSignalKey(gameId, 'ad-token')
+    const signalKey = playerCredentialRevisionSignalKey(gameId, kind)
     const onStorage = (event: StorageEvent) => {
       if (event.key !== signalKey) return
       const signal = parsePlayerCredentialRevision(event.newValue)
@@ -118,7 +119,7 @@ export const useAdToken = (gameId: number, doFetch: boolean = true) => {
     }
     window.addEventListener('storage', onStorage)
     return () => window.removeEventListener('storage', onStorage)
-  }, [closeTokenModal, gameId, mutateHint, tokenRevision])
+  }, [closeTokenModal, gameId, kind, mutateHint, tokenRevision])
 
   const onRotate = async (source: TokenRevealSource = 'ad') => {
     if (rotatingRef.current) return false
@@ -126,7 +127,7 @@ export const useAdToken = (gameId: number, doFetch: boolean = true) => {
     setRotating(true)
     const generation = ++responseGeneration.current
     const storage = playerCredentialStorage()
-    const operationKey = playerCredentialOperationStorageKey(scope, gameId, 'ad-token')
+    const operationKey = playerCredentialOperationStorageKey(scope, gameId, kind)
     try {
       let request = tokenRequests.get(operationKey)
       if (!request) {
@@ -136,7 +137,7 @@ export const useAdToken = (gameId: number, doFetch: boolean = true) => {
             const { data } = await api.game.gameAdRotateToken(gameId, {
               operationId: operation.operationId,
               expectedRevision: operation.expectedRevision,
-            })
+            }, {}, personal)
             if (!ownsPlayerCredentialResult(storage, operationKey, operation, data)) {
               throw new Error('A stale credential response was ignored')
             }
@@ -147,7 +148,7 @@ export const useAdToken = (gameId: number, doFetch: boolean = true) => {
               throw new Error('A credential response for an older team was ignored')
             }
             clearPlayerCredentialOperation(storage, operationKey, operation.operationId)
-            publishPlayerCredentialRevision(storage, playerCredentialRevisionSignalKey(gameId, 'ad-token'), {
+            publishPlayerCredentialRevision(storage, playerCredentialRevisionSignalKey(gameId, kind), {
               operationId: data.operationId,
               revision: data.revision,
             })
@@ -217,9 +218,14 @@ export const useAdToken = (gameId: number, doFetch: boolean = true) => {
   }
 }
 
+export const useAdToken = (gameId: number, doFetch = true) => useScopedAdToken(gameId, doFetch, false)
+export const usePersonalSubmissionToken = (gameId: number, doFetch: boolean) =>
+  useScopedAdToken(gameId, doFetch, true)
+
 export type AdTokenOwner = ReturnType<typeof useAdToken>
 
 interface AdTokenSectionProps {
+  scopeControl?: React.ReactNode
   hint?: AdTokenHintModel
   rotating: boolean
   onRotate: () => void
@@ -247,6 +253,7 @@ const maskToken = (tok: string) => (tok.length <= 12 ? tok : `${tok.slice(0, 7)}
  */
 export const AdTokenSection: FC<AdTokenSectionProps> = ({
   hint,
+  scopeControl,
   rotating,
   onRotate,
   title,
@@ -265,6 +272,7 @@ export const AdTokenSection: FC<AdTokenSectionProps> = ({
       </Accordion.Control>
       <Accordion.Panel>
         <Stack gap="sm">
+          {scopeControl}
           <Text size="sm">{intro}</Text>
           <Group justify="space-between" wrap="wrap" gap="xs">
             <Group gap="xs">

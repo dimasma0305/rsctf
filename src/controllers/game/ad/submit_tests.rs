@@ -72,16 +72,13 @@ fn planted_round_lookup_is_bounded_independently_of_round_history() {
 }
 
 #[test]
-fn accepted_insert_returns_event_metadata_and_victim_scoped_first_blood() {
+fn accepted_insert_returns_only_the_capture_and_event_metadata_before_batch_claim() {
     for fragment in [
         r#"ON CONFLICT (attacker_participation_id, flag_id) DO NOTHING"#,
         r#"COALESCE(attacker_team.name, '') AS attacker_team"#,
         r#"victim_team.name AS victim_team"#,
         r#"challenge.title AS challenge_title"#,
-        r#"prior_service.challenge_id = candidate.challenge_id"#,
-        r#"prior_service.participation_id = candidate.victim_participation_id"#,
-        r#"prior_attack.id <> inserted.id"#,
-        r#"CASE WHEN candidate.broadcast_ok THEN NOT EXISTS"#,
+        r#"inserted.id AS attack_id"#,
     ] {
         assert!(
             ACCEPTED_ATTACK_SQL.contains(fragment),

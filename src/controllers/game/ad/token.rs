@@ -1,7 +1,24 @@
 //! Team API-token endpoints (get/rotate/revoke) + Bearer-token resolution.
 
 use super::*;
+use crate::controllers::game::credential_operations::CredentialKind;
 use axum::response::Response;
+
+#[derive(Default, Deserialize)]
+pub struct TokenOptions {
+    #[serde(default)]
+    personal: bool,
+}
+
+impl TokenOptions {
+    fn kind(&self) -> CredentialKind {
+        if self.personal {
+            CredentialKind::AdPlayerToken
+        } else {
+            CredentialKind::AdToken
+        }
+    }
+}
 
 const ROTATE_TOKEN_BINDING: &[u8] = b"rotate-token";
 const REVOKE_TOKEN_BINDING: &[u8] = b"revoke-token";
@@ -46,6 +63,7 @@ pub async fn get_token(
     State(st): State<SharedState>,
     user: CurrentUser,
     Path(id): Path<i32>,
+    axum::extract::Query(options): axum::extract::Query<TokenOptions>,
 ) -> AppResult<RequestResponse<AdTokenHintModel>> {
     let part = resolve_participation(&st, &user, id).await?;
     // Metadata and its fence must come from one PostgreSQL statement snapshot.
@@ -59,8 +77,18 @@ pub async fn get_token(
         Option<DateTime<Utc>>,
         Option<DateTime<Utc>>,
         i64,
-    ) = sqlx::query_as(
-        r#"SELECT token.participation_id IS NOT NULL AS credential_exists,
+    ) = if options.personal {
+        sqlx::query_as(
+            r#"SELECT token_hash IS NOT NULL, COALESCE(hint, ''), created_at_utc,
+                               last_rotated_at_utc, last_used_at_utc, COALESCE(revision, 0)::bigint
+                            FROM (SELECT 1) scope LEFT JOIN "AdPlayerApiTokens"
+                              ON participation_id = $1 AND user_id = $2"#,
+        )
+        .bind(part.id)
+        .bind(user.id)
+    } else {
+        sqlx::query_as(
+            r#"SELECT token.participation_id IS NOT NULL AS credential_exists,
                   COALESCE(token.hint, '') AS hint,
                   token.created_at_utc,
                   token.last_rotated_at_utc,
@@ -75,8 +103,9 @@ pub async fn get_token(
                ON revision.participation_id = scope.participation_id
               AND revision.credential_kind = 'AdToken'
               AND revision.challenge_id = 0"#,
-    )
-    .bind(part.id)
+        )
+        .bind(part.id)
+    }
     .fetch_one(st.pg())
     .await
     .map_err(|error| AppError::internal(error.to_string()))?;
@@ -101,6 +130,7 @@ pub async fn rotate_token(
     State(st): State<SharedState>,
     user: CurrentUser,
     Path(id): Path<i32>,
+    axum::extract::Query(options): axum::extract::Query<TokenOptions>,
     crate::controllers::game::credential_operations::CredentialMutationInput(request): crate::controllers::game::credential_operations::CredentialMutationInput,
 ) -> AppResult<Response> {
     let part = resolve_participation(&st, &user, id).await?;
@@ -110,7 +140,7 @@ pub async fn rotate_token(
         game_id: id,
         challenge_id: 0,
         actor_user_id: user.id,
-        kind: crate::controllers::game::credential_operations::CredentialKind::AdToken,
+        kind: options.kind(),
     };
     let reservation: crate::controllers::game::credential_operations::CredentialReservation<
         AdTokenGenerateResultModel,
@@ -127,14 +157,28 @@ pub async fn rotate_token(
             result,
         ) => {
             let expected_hash = crate::services::ad::api_token::hash(&result.token);
-            let is_current: bool = sqlx::query_scalar(
-                r#"SELECT EXISTS (
+            let is_current: bool = if options.personal {
+                sqlx::query_scalar(
+                    r#"SELECT EXISTS (SELECT 1 FROM "AdPlayerApiTokens"
+                    WHERE participation_id = $1 AND token_hash = $2 AND user_id = $3
+                      AND owner_stamp_digest = $4)"#,
+                )
+                .bind(part.id)
+                .bind(&expected_hash)
+                .bind(user.id)
+                .bind(crate::services::managed_api_token::owner_stamp_digest(
+                    &user.security_stamp,
+                ))
+            } else {
+                sqlx::query_scalar(
+                    r#"SELECT EXISTS (
                      SELECT 1 FROM "AdTeamApiTokens"
                       WHERE participation_id = $1 AND token_hash = $2
                    )"#,
-            )
-            .bind(part.id)
-            .bind(expected_hash)
+                )
+                .bind(part.id)
+                .bind(expected_hash)
+            }
             .fetch_one(&mut **roster.transaction_mut())
             .await
             .map_err(|error| AppError::internal(error.to_string()))?;
@@ -154,13 +198,29 @@ pub async fn rotate_token(
             operation,
         ) => operation,
     };
-    let plaintext = generate_ad_token();
+    let plaintext = generate_ad_token(options.personal);
     let hint = build_hint(&plaintext);
     let hash = crate::services::ad::api_token::hash(&plaintext);
     let now = Utc::now();
 
-    sqlx::query(
-        r#"INSERT INTO "AdTeamApiTokens"
+    if options.personal {
+        sqlx::query(
+            r#"UPDATE "AdPlayerApiTokens"
+            SET token_hash = $2, hint = $3, created_at_utc = COALESCE(created_at_utc, $4),
+                last_rotated_at_utc = $4, last_used_at_utc = NULL, owner_stamp_digest = $6
+          WHERE participation_id = $1 AND user_id = $5"#,
+        )
+        .bind(part.id)
+        .bind(hash)
+        .bind(&hint)
+        .bind(now)
+        .bind(user.id)
+        .bind(crate::services::managed_api_token::owner_stamp_digest(
+            &user.security_stamp,
+        ))
+    } else {
+        sqlx::query(
+            r#"INSERT INTO "AdTeamApiTokens"
              (participation_id, token_hash, hint, created_at_utc,
               last_rotated_at_utc, last_used_at_utc)
            VALUES ($1, $2, $3, $4, $4, NULL)
@@ -169,11 +229,12 @@ pub async fn rotate_token(
              hint = EXCLUDED.hint,
              last_rotated_at_utc = EXCLUDED.last_rotated_at_utc,
              last_used_at_utc = NULL"#,
-    )
-    .bind(part.id)
-    .bind(hash)
-    .bind(&hint)
-    .bind(now)
+        )
+        .bind(part.id)
+        .bind(hash)
+        .bind(&hint)
+        .bind(now)
+    }
     .execute(&mut **roster.transaction_mut())
     .await
     .map_err(|error| AppError::internal(error.to_string()))?;
@@ -206,6 +267,7 @@ pub async fn revoke_token(
     State(st): State<SharedState>,
     user: CurrentUser,
     Path(id): Path<i32>,
+    axum::extract::Query(options): axum::extract::Query<TokenOptions>,
     crate::controllers::game::credential_operations::CredentialMutationInput(request): crate::controllers::game::credential_operations::CredentialMutationInput,
 ) -> AppResult<Response> {
     let part = resolve_participation(&st, &user, id).await?;
@@ -215,7 +277,7 @@ pub async fn revoke_token(
         game_id: id,
         challenge_id: 0,
         actor_user_id: user.id,
-        kind: crate::controllers::game::credential_operations::CredentialKind::AdToken,
+        kind: options.kind(),
     };
     let reservation: crate::controllers::game::credential_operations::CredentialReservation<
         crate::controllers::game::credential_operations::CredentialMutationAck,
@@ -242,8 +304,14 @@ pub async fn revoke_token(
             operation,
         ) => operation,
     };
-    sqlx::query(r#"DELETE FROM "AdTeamApiTokens" WHERE participation_id = $1"#)
-        .bind(part.id)
+    if options.personal {
+        sqlx::query(r#"UPDATE "AdPlayerApiTokens" SET token_hash=NULL, hint=NULL,
+            owner_stamp_digest=NULL, created_at_utc=NULL, last_rotated_at_utc=NULL, last_used_at_utc=NULL
+            WHERE participation_id=$1 AND user_id=$2"#).bind(part.id).bind(user.id)
+    } else {
+        sqlx::query(r#"DELETE FROM "AdTeamApiTokens" WHERE participation_id = $1"#)
+            .bind(part.id)
+    }
         .execute(&mut **roster.transaction_mut())
         .await
         .map_err(|error| AppError::internal(error.to_string()))?;
@@ -294,12 +362,16 @@ pub async fn resolve_team_api_token(
 
 /// Mint a fresh plaintext token: `ad_` + unpadded base64url of 32 random bytes
 /// (RSCTF `AdTokenUtils.GeneratePlaintext`).
-fn generate_ad_token() -> String {
+fn generate_ad_token(personal: bool) -> String {
     let mut raw = [0u8; 32];
     fill_random(&mut raw);
     format!(
         "{}{}",
-        crate::services::ad::api_token::PREFIX,
+        if personal {
+            crate::services::ad::api_token::PERSONAL_PREFIX
+        } else {
+            crate::services::ad::api_token::PREFIX
+        },
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(raw)
     )
 }

@@ -1,5 +1,6 @@
 //! `Ad/Submit` endpoint — batch flag submission and evidence adjudication.
 
+use super::attribution::{Batch, Item};
 use super::*;
 use crate::services::ad::ssh::own_flag;
 use axum::response::{IntoResponse, Response};
@@ -53,9 +54,7 @@ const ACTIVE_VICTIM_FLAG_SQL: &str = r#"
 "#;
 
 /// Atomically revalidate and insert one accepted capture, returning everything
-/// needed by the live attack event. Keeping the metadata and victim-scoped
-/// first-blood decision in this statement avoids four serialized round trips
-/// after every successful insert.
+/// needed by the live attack event. First place is claimed once per batch.
 const ACCEPTED_ATTACK_SQL: &str = r#"
     WITH checked_at AS MATERIALIZED (
         SELECT clock_timestamp() AS value
@@ -82,8 +81,7 @@ const ACCEPTED_ATTACK_SQL: &str = r#"
                COALESCE(attacker_team.name, '') AS attacker_team,
                victim_team.name AS victim_team,
                challenge.title AS challenge_title,
-               service.challenge_id,
-               service.participation_id AS victim_participation_id
+               service.challenge_id
           FROM "Participations" attacker
           JOIN "AdTeamServices" service ON service.id = $2
           JOIN "Participations" victim
@@ -131,16 +129,7 @@ const ACCEPTED_ATTACK_SQL: &str = r#"
            candidate.attacker_team,
            candidate.victim_team,
            candidate.challenge_title,
-           CASE WHEN candidate.broadcast_ok THEN NOT EXISTS (
-               SELECT 1
-                 FROM "AdAttacks" prior_attack
-                 JOIN "AdTeamServices" prior_service
-                   ON prior_service.id = prior_attack.victim_team_service_id
-                WHERE prior_attack.id <> inserted.id
-                  AND prior_service.game_id = $4
-                  AND prior_service.challenge_id = candidate.challenge_id
-                  AND prior_service.participation_id = candidate.victim_participation_id
-           ) ELSE FALSE END AS first_blood
+           inserted.id AS attack_id
       FROM inserted
       JOIN candidate
         ON candidate.victim_team_service_id = inserted.victim_team_service_id
@@ -323,7 +312,9 @@ pub async fn submit(
         .collect::<HashSet<_>>()
         .len();
     let admitted_bytes = model.flags.iter().map(String::len).sum();
-    let submit_cost = ad_submit_cost_units(distinct_plausible_flags, admitted_bytes);
+    // Each verdict occupies a row even when the input is empty or repeated.
+    let submit_cost =
+        ad_submit_cost_units(distinct_plausible_flags, admitted_bytes).max(model.flags.len());
     if let Some(response) =
         crate::middlewares::rate_limiter::admit_ad_submit(id, attacker.id, submit_cost).await
     {
@@ -338,13 +329,36 @@ pub async fn submit(
     let _submit_local = crate::utils::single_flight::coalesce(&submit_key).await;
     let mut roster = acquire_submit_roster_fence(&st, attacker.team_id).await?;
     roster.acquire_additional(&submit_key).await?;
-    if !submit_caller_is_live(roster.transaction_mut(), &caller, &attacker).await? {
-        roster.release().await?;
-        return Err(match caller {
-            AdSubmitCaller::Session { .. } => AppError::Forbidden,
-            AdSubmitCaller::TeamToken(_) => AppError::Unauthorized,
-        });
-    }
+    let user_id = match &caller {
+        AdSubmitCaller::TeamToken(token)
+            if token.starts_with(crate::services::ad::api_token::PERSONAL_PREFIX) =>
+        {
+            Some(
+                crate::services::ad::api_token::personal_submitter_on(
+                    roster.transaction_mut(),
+                    token,
+                    &attacker,
+                )
+                .await?
+                .ok_or(AppError::Unauthorized)?,
+            )
+        }
+        _ if !submit_caller_is_live(roster.transaction_mut(), &caller, &attacker).await? => {
+            roster.release().await?;
+            return Err(match caller {
+                AdSubmitCaller::Session { .. } => AppError::Forbidden,
+                AdSubmitCaller::TeamToken(_) => AppError::Unauthorized,
+            });
+        }
+        AdSubmitCaller::Session { user_id, .. } => Some(*user_id),
+        AdSubmitCaller::TeamToken(_) => None,
+    };
+    let batch = Batch {
+        game_id: id,
+        participation_id: attacker.id,
+        team_id: attacker.team_id,
+        user_id,
+    };
 
     // Every query from this point through the irreversible attack INSERTs uses
     // the transaction that owns the roster fence. This avoids a second pool
@@ -381,6 +395,9 @@ pub async fn submit(
         } else {
             ("ended", "the game has ended — submissions are closed")
         };
+        batch
+            .closed(roster.transaction_mut(), model.flags.len(), status)
+            .await?;
         let results = model
             .flags
             .into_iter()
@@ -402,8 +419,11 @@ pub async fn submit(
 
     // Scoring pause halts the round scheduler + checker (no new flags, no SLA
     // accrual); captures must freeze too, or attack points keep accruing while
-    // the rest of the board is paused. Records nothing, accepts nothing.
+    // the rest of the board is paused. Only a non-scoring verdict is recorded.
     if scoring_paused {
+        batch
+            .closed(roster.transaction_mut(), model.flags.len(), "paused")
+            .await?;
         let results = model
             .flags
             .into_iter()
@@ -412,7 +432,7 @@ pub async fn submit(
                 flag: bounded_result_label(index, &flag),
                 status: "paused".to_string(),
                 flag_planted_at_round: None,
-                message: Some("scoring is paused — submissions are not being recorded".to_string()),
+                message: Some("scoring is paused — captures are not being scored".to_string()),
             })
             .collect();
         roster.release().await?;
@@ -448,7 +468,8 @@ pub async fn submit(
     let mut results = Vec::new();
     let mut accepted_count = 0i32;
     let mut broadcasts = Vec::new();
-    let mut adjudicated = HashMap::<String, (&'static str, Option<i32>)>::new();
+    let mut items = Vec::with_capacity(model.flags.len());
+    let mut adjudicated = HashMap::<String, (FlagDecision, Option<i32>)>::new();
     let submit_context = SubmitContext {
         game_id: id,
         ssh_challenge_id: model.ssh_challenge_id,
@@ -460,6 +481,11 @@ pub async fn submit(
     // Length already gated above (1..=AD_MAX_BATCH), so process the whole batch.
     for (index, flag_text) in model.flags.into_iter().enumerate() {
         if !is_plausible_flag(&flag_text) {
+            items.push(Item {
+                challenge_id: model.ssh_challenge_id,
+                attack_id: None,
+                verdict: "rejected",
+            });
             results.push(AdSubmitResultModel {
                 flag: bounded_result_label(index, &flag_text),
                 status: "rejected".to_string(),
@@ -468,16 +494,30 @@ pub async fn submit(
             });
             continue;
         }
+        let mut challenge_id = model.ssh_challenge_id;
         let outcome = match adjudicated.get(&flag_text).copied() {
-            Some(previous) => SubmitOneResult::without_broadcast(repeated_batch_result(previous)),
+            Some((previous, challenge)) => {
+                challenge_id = challenge;
+                SubmitOneResult::without_broadcast(repeated_batch_result(previous))
+            }
             None => {
-                let result =
-                    submit_one(roster.transaction_mut(), &submit_context, &flag_text).await?;
-                adjudicated.insert(flag_text.clone(), result.decision);
+                let result = submit_one(
+                    roster.transaction_mut(),
+                    &submit_context,
+                    &flag_text,
+                    &mut challenge_id,
+                )
+                .await?;
+                adjudicated.insert(flag_text.clone(), (result.decision, challenge_id));
                 result
             }
         };
         let (status, planted) = outcome.decision;
+        items.push(Item {
+            challenge_id,
+            attack_id: outcome.attack_id,
+            verdict: status,
+        });
         if let Some(broadcast) = outcome.broadcast {
             broadcasts.push(broadcast);
         }
@@ -492,6 +532,7 @@ pub async fn submit(
         });
     }
 
+    let winners = batch.record(roster.transaction_mut(), &items).await?;
     // Commit every adjudicated attack before exposing cache invalidations or
     // real-time events. A cancellation/error drops the guard and rolls the whole
     // batch back without publishing phantom captures.
@@ -516,7 +557,8 @@ pub async fn submit(
         }
     }
     for broadcast in broadcasts {
-        broadcast.publish(&st);
+        let first = winners.contains(&broadcast.attack_id);
+        broadcast.publish(&st, first);
     }
 
     Ok(RequestResponse::ok(AdBatchSubmitResultModel {
@@ -538,6 +580,7 @@ type FlagDecision = (&'static str, Option<i32>);
 
 struct SubmitOneResult {
     decision: FlagDecision,
+    attack_id: Option<i32>,
     broadcast: Option<PendingAttackBroadcast>,
 }
 
@@ -546,6 +589,7 @@ impl SubmitOneResult {
         Self {
             decision,
             broadcast: None,
+            attack_id: None,
         }
     }
 }
@@ -555,11 +599,11 @@ struct PendingAttackBroadcast {
     attacker_team: String,
     victim_team: Option<String>,
     challenge_title: String,
-    blood: &'static str,
+    attack_id: i32,
 }
 
 impl PendingAttackBroadcast {
-    fn publish(self, st: &SharedState) {
+    fn publish(self, st: &SharedState, first: bool) {
         st.publish_event(
             "ReceivedAttack",
             Some(self.game_id),
@@ -569,7 +613,7 @@ impl PendingAttackBroadcast {
                 "teamName": self.attacker_team,
                 "victimTeamName": self.victim_team,
                 "challengeTitle": self.challenge_title,
-                "type": self.blood,
+                "type": if first {"FirstBlood"} else {"Normal"},
             })
             .to_string(),
         );
@@ -629,7 +673,7 @@ struct AcceptedAttack {
     attacker_team: String,
     victim_team: Option<String>,
     challenge_title: String,
-    first_blood: bool,
+    attack_id: i32,
 }
 
 async fn insert_accepted_attack_on(
@@ -659,6 +703,7 @@ async fn submit_one(
     connection: &mut sqlx::PgConnection,
     context: &SubmitContext<'_>,
     flag_text: &str,
+    challenge_id: &mut Option<i32>,
 ) -> AppResult<SubmitOneResult> {
     let game_id = context.game_id;
     let attacker = context.attacker;
@@ -693,6 +738,7 @@ async fn submit_one(
         Err(result) => return Ok(SubmitOneResult::without_broadcast(result)),
     };
 
+    *challenge_id = Some(victim_service.challenge_id);
     if context
         .ssh_challenge_id
         .is_some_and(|id| id != victim_service.challenge_id)
@@ -824,30 +870,17 @@ async fn submit_one(
         return Ok(SubmitOneResult::without_broadcast((status, planted)));
     };
 
-    // The INSERT result carries the complete live event shape. FirstBlood is
-    // victim-participation + challenge scoped, matching RSCTF's defending-team
-    // laser semantics even when a challenge has multiple service rows. Like the
-    // former COUNT, concurrent distinct captures may both label FirstBlood; this
-    // is cosmetic, while AdAttacks dedup and constant epoch scoring are unaffected.
-    if inserted.broadcast_ok {
-        let blood = if inserted.first_blood {
-            "FirstBlood"
-        } else {
-            "Normal"
-        };
-        return Ok(SubmitOneResult {
-            decision: ("accepted", planted),
-            broadcast: Some(PendingAttackBroadcast {
-                game_id,
-                attacker_team: inserted.attacker_team,
-                victim_team: inserted.victim_team,
-                challenge_title: inserted.challenge_title,
-                blood,
-            }),
-        });
-    }
-
-    Ok(SubmitOneResult::without_broadcast(("accepted", planted)))
+    Ok(SubmitOneResult {
+        decision: ("accepted", planted),
+        attack_id: Some(inserted.attack_id),
+        broadcast: inserted.broadcast_ok.then_some(PendingAttackBroadcast {
+            game_id,
+            attacker_team: inserted.attacker_team,
+            victim_team: inserted.victim_team,
+            challenge_title: inserted.challenge_title,
+            attack_id: inserted.attack_id,
+        }),
+    })
 }
 
 #[cfg(test)]

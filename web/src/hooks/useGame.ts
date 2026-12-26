@@ -820,6 +820,7 @@ export interface CombinedScoreComponent {
 }
 
 export interface CombinedScoreboardItem {
+  firstBloods?: number
   id: number
   name: string
   avatar: string | null
@@ -837,6 +838,7 @@ export interface CombinedScoreboardItem {
 }
 
 export interface CombinedScoreboardModel {
+  individualFirstBloods?: { name: string; rank: number; firstBloods: number }[]
   /** Unix milliseconds. */
   generatedAt: number
   /** Unix milliseconds. */
@@ -881,7 +883,7 @@ export const useCombinedScoreboard = (numId: number, doFetch: boolean = true) =>
 }
 
 /** A&D — team API token hint (never plaintext); used by the per-challenge modal. */
-export const useAdTokenHint = (numId: number, doFetch: boolean = true) => {
+export const useAdTokenHint = (numId: number, doFetch: boolean = true, personal = false) => {
   const {
     data: adTokenHint,
     error,
@@ -892,7 +894,8 @@ export const useAdTokenHint = (numId: number, doFetch: boolean = true) => {
       ...OnceSWRConfig,
       shouldRetryOnError: false,
     },
-    doFetch
+    doFetch,
+    personal
   )
   return { adTokenHint, error, mutate }
 }

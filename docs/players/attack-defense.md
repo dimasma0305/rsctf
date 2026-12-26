@@ -282,8 +282,8 @@ includes:
 - A WireGuard configuration
 - SSH public-key management and a bastion address
 - Your current target list
-- A team-shared Bearer token for automated submissions. The token belongs to
-  one accepted team entry, called a **participation**, in one game.
+- Shared team and personal submission tokens. Both belong to one accepted
+  team entry, called a **participation**, in one game.
 - Batch flag submission
 - Service state, current tick, and official epoch scoreboard details
 - Bring Your Own Container (BYOC) relay-agent setup and generated Docker Compose
@@ -409,12 +409,26 @@ Attack only addresses listed as targets for the current game. Submit stolen
 flags through the UI or the documented A&D endpoint. A batch contains from 1 to
 100 flags.
 
-The Bearer token is shared by the whole participation and scoped to this game.
+The default token is shared by the whole participation and scoped to this game.
 Only the member who rotates it receives the new plaintext in their browser, but
 that rotation replaces the token used by every teammate. Coordinate rotations,
 redistribute it only through a secure team channel, and update every submission
 worker together. Never commit it to a repository, paste it in a writeup, or
 share it outside your team.
+
+For individual credit, sign in and submit through the UI or choose **Personal
+submission token** in the A&D Toolkit. Keep this token private. It works only
+for submissions, and rotating it leaves the shared token and teammates'
+personal tokens alone. Each batch item records the verdict, server time, team,
+authenticated player when known and challenge when identifiable. Shared token
+submissions carry team credit only. Earlier captures stay team-only.
+
+Open **Scoreboard → First blood standings** to compare team and player totals.
+Each challenge contributes once across all opponents and rounds. The first
+eligible A&D capture or complete Jeopardy solve earns the team credit. That
+same result earns the player credit when attribution is available. A later
+submission cannot claim an unassigned player credit. These counts do not
+change epoch points or the configured Jeopardy bonuses.
 
 rsctf accepts a flag when it matches one of your assigned targets and arrives
 during its active window. The resulting record proves that the authenticated
@@ -447,9 +461,8 @@ the same flag only once [[1]](#ref-1).
 
 #### 3.5.2 Scripted submission
 
-The in-game toolkit shows the exact base URL and lets a team member rotate the
-participation's shared, game-scoped token. A minimal batch submit looks like
-this:
+The in-game toolkit shows the base URL and the selected token scope.
+The following request uses the shared team token.
 
 ```sh
 AD_TOKEN='replace-with-team-token'
@@ -1364,6 +1377,7 @@ relative to the rsctf repository.
 | `GET /api/Game/{id}/Ad/Targets` | Current opponent targets, ports, and latest visible health. |
 | `POST /api/Game/{id}/Ad/Submit` | Submit a batch of 1-100 captured flags. |
 | `GET/POST/DELETE /api/Game/{id}/Ad/Token` | Read token hint/metadata, rotate it, or revoke it. POST returns new plaintext once; rotation replaces the team token. |
+| `GET/POST/DELETE /api/Game/{id}/Ad/Token?personal=true` | Manage your own submission token. Use the personal hint revision and a new operation ID for each change. Replay the same ID and revision only for a retry. |
 | `GET /api/Game/{id}/Ad/Vpn/Config` | Download the caller's WireGuard configuration. |
 | `GET/POST/DELETE /api/Game/{id}/Ad/Ssh/Key` | Manage the caller's SSH public key when shell access is enabled. |
 | `POST /api/Game/{id}/Ad/Ssh/Key/Generate` | Generate an SSH keypair when organizer policy allows it. |

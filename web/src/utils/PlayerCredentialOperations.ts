@@ -37,13 +37,13 @@ export const PLAYER_CREDENTIAL_RECOVERY_WINDOW_MS = 15 * 60_000
 export const playerCredentialOperationStorageKey = (
   viewerScope: string | null,
   gameId: number,
-  kind: 'ad-token' | 'ad-ssh' | 'koth-api',
+  kind: 'ad-token' | 'ad-personal-token' | 'ad-ssh' | 'koth-api',
   challengeId: number = 0
 ) => `player-credential-operation:${viewerScope ?? 'unscoped'}:${gameId}:${kind}:${challengeId}`
 
 export const playerCredentialRevisionSignalKey = (
   gameId: number,
-  kind: 'ad-token' | 'ad-ssh' | 'koth-api',
+  kind: 'ad-token' | 'ad-personal-token' | 'ad-ssh' | 'koth-api',
   challengeId: number = 0
 ) => `player-credential-revision:${gameId}:${kind}:${challengeId}`
 

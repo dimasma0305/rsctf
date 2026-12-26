@@ -267,6 +267,7 @@ fn rankable(id: i32, score: i64, projected: i64, division: Option<i32>) -> Ranka
     };
     RankableItem {
         model: CombinedScoreboardItem {
+            first_bloods: 0,
             id,
             name: id.to_string(),
             avatar: None,
@@ -317,6 +318,7 @@ async fn large_overall_board_uses_the_shared_precompressed_bundle() {
     let mut item = rankable(1, 500, 500, Some(1)).model;
     item.name = "A".repeat(8 * 1024);
     let model = CombinedScoreboardModel {
+        individual_first_bloods: Vec::new(),
         generated_at: Utc::now(),
         freeze: None,
         is_frozen_view: false,

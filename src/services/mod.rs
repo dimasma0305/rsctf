@@ -38,6 +38,7 @@ pub mod event_bus;
 pub mod event_security;
 pub(crate) mod exercise_containers;
 pub mod feed_publication;
+pub(crate) mod first_blood;
 pub mod flag_egress_feed;
 pub mod flag_egress_observations;
 pub(crate) mod game_authorization;

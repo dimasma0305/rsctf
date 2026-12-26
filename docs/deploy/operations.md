@@ -315,7 +315,7 @@ replacement. Investigate conflicts without relabelling or deleting foreign image
 
 Back up first and export the reviewed immutable image digest. Record the same
 value in `deploy/.env` so Compose renders the intended release.
-Migrations 0089–0091, 0395 and 0407 require an exclusive cutover. In particular,
+Migrations 0089–0091, 0395, 0407 and 0414 require an exclusive cutover. In particular,
 0407 changes the ZIP activation view. Older engines only write the shared reset
 timestamp and would miss the new deployment deadline. Drain all runtime roles
 and other database clients before migration, including when upgrading a single
@@ -329,6 +329,15 @@ carries a remaining deployment wait across the upgrade. Own-team SSH proof
 remains opt-in, historical SLA results have no exclusions, and existing
 capture files stay local until explicitly closed. No service restart, new
 candidate or flag rotation is needed to migrate those records.
+
+Migration 0414 initializes the first-blood ledger from existing accepted
+captures and complete solves under a database writer lock. Allow time to
+read that history. It preserves existing scoring evidence and leaves legacy
+A&D captures team-only. Keep older submission handlers offline after the
+upgrade. They cannot record the new attribution or enforce the shared winner
+constraint. Existing team credentials keep their scope. Personal submission
+credentials are opt-in. Protect the new submission evidence and player IDs
+in backups with the same access controls as the original submissions.
 
 Use the maintained stop-the-world command for this release and for any later
 release that does not explicitly promise rolling compatibility.

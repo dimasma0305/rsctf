@@ -812,6 +812,11 @@ pub async fn global_middleware(
         let token = credential
             .as_deref()
             .expect("attempted A&D token is present");
+        if token.starts_with(crate::services::ad::api_token::PERSONAL_PREFIX)
+            && req.method() != axum::http::Method::POST
+        {
+            return crate::utils::error::AppError::Unauthorized.into_response();
+        }
         if let Err(retry_after) = ad_auth::admit(token, &ip).await {
             return too_many_requests(retry_after);
         }

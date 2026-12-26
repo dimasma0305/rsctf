@@ -1,4 +1,16 @@
 {
+  "recognition": {
+    "personal": "Personal submission token",
+    "shared": "Shared team token",
+    "personal_note": "Only for A&D submissions. Captures credit you and your team. Keep this token private.",
+    "team_note": "Shared team token for A&D and KotH. Captures credit only the team. Rotation affects everyone.",
+    "title": "First blood standings",
+    "note": "One credit per challenge. Shared submissions count for the team only.",
+    "teams": "Teams",
+    "players": "Players",
+    "empty": "No credits yet",
+    "unavailable": "Standings are unavailable."
+  },
   "cheat_analysis": {
     "honeypot": {
       "tab": "Honeypot Activity",
@@ -562,11 +574,11 @@
       },
       "guide": {
         "title": "Attack & Defense — Toolkit",
-        "intro": "Everything you need to play A&D: your personal API token, your VPN config, the API contract, and the rules. The first two sections are actionable — token rotation and VPN config download.",
+        "intro": "Manage your API tokens, VPN access and service settings.",
         "footer": "Endpoint base: ",
         "token": {
           "title": "Your API token",
-          "intro": "A personal Bearer token scoped to you + this game. Your exploit scripts pass it as Authorization: Bearer <token> when submitting captured flags. Every team member manages their own — rotating yours does not affect anyone else, and if you get kicked from the team your token stops working immediately.",
+          "intro": "Shared team token for A&D and KotH. Captures credit only the team. Rotation affects everyone.",
           "current": "Your current token"
         },
         "vpn": {

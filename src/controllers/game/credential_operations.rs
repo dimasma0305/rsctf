@@ -24,6 +24,7 @@ const EXPIRED_PURGE_BATCH: i64 = 128;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CredentialKind {
     AdToken,
+    AdPlayerToken,
     AdSsh,
     KothApi,
 }
@@ -32,6 +33,7 @@ impl CredentialKind {
     fn as_str(self) -> &'static str {
         match self {
             Self::AdToken => "AdToken",
+            Self::AdPlayerToken => "AdPlayerToken",
             Self::AdSsh => "AdSsh",
             Self::KothApi => "KothApi",
         }
@@ -372,19 +374,39 @@ pub(crate) async fn reserve<T: DeserializeOwned>(
         ));
     }
     purge_expired_operations(connection, request.operation_id).await?;
-    ensure_revision_row(connection, scope).await?;
-
-    let current: i64 = sqlx::query_scalar(
-        r#"SELECT revision FROM "PlayerCredentialRevisions"
+    let current: i64 = if scope.kind == CredentialKind::AdPlayerToken {
+        sqlx::query(
+            r#"INSERT INTO "AdPlayerApiTokens" (participation_id, user_id)
+                       VALUES ($1, $2) ON CONFLICT (participation_id, user_id) DO NOTHING"#,
+        )
+        .bind(scope.participation_id)
+        .bind(scope.actor_user_id)
+        .execute(&mut *connection)
+        .await
+        .map_err(|error| AppError::internal(error.to_string()))?;
+        sqlx::query_scalar(
+            r#"SELECT revision FROM "AdPlayerApiTokens"
+                            WHERE participation_id = $1 AND user_id = $2 FOR UPDATE"#,
+        )
+        .bind(scope.participation_id)
+        .bind(scope.actor_user_id)
+        .fetch_one(&mut *connection)
+        .await
+        .map_err(|error| AppError::internal(error.to_string()))?
+    } else {
+        ensure_revision_row(connection, scope).await?;
+        sqlx::query_scalar(
+            r#"SELECT revision FROM "PlayerCredentialRevisions"
             WHERE participation_id = $1 AND credential_kind = $2
               AND challenge_id = $3 FOR UPDATE"#,
-    )
-    .bind(scope.participation_id)
-    .bind(scope.kind.as_str())
-    .bind(scope.challenge_id)
-    .fetch_one(&mut *connection)
-    .await
-    .map_err(|error| AppError::internal(error.to_string()))?;
+        )
+        .bind(scope.participation_id)
+        .bind(scope.kind.as_str())
+        .bind(scope.challenge_id)
+        .fetch_one(&mut *connection)
+        .await
+        .map_err(|error| AppError::internal(error.to_string()))?
+    };
     let expected_request_hash = request_hash(scope, request_binding);
 
     if let Some(row) = sqlx::query_as::<_, StoredOperationRow>(
@@ -516,17 +538,28 @@ pub(crate) async fn complete<T: Serialize>(
     result: &T,
 ) -> AppResult<()> {
     let (ciphertext, nonce) = encrypt_result(st, scope, operation, result)?;
-    let revised = sqlx::query(
-        r#"UPDATE "PlayerCredentialRevisions"
+    let revised = if scope.kind == CredentialKind::AdPlayerToken {
+        sqlx::query(
+            r#"UPDATE "AdPlayerApiTokens" SET revision = $3
+               WHERE participation_id = $1 AND user_id = $2 AND revision = $4"#,
+        )
+        .bind(scope.participation_id)
+        .bind(scope.actor_user_id)
+        .bind(operation.result_revision)
+        .bind(operation.expected_revision)
+    } else {
+        sqlx::query(
+            r#"UPDATE "PlayerCredentialRevisions"
               SET revision = $4, updated_at = clock_timestamp()
             WHERE participation_id = $1 AND credential_kind = $2
               AND challenge_id = $3 AND revision = $5"#,
-    )
-    .bind(scope.participation_id)
-    .bind(scope.kind.as_str())
-    .bind(scope.challenge_id)
-    .bind(operation.result_revision)
-    .bind(operation.expected_revision)
+        )
+        .bind(scope.participation_id)
+        .bind(scope.kind.as_str())
+        .bind(scope.challenge_id)
+        .bind(operation.result_revision)
+        .bind(operation.expected_revision)
+    }
     .execute(&mut *connection)
     .await
     .map_err(|error| AppError::internal(error.to_string()))?;

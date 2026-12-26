@@ -1,5 +1,89 @@
 use super::*;
 
+#[test]
+fn combined_first_blood_counts_the_same_wins_without_reassigning_team_only_credit(
+) -> anyhow::Result<()> {
+    use crate::services::first_blood::Credit;
+    use anyhow::Context;
+    let mut source = sample_board();
+    let challenges = source
+        .challenges
+        .get_mut("Misc")
+        .context("missing category")?;
+    for id in [2, 3] {
+        challenges.push(ChallengeInfo {
+            id,
+            challenge_type: ChallengeType::AttackDefense,
+            title: format!("Service {id}"),
+            category: ChallengeCategory::Misc,
+            score: 0,
+            solved: 0,
+            deadline: None,
+            bloods: vec![],
+            disable_blood_bonus: false,
+        });
+    }
+    let mut output = combine_scoreboards(
+        None,
+        None,
+        &source,
+        None,
+        None,
+        &HashMap::new(),
+        ModeChallengeCounts::from_board(&source),
+    );
+    let player = Uuid::new_v4();
+    let credit = |team_id, challenge_id, user_id: Option<Uuid>| Credit {
+        team_id,
+        challenge_id,
+        user_id,
+        user_name: user_id.map(|_| "Ada".to_owned()),
+        capture: challenge_id != 1,
+    };
+    let initial: Vec<_> = output.items.iter().map(|t| (t.id, t.score)).collect();
+    recognition::apply(
+        &mut output,
+        &source,
+        vec![
+            credit(1, 1, Some(player)),
+            credit(1, 2, Some(player)),
+            credit(2, 3, None),
+            credit(5, 1, Some(player)),
+            credit(1, 999, Some(player)),
+        ],
+    );
+    assert_eq!(
+        output
+            .items
+            .iter()
+            .map(|t| (t.id, t.score))
+            .collect::<Vec<_>>(),
+        initial
+    );
+    assert_eq!(
+        output
+            .items
+            .iter()
+            .find(|t| t.id == 1)
+            .context("missing team")?
+            .first_bloods,
+        2
+    );
+    assert_eq!(
+        output
+            .items
+            .iter()
+            .find(|t| t.id == 2)
+            .context("missing team")?
+            .first_bloods,
+        1
+    );
+    assert_eq!(output.individual_first_bloods.len(), 1);
+    assert_eq!(output.individual_first_bloods[0].first_bloods, 2);
+    assert!(!serde_json::to_string(&output)?.contains(&player.to_string()));
+    Ok(())
+}
+
 fn sample_board() -> ScoreboardModel {
     let time = Utc::now();
     let items = [

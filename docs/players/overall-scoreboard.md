@@ -4,6 +4,19 @@ Games that mix Jeopardy, Attack & Defense, and King of the Hill have an
 **Overall** scoreboard. It combines the formats without changing how any
 individual format awards points.
 
+## First blood standings
+
+Open **First blood standings** on the Overall tab or the single-format
+scoreboard to see team and player totals. Each challenge awards one first
+blood for the entire event. The first eligible full Jeopardy solve or accepted
+A&D capture earns it. A new opponent, a new round or a repeated answer cannot
+award another. Partial solves and SSH unlock proofs do not qualify.
+
+The winning team and the verified submitter each get one credit for the same
+result. When a shared token wins, only the team receives credit. Tied players
+share a rank. A public scoreboard freeze hides later wins. These totals are
+separate from score weights and points.
+
 ## Format shares
 
 The percentages on the **Overall** tab tell you how much each format contributes.

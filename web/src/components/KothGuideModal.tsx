@@ -216,8 +216,8 @@ write_to_hill "/koth/king" "$TOKEN"`,
                 onForget={forgetToken}
                 title={t('game.content.koth.guide.token.title', 'Your API token')}
                 intro={t(
-                  'game.content.koth.guide.token.intro',
-                  'A personal Bearer token scoped to you + this game. KotH and A&D share it — the same ad_… string authenticates both /Koth/Token and /Submit.'
+                  'game.recognition.team_note',
+                  'Shared team token for A&D and KotH. Captures credit only the team. Rotation affects everyone.'
                 )}
                 currentLabel={t('game.content.koth.guide.token.current', 'Your current token')}
               />

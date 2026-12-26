@@ -21,11 +21,12 @@ async function roundFixture(page, ranked = false) {
   game.challenges[0].type = 'AttackDefense'
   const rows = ranked ? Array.from({ length: 31 }, (_, i) => ({
     ...game.rank, id: i + 1, rank: i + 1, name: i === 30 ? game.rank.name : 'Other ' + i,
-    projectedScore: 50, score: 50, components: { jeopardy: { score: 50 }, attackDefense: { score: 50 } },
+    firstBloods: i === 0 ? 2 : 0, projectedScore: 50, score: 50, components: { jeopardy: { score: 50 }, attackDefense: { score: 50 } },
   })) : []
   if (ranked) {
     game.responses['/api/game/901'].teamName = game.rank.name
     game.responses['/api/game/901/scoreboard/combined'] = {
+      individualFirstBloods: [{ name: "Verified player", rank: 1, firstBloods: 1 }],
       items: rows, divisions: [], generatedAt: Date.now(), isFrozenView: false, freeze: null, fullySettled: false,
       modes: Object.fromEntries(['jeopardy', 'attackDefense', 'koth'].map(mode => [mode,
         { active: mode !== 'koth', challengeCount: 1, weight: 0.5 }])),
@@ -145,4 +146,21 @@ test('a stalled request times out and a fresh round arrives without a page reloa
   await expect(strip).toContainText('Loading round status')
   await expect(strip.getByRole('timer')).toHaveText('24s', { timeout: 25_000 })
   expect(reads.state).toBe(2)
+})
+
+test('first blood standings separate player credit from team-only wins', async ({ page }) => {
+  await roundFixture(page, true)
+  await page.goto(server.origin + '/games/901/scoreboard#overall')
+  const control = page.getByRole('button', { name: 'First blood standings' })
+  await control.press('Enter')
+  const panel = page.locator('[id="' + await control.getAttribute('aria-controls') + '"]')
+  await expect(panel.getByText('Verified player')).toBeVisible()
+  await expect(panel.getByText('Other 0', { exact: true })).toBeVisible()
+  await expect(panel.getByText('2', { exact: true })).toBeVisible()
+  await expect(panel.getByText('1', { exact: true })).toBeVisible()
+  await checkAccessibility(page, panel)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await control.press('Space')
+  await expect(control).toBeFocused()
+  await expect(panel).toBeHidden()
 })

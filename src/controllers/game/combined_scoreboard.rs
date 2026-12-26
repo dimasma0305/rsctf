@@ -8,6 +8,7 @@ use super::*;
 use crate::models::data::OverallWeights;
 use axum::http::HeaderMap;
 mod bonus;
+mod recognition;
 pub(crate) use bonus::{preview_zero_bonus, BonusImpact};
 
 const SCORE_UNITS_PER_POINT: i64 = 10_000;
@@ -124,6 +125,7 @@ pub struct CombinedScoreComponents {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CombinedScoreboardItem {
+    pub first_bloods: usize,
     pub id: i32,
     pub name: String,
     pub avatar: Option<String>,
@@ -148,6 +150,7 @@ pub struct CombinedDivision {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CombinedScoreboardModel {
+    pub individual_first_bloods: Vec<recognition::Player>,
     #[serde(with = "crate::utils::datetime::millis")]
     pub generated_at: DateTime<Utc>,
     #[serde(with = "crate::utils::datetime::millis_opt")]
@@ -448,6 +451,7 @@ fn combine_scoreboards(
 
             RankableItem {
                 model: CombinedScoreboardItem {
+                    first_bloods: 0,
                     id: item.id,
                     name: item.name.clone(),
                     avatar: item.avatar.clone(),
@@ -505,6 +509,7 @@ fn combine_scoreboards(
         && koth.as_ref().is_none_or(|board| board.fully_settled);
 
     CombinedScoreboardModel {
+        individual_first_bloods: Vec::new(),
         generated_at,
         freeze,
         is_frozen_view,
@@ -523,7 +528,16 @@ pub(crate) async fn build_combined_scoreboard(
 ) -> AppResult<CombinedScoreboardModel> {
     let jeopardy = build_scoreboard_cached(st, game, is_monitor).await?;
     let project = projector(st, game, is_monitor, &jeopardy).await?;
-    Ok(project(&jeopardy))
+    let mut board = project(&jeopardy);
+    let cutoff = board.freeze.filter(|_| board.is_frozen_view);
+    let credits = crate::services::first_blood::credits(
+        st.pg(),
+        crate::services::static_flags::GameId(game.id),
+        cutoff,
+    )
+    .await?;
+    recognition::apply(&mut board, &jeopardy, credits);
+    Ok(board)
 }
 
 // Preview both policies against the very same division, A&D and KotH snapshots.

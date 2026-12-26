@@ -633,6 +633,7 @@ fn fill_random(buf: &mut [u8]) {
 // Submodules — split by cohesive responsibility (routes/handlers unchanged).
 // ---------------------------------------------------------------------------
 
+mod attribution;
 mod byoc;
 mod byoc_authorization;
 mod patch_preview;

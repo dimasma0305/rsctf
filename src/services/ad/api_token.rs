@@ -11,6 +11,7 @@ use crate::utils::enums::ParticipationStatus;
 use crate::utils::error::{AppError, AppResult};
 
 pub const PREFIX: &str = "ad_";
+pub const PERSONAL_PREFIX: &str = "adp_";
 const ENCODED_SECRET_LEN: usize = 43;
 
 /// A token that was resolved against the current database roster.
@@ -99,7 +100,10 @@ pub fn bearer_token(headers: &axum::http::HeaderMap) -> Option<&str> {
 /// Exact public shape emitted by the token generator. Reject malformed `ad_`
 /// candidates before hashing or touching PostgreSQL.
 pub fn is_well_formed(token: &str) -> bool {
-    let Some(secret) = token.strip_prefix(PREFIX) else {
+    let Some(secret) = token
+        .strip_prefix(PREFIX)
+        .or_else(|| token.strip_prefix(PERSONAL_PREFIX))
+    else {
         return false;
     };
     secret.len() == ENCODED_SECRET_LEN
@@ -144,13 +148,16 @@ where
         return Ok(None);
     }
     let token_hash = hash(token);
-    let row = sqlx::query_as::<_, AuthenticatedTokenRow>(AUTHENTICATE_SQL)
-        .bind(&token_hash)
-        .bind(ParticipationStatus::Accepted as i16)
-        .fetch_optional(executor)
-        .await
-        .map_err(|error| AppError::internal(error.to_string()))?;
-
+    let row = if token.starts_with(PERSONAL_PREFIX) {
+        authenticate_player(executor, &token_hash).await?
+    } else {
+        sqlx::query_as::<_, AuthenticatedTokenRow>(AUTHENTICATE_SQL)
+            .bind(&token_hash)
+            .bind(ParticipationStatus::Accepted as i16)
+            .fetch_optional(executor)
+            .await
+            .map_err(|error| AppError::internal(error.to_string()))?
+    };
     Ok(row.map(
         |(id, token, writeup_id, game_id, team_id, division_id, suspicion_score, _updated)| {
             VerifiedTeamToken {
@@ -169,6 +176,97 @@ where
             }
         },
     ))
+}
+
+// These tokens are accepted only on the submission route. The credential
+// and account are locked and checked again in the adjudication transaction.
+const PERSONAL_SQL: &str = concat!(
+    r#"WITH candidate AS MATERIALIZED (
+        SELECT p.id, p.token, p.writeup_id, p.game_id, p.team_id, p.division_id,
+               p.suspicion_score, account.security_stamp, t.owner_stamp_digest, t.user_id
+          FROM "AdPlayerApiTokens" t
+          JOIN "Participations" p ON p.id = t.participation_id AND p.status = $2
+          JOIN "Teams" team ON team.id = p.team_id
+          JOIN "AspNetUsers" account ON account.id = t.user_id
+          JOIN "UserParticipations" u ON u.user_id = t.user_id AND u.participation_id = p.id
+                                      AND u.game_id = p.game_id AND u.team_id = p.team_id
+         WHERE t.token_hash = $1 AND account.email_confirmed AND account.security_stamp <> ''
+           AND (team.captain_id = t.user_id OR EXISTS (
+               SELECT 1 FROM "TeamMembers" m WHERE m.team_id = p.team_id AND m.user_id = t.user_id))
+           AND "#,
+    super::roster::shared_credential_team_predicate_sql!("team", "$3"),
+    r#"), touched AS (
+       UPDATE "AdPlayerApiTokens" t SET last_used_at_utc = now()
+         FROM candidate c WHERE t.participation_id = c.id AND t.user_id = c.user_id
+           AND t.token_hash = $1 AND (t.last_used_at_utc IS NULL OR t.last_used_at_utc < now() - interval '30 seconds')
+       RETURNING 1
+    )
+    SELECT id, token, writeup_id, game_id, team_id, division_id, suspicion_score,
+           security_stamp, owner_stamp_digest FROM candidate"#
+);
+
+async fn authenticate_player<'e, E: sqlx::Executor<'e, Database = sqlx::Postgres>>(
+    executor: E,
+    hash: &str,
+) -> AppResult<Option<AuthenticatedTokenRow>> {
+    type PlayerRow = (
+        i32,
+        String,
+        Option<i32>,
+        i32,
+        i32,
+        Option<i32>,
+        i32,
+        String,
+        Vec<u8>,
+    );
+    let row = sqlx::query_as::<_, PlayerRow>(PERSONAL_SQL)
+        .bind(hash)
+        .bind(ParticipationStatus::Accepted as i16)
+        .bind(crate::utils::enums::Role::Banned as i16)
+        .fetch_optional(executor)
+        .await
+        .map_err(|error| AppError::internal(error.to_string()))?;
+    Ok(row.and_then(
+        |(id, token, writeup, game, team, division, score, stamp, digest)| {
+            (crate::services::managed_api_token::owner_stamp_digest(&stamp) == digest)
+                .then_some((id, token, writeup, game, team, division, score, false))
+        },
+    ))
+}
+
+pub(crate) async fn personal_submitter_on(
+    connection: &mut sqlx::PgConnection,
+    token: &str,
+    part: &participation::Model,
+) -> AppResult<Option<uuid::Uuid>> {
+    let owner = sqlx::query_as::<_, (uuid::Uuid, String, Vec<u8>)>(
+        r#"SELECT t.user_id, account.security_stamp, t.owner_stamp_digest
+             FROM "AdPlayerApiTokens" t JOIN "AspNetUsers" account ON account.id = t.user_id
+            WHERE t.participation_id=$1 AND t.token_hash=$2 FOR SHARE OF t, account"#,
+    )
+    .bind(part.id)
+    .bind(hash(token))
+    .fetch_optional(&mut *connection)
+    .await
+    .map_err(|error| AppError::internal(error.to_string()))?;
+    let Some((user_id, stamp, digest)) = owner else {
+        return Ok(None);
+    };
+    if stamp.is_empty() || crate::services::managed_api_token::owner_stamp_digest(&stamp) != digest
+    {
+        return Ok(None);
+    }
+    let live = super::roster::user_allows_shared_credentials_on(
+        connection,
+        user_id,
+        &stamp,
+        part.game_id,
+        part.team_id,
+        part.id,
+    )
+    .await?;
+    Ok(live.then_some(user_id))
 }
 
 #[cfg(test)]

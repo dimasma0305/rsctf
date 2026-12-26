@@ -37,6 +37,7 @@ test('disabled VPN hides BYOC downloads while retaining history and reporting', 
     localStorage.setItem('rsctf-player-guide:' + userId, JSON.stringify({ interactiveEnabled: false, completedVersion: 5, seenFeatures: [] }))
   }, game.profile.userId)
   Object.assign(game.responses['/api/game/901/challenges/9001'], { type: 'AttackDefense', adSelfHosted: true })
+  const tokenMutations = []
   const downloads = []
   await page.route('**/*', async route => {
     const request = route.request()
@@ -45,6 +46,15 @@ test('disabled VPN hides BYOC downloads while retaining history and reporting', 
     const path = url.pathname.toLowerCase()
     if (!path.startsWith('/api/') && !path.startsWith('/hub')) return route.continue()
     if (/\/byoc\/(setup|compose)|\/vpn\/config/.test(path)) downloads.push(path)
+    if (path === '/api/game/901/ad/token' && url.searchParams.get('personal') === 'true') {
+      const meta = { participationId: 7, teamId: 7, canManage: true }
+      if (request.method() === 'POST') {
+        const { operationId, expectedRevision } = request.postDataJSON()
+        tokenMutations.push(expectedRevision)
+        return route.fulfill({ json: { ...meta, token: 'personal-fixture', revision: 5, operationId } })
+      }
+      return route.fulfill({ json: { ...meta, exists: true, revision: tokenMutations.length ? 5 : 4, hint: 'personal hint' } })
+    }
     if (path === '/api/game/901/ad/token') return route.fulfill({ json: {
       exists: false, canManage: true, revision: 1, participationId: 7, teamId: 7,
     } })
@@ -68,6 +78,19 @@ test('disabled VPN hides BYOC downloads while retaining history and reporting', 
   await expect(dialog.getByText(/WireGuard and BYOC setup are unavailable/)).toBeVisible()
   await expect(dialog.getByRole('link', { name: 'Download .conf' })).toHaveCount(0)
   await expect(dialog.getByRole('button', { name: 'Generate token' })).toBeVisible()
+  const personal = dialog.getByLabel('Personal submission token', { exact: true })
+  await personal.press('Space')
+  await expect(dialog.getByText('personal hint')).toBeVisible()
+  const rotate = dialog.getByRole('button', { name: 'Rotate token' })
+  await rotate.press('Enter')
+  const reveal = page.getByRole('dialog', { name: 'Personal submission token' })
+  await expect(reveal.getByText('personal-fixture')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(rotate).toBeFocused()
+  await personal.press('Space')
+  await expect(dialog.getByRole('button', { name: 'Generate token' })).toBeVisible()
+  await expect(dialog.getByText('personal hint')).toHaveCount(0)
+  expect(tokenMutations).toEqual([4])
   expect(downloads).toEqual([])
 })
 
