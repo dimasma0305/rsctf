@@ -387,7 +387,14 @@ async fn total_storage_caps_and_equal_timestamp_pagination() {
     sqlx::query(r#"INSERT INTO "ErrorOccurrences"(id,issue_id,seen,release,git_sha,context)
         SELECT md5(n::text)::uuid,$1,$2,'test','unknown','{}'::jsonb FROM generate_series(1,20100) n"#)
         .bind(issue).bind(now).execute(&db.pool).await.unwrap();
-    store::write_batch(&db.pool, &[]).await.unwrap();
+    // Replay a retained occurrence under a new classification at capacity.
+    // Its temporary empty group must not displace another issue or sample.
+    let mut replay = Event::new("Job", "Reclassified");
+    replay.id = sqlx::query_scalar(r#"SELECT id FROM "ErrorOccurrences" ORDER BY id DESC LIMIT 1"#)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    store::write_batch(&db.pool, &[replay]).await.unwrap();
     let count: i64 = sqlx::query_scalar(r#"SELECT count(*) FROM "ErrorIssues""#)
         .fetch_one(&db.pool)
         .await

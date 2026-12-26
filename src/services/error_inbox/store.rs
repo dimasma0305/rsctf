@@ -30,18 +30,17 @@ pub(crate) async fn write_batch(pool: &PgPool, events: &[Event]) -> Result<(), s
 
 async fn write_events(tx: &mut sqlx::PgConnection, events: &[Event]) -> Result<(), sqlx::Error> {
     let now = chrono::Utc::now().timestamp_millis();
-    sqlx::query(r#"DELETE FROM "ErrorOccurrences" WHERE seen<$1"#)
-        .bind(now - 30 * DAY)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query(r#"DELETE FROM "ErrorFeedback" WHERE seen<$1"#)
-        .bind(now - 30 * DAY)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query(r#"DELETE FROM "ErrorIssues" WHERE last_seen<$1"#)
-        .bind(now - 90 * DAY)
-        .execute(&mut *tx)
-        .await?;
+    // All replicas share a short writer lock. Keep expiry and capacity
+    // enforcement to one round trip each, including for an empty batch.
+    sqlx::query(
+        r#"WITH expired_samples AS (DELETE FROM "ErrorOccurrences" WHERE seen < $1),
+                expired_feedback AS (DELETE FROM "ErrorFeedback" WHERE seen < $1)
+           DELETE FROM "ErrorIssues" WHERE last_seen < $2"#,
+    )
+    .bind(now - 30 * DAY)
+    .bind(now - 90 * DAY)
+    .execute(&mut *tx)
+    .await?;
     for event in events.iter().take(32) {
         // Enforce the same sliding window across control replicas and restarts.
         let issue:Option<Uuid>=sqlx::query_scalar(r#"INSERT INTO "ErrorIssues"
@@ -55,9 +54,16 @@ async fn write_events(tx: &mut sqlx::PgConnection, events: &[Event]) -> Result<(
             .bind(&event.route).bind(&event.location).bind(now).bind(&event.release)
             .bind(super::CONFIG_COOLDOWN_MS).fetch_optional(&mut *tx).await?;
         let Some(issue) = issue else { continue };
-        let inserted = sqlx::query(
-            r#"INSERT INTO "ErrorOccurrences"(id,issue_id,seen,release,git_sha,session_hash,context)
-            VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(id) DO NOTHING"#,
+        // RETURNING gates the summary update on insertion, even after a replay.
+        sqlx::query(
+            r#"WITH added AS (
+                INSERT INTO "ErrorOccurrences"(id,issue_id,seen,release,git_sha,session_hash,context)
+                VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(id) DO NOTHING RETURNING issue_id
+            )
+            UPDATE "ErrorIssues" SET last_seen=$3,last_release=$4,
+                occurrences=LEAST(occurrences,9223372036854775806)+1,
+                status=CASE WHEN status='Resolved' THEN 'Recurring' ELSE status END
+            FROM added WHERE id=added.issue_id"#,
         )
         .bind(event.id)
         .bind(issue)
@@ -68,35 +74,19 @@ async fn write_events(tx: &mut sqlx::PgConnection, events: &[Event]) -> Result<(
         .bind(sqlx::types::Json(&event.context))
         .execute(&mut *tx)
         .await?;
-        // Only a newly inserted occurrence advances the summary or reopens it.
-        if inserted.rows_affected() > 0 {
-            sqlx::query(
-                r#"UPDATE "ErrorIssues" SET last_seen=$2,last_release=$3,
-                occurrences=LEAST(occurrences,9223372036854775806)+1,
-                status=CASE WHEN status='Resolved' THEN 'Recurring' ELSE status END WHERE id=$1"#,
-            )
-            .bind(issue)
-            .bind(now)
-            .bind(&event.release)
-            .execute(&mut *tx)
-            .await?;
-        }
     }
-    // A replay with a different classification must not leave an empty group.
-    sqlx::query(r#"DELETE FROM "ErrorIssues" WHERE occurrences=0"#)
-        .execute(&mut *tx)
-        .await?;
+    // A reclassified replay can leave an empty group. Exclude it from
+    // ranking so its removal cannot evict a real issue at the limit.
     sqlx::query(
-        r#"DELETE FROM "ErrorOccurrences" WHERE id IN
-        (SELECT id FROM "ErrorOccurrences" ORDER BY seen DESC,id DESC OFFSET $1)"#,
+        r#"WITH excess_samples AS (
+             DELETE FROM "ErrorOccurrences" WHERE id IN
+             (SELECT id FROM "ErrorOccurrences" ORDER BY seen DESC,id DESC OFFSET $1)
+           )
+           DELETE FROM "ErrorIssues" WHERE occurrences=0 OR id IN
+           (SELECT id FROM "ErrorIssues" WHERE occurrences>0
+            ORDER BY last_seen DESC,id DESC OFFSET $2)"#,
     )
     .bind(MAX_OCCURRENCES)
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query(
-        r#"DELETE FROM "ErrorIssues" WHERE id IN
-        (SELECT id FROM "ErrorIssues" ORDER BY last_seen DESC,id DESC OFFSET $1)"#,
-    )
     .bind(MAX_ISSUES)
     .execute(&mut *tx)
     .await?;
