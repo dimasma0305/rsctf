@@ -34,7 +34,7 @@
     "@marsidev/react-turnstile": "^1.6.3",
     "@mdi/js": "^7.4.47",
     "@mdi/react": "^1.6.1",
-    "@microsoft/signalr": "^10.0.11",
+    "@microsoft/signalr": "^11.0.0",
     "@shikijs/colorized-brackets": "^4.6.0",
     "@shikijs/langs": "^4.6.0",
     "@shikijs/themes": "^4.6.0",
