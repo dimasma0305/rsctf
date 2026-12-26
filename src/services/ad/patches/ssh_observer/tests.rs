@@ -4,6 +4,35 @@ use crate::services::container::docker_installation_scope;
 use crate::utils::test_database::TestDatabase;
 
 #[tokio::test]
+async fn disconnect_finishes_the_in_flight_observation_before_the_final_sample() {
+    let closed = CancellationToken::new();
+    let started = std::cell::Cell::new(0);
+    let committed = std::cell::RefCell::new(Vec::new());
+    watch_samples(closed.clone(), || async {
+        started.set(started.get() + 1);
+        if started.get() == 1 {
+            closed.cancel();
+            tokio::task::yield_now().await;
+        }
+        committed.borrow_mut().push(started.get());
+        true
+    })
+    .await;
+    assert_eq!(committed.into_inner(), [1, 2]);
+}
+
+#[tokio::test]
+async fn removed_source_policy_stops_observation_without_another_sample() {
+    let mut calls = 0;
+    watch_samples(CancellationToken::new(), || {
+        calls += 1;
+        std::future::ready(false)
+    })
+    .await;
+    assert_eq!(calls, 1);
+}
+
+#[tokio::test]
 #[ignore = "requires disposable PostgreSQL and Docker with RSCTF_TEST_CONTAINER_IMAGE"]
 async fn registered_edits_keep_separate_private_histories_in_docker() {
     let db = TestDatabase::new("hosted_ssh_history").await;

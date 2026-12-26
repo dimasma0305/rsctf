@@ -32,21 +32,28 @@ const CURRENT: &str = r#"SELECT p.tree_id, p.ssh_sources
       AND g.start_time_utc<=clock_timestamp() AND clock_timestamp()<g.end_time_utc
       AND p.ssh_sources<>'[]'::jsonb"#;
 
+async fn watch_samples<F>(closed: CancellationToken, mut capture: impl FnMut() -> F)
+where
+    F: std::future::Future<Output = bool>,
+{
+    while !closed.is_cancelled() {
+        // Each capture is time bounded. Dropping its SQL transaction mid-sample
+        // can leave the container lock pending rollback when the final sample
+        // tries to acquire it. Interrupt only the wait between samples.
+        if !capture().await {
+            return;
+        }
+        tokio::select! {
+            _ = closed.cancelled() => break,
+            _ = tokio::time::sleep(Duration::from_secs(60)) => {}
+        }
+    }
+    capture().await;
+}
+
 impl Session {
     pub async fn watch(self, closed: CancellationToken) {
-        loop {
-            let check = self.capture();
-            tokio::select! {
-                biased;
-                _ = closed.cancelled() => break,
-                configured = check => if !configured { return; },
-            }
-            tokio::select! {
-                _ = closed.cancelled() => break,
-                _ = tokio::time::sleep(Duration::from_secs(60)) => {}
-            }
-        }
-        self.capture().await;
+        watch_samples(closed, || self.capture()).await;
     }
 
     async fn capture(&self) -> bool {
