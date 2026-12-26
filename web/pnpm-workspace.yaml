@@ -48,6 +48,9 @@ overrides:
   # handling for zero and negative custom-generator sizes.
   "@xdsec/wsrx>nanoid": "5.1.16"
   "postcss>nanoid": "3.3.18"
+  # Patch quadratic DOM traversal and feed parsing (GHSA-42h4-gpjh-8xhf,
+  # GHSA-67qx-9g9r-35qr) below Mantine Emotion's HTML parser.
+  "htmlparser2>domutils": "4.1.0"
 
 minimumReleaseAgeExclude:
   # Exact security hotfixes may bypass the seven-day cooldown; every unrelated
