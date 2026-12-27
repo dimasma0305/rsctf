@@ -431,6 +431,12 @@ function authorizationProbeRequest(operation) {
     edit_maintenance_cancel: { operationId: randomUUID() },
     edit_game_update: primaryGameModel,
     edit_bonus_remove: { previewId: randomUUID() },
+    edit_challenge_control_preview: {
+      change: { action: "Reset" },
+      reason: "Authorization probe",
+      expectedRevision: 0,
+    },
+    edit_challenge_control_apply: { previewId: randomUUID() },
     edit_challenge_add: {
       title: "authorization probe",
       category: "Misc",
@@ -660,16 +666,19 @@ async function prepareFutureFixture() {
   const challenge = await call("edit_challenge_add", {
     jwt: identities.managerJwt,
     body: {
+      operationId: randomUUID(),
       title: `edit-static-${runKey}`,
       category: "Misc",
       type: "StaticAttachment",
-      hints: ["acceptance hint"],
     },
   });
   context.challengeId = challenge.model.id;
   const updatedChallenge = await call("edit_challenge_update", {
     jwt: identities.managerJwt,
     body: {
+      operationId: randomUUID(),
+      expectedRevision: challenge.model.revision,
+      hints: ["acceptance hint"],
       content: "Updated by exhaustive edit acceptance",
       originalScore: 1000,
       minScoreRate: 0.25,
@@ -1676,6 +1685,29 @@ async function positiveReadAndMutationSurface() {
   requireCondition(
     challenge.model.id === context.challengeId,
     "challenge detail returned the wrong fixture",
+  );
+  // Only the enabled static challenge in this runner's disposable future game.
+  const controlPreview = await call("edit_challenge_control_preview", {
+    body: {
+      change: { action: "Reset" },
+      reason: "Disposable scoring lifecycle",
+      expectedRevision: challenge.model.revision,
+    },
+  });
+  requireCondition(
+    controlPreview.model.challengeTitle === challenge.model.title &&
+      controlPreview.model.currentType === "StaticAttachment",
+    "scoring preview did not match the disposable challenge",
+  );
+  const decision = await call("edit_challenge_control_apply", {
+    body: { previewId: controlPreview.model.previewId },
+  });
+  const controlHistory = await call("edit_challenge_control_history");
+  requireCondition(
+    decision.model.decisionId === controlPreview.model.previewId &&
+      controlHistory.model.some((row) => row.id === decision.model.decisionId &&
+        row.action === "Reset" && row.active && row.restorable),
+    "confirmed scoring reset was missing from decision history",
   );
   const audit = await call("edit_challenge_audit_meta", {
     jwt: identities.managerJwt,

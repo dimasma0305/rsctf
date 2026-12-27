@@ -180,6 +180,24 @@ export const EDIT_OPERATIONS = Object.freeze([
     },
   ),
   operation(
+    "edit_challenge_control_history",
+    "GET",
+    "/api/edit/games/{id}/challenges/{cId}/control",
+    { auth: "admin", params: challenge, responseKind: "challenge-history" },
+  ),
+  operation(
+    "edit_challenge_control_preview",
+    "POST",
+    "/api/edit/games/{id}/challenges/{cId}/control/preview",
+    { auth: "admin", params: challenge, responseKind: "challenge-preview" },
+  ),
+  operation(
+    "edit_challenge_control_apply",
+    "POST",
+    "/api/edit/games/{id}/challenges/{cId}/control/apply",
+    { auth: "admin", params: challenge, mutation: true, responseKind: "challenge-decision" },
+  ),
+  operation(
     "edit_flags_get",
     "GET",
     "/api/edit/games/{id}/challenges/{cId}/flags",
@@ -1081,6 +1099,24 @@ export function validateEditResponse(operationOrId, response) {
       ) {
         throw new Error(`${item.id} expected a page`);
       }
+      break;
+    case "challenge-history":
+      if (!Array.isArray(body) || body.length > 25 || !body.every((row) =>
+        isObject(row) && UUID_PATTERN.test(row.id) &&
+        ["Reset", "Restore", "Live", "ChangeType"].includes(row.action) &&
+        typeof row.active === "boolean" && typeof row.restorable === "boolean" &&
+        Number.isSafeInteger(row.decidedAt)
+      )) throw new Error("invalid challenge decision history");
+      break;
+    case "challenge-preview":
+      object();
+      if (!UUID_PATTERN.test(body.previewId) || !Number.isSafeInteger(body.expiresAt) ||
+          typeof body.challengeTitle !== "string" || !Array.isArray(body.teams) ||
+          body.teams.length > 500) throw new Error("invalid challenge scoring preview");
+      break;
+    case "challenge-decision":
+      object();
+      if (!UUID_PATTERN.test(body.decisionId)) throw new Error("invalid challenge scoring receipt");
       break;
     case "flag-page":
       object();

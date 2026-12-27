@@ -1214,10 +1214,12 @@ ledger row only when before and after use this same harness, fixture shape, and 
 
 This destructive acceptance gate owns the separate `/api/edit` surface. Its catalog is
 checked bidirectionally against production controller source and currently contains all
-104 method/path operations (38 GET, 46 POST, 8 PUT, 1 PATCH, 11 DELETE). The runner creates one
+107 method/path operations (39 GET, 48 POST, 8 PUT, 1 PATCH, 11 DELETE). The runner creates one
 future mutable event, one active managed A&D event, and one active KotH event. It then
 validates every positive response contract and, for every route, proves missing-token
-rejection plus the applicable role boundary. For both Super Admin bonus routes,
+rejection plus the applicable role boundary. An administrator previews and applies a
+scoring reset on the disposable future challenge, then verifies the decision and
+restore point in its history. For both Super Admin bonus routes,
 the runner checks manager and Admin denial against the disposable future game and
 verifies that its bonus and revision stay unchanged. Real runtime
 coverage includes challenge rebuild and test-container teardown, A&D provisioning,

@@ -270,7 +270,9 @@ test('the novice path teaches every action on the real player controls', () => {
   assert.match(teamJoinModal, /data-guide="team-join-submit"/)
   assert.match(teamJoinModal, /const validCode = isValidTeamInviteCode\(code\)/)
   assert.match(teamJoinModal, /data-guide-stage=\{validCode \? 'submit' : 'input'\}/)
-  assert.match(teamJoinModal, /disabled=\{joining \|\| !validCode\}/)
+  assert.match(teamJoinModal, /disabled=\{joining \|\| !validCode \|\| Boolean\(membershipNotice\)\}\s+data-guide="team-join-submit"/)
+  assert.match(teamJoinModal, /if \(joinOperationRef\.current \|\| membershipNotice\) return/)
+  assert.match(teamsPage, /<TeamJoinModal[\s\S]*?membershipNotice=\{membershipNotice\}/)
   assert.match(
     teamJoinModal,
     /onAccepted:[\s\S]*onTeamReady\?\.\(\)[\s\S]*mutate\(\)[\s\S]*onCodeChange\(''\)[\s\S]*modalProps\.onClose\(\)/

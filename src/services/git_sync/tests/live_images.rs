@@ -128,7 +128,7 @@ async fn live_image_rollout_retries_without_losing_the_existing_route_or_extendi
         .bind(uid).bind(deadline).fetch_one(st.pg())
     };
     assert!(crate::services::repository_bindings::has_live_demand(
-        &mut *st.pg().acquire().await.unwrap(),
+        &mut st.pg().acquire().await.unwrap(),
         id
     )
     .await
@@ -225,7 +225,7 @@ async fn idle_archive_change_stays_on_demand_and_a_text_edit_reuses_the_image() 
     };
     let old = state().await.unwrap();
     assert!(!crate::services::repository_bindings::has_live_demand(
-        &mut *st.pg().acquire().await.unwrap(),
+        &mut st.pg().acquire().await.unwrap(),
         id
     )
     .await
