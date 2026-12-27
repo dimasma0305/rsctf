@@ -67,9 +67,11 @@ impl Link {
         if !canonical(id)
             || info.id.as_deref() != Some(id)
             || labels.get(LINK_LABEL) != Some(&self.id)
-            || labels.get(OPERATION_LABEL).is_none_or(String::is_empty)
+            || labels
+                .get(OPERATION_LABEL)
+                .is_none_or(|op| op.trim().is_empty())
             || declared_port(info)? != port
-            || !super::isolated_host_matches(info)
+            || !super::deployment::matches(info)
             || host.network_mode.as_ref() != Some(&self.name)
             || host.publish_all_ports != Some(false)
             || host.port_bindings.as_ref().is_some_and(|b| !b.is_empty())
@@ -90,6 +92,13 @@ impl Link {
                 .global_ipv6_address
                 .as_ref()
                 .is_some_and(|ip| !ip.is_empty())
+            || ep.ipam_config.as_ref().is_some_and(|ipam| {
+                ipam.ipv6_address.as_ref().is_some_and(|ip| !ip.is_empty())
+                    || ipam
+                        .link_local_ips
+                        .as_ref()
+                        .is_some_and(|ips| !ips.is_empty())
+            })
         {
             return Err(denied());
         }

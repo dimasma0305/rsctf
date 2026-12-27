@@ -3,6 +3,7 @@
 //! Only the network singleton can initialize or use this process-local pool.
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 
+mod deployment;
 mod guard;
 mod inspect;
 #[cfg(test)]
@@ -67,8 +68,10 @@ pub(super) fn selected(spec: &ContainerSpec) -> bool {
     POOL.get().is_some() && eligible(spec)
 }
 
-fn isolated_host_matches(info: &ContainerInspectResponse) -> bool {
-    super::has_hardened_root(info) && super::super::stateless::check_container(info).is_ok()
+fn has_link_labels(labels: &HashMap<String, String>) -> bool {
+    [LINK_LABEL, PORT_LABEL, deployment::LABEL]
+        .iter()
+        .any(|key| labels.contains_key(*key))
 }
 
 // Placement is operator configuration, not part of the caller's launch
@@ -78,14 +81,23 @@ pub(super) fn placement_matches(existing: &ContainerInspectResponse, spec: &Cont
         return false;
     };
     if !selected(spec) {
-        return !labels.contains_key(LINK_LABEL) && !labels.contains_key(PORT_LABEL);
+        return !has_link_labels(labels);
     }
-    isolated_host_matches(existing)
-        && labels.get(PORT_LABEL) == Some(&spec.expose_port.to_string())
-        && POOL.get().is_some_and(|pool| {
+    // Discovery may retire a terminal holder before a slot is reserved.
+    // Apply the same checks here as before start and on a proxy connection.
+    let Some(id) = existing.id.as_deref() else {
+        return false;
+    };
+    let running = existing.state.as_ref().and_then(|s| s.running) == Some(true);
+    POOL.get()
+        .and_then(|pool| {
             pool.links
                 .iter()
-                .any(|link| labels.get(LINK_LABEL) == Some(&link.id))
+                .find(|link| labels.get(LINK_LABEL) == Some(&link.id))
+        })
+        .is_some_and(|link| {
+            link.check_runtime(existing, id, spec.expose_port, running)
+                .is_ok()
         })
 }
 
@@ -97,7 +109,7 @@ pub(super) fn validate_image(
         .config
         .as_ref()
         .and_then(|c| c.labels.as_ref())
-        .is_some_and(|labels| labels.contains_key(LINK_LABEL) || labels.contains_key(PORT_LABEL))
+        .is_some_and(has_link_labels)
     {
         return Err(AppError::bad_request(
             "Challenge images cannot define Docker proxy link labels",
@@ -316,20 +328,18 @@ impl Reservation<'_> {
         &self,
         host: &mut HostConfig,
         labels: &mut HashMap<String, String>,
-        port: i32,
-    ) -> NetworkingConfig<String> {
+        spec: &ContainerSpec,
+        image: &bollard::models::ImageInspect,
+    ) -> AppResult<NetworkingConfig<String>> {
         let link = self.link;
-        // These constraints belong to the reserved link, independent of image metadata.
-        host.readonly_rootfs = Some(true);
-        host.cap_drop = Some(vec!["ALL".to_string()]);
-        host.security_opt = Some(vec!["no-new-privileges:true".to_string()]);
-        host.tmpfs = Some(super::bounded_tmpfs_mounts());
+        // The link owns only network placement. Keep the deployment's host policy.
         host.network_mode = Some(link.name.clone());
         host.publish_all_ports = Some(false);
         host.port_bindings = None;
         labels.insert(LINK_LABEL.into(), link.id.clone());
-        labels.insert(PORT_LABEL.into(), port.to_string());
-        NetworkingConfig {
+        labels.insert(PORT_LABEL.into(), spec.expose_port.to_string());
+        deployment::record(host, labels, image, &spec.image)?;
+        Ok(NetworkingConfig {
             endpoints_config: HashMap::from([(
                 link.name.clone(),
                 EndpointSettings {
@@ -341,7 +351,7 @@ impl Reservation<'_> {
                     ..Default::default()
                 },
             )]),
-        }
+        })
     }
 
     pub(super) fn check(

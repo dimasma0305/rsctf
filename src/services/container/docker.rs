@@ -39,7 +39,7 @@ pub(super) const LAUNCH_SPEC_LABEL: &str = "rsctf.launch-spec";
 pub(super) const STORAGE_QUOTA_LABEL: &str = "rsctf.storage-quota";
 const STORAGE_QUOTA_ENFORCED: &str = "enforced";
 const STORAGE_QUOTA_FALLBACK: &str = "unbounded-fallback";
-/// Isolated proxy links always use this bounded RAM-backed scratch directory.
+/// Exact scratch mount accepted on legacy read-only containers.
 pub(super) const BOUNDED_TMPFS_PATH: &str = "/tmp";
 pub(super) const BOUNDED_TMPFS_OPTIONS: &str = "rw,nosuid,nodev,noexec,size=268435456,mode=1777";
 const COMPETITIVE_EGRESS_ERROR: &str =
@@ -346,6 +346,7 @@ pub(super) async fn pull_immutable_image(
     Ok(())
 }
 
+#[cfg(test)]
 pub(super) fn bounded_tmpfs_mounts() -> std::collections::HashMap<String, String> {
     std::collections::HashMap::from([(
         BOUNDED_TMPFS_PATH.to_string(),

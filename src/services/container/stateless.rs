@@ -83,7 +83,7 @@ pub(super) fn check_launch(
     Ok(())
 }
 
-// Isolated links and older running containers may have the platform's exact
+// Older running containers may have the platform's exact
 // bounded scratch mount. Its presence alone never proves it is safe.
 pub(super) fn check_container(info: &ContainerInspectResponse) -> AppResult<()> {
     let (Some(config), Some(host), Some(mounts)) = (&info.config, &info.host_config, &info.mounts)

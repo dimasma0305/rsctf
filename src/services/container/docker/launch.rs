@@ -116,7 +116,7 @@ impl DockerContainerManager {
         // Docker allowEgress is rejected above: adding a shared external bridge
         // would permit cross-workload, private-network, and metadata access.
         let networking_config = if let Some(link) = &link {
-            Some(link.configure(&mut host_config, &mut labels, spec.expose_port))
+            Some(link.configure(&mut host_config, &mut labels, &spec, &inspected_image)?)
         } else if let Some(net) = spec.ad_network.as_ref() {
             let endpoint = EndpointSettings {
                 ipam_config: address.map(|ip| bollard::models::EndpointIpamConfig {

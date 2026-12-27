@@ -83,7 +83,7 @@ fn isolated_images_need_no_label_but_must_prove_volume_free_and_cannot_claim_a_l
         ..Default::default()
     });
     assert!(validate_image(&spec, &volume).is_err());
-    for label in [LINK_LABEL, PORT_LABEL] {
+    for label in [LINK_LABEL, PORT_LABEL, deployment::LABEL] {
         let forged = image(ContainerConfig {
             labels: Some(HashMap::from([(label.into(), "forged".into())])),
             ..Default::default()
@@ -116,6 +116,9 @@ fn disabled_links_never_adopt_or_retire_isolated_containers() {
     labels.insert(PORT_LABEL.into(), ordinary.expose_port.to_string());
     assert!(!matches(&labels));
     labels.remove(LINK_LABEL);
+    assert!(!matches(&labels));
+    labels.clear();
+    labels.insert(deployment::LABEL.into(), "forged".into());
     assert!(!matches(&labels));
 }
 
@@ -206,37 +209,57 @@ fn one_workload_per_owner_link_and_no_host_gateway() {
     assert!(link.peer(&network).is_err());
 }
 
-#[test]
-fn exact_runtime_rejects_port_confusion_extra_networks_and_stale_ids() {
-    let link = link();
+fn runtime(link: &Link, user: &str, readonly: bool) -> ContainerInspectResponse {
     let reservation = Reservation {
-        link: &link,
+        link,
         _guard: link.launch.try_lock().unwrap(),
     };
-    let mut host = docker::challenge_host_config(&challenge(), None, None);
+    let spec = challenge();
+    let image = bollard::models::ImageInspect {
+        id: Some(format!("sha256:{}", "c".repeat(64))),
+        repo_digests: Some(vec![spec.image.clone()]),
+        config: Some(ContainerConfig {
+            user: Some(user.into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let mut host = docker::challenge_host_config(&spec, None, None);
     assert_eq!(host.readonly_rootfs, None);
-    host.privileged = Some(false);
-    let mut labels = HashMap::from([(OPERATION_LABEL.into(), "test".into())]);
+    if readonly {
+        host.readonly_rootfs = Some(true);
+    }
+    let before = host.clone();
+    let mut labels = HashMap::from([
+        (OPERATION_LABEL.into(), spec.operation_id.clone().unwrap()),
+        (
+            docker::LAUNCH_SPEC_LABEL.into(),
+            docker::launch_spec_fingerprint(&spec),
+        ),
+    ]);
     let mut networks = reservation
-        .configure(&mut host, &mut labels, 8080)
+        .configure(&mut host, &mut labels, &spec, &image)
+        .unwrap()
         .endpoints_config;
     assert_eq!(host.init, Some(true));
-    assert_eq!(host.cap_drop, Some(vec!["ALL".to_string()]));
-    assert_eq!(host.readonly_rootfs, Some(true));
-    assert_eq!(
-        host.security_opt,
-        Some(vec!["no-new-privileges:true".to_string()])
-    );
-    assert_eq!(host.tmpfs, Some(docker::bounded_tmpfs_mounts()));
+    assert_eq!(host.cap_drop, before.cap_drop);
+    assert_eq!(host.readonly_rootfs, before.readonly_rootfs);
+    assert_eq!(host.security_opt, before.security_opt);
+    assert_eq!(host.tmpfs, before.tmpfs);
     assert!(host.port_bindings.is_none());
     assert_eq!(host.publish_all_ports, Some(false));
+    // Docker materializes both default booleans on inspect.
+    host.privileged = Some(false);
+    host.readonly_rootfs = Some(readonly);
     let ep = networks.get_mut("private").unwrap();
     ep.ip_address = Some(link.target.to_string());
     ep.endpoint_id = Some("f".repeat(64));
-    let id = "c".repeat(64);
-    let mut info = ContainerInspectResponse {
-        id: Some(id.clone()),
+    ContainerInspectResponse {
+        id: Some("c".repeat(64)),
+        image: image.id,
         config: Some(ContainerConfig {
+            image: Some(spec.image),
+            user: Some(user.into()),
             labels: Some(labels),
             ..Default::default()
         }),
@@ -251,15 +274,18 @@ fn exact_runtime_rejects_port_confusion_extra_networks_and_stale_ids() {
             ..Default::default()
         }),
         ..Default::default()
-    };
+    }
+}
+
+#[test]
+fn exact_runtime_rejects_port_confusion_extra_networks_and_stale_ids() {
+    let link = link();
+    let mut info = runtime(&link, "", false);
+    let id = info.id.clone().unwrap();
     link.check_runtime(&info, &id, 8080, true).unwrap();
-    let mut weakened = info.clone();
-    weakened.host_config.as_mut().unwrap().readonly_rootfs = Some(false);
-    assert!(!isolated_host_matches(&weakened));
-    assert!(link.check_runtime(&weakened, &id, 8080, false).is_err());
     let mut unknown = info.clone();
     unknown.mounts = None;
-    assert!(!isolated_host_matches(&unknown));
+    assert!(!deployment::matches(&unknown));
     assert!(link.check_runtime(&unknown, &id, 8080, true).is_err());
     assert!(link.check_runtime(&info, &id, 8081, true).is_err());
     assert!(link
@@ -276,6 +302,115 @@ fn exact_runtime_rejects_port_confusion_extra_networks_and_stale_ids() {
         .unwrap()
         .insert("other".into(), EndpointSettings::default());
     assert!(link.check_runtime(&info, &id, 8080, false).is_err());
+}
+
+#[test]
+fn deployment_policy_survives_inspection_without_permitting_drift() {
+    let link = link();
+    for (user, readonly) in [("", false), ("1001:2002", false), ("1001:2002", true)] {
+        let info = runtime(&link, user, readonly);
+        let id = info.id.as_deref().unwrap();
+        for running in [false, true] {
+            link.check_runtime(&info, id, 8080, running).unwrap();
+            let reject = |change: fn(&mut ContainerInspectResponse)| {
+                let mut altered = info.clone();
+                change(&mut altered);
+                assert!(link.check_runtime(&altered, id, 8080, running).is_err());
+            };
+            let mut changed = info.clone();
+            changed.host_config.as_mut().unwrap().readonly_rootfs = Some(!readonly);
+            assert!(link.check_runtime(&changed, id, 8080, running).is_err());
+            reject(|i| i.host_config.as_mut().unwrap().readonly_rootfs = None);
+            reject(|i| i.config.as_mut().unwrap().user = Some("different".into()));
+            reject(|i| i.image = Some(format!("sha256:{}", "d".repeat(64))));
+            reject(|i| {
+                i.config
+                    .as_mut()
+                    .unwrap()
+                    .labels
+                    .as_mut()
+                    .unwrap()
+                    .remove(deployment::LABEL);
+            });
+            reject(|i| {
+                i.config
+                    .as_mut()
+                    .unwrap()
+                    .labels
+                    .as_mut()
+                    .unwrap()
+                    .insert(OPERATION_LABEL.into(), "other".into());
+            });
+            reject(|i| {
+                i.config
+                    .as_mut()
+                    .unwrap()
+                    .labels
+                    .as_mut()
+                    .unwrap()
+                    .insert(docker::LAUNCH_SPEC_LABEL.into(), "e".repeat(64));
+            });
+        }
+    }
+}
+
+#[test]
+fn isolated_deployments_reject_unsafe_overrides_and_unknown_mounts() {
+    let link = link();
+    let info = runtime(&link, "", false);
+    let reject = |change: fn(&mut HostConfig)| {
+        let mut altered = info.clone();
+        change(altered.host_config.as_mut().unwrap());
+        for running in [true, false] {
+            assert!(link
+                .check_runtime(&altered, info.id.as_deref().unwrap(), 8080, running)
+                .is_err());
+        }
+    };
+    reject(|h| h.privileged = Some(true));
+    reject(|h| h.privileged = None);
+    reject(|h| h.network_mode = Some("host".into()));
+    reject(|h| h.ipc_mode = Some("host".into()));
+    reject(|h| h.pid_mode = Some("host".into()));
+    reject(|h| h.uts_mode = Some("host".into()));
+    reject(|h| h.userns_mode = Some("host".into()));
+    reject(|h| h.cap_add = Some(vec!["NET_ADMIN".into()]));
+    reject(|h| h.cap_drop = Some(vec!["ALL".into()]));
+    reject(|h| h.group_add = Some(vec!["1".into()]));
+    reject(|h| h.devices = Some(vec![Default::default()]));
+    reject(|h| h.security_opt = Some(vec!["seccomp=unconfined".into()]));
+    reject(|h| h.binds = Some(vec!["/var/run/docker.sock:/run/docker.sock".into()]));
+    reject(|h| h.volumes_from = Some(vec!["other".into()]));
+    reject(|h| h.mounts = Some(vec![Default::default()]));
+    reject(|h| h.tmpfs = Some(docker::bounded_tmpfs_mounts()));
+    let mut mounted = info.clone();
+    mounted.mounts = Some(vec![Default::default()]);
+    assert!(!deployment::matches(&mounted));
+}
+
+#[test]
+fn legacy_links_require_the_complete_original_policy() {
+    let link = link();
+    let mut info = runtime(&link, "65532:65532", true);
+    let host = info.host_config.as_mut().unwrap();
+    host.security_opt = Some(vec!["no-new-privileges:true".into()]);
+    host.cap_drop = Some(vec!["ALL".into()]);
+    host.tmpfs = Some(docker::bounded_tmpfs_mounts());
+    assert!(!deployment::matches(&info));
+    info.config
+        .as_mut()
+        .unwrap()
+        .labels
+        .as_mut()
+        .unwrap()
+        .remove(deployment::LABEL);
+    link.check_runtime(&info, info.id.as_deref().unwrap(), 8080, true)
+        .unwrap();
+    let mut altered = info.clone();
+    altered.host_config.as_mut().unwrap().readonly_rootfs = Some(false);
+    assert!(!deployment::matches(&altered));
+    info.host_config.as_mut().unwrap().cap_drop = None;
+    assert!(!deployment::matches(&info));
 }
 
 #[tokio::test]
@@ -302,13 +437,27 @@ async fn docker_isolated_proxy_links_recover_and_reject_reused_addresses() {
     manager
         .simulated_start_failure
         .store(true, Ordering::Release);
-    assert!(manager.create(spec(0)).await.is_err());
+    let failure = manager.create(spec(0)).await.unwrap_err();
+    assert!(
+        matches!(
+            failure,
+            AppError::ContainerRuntimeUnavailable {
+                phase: crate::utils::error::ContainerRuntimePhase::NetworkAttach,
+                ..
+            }
+        ),
+        "the fixture must reach the simulated start failure, got {failure:?}"
+    );
+    assert!(!manager.simulated_start_failure.load(Ordering::Acquire));
     let retained = manager
         .find_operation_runtime("test-link:0")
         .await
         .unwrap()
         .unwrap();
     let second = manager.create(spec(1)).await.unwrap();
+    let mut changed = spec(0);
+    changed.expose_port += 1;
+    assert!(manager.create(changed).await.is_err());
     let first = manager.create(spec(0)).await.unwrap();
     assert_eq!(retained, first.id);
     assert_eq!(manager.create(spec(0)).await.unwrap().id, first.id);
@@ -320,19 +469,51 @@ async fn docker_isolated_proxy_links_recover_and_reject_reused_addresses() {
     assert!(open_proxy_link(&first.id, name, first.port + 1)
         .await
         .is_err());
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            if let Ok(mut stream) = open_proxy_link(&first.id, name, first.port).await {
-                let mut message = [0; 5];
-                stream.read_exact(&mut message).await.unwrap();
-                assert_eq!(&message, b"ready");
-                break;
+    for (instance, slot) in [(&first, name), (&second, other)] {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Ok(mut stream) = open_proxy_link(&instance.id, slot, instance.port).await {
+                    let mut message = [0; 5];
+                    stream.read_exact(&mut message).await.unwrap();
+                    assert_eq!(&message, b"ready");
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
             }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-    })
-    .await
-    .unwrap();
+        })
+        .await
+        .unwrap();
+    }
+    // Rebuild the owner's inventory from Docker, as on process restart.
+    let recovered = Pool::load(&std::env::var(SETTING).unwrap()).await.unwrap();
+    let slot = |name: &str| recovered.links.iter().find(|l| l.name == name).unwrap();
+    let owner = tokio::net::TcpListener::bind((slot(name).owner_ip, 0))
+        .await
+        .unwrap();
+    let checks = manager
+        .exec(
+            &first.id,
+            vec![
+                "python3".into(),
+                "-B".into(),
+                "/fixture.py".into(),
+                "check".into(),
+                owner.local_addr().unwrap().to_string(),
+                format!("{}:{}", slot(other).target, second.port),
+            ],
+        )
+        .await
+        .unwrap();
+    assert_eq!(checks.trim(), "isolated");
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), owner.accept())
+            .await
+            .is_err()
+    );
+    slot(name)
+        .endpoint(&manager, &first.id, first.port)
+        .await
+        .unwrap();
     manager.destroy(&first.id).await.unwrap();
     let next = manager.create(spec(2)).await.unwrap();
     assert_eq!(first.ip, next.ip);
