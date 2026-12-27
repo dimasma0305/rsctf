@@ -776,8 +776,9 @@ RAM, free bytes, and `image_start_ms` percentiles at that held arrival schedule.
 Use two fresh, hidden `PROXY-LINK-LOAD-` events on one disposable Linux host.
 Use the same release binary, proxy overlay, Docker configuration, challenge
 archive, two eligible teams, storage, CPU limits and image-cache state.
-Keep event VPN, sharing and capture off. Use PlatformProxy and a volume-free
-image that runs with a read-only root filesystem and no Linux capabilities.
+Keep event VPN, sharing and capture off. Use PlatformProxy and the same
+volume-free Jeopardy image in both runs. Choose an image that starts
+without outbound access so both network modes can reach the same ready state.
 Set an instance lifetime longer than the health window
 but short enough for natural expiry and reaping within 15 minutes. The host
 must expose the local default Docker socket, `/run/docker.pid`, process

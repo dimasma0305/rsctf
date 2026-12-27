@@ -804,9 +804,14 @@ BuildKit finishes and RSCTF verifies the resulting image ID. If the build fails
 or the build response is interrupted, the previous tag stays available. You can
 retry the build while existing instances continue serving their current image.
 
-Ordinary Docker instances use a writable container layer. Files written there
-are lost when the instance is replaced. Dockerfile labels do not select a
-filesystem or privilege policy.
+Ordinary Docker instances use a writable container layer. This also applies
+to Jeopardy services on isolated proxy links. Replacing an instance discards
+that layer, so recreate any required runtime files at startup.
+
+Docker starts the entrypoint as the image's configured `USER`. Give the
+service account write access only where needed. If setup requires root,
+switch to the service account before accepting player connections.
+Dockerfile labels do not select a filesystem or privilege policy.
 
 ::: warning Kubernetes limitations
 Regular Kubernetes challenges use NodePort services. Private registry credentials are not currently injected into generated challenge Pods. Bring Your Own Container (BYOC) and several build, terminal, and snapshot paths remain Docker-only or incomplete. Test your exact mode in the target cluster.
@@ -818,13 +823,9 @@ normally supports exec-only workloads. On deployments with
 [isolated proxy links](../deploy/scaling.md#isolated-docker-proxy-links),
 Jeopardy services can also use **Isolated** with **PlatformProxy** and a
 volume-free image. Confirm capacity with the administrator before selecting
-this mode. Isolated services never publish a Docker host port.
-
-For isolated proxy links, RSCTF automatically makes the root filesystem
-read-only, drops all Linux capabilities and enables `no-new-privileges`.
-Use the 256 MiB temporary filesystem at `/tmp` for scratch files. It has
-`noexec`, `nosuid` and `nodev` enabled. Verify the service starts and runs
-under these constraints before the event.
+this mode. Isolated services have no outbound access or published Docker
+host port. Include startup dependencies in the image and verify that a
+fresh instance works through the player-facing proxy.
 
 ## A&D challenge checks
 

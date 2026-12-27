@@ -563,7 +563,7 @@ owner addresses together. Keep the same Compose project name on restart.
 The existing private bind and host firewall remain required for Open services.
 
 - Each network has one owner interface (`rspx0`, `rspx1`, in list order)
-  at subnet offset 2 and one restricted workload at offset 3. Both bridges
+  at subnet offset 2 and one Jeopardy workload at offset 3. Both bridges
   are internal, IPv4-only, labelled `rsctf.proxy-link=v1` and use Docker's
   isolated gateway mode. There is no host bridge address. Never add peers.
 - The entrypoint drops inbound connections and forwarded packets on these
@@ -572,16 +572,26 @@ The existing private bind and host firewall remain required for Open services.
   address and MAC, IPv6 disablement, owner identity and existing membership.
   Launch checks the firewall again. Treat firewall drift as an incident.
 - Use Jeopardy, PlatformProxy, Isolated networking, no egress or callbacks,
-  and a volume-free image. Each isolated proxy link enforces a read-only
-  root filesystem, drops all capabilities, prevents privilege escalation
-  and provides a 256 MiB `noexec` tmpfs at `/tmp` without an image label.
-  A stable operation ID is required. A busy pool returns temporary unavailability.
+  and a volume-free image. The link controls network placement only. The
+  container keeps the image's configured user, Docker's default capabilities
+  and a writable layer that disappears on replacement. The link does not
+  set `no-new-privileges` or mount a separate tmpfs at `/tmp`.
+- A stable operation ID is required. A busy pool returns temporary unavailability.
   A retained CREATED instance reserves its slot for the same operation.
   Disabled or incompatible links never cause an isolated workload to publish.
+- RSCTF reserves the container labels `rsctf.proxy-link.id`,
+  `rsctf.proxy-link.port` and `rsctf.proxy-link.deployment`. Images that
+  define any of them are rejected.
+- At creation, RSCTF computes a fingerprint from the immutable image reference,
+  local image ID, configured user, root filesystem mode, launch settings,
+  operation ID, link and port. When the proxy owner restarts or reuses a
+  container, it checks the deployment and network. It rejects writable
+  containers without a matching fingerprint.
 - Private identifiers in `Containers.ip` start with `@rsctf-link-`. After
-  normal proxy authorization the owner checks the exact runtime, port, bridge
-  and endpoint generation around the TCP connection. Only then can the
-  stream carry player traffic. The public entry stays a proxy UUID.
+  normal proxy authorization the owner checks the deployment, container,
+  port, bridge and endpoint generation before and after opening the TCP
+  connection. Only then can the stream carry player traffic. The public
+  entry stays a proxy UUID.
 
 The pilot excludes event VPN, runtime profiles, remote daemons and worker
 placement. A custom split configuration must place links and the namespace

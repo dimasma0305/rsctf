@@ -88,10 +88,10 @@ host firewall, but it has no Docker socket, devices, writable filesystem, or
 capability other than `NET_ADMIN`. Inspect local firewall-policy compatibility
 before enabling the Docker backend.
 
-For a bounded number of restricted Jeopardy instances, the optional
-[isolated link pilot](./scaling.md#isolated-docker-proxy-links) uses a
-dedicated internal network per instance and no host port. Open workloads
-continue to use the private bind and firewall above.
+For Jeopardy instances using **Isolated** networking, the optional
+[isolated link pilot](./scaling.md#isolated-docker-proxy-links) assigns
+one dedicated internal network per instance and publishes no host port.
+**Open** workloads use the private bind and firewall above.
 
 Check the guard without changing rules:
 

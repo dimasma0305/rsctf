@@ -133,8 +133,10 @@ driver only in a planned maintenance window that already recreates them.
   and policy revision named by the grant.
 - `compose.proxy-links.yml` is an optional two-slot Docker pilot for the
   combined role. It requires unused private subnets, isolated gateway mode,
-  deterministic interface names and volume-free Jeopardy images that can run
-  with a read-only root filesystem and no Linux capabilities.
+  deterministic interface names and volume-free Jeopardy images.
+  [Isolated proxy links](../docs/deploy/scaling.md#isolated-docker-proxy-links)
+  give each instance a dedicated internal network with no published host
+  port. The writable container layer lasts only until instance replacement.
   Keep the normal Docker overlay. Drain instances before removing links.
 - `compose.roles.yml` changes the public service to the `web` role and adds one
   checker-owning `control` owner. `web` keeps no Linux capabilities; `control`
