@@ -276,6 +276,7 @@ pub(crate) mod m0415_challenge_scoring;
 pub(crate) mod m0416_team_capacity;
 pub(crate) mod m0417_repository_rollouts;
 pub(crate) mod m0418_repository_flag_rollouts;
+pub(crate) mod m0419_event_blood_bonus_defaults;
 
 #[cfg(test)]
 pub(crate) use m0261_control_plane_jobs::UP_SQL as CONTROL_JOBS_SQL;
@@ -590,6 +591,7 @@ impl MigratorTrait for Migrator {
             Box::new(m0416_team_capacity::Migration),
             Box::new(m0417_repository_rollouts::Migration),
             Box::new(m0418_repository_flag_rollouts::Migration),
+            Box::new(m0419_event_blood_bonus_defaults::Migration),
         ]
     }
 }

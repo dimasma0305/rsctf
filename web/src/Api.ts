@@ -2336,7 +2336,7 @@ export interface ChallengeEditDetailModel {
   /** Whether all teams share a single container (StaticContainer only) */
   enableSharedContainer?: boolean | null;
   /** Whether to disable blood bonus */
-  disableBloodBonus?: boolean | null;
+  disableBloodBonus?: boolean;
   /**
    * The deadline of the challenge, null means no deadline
    * @format uint64
@@ -2475,6 +2475,8 @@ export interface ChallengeInfoModel {
   /** Optional simple-editor fields saved atomically on creation. */
   content?: string;
   initialFlag?: string;
+  /** Skip the event's first, second and third blood rewards for this challenge. */
+  disableBloodBonus?: boolean;
   /**
    * Challenge ID
    * @format int32

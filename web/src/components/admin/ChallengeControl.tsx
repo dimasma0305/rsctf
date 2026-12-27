@@ -158,7 +158,7 @@ function ControlDialog({ gameId, challengeId, challenge, onSaved, close }: Props
   }
 
   return (
-    <AccessibleModal opened onClose={() => { if (!guard.current) close() }} size="lg"
+    <AccessibleModal opened returnFocus={false} onClose={() => { if (!guard.current) close() }} size="lg"
       closeOnEscape={!busy} closeOnClickOutside={!busy} withCloseButton={!busy}
       title={t('admin.controls.title')}>
       <Stack gap="sm" style={{ overflowWrap: 'anywhere' }}>
@@ -261,11 +261,19 @@ export function ChallengeControl(props: Props) {
   const { user } = useUser()
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const close = () => {
+    setOpen(false)
+    // The dialog unmounts immediately, before a modal exit transition can return focus.
+    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }))
+  }
   if (user?.role !== Role.Admin && user?.role !== Role.SuperAdmin) return null
   return (
     <>
-      <Button variant="default" disabled={props.disabled} onClick={() => setOpen(true)}>{t('admin.controls.title')}</Button>
-      {open && <ControlDialog {...props} close={() => setOpen(false)} />}
+      <Button ref={trigger} variant="default" disabled={props.disabled} onClick={() => setOpen(true)}>
+        {t('admin.controls.title')}
+      </Button>
+      {open && <ControlDialog {...props} close={close} />}
     </>
   )
 }

@@ -22,6 +22,11 @@ pub(crate) fn new_event_hidden(hidden: Option<bool>) -> bool {
     hidden.unwrap_or(true)
 }
 
+/// The three packed Jeopardy blood rewards start at 0% each.
+pub(crate) const fn default_blood_bonus() -> i64 {
+    0
+}
+
 /// New events start solo. An explicit zero keeps the existing behavior of
 /// allowing the whole roster to participate.
 pub(crate) const fn default_team_member_count_limit() -> i32 {

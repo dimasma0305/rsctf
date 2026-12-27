@@ -272,9 +272,9 @@ export const ScoreboardItemModal: FC<ScoreboardItemModalProps> = (props) => {
                               <Icon path={mdiTrophyVariantOutline} size={0.6} color={theme.colors.orange[5]} />
                             )}
                             {chal.score}
-                            {info?.score && chal.score! > info.score && isBlood && (
+                            {info && !info.disableBloodBonus && isBlood && (chal.score ?? 0) > info.score && (
                               <Text size="xs" c="dimmed" span>
-                                {`+${bloodBonusMap.get(chal.type!)?.descr ?? ''}`}
+                                {bloodBonusMap.get(chal.type!)?.descr}
                               </Text>
                             )}
                           </Group>

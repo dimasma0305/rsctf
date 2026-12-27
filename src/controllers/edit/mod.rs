@@ -27,6 +27,7 @@ use crate::models::data::{
     game_notice, koth_target, local_file, participation, post, team, user,
 };
 use crate::services::container::ContainerSpec;
+use crate::services::game_config::default_blood_bonus;
 use crate::utils::codec::sha256_str;
 use crate::utils::enums::{
     ChallengeBuildStatus, ChallengeCategory, ChallengeReviewStatus, ChallengeType,
@@ -42,9 +43,7 @@ use control_jobs::{cancel_control_job, get_control_job, get_control_job_by_opera
 mod preflight;
 use preflight::{get_image_preflight, start_image_preflight};
 mod defaults;
-use defaults::{
-    blood_bonus_from_value, default_blood_bonus, default_container_limit, default_true, epoch,
-};
+use defaults::{blood_bonus_from_value, default_container_limit, default_true, epoch};
 
 // ============================================================================
 //  DTOs
@@ -112,6 +111,8 @@ pub struct ChallengeInfoModel {
     pub content: Option<String>,
     pub initial_flag: Option<String>,
     pub original_score: Option<i32>,
+    #[serde(default)]
+    pub disable_blood_bonus: bool,
 }
 impl std::fmt::Debug for ChallengeInfoModel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

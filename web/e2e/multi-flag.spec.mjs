@@ -87,7 +87,7 @@ for (const required of [2, 3]) {
   })
 }
 
-test('organizer saves Required with keyboard selection and the setting locks when play starts', async ({
+test('organizer opts out of inherited blood bonuses and saves Required before play starts', async ({
   page,
 }, testInfo) => {
   const path = '/api/edit/games/19/challenges/74'
@@ -100,6 +100,7 @@ test('organizer saves Required with keyboard selection and the setting locks whe
     flagSolveMode: 'Any',
     variantMode: 'Disabled',
   }
+  delete detail.disableBloodBonus
   await page.addInitScript(() => localStorage.setItem('language', JSON.stringify('en-US')))
   await page.route('**/*', async (route) => {
     const request = route.request()
@@ -121,6 +122,7 @@ test('organizer saves Required with keyboard selection and the setting locks whe
       result.body = {
         ...result.body,
         serverTime,
+        ...(started ? { bloodBonus: (50 << 20) | (30 << 10) | 10 } : {}),
         start: serverTime + (started ? -60000 : 3600000),
         end: serverTime + 7200000,
       }
@@ -128,6 +130,11 @@ test('organizer saves Required with keyboard selection and the setting locks whe
     return route.fulfill({ status: result.status ?? 200, json: result.body ?? null })
   })
   await page.goto(server.origin + '/admin/games/19/challenges/74#challenge-scoring')
+  const bonus = page.getByRole('switch', { name: /Use event blood bonuses/ })
+  await expect(bonus).toBeChecked()
+  await expect(bonus).toHaveAccessibleName(/0% \/ 0% \/ 0%/)
+  await bonus.press('Space')
+  await expect(bonus).not.toBeChecked()
   const mode = page.getByRole('combobox', { name: 'Flag completion', exact: true })
   await expect(mode).toHaveValue('Any flag — full credit')
   await mode.focus()
@@ -137,9 +144,12 @@ test('organizer saves Required with keyboard selection and the setting locks whe
   await expect(mode).toHaveValue('All flags — partial credit per flag')
   await page.getByRole('button', { name: 'Save Changes', exact: true }).last().click()
   await expect.poll(() => saved?.flagSolveMode).toBe('Required')
+  expect(saved.disableBloodBonus).toBe(true)
   await expect(page.getByText('All changes saved.', { exact: true })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('organizer-required.png'), fullPage: true })
   started = true
   await page.reload()
   await expect(mode).toBeDisabled()
+  await expect(bonus).toHaveAccessibleName(/5% \/ 3% \/ 1%/)
+  await expect(bonus).not.toBeChecked()
 })

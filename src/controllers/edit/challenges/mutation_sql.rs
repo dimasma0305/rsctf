@@ -49,7 +49,7 @@ pub(super) async fn insert_challenge_locked(
                    enable_shared_container, disable_blood_bonus, ad_allow_egress,
                    ad_allow_self_reset, ad_ssh_requires_flag, ad_self_hosted)
            VALUES ($1, $2, $13, $3, $4, FALSE, $5, 0, 0, $6, $7, $8,
-                   $9, $10, $11, $12, FALSE, FALSE, TRUE, FALSE, FALSE,
+                   $9, $10, $11, $12, FALSE, FALSE, $14, FALSE, FALSE,
                    FALSE, FALSE)
            RETURNING id"#,
     )
@@ -70,6 +70,7 @@ pub(super) async fn insert_challenge_locked(
     .bind(ScoreCurve::Standard as i16)
     .bind(NetworkMode::Open as i16)
     .bind(model.content.as_deref().unwrap_or_default())
+    .bind(model.disable_blood_bonus)
     .fetch_one(&mut *connection)
     .await
     .map_err(|error| AppError::internal(error.to_string()))?;

@@ -157,7 +157,24 @@ async fn simple_challenge_create_is_atomic_authorized_and_retryable() {
     assert_eq!(first["isEnabled"], false);
     assert_eq!(first["content"], "Find it");
     assert_eq!(first["originalScore"], 100);
+    assert_eq!(first["disableBloodBonus"], false);
     assert_eq!(first["flags"][0]["flag"], "flag{hello}");
+    let mut excluded = payload.clone();
+    excluded["disableBloodBonus"] = serde_json::json!(true);
+    assert_eq!(
+        request(Some(actor.clone()), excluded.clone())
+            .await
+            .status(),
+        StatusCode::CONFLICT
+    );
+    excluded["operationId"] = serde_json::json!(Uuid::new_v4());
+    excluded["title"] = serde_json::json!("No bonus");
+    excluded.as_object_mut().unwrap().remove("initialFlag");
+    let response = request(Some(actor.clone()), excluded).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let detail: serde_json::Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 1_048_576).await.unwrap()).unwrap();
+    assert_eq!(detail["disableBloodBonus"], true);
     let mut changed = payload.clone();
     changed["initialFlag"] = serde_json::json!("flag{different}");
     assert_eq!(

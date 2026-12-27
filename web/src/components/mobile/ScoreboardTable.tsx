@@ -298,7 +298,8 @@ export const MobileScoreboardTable: FC<ScoreboardProps> = ({
           <Group gap="xs" mt="xs">
             {BloodsTypes.map((type) => (
               <Badge key={type} variant="light" color="gray">
-                {bloodData.get(type)?.name}: {bloodData.get(type)?.descr}
+                {bloodData.get(type)?.name}
+                {bloodBonus.getBonusNum(type) > 0 && ` ${bloodData.get(type)?.descr}`}
               </Badge>
             ))}
           </Group>

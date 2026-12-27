@@ -87,7 +87,7 @@ pub async fn add_game(
         .bind(model.freeze_time_utc)
         .bind(&model.writeup_note)
         .bind(super::super::blood_bonus_from_value(
-            model.blood_bonus_value,
+            model.blood_bonus_value.unwrap_or_else(default_blood_bonus),
         ))
         .bind(model.ad_warmup_seconds)
         .bind(model.ad_snapshot_retention_days)
@@ -137,6 +137,22 @@ pub async fn add_game(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn new_events_use_zero_unless_the_organizer_sets_rates() {
+        let omitted: GameInfoModel = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(
+            omitted
+                .blood_bonus_value
+                .unwrap_or_else(default_blood_bonus),
+            0
+        );
+        let explicit: GameInfoModel =
+            serde_json::from_value(serde_json::json!({ "bloodBonus": 52459530 })).unwrap();
+        assert_eq!(explicit.blood_bonus_value, Some(52459530));
+    }
+
     #[test]
     fn game_insert_and_operation_result_share_one_transaction() {
         let source = include_str!("creation.rs");

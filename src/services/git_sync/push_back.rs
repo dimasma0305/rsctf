@@ -270,7 +270,7 @@ pub(crate) fn serialize_challenge_snapshot_preserving_source(
     }
     let source = serde_norway::from_str::<super::ChallengeYaml>(source_yaml).map_err(|_| {
         AppError::bad_request(
-            "Invalid source manifest. Run rsctf challenge check before push-back.",
+            "The current challenge manifest is invalid. Run rsctf challenge check before push-back.",
         )
     })?;
     let yaml = serialize_challenge_inner(ch, flag_texts, source.provide, source.ad.as_ref())?;

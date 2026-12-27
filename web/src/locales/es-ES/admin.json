@@ -97,8 +97,8 @@
           "label": "Nombre Global del Adjunto"
         },
         "blood_bonus": {
-          "description": "Habilitar bonificación de sangre para este desafío",
-          "label": "Bonificación de sangre"
+          "description": "Los tres primeros equipos en resolver el desafío reciben un extra de {{rates}}. Las insignias se mantienen sin los bonos.",
+          "label": "Usar los bonos del evento"
         },
         "bonus": {
           "description": "El Triple Bono de Sangre se refiere a los puntos adicionales otorgados cuando un desafío es resuelto por los primeros tres equipos. Cada equipo puede recibir un bono de puntuación basado en los puntos actuales del desafío. El bono se añadirá a la puntuación del equipo en forma de un porcentaje fijo.",

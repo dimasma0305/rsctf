@@ -663,8 +663,8 @@
           "label": "Nama lampiran global"
         },
         "blood_bonus": {
-          "description": "Aktifkan bonus blood untuk challenge ini",
-          "label": "Bonus Blood"
+          "description": "Bonus untuk tiga tim pertama adalah {{rates}}. Lencana tetap diberikan saat bonus dinonaktifkan.",
+          "label": "Gunakan bonus blood event"
         },
         "bonus": {
           "description": "The Triple Blood Bonus merujuk pada poin tambahan yang diberikan ketika tantangan diselesaikan oleh tiga tim pertama. Setiap tim bisa mendapatkan bonus skor berdasarkan poin yang saat ini dimiliki tantangan tersebut. Bonus ini akan ditambahkan ke skor tim dalam bentuk persentase tetap.",

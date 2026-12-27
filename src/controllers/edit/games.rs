@@ -3,10 +3,10 @@ use super::*;
 use crate::models::data::OverallWeights;
 
 // Omission has different meanings for create and edit. Keep rejecting explicit null.
-fn read_hidden<'de, D: serde::Deserializer<'de>>(
+fn read_provided<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     deserializer: D,
-) -> Result<Option<bool>, D::Error> {
-    bool::deserialize(deserializer).map(Some)
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
 }
 
 // Older clients omit this field. Explicit null restores dynamic weighting.
@@ -38,7 +38,7 @@ pub struct GameInfoModel {
     pub id: i32,
     #[serde(default)]
     pub title: String,
-    #[serde(default, deserialize_with = "read_hidden")]
+    #[serde(default, deserialize_with = "read_provided")]
     pub hidden: Option<bool>,
     #[serde(default)]
     pub summary: String,
@@ -98,8 +98,13 @@ pub struct GameInfoModel {
     pub writeup_deadline: DateTime<Utc>,
     #[serde(default)]
     pub writeup_note: String,
-    #[serde(default = "default_blood_bonus", rename = "bloodBonus")]
-    pub blood_bonus_value: i64,
+    #[serde(
+        default,
+        rename = "bloodBonus",
+        deserialize_with = "read_provided",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub blood_bonus_value: Option<i64>,
     #[serde(
         default,
         deserialize_with = "read_weights",
@@ -187,7 +192,7 @@ impl GameInfoModel {
             freeze_time_utc: g.freeze_time_utc,
             writeup_deadline: g.writeup_deadline,
             writeup_note: g.writeup_note.clone(),
-            blood_bonus_value: g.blood_bonus_value,
+            blood_bonus_value: Some(g.blood_bonus_value),
             overall_weights: Some(g.overall_weights),
             ad_warmup_seconds: g.ad_warmup_seconds,
             ad_snapshot_retention_days: g.ad_snapshot_retention_days,
@@ -678,7 +683,7 @@ pub async fn update_game(
         .koth_claim_confirmation_ticks
         .unwrap_or(current_koth_claim_confirmation_ticks);
     let constant_scoring_settings_changed = model.practice_mode != current_practice_mode
-        || super::blood_bonus_from_value(model.blood_bonus_value) != current_blood_bonus_value
+        || requested.blood_bonus_value != current_blood_bonus_value
         || requested_epoch_ticks != current_epoch_ticks
         || model.ad_flag_lifetime_ticks != current_lifetime
         || model.ad_tick_seconds != current_tick_seconds
@@ -825,7 +830,7 @@ pub async fn update_game(
     .bind(model.writeup_required)
     .bind(model.writeup_deadline)
     .bind(model.freeze_time_utc)
-    .bind(super::blood_bonus_from_value(model.blood_bonus_value))
+    .bind(requested.blood_bonus_value)
     .bind(&discord_webhook)
     .bind(model.ad_warmup_seconds)
     .bind(model.ad_snapshot_retention_days)

@@ -97,8 +97,8 @@
           "label": "전역 첨부 파일 이름"
         },
         "blood_bonus": {
-          "description": "이 문제의 blood 보너스를 활성화합니다",
-          "label": "Blood 보너스"
+          "description": "먼저 해결한 세 팀은 순서대로 {{rates}}의 추가 점수를 받습니다. 꺼도 배지는 지급됩니다.",
+          "label": "대회 Blood 보너스 적용"
         },
         "bonus": {
           "description": "Triple Blood Bonus는 문제을 해결한 첫 세 팀에게 추가로 주어지는 점수를 의미합니다. 각 팀은 문제의 현재 점수를 기준으로 보너스를 받을 수 있습니다. 이 보너스는 고정된 비율로 팀의 점수에 추가됩니다.",

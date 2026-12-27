@@ -674,6 +674,18 @@ mod tests {
     }
 
     #[test]
+    fn manifest_can_explicitly_exclude_a_challenge_from_event_bonuses() {
+        for disabled in [true, false] {
+            let yaml = format!(
+                "name: Bonus policy\ntype: StaticAttachment\ndisableBloodBonus: {disabled}\n"
+            );
+            let model: ChallengeYaml = serde_norway::from_str(&yaml).unwrap();
+            let resolved = ResolvedChallengeScoring::resolve(&model, None).unwrap();
+            assert_eq!(resolved.disable_blood_bonus, disabled);
+        }
+    }
+
+    #[test]
     fn omitted_scoring_fields_resolve_to_platform_defaults() {
         use crate::utils::scoring::{
             DEFAULT_CHALLENGE_SUBMISSION_LIMIT, DEFAULT_JEOPARDY_DIFFICULTY,
@@ -688,7 +700,7 @@ mod tests {
             ResolvedChallengeScoring {
                 original_score: DEFAULT_JEOPARDY_ORIGINAL_SCORE,
                 score_curve: crate::utils::enums::ScoreCurve::Standard,
-                disable_blood_bonus: true,
+                disable_blood_bonus: false,
                 min_score_rate: DEFAULT_JEOPARDY_MIN_SCORE_RATE,
                 difficulty: DEFAULT_JEOPARDY_DIFFICULTY,
                 submission_limit: DEFAULT_CHALLENGE_SUBMISSION_LIMIT,

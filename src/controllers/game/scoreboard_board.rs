@@ -612,10 +612,7 @@ pub(super) async fn score_with_exclusion(
     let mut challenge_bloods: HashMap<i32, Vec<Blood>> = HashMap::new();
     for (time, part_id, chal_id, score_eligible, blood_eligible, user_id) in &solve_list {
         let score = current_score.get(chal_id).copied().unwrap_or(0);
-        let disable_blood = meta_of
-            .get(chal_id)
-            .map(|c| c.disable_blood_bonus)
-            .unwrap_or(false);
+        let disable_blood = meta_of.get(chal_id).is_some_and(|c| c.disable_blood_bonus);
         let snapshot = progress.get(&(*part_id, *chal_id));
         let flags = snapshot.map(|s| s.progress);
         let mut sub_type = if flags.is_some_and(|flags| !flags.is_complete()) {
@@ -894,16 +891,17 @@ mod tests {
     }
 
     #[test]
-    fn disabled_blood_bonus_preserves_tier_without_extra_points() {
-        let bonus = 500_i64 << 20;
-        assert_eq!(
-            solve_contribution(100, bonus, SubmissionType::FirstBlood, false),
-            150
-        );
-        assert_eq!(
-            solve_contribution(100, bonus, SubmissionType::FirstBlood, true),
-            100
-        );
+    fn blood_tiers_inherit_event_rates_unless_disabled() {
+        let bonus = (50_i64 << 20) | (30 << 10) | 10;
+        for (tier, points) in [
+            (SubmissionType::FirstBlood, 105),
+            (SubmissionType::SecondBlood, 103),
+            (SubmissionType::ThirdBlood, 101),
+        ] {
+            assert_eq!(solve_contribution(100, 0, tier, false), 100);
+            assert_eq!(solve_contribution(100, bonus, tier, false), points);
+            assert_eq!(solve_contribution(100, bonus, tier, true), 100);
+        }
     }
 
     #[test]

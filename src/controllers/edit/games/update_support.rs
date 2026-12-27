@@ -84,7 +84,10 @@ pub(super) fn requested_game(
     requested.solver_uploads_enabled = model.solver_uploads_enabled;
     requested.writeup_deadline = model.writeup_deadline;
     requested.freeze_time_utc = model.freeze_time_utc;
-    requested.blood_bonus_value = super::blood_bonus_from_value(model.blood_bonus_value);
+    requested.blood_bonus_value = model
+        .blood_bonus_value
+        .map(super::blood_bonus_from_value)
+        .unwrap_or(current.blood_bonus_value);
     requested.overall_weights = model.overall_weights.unwrap_or(current.overall_weights);
     requested.discord_webhook = discord_webhook;
     requested.ad_warmup_seconds = model.ad_warmup_seconds;
@@ -317,6 +320,29 @@ pub(super) mod tests {
             }"#,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn omitted_bonuses_preserve_event_rates_and_explicit_zero_clears_them() {
+        let mut current = event_fixture();
+        current.blood_bonus_value = (50 << 20) | (30 << 10) | 10;
+        let mut payload = serde_json::to_value(GameInfoModel::from_game(&current)).unwrap();
+        assert_eq!(payload["bloodBonus"], current.blood_bonus_value);
+        payload.as_object_mut().unwrap().remove("bloodBonus");
+        let omitted = serde_json::from_value(payload.clone()).unwrap();
+        let unchanged = requested_game(&current, &omitted, None);
+        assert_eq!(unchanged.blood_bonus_value, current.blood_bonus_value);
+        payload["bloodBonus"] = serde_json::Value::Null;
+        assert!(serde_json::from_value::<GameInfoModel>(payload.clone()).is_err());
+        payload["bloodBonus"] = serde_json::json!(0);
+        let zero = serde_json::from_value(payload).unwrap();
+        let cleared = requested_game(&current, &zero, None);
+        assert_eq!(cleared.blood_bonus_value, 0);
+        assert!(scoreboard_changed(&current, &cleared));
+        assert_ne!(
+            request_digest(&omitted).unwrap(),
+            request_digest(&zero).unwrap()
+        );
     }
 
     #[test]

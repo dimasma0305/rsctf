@@ -72,13 +72,18 @@ fn game_exports_omit_discord_webhook_credentials() {
 }
 
 #[test]
-fn sparse_challenge_imports_disable_blood_bonus() {
+fn sparse_archives_default_to_zero_event_rates_and_challenge_inheritance() {
+    let game: ExportGameModel = serde_json::from_value(serde_json::json!({})).unwrap();
+    assert_eq!(game.blood_bonus_value, 0);
+    let configured: ExportGameModel =
+        serde_json::from_value(serde_json::json!({ "bloodBonusValue": 52459530 })).unwrap();
+    assert_eq!(configured.blood_bonus_value, 52459530);
     let model: ExportChallengeModel = serde_json::from_value(serde_json::json!({})).unwrap();
-    assert!(model.disable_blood_bonus);
+    assert!(!model.disable_blood_bonus);
 
-    let enabled: ExportChallengeModel =
-        serde_json::from_value(serde_json::json!({ "disableBloodBonus": false })).unwrap();
-    assert!(!enabled.disable_blood_bonus);
+    let disabled: ExportChallengeModel =
+        serde_json::from_value(serde_json::json!({ "disableBloodBonus": true })).unwrap();
+    assert!(disabled.disable_blood_bonus);
 }
 
 #[test]

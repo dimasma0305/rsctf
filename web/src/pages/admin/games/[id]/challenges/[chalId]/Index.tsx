@@ -58,6 +58,7 @@ import { controlJobResultCount, createOperationId, startControlJob, waitForContr
 import { RetryableMutationOwner } from '@Utils/RetryableMutationOwner'
 import { getInputNumber, NetworkModeItem, NetworkModeList, showErrorMsg, useNetworkModeMap } from '@Utils/Shared'
 import {
+  BloodBonus,
   ChallengeCategoryItem,
   useChallengeCategoryLabelMap,
   ChallengeTypeItem,
@@ -1114,7 +1115,11 @@ const GameChallengeEdit: FC = () => {
                       checked={!challengeInfo?.disableBloodBonus}
                       label={SwitchLabel(
                         t('admin.content.games.challenges.blood_bonus.label'),
-                        t('admin.content.games.challenges.blood_bonus.description')
+                        game
+                          ? t('admin.content.games.challenges.blood_bonus.description', {
+                              rates: new BloodBonus(game.bloodBonus).percentages,
+                            })
+                          : ''
                       )}
                       onChange={(e) => setChallengeInfo({ ...challengeInfo, disableBloodBonus: !e.target.checked })}
                     />

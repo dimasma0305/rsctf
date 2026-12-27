@@ -97,8 +97,8 @@
           "label": "Globaler Anhangsname"
         },
         "blood_bonus": {
-          "description": "Blutbonus für diese Herausforderung aktivieren",
-          "label": "Blutbonus"
+          "description": "Die ersten drei Teams erhalten {{rates}} zusätzlich. Abzeichen bleiben auch ohne Bonus erhalten.",
+          "label": "Blutboni des Events übernehmen"
         },
         "bonus": {
           "description": "Der Triple-Blut-Bonus bezieht sich auf die zusätzlichen Punkte, die vergeben werden, wenn eine Herausforderung von den ersten drei Teams gelöst wird. Jedes Team kann einen Punktebonus basierend auf den aktuellen Punkten der Herausforderung erhalten. Der Bonus wird in Form eines festen Prozentsatzes zur Punktzahl des Teams hinzugefügt.",

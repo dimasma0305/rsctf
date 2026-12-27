@@ -745,7 +745,7 @@ test('score preview, exact entry, keyboard and validation all update one draft',
   const result = group.getByRole('status')
   const save = page.getByRole('button', { name: 'Save Changes', exact: true })
   await expect(page.getByRole('textbox', { name: /^Description/ })).toBeVisible()
-  await expect(page.getByRole('switch', { name: /Blood Bonus/ })).toBeVisible()
+  await expect(page.getByRole('switch', { name: /Use event blood bonuses/ })).toBeVisible()
   await expect(group.getByRole('button', { name: 'Reset' })).toBeVisible()
   await expect(group.getByRole('button', { name: 'Cancel' })).toBeVisible()
   await expect(field).toHaveValue('25')

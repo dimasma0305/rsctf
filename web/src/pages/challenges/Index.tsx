@@ -59,7 +59,7 @@ const catalogChallengeInfo = (challenge: ChallengeCatalogItem): ChallengeInfo =>
   score: challenge.score,
   solved: challenge.solveCount,
   bloods: [],
-  disableBloodBonus: true,
+  disableBloodBonus: false,
 })
 
 interface CatalogChallengeModalProps {

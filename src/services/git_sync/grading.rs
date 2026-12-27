@@ -35,7 +35,7 @@ impl ResolvedChallengeScoring {
             min_score_rate: DEFAULT_JEOPARDY_MIN_SCORE_RATE,
             difficulty: DEFAULT_JEOPARDY_DIFFICULTY,
             submission_limit: DEFAULT_CHALLENGE_SUBMISSION_LIMIT,
-            disable_blood_bonus: true,
+            disable_blood_bonus: false,
             score_curve: ScoreCurve::Standard,
         });
         value.original_score = model.original_score.unwrap_or(value.original_score);

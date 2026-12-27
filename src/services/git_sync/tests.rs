@@ -17,8 +17,8 @@ mod starter_zip_regression;
 mod variant_generator_regression;
 
 #[test]
-fn repository_challenges_disable_blood_bonus_unless_explicitly_enabled() {
-    for (value, expected) in [(None, true), (Some(true), true), (Some(false), false)] {
+fn repository_challenges_inherit_blood_bonus_unless_explicitly_disabled() {
+    for (value, expected) in [(None, false), (Some(true), true), (Some(false), false)] {
         let yaml = ChallengeYaml {
             disable_blood_bonus: value,
             ..Default::default()

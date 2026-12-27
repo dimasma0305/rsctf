@@ -527,14 +527,18 @@ export class BloodBonus {
   static default = new BloodBonus()
   static base = 1000
   static mask = 0x3ff
-  private val: number = (50 << 20) + (30 << 10) + 10
+  private readonly val: number
 
   constructor(val?: number) {
-    this.val = val ?? this.val
+    this.val = val ?? 0
   }
 
   get value() {
     return this.val
+  }
+
+  get percentages() {
+    return BloodsTypes.map((type) => `${this.getBonusNum(type) / (BloodBonus.base / 100)}%`).join(' / ')
   }
 
   static fromBonus(first: number, second: number, third: number) {

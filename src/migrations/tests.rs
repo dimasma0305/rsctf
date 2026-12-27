@@ -12,7 +12,7 @@ fn recent_migration_identities_preserve_shipped_order() {
         .map(|migration| migration.name().to_owned())
         .collect::<Vec<_>>();
 
-    assert_eq!(names.len(), 249);
+    assert_eq!(names.len(), 250);
     assert_eq!(names.iter().collect::<HashSet<_>>().len(), names.len());
     let recent = [
         "m0108_koth_observer_rotation_operations",
@@ -157,6 +157,7 @@ fn recent_migration_identities_preserve_shipped_order() {
         "m0416_team_capacity",
         "m0417_repository_rollouts",
         "m0418_repository_flag_rollouts",
+        "m0419_event_blood_bonus_defaults",
     ];
     assert_eq!(&names[names.len() - recent.len()..], recent);
 }

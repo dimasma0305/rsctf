@@ -117,7 +117,7 @@ pub(super) fn solve_contribution(
     submission_type: SubmissionType,
     blood_bonus_disabled: bool,
 ) -> i32 {
-    if blood_bonus_disabled {
+    if blood_bonus_disabled || bonus == 0 {
         return score;
     }
     match submission_type {

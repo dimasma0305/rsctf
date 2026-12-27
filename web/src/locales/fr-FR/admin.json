@@ -97,8 +97,8 @@
           "label": "Nom global de la pièce jointe"
         },
         "blood_bonus": {
-          "description": "Activer le bonus de sang pour ce défi",
-          "label": "Bonus de sang"
+          "description": "Les trois premières équipes à résoudre le défi gagnent {{rates}} en plus. Les badges restent attribués sans bonus.",
+          "label": "Appliquer les bonus de l’événement"
         },
         "bonus": {
           "description": "Le Triple Bonus de Sang fait référence aux points supplémentaires attribués lorsqu'un défi est résolu par les trois premières équipes. Chaque équipe peut recevoir un bonus de score basé sur les points actuels du défi. Le bonus sera ajouté au score de l'équipe sous la forme d'un pourcentage fixe.",

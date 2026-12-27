@@ -108,7 +108,10 @@ pub async fn add_challenge(
     manager_or_admin(&st, &user, id).await?;
     load_game(&st, id).await?;
     mutation_sql::validate_create(&model)?;
-    let fingerprint = if model.content.is_none()
+    // Preserve existing create receipts for requests without a bonus override.
+    let fingerprint = if model.disable_blood_bonus {
+        crate::services::mutation_operations::fingerprint("challenge-create-no-bonus", &model)?
+    } else if model.content.is_none()
         && model.initial_flag.is_none()
         && model.original_score.is_none()
     {

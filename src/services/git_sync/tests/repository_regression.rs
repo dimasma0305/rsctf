@@ -59,6 +59,7 @@ async fn repository_update_preserves_challenge_solves_and_refreshes_content() {
         .unwrap()
         .unwrap();
     assert_eq!(unchanged.title, "Original");
+    assert!(!unchanged.disable_blood_bonus);
     assert!(unchanged.attachment_id.is_some());
     tokio::fs::write(&manifest, original_manifest)
         .await

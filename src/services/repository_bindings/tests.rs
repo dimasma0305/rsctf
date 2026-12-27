@@ -97,10 +97,15 @@ fn event_preflight_rejects_missing_and_nested_event_roots() {
 #[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
 async fn new_repository_events_default_to_unlisted_and_rescans_preserve_admin_visibility() {
     let f = crate::services::git_sync::repository_fixture().await;
-    for (name, setting, expected) in [
-        ("omitted", "", true),
-        ("unlisted", "hidden: true", true),
-        ("public", "hidden: false", false),
+    for (name, setting, expected, rates) in [
+        ("omitted", "", true, 0_i64),
+        (
+            "unlisted",
+            "hidden: true\nbloodBonus: 52459530",
+            true,
+            52459530,
+        ),
+        ("public", "hidden: false\nbloodBonus: 0", false, 0),
     ] {
         let path = format!("{name}/.gzevent");
         tokio::fs::create_dir_all(f.root.join(name)).await.unwrap();
@@ -115,13 +120,15 @@ async fn new_repository_events_default_to_unlisted_and_rescans_preserve_admin_vi
             .await
             .unwrap();
         assert!(created);
-        let visibility = || {
-            sqlx::query_scalar::<_, bool>(r#"SELECT hidden FROM "Games" WHERE id=$1"#)
-                .bind(id)
-                .fetch_one(f.state.pg())
+        let settings = || {
+            sqlx::query_as::<_, (bool, i64)>(
+                r#"SELECT hidden, blood_bonus_value FROM "Games" WHERE id=$1"#,
+            )
+            .bind(id)
+            .fetch_one(f.state.pg())
         };
-        assert_eq!(visibility().await.unwrap(), expected);
-        sqlx::query(r#"UPDATE "Games" SET hidden=$2 WHERE id=$1"#)
+        assert_eq!(settings().await.unwrap(), (expected, rates));
+        sqlx::query(r#"UPDATE "Games" SET hidden=$2, blood_bonus_value=10 WHERE id=$1"#)
             .bind(id)
             .bind(!expected)
             .execute(f.state.pg())
@@ -131,7 +138,7 @@ async fn new_repository_events_default_to_unlisted_and_rescans_preserve_admin_vi
             .await
             .unwrap();
         assert_eq!(rescanned, (id, false));
-        assert_eq!(visibility().await.unwrap(), !expected);
+        assert_eq!(settings().await.unwrap(), (!expected, 10));
     }
     drop(f.state);
     f.test_db.close().await;

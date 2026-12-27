@@ -341,7 +341,7 @@ pub struct ExportChallengeModel {
     pub enable_traffic_capture: bool,
     #[serde(default)]
     pub enable_shared_container: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub disable_blood_bonus: bool,
     #[serde(default)]
     pub ad_checker_image: Option<String>,

@@ -97,7 +97,7 @@ export const BloodBonusModel: FC<AccessibleModalProps> = (props) => {
         </StatusAlert>
       ) : !gameSource ? <LoadingState showLabel /> : gameSource.start <= now ? <Stack>
         <Text>{t('admin.bonus.current', 'First / second / third blood bonuses')}</Text>
-        <Text fw={600}>{firstBloodBonus / 10}% / {secondBloodBonus / 10}% / {thirdBloodBonus / 10}%</Text>
+        <Text fw={600}>{new BloodBonus(gameSource.bloodBonus).percentages}</Text>
         {canRemove
           ? <RemoveBloodBonus key={numId} gameId={numId} setPending={setDisabled} onRecheck={refresh} onSaved={() => {
               void mutate({ ...gameSource, bloodBonus: 0 }).catch(() => undefined)
@@ -111,7 +111,6 @@ export const BloodBonusModel: FC<AccessibleModalProps> = (props) => {
         <Text>{t('admin.content.games.challenges.bonus.description')}</Text>
         <NumberInput
           label={t('admin.content.games.challenges.bonus.first_blood')}
-          defaultValue={5}
           decimalScale={1}
           fixedDecimalScale
           min={0}
@@ -123,7 +122,6 @@ export const BloodBonusModel: FC<AccessibleModalProps> = (props) => {
         />
         <NumberInput
           label={t('admin.content.games.challenges.bonus.second_blood')}
-          defaultValue={3}
           decimalScale={1}
           fixedDecimalScale
           min={0}
@@ -135,7 +133,6 @@ export const BloodBonusModel: FC<AccessibleModalProps> = (props) => {
         />
         <NumberInput
           label={t('admin.content.games.challenges.bonus.third_blood')}
-          defaultValue={1}
           decimalScale={1}
           fixedDecimalScale
           min={0}

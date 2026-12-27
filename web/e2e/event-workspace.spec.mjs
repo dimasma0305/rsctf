@@ -325,11 +325,11 @@ test('pending checks stay out of errors until a live verdict arrives', async ({ 
   await expect(summary).toHaveText('1Checker error')
 })
 
-async function openLiveBonuses(page, role) {
+async function openLiveBonuses(page, role, initialRates = 52459530) {
   const base = '/api/edit/games/19'
   const attempts = []
   const ids = ['1cbac2a1-c241-4415-93a1-b7cb4a708b60', '0c842902-f77b-4a5f-9307-17b473af6387']
-  let bloodBonus = 52459530
+  let bloodBonus = initialRates
   let previews = 0
   await page.clock.install()
   await page.route('**/api/**', async route => {
@@ -373,9 +373,16 @@ async function openLiveBonuses(page, role) {
   await expect(actions).toHaveAttribute('aria-expanded', 'true')
   await page.getByRole('menuitem', { name: 'Triple Blood Bonus' }).press('Enter')
   const dialog = page.getByRole('dialog', { name: 'Triple Blood Bonus' })
-  await expect(dialog.getByText('5% / 3% / 1%', { exact: true })).toBeVisible()
+  const rates = initialRates === 0 ? '0% / 0% / 0%' : '5% / 3% / 1%'
+  await expect(dialog.getByText(rates, { exact: true })).toBeVisible()
   return { dialog, attempts, ids }
 }
+
+test('an event without rates has no bonus points or removal action', async ({ page }) => {
+  const { dialog, attempts } = await openLiveBonuses(page, 'SuperAdmin', 0)
+  await expect(dialog.getByRole('button', { name: 'Preview bonus removal' })).toHaveCount(0)
+  expect(attempts).toEqual([])
+})
 
 test('live bonus settings remain read-only for an ordinary admin', async ({ page }) => {
   const { dialog, attempts } = await openLiveBonuses(page, 'Admin')

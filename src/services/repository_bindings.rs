@@ -175,10 +175,6 @@ async fn challenge_runtime_present(
     .map_err(|error| AppError::internal(error.to_string()))
 }
 
-/// RSCTF blood-bonus default `(50<<20)+(30<<10)+10` — first/second/third-blood
-/// bonus percentages packed into one i64; used when a `.gzevent` omits `bloodBonus`.
-const DEFAULT_BLOOD_BONUS: i64 = (50 << 20) + (30 << 10) + 10;
-
 /// Run a real scan: clone/fetch the repo, read HEAD, discover challenge manifests,
 /// record a truthful scan row + update the binding. Reports the actual manifest
 /// count (never faked all-zeros); full per-game import is bounded by the manifests'
@@ -804,7 +800,9 @@ async fn upsert_event_game(
         writeup_note: Set(manifest.writeup_note.clone().unwrap_or_default()),
         team_member_count_limit: Set(team_member_count_limit),
         container_count_limit: Set(container_count_limit),
-        blood_bonus_value: Set(manifest.blood_bonus.unwrap_or(DEFAULT_BLOOD_BONUS)),
+        blood_bonus_value: Set(manifest
+            .blood_bonus
+            .unwrap_or_else(crate::services::game_config::default_blood_bonus)),
         overall_weights: Set(manifest.overall_weights),
         repo_binding_id: Set(Some(binding_id)),
         event_manifest_path: Set(Some(manifest_rel.to_string())),
