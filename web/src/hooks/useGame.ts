@@ -591,7 +591,9 @@ export const useGameTeamInfo = (numId: number, shouldPoll: boolean = true) => {
 export const useAdState = (numId: number, doFetch: boolean = true) => {
   const { game } = useGame(numId)
   const { status } = useGameStatus(game)
-  const enabled = doFetch && numId > 0
+  // Until event metadata arrives, the fallback Coming status is provisional.
+  // Starting a read there would replay even a 403 when the real phase arrives.
+  const enabled = doFetch && numId > 0 && game?.id === numId
   const polling = enabled && status === GameStatus.OnGoing
   const {
     data: adState,

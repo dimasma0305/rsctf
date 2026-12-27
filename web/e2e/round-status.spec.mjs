@@ -126,8 +126,22 @@ test('challenge status recovers after a failed initial read without reloading', 
 test('a refused round read stays actionable without automatic retries', async ({ page }) => {
   const { reads } = await roundFixture(page)
   reads.failures.push(403)
+  // Challenge details can arrive before event timing. Loading that timing is
+  // not a transition from warmup to live and must not trigger a second read.
+  const timing = Promise.withResolvers()
+  await page.route('**/api/game/901', async route => {
+    await timing.promise
+    await route.fallback()
+  })
   await page.clock.install()
-  await page.goto(server.origin + '/games/901/challenges')
+  try {
+    await page.goto(server.origin + '/games/901/challenges', { waitUntil: 'domcontentloaded' })
+    await expect(page.locator('[aria-label="Scoring status"]')).toBeAttached()
+    await page.clock.fastForward(1000)
+    expect(reads.state).toBe(0)
+  } finally {
+    timing.resolve()
+  }
   const strip = page.getByRole('region', { name: 'Scoring status' })
   await expect(strip).toContainText('Round status unavailable')
   await page.clock.fastForward(5000)

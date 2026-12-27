@@ -46,7 +46,11 @@ async fn live_content_scheduled_and_manual_scans_reopen_legacy_blocks() {
         .unwrap();
     write("Corrected");
     std::fs::create_dir_all(event.join("new")).unwrap();
-    std::fs::copy(&manifest, event.join("new/challenge.yaml")).unwrap();
+    std::fs::write(
+        event.join("new/challenge.yaml"),
+        "name: Additional\ntype: StaticAttachment\ndescription: New path\nflags: [other]\n",
+    )
+    .unwrap();
     let commit = f.commit("correction plus new path").await;
     sqlx::query(
         r#"UPDATE "RepoBindings" SET scan_outcome='PolicyBlocked', blocked_commit_sha=$2,
@@ -102,7 +106,7 @@ async fn live_content_scheduled_and_manual_scans_reopen_legacy_blocks() {
     .fetch_all(repo.state.pg())
     .await
     .unwrap();
-    assert_eq!(titles, ["Corrected", "Final"]);
+    assert_eq!(titles, ["Additional", "Final"]);
     drop(repo.state);
     repo.test_db.close().await;
     tokio::fs::remove_dir_all(repo.root).await.unwrap();

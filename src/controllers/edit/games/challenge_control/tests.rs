@@ -120,6 +120,8 @@ async fn live_admin_changes_are_scoped_audited_and_reversible() -> anyhow::Resul
             (Some(Role::Monitor), StatusCode::FORBIDDEN),
         ] {
             let mut req = HttpRequest::builder()
+                // Exercise each authorization case with an independent client budget.
+                .extension(crate::controllers::fixture_peer())
                 .method(method.clone())
                 .uri(format!(
                     "/api/edit/games/{game}/challenges/900032/control{suffix}"

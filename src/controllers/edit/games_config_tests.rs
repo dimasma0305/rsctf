@@ -12,6 +12,12 @@ fn new_events_default_to_unlisted_and_edits_preserve_visibility_when_omitted() {
     let mut current = super::update_support::tests::event_fixture();
     let omitted: GameInfoModel = serde_json::from_value(serde_json::json!({})).unwrap();
     assert!(new_event_hidden(omitted.hidden));
+    let stored = serde_json::to_value(&omitted).unwrap();
+    assert!(stored.get("hidden").is_none());
+    assert!(stored.get("bloodBonus").is_none());
+    let replayed: GameInfoModel = serde_json::from_value(stored).unwrap();
+    assert_eq!(replayed.hidden, None);
+    assert_eq!(replayed.blood_bonus_value, None);
     assert!(serde_json::from_value::<GameInfoModel>(serde_json::json!({"hidden": null})).is_err());
     for hidden in [false, true] {
         current.hidden = hidden;
@@ -24,6 +30,8 @@ fn new_events_default_to_unlisted_and_edits_preserve_visibility_when_omitted() {
         assert_eq!(changed.hidden, !hidden);
         let response = serde_json::to_value(GameInfoModel::from_game(&changed)).unwrap();
         assert_eq!(response["hidden"], !hidden);
+        let replayed: GameInfoModel = serde_json::from_value(response).unwrap();
+        assert_eq!(replayed.hidden, Some(!hidden));
     }
 }
 

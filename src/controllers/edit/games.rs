@@ -38,7 +38,11 @@ pub struct GameInfoModel {
     pub id: i32,
     #[serde(default)]
     pub title: String,
-    #[serde(default, deserialize_with = "read_provided")]
+    #[serde(
+        default,
+        deserialize_with = "read_provided",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub hidden: Option<bool>,
     #[serde(default)]
     pub summary: String,

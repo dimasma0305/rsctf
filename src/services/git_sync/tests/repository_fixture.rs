@@ -44,6 +44,11 @@ impl RepositoryFixture {
     }
 }
 
+// Game control locks are shared across PostgreSQL schemas and local tasks.
+pub(super) fn fixture_game_id() -> i32 {
+    (uuid::Uuid::new_v4().as_u128() % 1_000_000_000) as i32 + 1
+}
+
 pub(crate) async fn repository_fixture() -> RepositoryFixture {
     let test_db = crate::utils::test_database::TestDatabase::new("repo_sync").await;
     let database = SqlxPostgresConnector::from_sqlx_postgres_pool(test_db.pool.clone());
@@ -51,6 +56,7 @@ pub(crate) async fn repository_fixture() -> RepositoryFixture {
         .await
         .expect("migrate isolated schema");
     let root = std::env::temp_dir().join(format!("rsctf-repo-rescan-{}", uuid::Uuid::new_v4()));
+    tokio::fs::create_dir(&root).await.unwrap();
     let mut config = AppConfig::default();
     config.storage_root = root.to_string_lossy().into_owned();
     config.jwt_secret = "0123456789abcdef0123456789abcdef".to_string();
@@ -89,6 +95,7 @@ pub(crate) async fn repository_fixture() -> RepositoryFixture {
     let (public_key, private_key) = crate::utils::crypto_utils::generate_game_keypair();
     let now = Utc::now();
     let game = game::ActiveModel {
+        id: Set(fixture_game_id()),
         title: Set("Repository event".to_string()),
         public_key: Set(public_key),
         private_key: Set(private_key),

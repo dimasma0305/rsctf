@@ -197,6 +197,7 @@ async fn repository_generator_source_queues_once_and_freezes_at_event_start() {
     let (public_key, private_key) = crate::utils::crypto_utils::generate_game_keypair();
     let now = Utc::now();
     let game = game::ActiveModel {
+        id: Set(super::repository_fixture::fixture_game_id()),
         title: Set("Generator event".to_string()),
         public_key: Set(public_key),
         private_key: Set(private_key),
