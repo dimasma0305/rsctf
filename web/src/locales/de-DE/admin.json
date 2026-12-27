@@ -187,7 +187,7 @@
           "label": "Traffic-Erfassung aktivieren"
         },
         "type": {
-          "description": "Nicht änderbar nach Erstellung",
+          "description": "Admins können den Typ einer deaktivierten Aufgabe ändern",
           "label": "Typ"
         }
       },
@@ -285,7 +285,7 @@
           "placeholder": "Leer lassen zum Deaktivieren"
         },
         "member_limit": {
-          "description": "0 bedeutet unbegrenzte Teammitglieder",
+          "description": "Bei neuen Events ist 1 Person pro Team voreingestellt. Mit 0 darf das gesamte Team teilnehmen.",
           "label": "Maximale Teammitglieder"
         },
         "poster": "Poster",

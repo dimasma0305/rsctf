@@ -192,9 +192,12 @@ pub async fn get_challenge(
         challenge.released_hint_count,
     );
 
-    let flag_progress = if challenge.flag_solve_mode == crate::utils::enums::FlagSolveMode::Required
-    {
-        Some(
+    let flag_progress = if matches!(
+        challenge.challenge_type,
+        ChallengeType::StaticAttachment | ChallengeType::StaticContainer
+    ) {
+        crate::services::static_flags::visible_progress(
+            challenge.flag_solve_mode == crate::utils::enums::FlagSolveMode::Required,
             crate::services::static_flags::player_progress(
                 st.pg(),
                 crate::services::static_flags::ParticipationId(ctx.participation.id),

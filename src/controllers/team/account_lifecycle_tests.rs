@@ -62,6 +62,11 @@ async fn create_and_transfer_recheck_live_accounts_atomically() {
     .await
     .unwrap();
 
+    sqlx::raw_sql(crate::migrations::m0416_team_capacity::UP_SQL)
+        .execute(&pool)
+        .await
+        .unwrap();
+
     let captain = Uuid::new_v4();
     let member = Uuid::new_v4();
     let banned = Uuid::new_v4();
@@ -128,6 +133,27 @@ async fn create_and_transfer_recheck_live_accounts_atomically() {
             .await
             .unwrap();
     }
+    // One ordinary membership plus nine teams this user captains. Each
+    // captain is also in TeamMembers and must only consume one slot.
+    for index in 1..=9 {
+        create_team_rows(&pool, member, "stamp", &format!("team-{index}"), None)
+            .await
+            .unwrap();
+    }
+    let overflow = create_team_rows(&pool, member, "stamp", "eleventh", None)
+        .await
+        .expect_err("an ordinary team membership was not counted");
+    assert_eq!(overflow.status(), StatusCode::BAD_REQUEST);
+    assert!(overflow.to_string().contains("at most 10 teams"));
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(r#"SELECT COUNT(*) FROM "Teams" WHERE captain_id = $1"#)
+            .bind(member)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        9
+    );
+    // Transferring an existing membership does not need an eleventh slot.
     let key = format!("team-roster:{team_id}");
     let mut control = crate::utils::single_flight::PgAdvisoryLock::acquire(&pool, &key)
         .await

@@ -67,14 +67,30 @@ fn admission_never_converts_direct_vpn_open_callback_or_exec_workloads() {
     ] {
         assert!(!eligible(&invalid));
     }
-    let image = bollard::models::ImageInspect {
-        config: Some(ContainerConfig {
-            labels: Some(HashMap::from([(LINK_LABEL.into(), "forged".into())])),
-            ..Default::default()
-        }),
+}
+
+#[test]
+fn isolated_images_need_no_label_but_must_prove_volume_free_and_cannot_claim_a_link() {
+    let spec = challenge();
+    let image = |config| bollard::models::ImageInspect {
+        config: Some(config),
         ..Default::default()
     };
-    assert!(validate_image(&valid, &image, true).is_err());
+    assert!(validate_image(&spec, &image(ContainerConfig::default())).is_ok());
+    assert!(validate_image(&spec, &bollard::models::ImageInspect::default()).is_err());
+    let volume = image(ContainerConfig {
+        volumes: Some(HashMap::from([("/data".into(), Default::default())])),
+        ..Default::default()
+    });
+    assert!(validate_image(&spec, &volume).is_err());
+    for label in [LINK_LABEL, PORT_LABEL] {
+        let forged = image(ContainerConfig {
+            labels: Some(HashMap::from([(label.into(), "forged".into())])),
+            ..Default::default()
+        });
+        assert!(validate_image(&spec, &forged).is_err());
+        assert!(validate_image(&fingerprint_spec(), &forged).is_err());
+    }
 }
 
 #[test]
@@ -83,14 +99,24 @@ fn disabled_links_never_adopt_or_retire_isolated_containers() {
         proxy_only: false,
         ..challenge()
     };
+    let matches = |labels: &HashMap<String, String>| {
+        let existing = ContainerInspectResponse {
+            config: Some(ContainerConfig {
+                labels: Some(labels.clone()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        placement_matches(&existing, &ordinary)
+    };
     let mut labels = HashMap::new();
-    assert!(placement_matches(Some(&labels), &ordinary));
+    assert!(matches(&labels));
     labels.insert(LINK_LABEL.into(), link().id);
-    assert!(!placement_matches(Some(&labels), &ordinary));
+    assert!(!matches(&labels));
     labels.insert(PORT_LABEL.into(), ordinary.expose_port.to_string());
-    assert!(!placement_matches(Some(&labels), &ordinary));
+    assert!(!matches(&labels));
     labels.remove(LINK_LABEL);
-    assert!(!placement_matches(Some(&labels), &ordinary));
+    assert!(!matches(&labels));
 }
 
 fn link() -> Link {
@@ -187,12 +213,21 @@ fn exact_runtime_rejects_port_confusion_extra_networks_and_stale_ids() {
         link: &link,
         _guard: link.launch.try_lock().unwrap(),
     };
-    let mut host = docker::challenge_host_config(&challenge(), true, None, None);
+    let mut host = docker::challenge_host_config(&challenge(), None, None);
+    assert_eq!(host.readonly_rootfs, None);
     host.privileged = Some(false);
     let mut labels = HashMap::from([(OPERATION_LABEL.into(), "test".into())]);
     let mut networks = reservation
         .configure(&mut host, &mut labels, 8080)
         .endpoints_config;
+    assert_eq!(host.init, Some(true));
+    assert_eq!(host.cap_drop, Some(vec!["ALL".to_string()]));
+    assert_eq!(host.readonly_rootfs, Some(true));
+    assert_eq!(
+        host.security_opt,
+        Some(vec!["no-new-privileges:true".to_string()])
+    );
+    assert_eq!(host.tmpfs, Some(docker::bounded_tmpfs_mounts()));
     assert!(host.port_bindings.is_none());
     assert_eq!(host.publish_all_ports, Some(false));
     let ep = networks.get_mut("private").unwrap();
@@ -218,6 +253,14 @@ fn exact_runtime_rejects_port_confusion_extra_networks_and_stale_ids() {
         ..Default::default()
     };
     link.check_runtime(&info, &id, 8080, true).unwrap();
+    let mut weakened = info.clone();
+    weakened.host_config.as_mut().unwrap().readonly_rootfs = Some(false);
+    assert!(!isolated_host_matches(&weakened));
+    assert!(link.check_runtime(&weakened, &id, 8080, false).is_err());
+    let mut unknown = info.clone();
+    unknown.mounts = None;
+    assert!(!isolated_host_matches(&unknown));
+    assert!(link.check_runtime(&unknown, &id, 8080, true).is_err());
     assert!(link.check_runtime(&info, &id, 8081, true).is_err());
     assert!(link
         .check_runtime(&info, &"d".repeat(64), 8080, true)

@@ -7,6 +7,11 @@ import { useTranslation } from 'react-i18next'
 import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { useParams } from 'react-router'
 import { AccessibleModal, AccessibleModalProps } from '@Components/AccessibleModal'
+import { RequestError } from '@Components/RequestError'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { ResultPagination } from '@Components/ui/ResultPagination'
+import { teamPageCount } from '@Utils/TeamPaging'
+import { useTeamSelector } from '@Hooks/useUser'
 import { OnceSWRConfig } from '@Hooks/useConfig'
 import { useGame } from '@Hooks/useGame'
 import api, { GameJoinModel, TeamSelectorInfoModel } from '@Api'
@@ -19,10 +24,20 @@ interface GameJoinModalProps extends AccessibleModalProps {
 export const GameJoinModal: FC<GameJoinModalProps> = (props) => {
   const { id } = useParams()
   const numId = parseInt(id ?? '-1')
-  const { onSubmitJoin, teams, ...modalProps } = props
+  const { onSubmitJoin, teams: firstPage, ...modalProps } = props
+  const [page, setPage] = useState(1)
+  const more = useTeamSelector(props.opened && page > 1, page)
+  const teams = page === 1 ? firstPage : more.teams
+  const pages = teamPageCount(teams?.[0]?.totalTeams ?? firstPage?.[0]?.totalTeams)
+  const pageError = page > 1 && more.error
+
+  useEffect(() => {
+    if (!props.opened || (page > 1 && teams?.length === 0)) setPage(1)
+  }, [page, props.opened, teams])
   const { game } = useGame(numId)
 
-  const { data: checkInfo } = api.game.useGameGetGameJoinCheckInfo(numId, OnceSWRConfig, props.opened && numId > 0)
+  const check = api.game.useGameGetGameJoinCheckInfo(numId, OnceSWRConfig, props.opened && numId > 0, page)
+  const checkInfo = check.data
 
   const [inviteCode, setInviteCode] = useState('')
   const [divisionId, setDivisionId] = useState('')
@@ -99,7 +114,9 @@ export const GameJoinModal: FC<GameJoinModalProps> = (props) => {
   const joinedDivision = joinedTeam?.div ? game?.divisions?.find((d) => d.id === joinedTeam?.div) : null
   const hasDivision = divisionOptions.length > 0 || joinedTeam?.div
   const canSelectDivision = !joinedTeam
-  const selectedTeamAvailable = Boolean(team && teamsData.some((candidate) => candidate.value === team))
+  const selectedTeamAvailable = Boolean(
+    !pageError && !check.error && checkInfo && team && teamsData.some((candidate) => candidate.value === team)
+  )
   const selectedDivisionAvailable =
     !canSelectDivision ||
     !hasDivision ||
@@ -209,10 +226,26 @@ export const GameJoinModal: FC<GameJoinModalProps> = (props) => {
           label={t('game.content.join.team.label')}
           description={t('game.content.join.team.description')}
           data={teamsData}
-          disabled={disabled}
+          disabled={disabled || Boolean(pageError) || !teams}
           value={team}
           onChange={setTeam}
         />
+        {pageError ? (
+          <RequestError name={t('team.title.index')} onRetry={() => more.mutate()} />
+        ) : check.error ? (
+          <RequestError name={t('game.content.join.team.label')} onRetry={() => check.mutate()} />
+        ) : !teams || !checkInfo ? (
+          <LoadingState label={t('team.content.loading', 'Loading teams…')} showLabel />
+        ) : null}
+        {pages > 1 && (
+          <ResultPagination
+            label={t('game.content.join.team.label')}
+            value={page}
+            total={pages}
+            onChange={setPage}
+            disabled={disabled}
+          />
+        )}
         {canSelectDivision && hasDivision && (
           <Select
             data-guide={guideTarget === 'division' ? 'event-join-division' : undefined}

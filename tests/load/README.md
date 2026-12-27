@@ -777,7 +777,8 @@ Use two fresh, hidden `PROXY-LINK-LOAD-` events on one disposable Linux host.
 Use the same release binary, proxy overlay, Docker configuration, challenge
 archive, two eligible teams, storage, CPU limits and image-cache state.
 Keep event VPN, sharing and capture off. Use PlatformProxy and a volume-free
-`restricted-v1` image. Set an instance lifetime longer than the health window
+image that runs with a read-only root filesystem and no Linux capabilities.
+Set an instance lifetime longer than the health window
 but short enough for natural expiry and reaping within 15 minutes. The host
 must expose the local default Docker socket, `/run/docker.pid`, process
 statistics and `nf_conntrack_count`. Avoid unrelated workloads.

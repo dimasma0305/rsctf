@@ -103,6 +103,58 @@ fn maximum_load_profile_board() -> KothScoreboardModel {
     }
 }
 
+#[test]
+fn holding_one_hill_keeps_other_contributions_and_control_evidence() {
+    use crate::services::challenge_scoring::{Points, Policies, Snapshot};
+    let mut board = maximum_load_profile_board();
+    let original: std::collections::HashMap<_, _> = board
+        .teams
+        .iter()
+        .map(|team| {
+            (
+                team.team_id,
+                (
+                    team.hills[0].controlled_ticks,
+                    team.hills[1].settled_normalized_points,
+                ),
+            )
+        })
+        .collect();
+    let held = Policies::from([(1, Snapshot::new())]);
+    apply_decisions(&mut board.teams, &board.hills, &held);
+    for team in &board.teams {
+        let (ticks, other) = original[&team.team_id];
+        assert_eq!(team.hills[0].controlled_ticks, ticks);
+        assert_eq!(team.hills[0].settled_normalized_points, 0.0);
+        assert_eq!(team.hills[1].settled_normalized_points, other);
+    }
+    let restore = Snapshot::from([(
+        1,
+        Points {
+            settled: 50.0,
+            projected: 60.0,
+        },
+    )]);
+    apply_decisions(
+        &mut board.teams,
+        &board.hills,
+        &Policies::from([(1, restore)]),
+    );
+    for team in &board.teams {
+        assert_eq!(
+            team.hills[0].settled_normalized_points,
+            if team.team_id == 1 { 50.0 } else { 0.0 }
+        );
+        let expected = team
+            .hills
+            .iter()
+            .map(|hill| hill.settled_normalized_points)
+            .sum::<f64>()
+            / f64::from(LOAD_PROFILE_HILLS);
+        assert!((team.settled_total - expected).abs() < 1e-8);
+    }
+}
+
 #[tokio::test]
 async fn maximum_roster_and_hill_profile_is_cacheable_and_conditionally_compact() {
     let raw = Bytes::from(serde_json::to_vec(&maximum_load_profile_board()).unwrap());

@@ -2,6 +2,13 @@
 use super::*;
 use crate::models::data::OverallWeights;
 
+// Omission has different meanings for create and edit. Keep rejecting explicit null.
+fn read_hidden<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<bool>, D::Error> {
+    bool::deserialize(deserializer).map(Some)
+}
+
 // Older clients omit this field. Explicit null restores dynamic weighting.
 fn read_weights<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
@@ -13,6 +20,7 @@ pub use creation::add_game;
 #[cfg(test)]
 pub(crate) use creation::apply_ad_creation_settings;
 mod bonus;
+pub(super) mod challenge_control;
 #[cfg(test)]
 #[path = "games/cleanup_tests.rs"]
 mod cleanup_tests;
@@ -30,8 +38,8 @@ pub struct GameInfoModel {
     pub id: i32,
     #[serde(default)]
     pub title: String,
-    #[serde(default)]
-    pub hidden: bool,
+    #[serde(default, deserialize_with = "read_hidden")]
+    pub hidden: Option<bool>,
     #[serde(default)]
     pub summary: String,
     #[serde(default)]
@@ -54,7 +62,7 @@ pub struct GameInfoModel {
     #[serde(default)]
     pub invite_code: Option<String>,
     #[serde(default)]
-    pub team_member_count_limit: i32,
+    pub team_member_count_limit: Option<i32>,
     #[serde(default = "default_container_limit")]
     pub container_count_limit: i32,
     #[serde(default)]
@@ -157,7 +165,7 @@ impl GameInfoModel {
         Self {
             id: g.id,
             title: g.title.clone(),
-            hidden: g.hidden,
+            hidden: Some(g.hidden),
             summary: g.summary.clone(),
             content: g.content.clone(),
             accept_without_review: g.accept_without_review,
@@ -167,7 +175,7 @@ impl GameInfoModel {
             ai_chat_links_required: g.ai_chat_links_required,
             solver_uploads_enabled: g.solver_uploads_enabled,
             invite_code: g.invite_code.clone(),
-            team_member_count_limit: g.team_member_count_limit,
+            team_member_count_limit: Some(g.team_member_count_limit),
             container_count_limit: g.container_count_limit,
             discord_webhook: g.discord_webhook.clone(),
             poster_url: g.poster_url(),
@@ -214,7 +222,9 @@ impl GameInfoModel {
             start_time_utc: self.start_time_utc,
             end_time_utc: self.end_time_utc,
             freeze_time_utc: self.freeze_time_utc,
-            team_member_count_limit: self.team_member_count_limit,
+            team_member_count_limit: self
+                .team_member_count_limit
+                .unwrap_or_else(crate::services::game_config::default_team_member_count_limit),
             container_count_limit: self.container_count_limit,
             ad_warmup_seconds: self.ad_warmup_seconds,
             ad_snapshot_retention_days: self.ad_snapshot_retention_days,
@@ -802,14 +812,14 @@ pub async fn update_game(
     .bind(&model.title)
     .bind(&model.content)
     .bind(&model.summary)
-    .bind(model.hidden)
+    .bind(requested.hidden)
     .bind(model.practice_mode)
     .bind(model.accept_without_review)
     .bind(model.allow_user_submissions)
     .bind(&model.invite_code)
     .bind(model.start_time_utc)
     .bind(model.end_time_utc)
-    .bind(model.team_member_count_limit)
+    .bind(requested.team_member_count_limit)
     .bind(model.container_count_limit)
     .bind(&model.writeup_note)
     .bind(model.writeup_required)

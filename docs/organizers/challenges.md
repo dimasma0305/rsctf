@@ -13,6 +13,63 @@ Choose the simplest challenge type that delivers the intended experience. Every 
 | Attack & Defense | Every team defends a service and attacks targets | Container backend, checker, and event networking |
 | King of the Hill | Teams compete for a shared controlled service | Container backend and working control checks |
 
+## Control scoring and challenge type
+
+As an Admin or Super Admin, open **Challenges**, select the challenge, save
+any edits and choose **Scoring & type**. These actions remain available after
+scoring starts. A game manager assignment alone does not grant access.
+
+### Reset or restore scores
+
+Keep the challenge enabled. Choose the action for this challenge only.
+
+| Action | Effect |
+| --- | --- |
+| **Reset scoring** | Save the current points and hold every team's contribution at zero. Teams can keep playing. Solves, blood badges, check results and rounds remain recorded. |
+| **Restore scoring** | Select the snapshot taken immediately before a previous scoring action. Its points stay fixed. Teams missing from that snapshot receive zero. |
+| **Resume live scoring** | Recalculate points from all eligible evidence, including results recorded during a hold. |
+
+Enter a reason and select **Preview changes**. Compare each team's current,
+proposed and live points. Check the Overall totals and ranks before confirming.
+The preview supports up to 500 teams. It expires after two minutes. If the
+standings change, preview again. If a reply is lost, check **Decision history**
+before retrying.
+
+Each scoring action saves the previous result, so you can undo a restore too.
+For A&D the snapshot records the service contribution. For KotH it records the
+normalized hill points, which still use the hill's share of the event score.
+Raw epoch history remains available. A scoreboard freeze keeps later
+decisions out of the public view until the freeze ends.
+
+For example, if a checker fails, reset the affected service's scoring while
+investigating. To count all valid results after correcting the issue, choose
+**Resume live scoring**. To keep the score from just before the reset, choose
+**Restore scoring** and select that reset's snapshot.
+
+### Change challenge type
+
+1. If the change involves A&D or KotH and epoch scoring has started, open
+   [a maintenance window](./live-maintenance) and wait for editing to open.
+2. Disable the challenge on the challenge list. Wait for running instances,
+   test containers and pending builds to finish. Disabled challenges are
+   excluded from the active standings.
+3. Open **Scoring & type → Change challenge type**. Select the new type,
+   enter a reason and preview the change. Review the saved resources and any
+   incompatible settings. Assigned per-team flags cannot become shared
+   answers. Required static flag progress cannot become dynamic scoring.
+4. Confirm, review the new settings and complete any required build before
+   re-enabling the challenge. Close the maintenance window if you opened one.
+
+The challenge keeps its ID and remains disabled until you enable it.
+Conversion clears shared-container and self-reset options. Scores and snapshots
+remain tied to their original format. The four Jeopardy types share one
+scoring history. A&D and KotH have separate histories. Switching formats
+does not translate past solves into captures or hill control.
+
+Resetting a service concerns its runtime. [Importing a game
+backup](./games#back-up-and-restore-competition-data) creates a separate hidden
+game. Neither action restores a single challenge's points in place.
+
 ## Compare two A&D source ZIPs
 
 In the admin challenge list, choose **Team patching** on an A&D challenge.
@@ -356,8 +413,9 @@ rechecks administrator access and configuration, updates the patch settings
 atomically, and records an audit entry. It does not build, restart, or replace
 services, change unlocks, or remove saved revisions and candidates. Existing
 revisions must satisfy the current policy before building or activating.
-The repository scan continues reporting `PolicyBlocked` while the broader
-scoring lock applies; patch reconciliation is not a full repository import.
+Patch reconciliation applies only the reviewed patch settings. Check the
+[repository scan result](./sample-repository#understand-rescans) separately
+for other changes in the same commit.
 
 One successful private candidate per service is stored in PostgreSQL in chunks
 of up to 1 MiB. Allow up to 2 GiB per candidate plus source history, WAL, and
@@ -746,13 +804,9 @@ BuildKit finishes and RSCTF verifies the resulting image ID. If the build fails
 or the build response is interrupted, the previous tag stays available. You can
 retry the build while existing instances continue serving their current image.
 
-Docker images that do not need setuid, Linux capabilities, or writes outside
-`/tmp` may opt into the restricted runtime profile with the image label
-`org.rsctf.security-profile=restricted-v1`. RSCTF then drops every capability,
-enables `no-new-privileges`, mounts the root filesystem read-only, and supplies
-a 256 MiB `noexec` tmpfs at `/tmp`. Test the image with this profile before an
-event; do not add the label to a pwn or boot2root image whose intended path
-depends on those kernel features.
+Ordinary Docker instances use a writable container layer. Files written there
+are lost when the instance is replaced. Dockerfile labels do not select a
+filesystem or privilege policy.
 
 ::: warning Kubernetes limitations
 Regular Kubernetes challenges use NodePort services. Private registry credentials are not currently injected into generated challenge Pods. Bring Your Own Container (BYOC) and several build, terminal, and snapshot paths remain Docker-only or incomplete. Test your exact mode in the target cluster.
@@ -763,8 +817,14 @@ The default Docker deployment supports **Open** networking with
 normally supports exec-only workloads. On deployments with
 [isolated proxy links](../deploy/scaling.md#isolated-docker-proxy-links),
 Jeopardy services can also use **Isolated** with **PlatformProxy** and a
-volume-free `restricted-v1` image. Confirm capacity with the administrator
-before selecting this mode. Isolated services never publish a Docker host port.
+volume-free image. Confirm capacity with the administrator before selecting
+this mode. Isolated services never publish a Docker host port.
+
+For isolated proxy links, RSCTF automatically makes the root filesystem
+read-only, drops all Linux capabilities and enables `no-new-privileges`.
+Use the 256 MiB temporary filesystem at `/tmp` for scratch files. It has
+`noexec`, `nosuid` and `nodev` enabled. Verify the service starts and runs
+under these constraints before the event.
 
 ## A&D challenge checks
 
@@ -834,7 +894,12 @@ Repository bindings can import events and challenges from Git. A bound repositor
 
 Hints saved in the challenge editor or imported from `challenge.yaml` are private drafts. Use **Release hint** in the challenge editor to publish them to players in order. Use **Unrelease hint** on the latest released hint to return it to draft; repeat from the end to retract more than one. Appending a draft preserves the released prefix, while editing or reordering a released hint retracts that hint and every later hint until an organizer releases them again. Hints on already-enabled challenges remain released when upgrading from a version without explicit hint publication; hints on staged, disabled challenges remain drafts.
 
-Private repositories use a PAT stored in PostgreSQL, so database backups are sensitive. Push-on-edit needs a writable branch and write-capable token. Automatic interval scans are not currently scheduled; use **Scan now** after repository changes.
+The [live sync policy](../deploy/github#repository-sync-during-live-play)
+requires repository sync to remain unrestricted when a challenge starts.
+Use **Scan** for an immediate update or configure scheduled scans. Check
+the [scan result](./sample-repository#understand-rescans) for deferred changes.
+
+Private repositories use a PAT stored in PostgreSQL, so database backups are sensitive. Push-on-edit needs a writable branch and write-capable token.
 
 A checker may put `requirements.txt` beside `run.py` or at `checker/requirements.txt`
 when the entry point is `checker/src/run.py`. Every entry must be a simple,

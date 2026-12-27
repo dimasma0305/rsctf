@@ -9,11 +9,8 @@
     "copy_invite_link": "Copy Invite Link"
   },
   "content": {
+    "membership_limit": "최대 {{limit}}개 팀에 소속될 수 있습니다. 다른 팀에 가입하거나 새 팀을 만들려면 먼저 한 팀에서 탈퇴하세요.",
     "create": "팀을 생성하여 다른 사람들을 초대할 수 있습니다.",
-    "disallow_create": {
-      "content": "생성할 수 있는 팀 수를 초과하였습니다.<br/>기존 팀을 삭제하고 새 팀을 생성하세요.",
-      "title": "팀 수 한도 초과"
-    },
     "disband": {
       "confirm": {
         "message": "정말로 \"{{team}}\" 을 삭제하시겠습니까?",

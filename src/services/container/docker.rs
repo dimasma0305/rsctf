@@ -39,15 +39,9 @@ pub(super) const LAUNCH_SPEC_LABEL: &str = "rsctf.launch-spec";
 pub(super) const STORAGE_QUOTA_LABEL: &str = "rsctf.storage-quota";
 const STORAGE_QUOTA_ENFORCED: &str = "enforced";
 const STORAGE_QUOTA_FALLBACK: &str = "unbounded-fallback";
-/// Organizer-controlled image opt-in for workloads that are known to work
-/// with an immutable root filesystem and no Linux capabilities. Keeping this
-/// explicit preserves pwn/KotH images whose intended gameplay needs setuid or
-/// a narrow capability while allowing ordinary services to use a restricted
-/// runtime profile.
-pub(super) const RESTRICTED_IMAGE_PROFILE_LABEL: &str = "org.rsctf.security-profile";
-pub(super) const RESTRICTED_IMAGE_PROFILE: &str = "restricted-v1";
-pub(super) const RESTRICTED_TMPFS_PATH: &str = "/tmp";
-pub(super) const RESTRICTED_TMPFS_OPTIONS: &str = "rw,nosuid,nodev,noexec,size=268435456,mode=1777";
+/// Isolated proxy links always use this bounded RAM-backed scratch directory.
+pub(super) const BOUNDED_TMPFS_PATH: &str = "/tmp";
+pub(super) const BOUNDED_TMPFS_OPTIONS: &str = "rw,nosuid,nodev,noexec,size=268435456,mode=1777";
 const COMPETITIVE_EGRESS_ERROR: &str =
     "Docker does not safely support allowEgress=true for A&D or KotH workloads; \
      set allowEgress=false or use the Kubernetes backend with per-workload NetworkPolicy isolation";
@@ -253,7 +247,7 @@ pub(super) fn validate_docker_container_spec(spec: &ContainerSpec) -> AppResult<
         && !proxy_links::selected(spec)
     {
         return Err(AppError::bad_request(
-            "Docker cannot publish challenge ports on an Isolated network. Configure isolated proxy links for restricted Jeopardy workloads, use Open networking with PlatformProxy for player access, or keep Isolated for exec-only workloads. Kubernetes supports isolated published services through NetworkPolicy.",
+            "Docker cannot publish challenge ports on an Isolated network. Configure isolated proxy links for eligible Jeopardy workloads, use Open networking with PlatformProxy for player access, or keep Isolated for exec-only workloads. Kubernetes supports isolated published services through NetworkPolicy.",
         ));
     }
     if spec.allow_egress
@@ -273,7 +267,6 @@ pub(super) fn validate_docker_container_spec(spec: &ContainerSpec) -> AppResult<
 /// accumulate zombie children for the lifetime of the workload.
 pub(super) fn challenge_host_config(
     spec: &ContainerSpec,
-    restricted_profile: bool,
     storage_opt: Option<std::collections::HashMap<String, String>>,
     port_bindings: Option<std::collections::HashMap<String, Option<Vec<PortBinding>>>>,
 ) -> HostConfig {
@@ -283,10 +276,6 @@ pub(super) fn challenge_host_config(
         pids_limit: Some(512),
         init: Some(true),
         storage_opt,
-        cap_drop: restricted_profile.then(|| vec!["ALL".to_string()]),
-        readonly_rootfs: restricted_profile.then_some(true),
-        security_opt: restricted_profile.then(|| vec!["no-new-privileges:true".to_string()]),
-        tmpfs: restricted_profile.then(restricted_tmpfs_mounts),
         log_config: Some(super::bounded_log_config()),
         port_bindings,
         network_mode: docker_network_mode(spec),
@@ -357,47 +346,19 @@ pub(super) async fn pull_immutable_image(
     Ok(())
 }
 
-pub(super) fn image_requests_restricted_profile(image: &ImageInspect) -> bool {
-    image
-        .config
-        .as_ref()
-        .and_then(|config| config.labels.as_ref())
-        .and_then(|labels| labels.get(RESTRICTED_IMAGE_PROFILE_LABEL))
-        .is_some_and(|profile| profile == RESTRICTED_IMAGE_PROFILE)
-}
-
-pub(super) fn stamp_restricted_profile(
-    labels: &mut std::collections::HashMap<String, String>,
-    restricted: bool,
-) {
-    if restricted {
-        labels.insert(
-            RESTRICTED_IMAGE_PROFILE_LABEL.into(),
-            RESTRICTED_IMAGE_PROFILE.into(),
-        );
-    } else {
-        labels.remove(RESTRICTED_IMAGE_PROFILE_LABEL);
-    }
-}
-
-pub(super) fn restricted_tmpfs_mounts() -> std::collections::HashMap<String, String> {
+pub(super) fn bounded_tmpfs_mounts() -> std::collections::HashMap<String, String> {
     std::collections::HashMap::from([(
-        RESTRICTED_TMPFS_PATH.to_string(),
-        RESTRICTED_TMPFS_OPTIONS.to_string(),
+        BOUNDED_TMPFS_PATH.to_string(),
+        BOUNDED_TMPFS_OPTIONS.to_string(),
     )])
 }
 
-pub(super) fn restricted_profile_matches(
-    container: &ContainerInspectResponse,
-    expected: bool,
-) -> bool {
-    if !expected {
-        return true;
-    }
+pub(super) fn has_hardened_root(container: &ContainerInspectResponse) -> bool {
     let Some(config) = container.host_config.as_ref() else {
         return false;
     };
     config.readonly_rootfs == Some(true)
+        && config.cap_add.as_ref().is_none_or(|caps| caps.is_empty())
         && config
             .cap_drop
             .as_ref()
@@ -410,8 +371,8 @@ pub(super) fn restricted_profile_matches(
         && config.tmpfs.as_ref().is_some_and(|mounts| {
             mounts.len() == 1
                 && mounts
-                    .get(RESTRICTED_TMPFS_PATH)
-                    .is_some_and(|options| options == RESTRICTED_TMPFS_OPTIONS)
+                    .get(BOUNDED_TMPFS_PATH)
+                    .is_some_and(|options| options == BOUNDED_TMPFS_OPTIONS)
         })
 }
 

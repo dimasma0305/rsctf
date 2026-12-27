@@ -3,7 +3,9 @@ use super::{
     import_with_game_lock, repository_concurrency,
     repository_fixture::{repository_fixture, RepositoryFixture},
 };
-use crate::models::data::{first_solve, game_instance, participation, submission, team, user};
+use crate::models::data::{
+    first_solve, flag_context, game_instance, participation, submission, team, user,
+};
 use crate::utils::enums::{AnswerResult, ChallengeCategory, ParticipationStatus, Role};
 
 #[tokio::test]
@@ -41,6 +43,26 @@ async fn repository_update_preserves_challenge_solves_and_refreshes_content() {
         .expect("initial import");
     assert!(first.created);
     let challenge_id = first.challenge_id;
+    let original_manifest = tokio::fs::read(&manifest).await.unwrap();
+    tokio::fs::write(
+        &manifest,
+        "name: Must not replace Original\ntype: StaticAttachment\nscoreCurv: Linear\n",
+    )
+    .await
+    .unwrap();
+    assert!(import_with_game_lock(&state, game.id, &manifest)
+        .await
+        .is_err());
+    let unchanged = game_challenge::Entity::find_by_id(challenge_id)
+        .one(&state.db)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(unchanged.title, "Original");
+    assert!(unchanged.attachment_id.is_some());
+    tokio::fs::write(&manifest, original_manifest)
+        .await
+        .unwrap();
     super::score_curve_regression::assert_score_curve_sync(&state, game.id, &challenge_dir).await;
     super::runtime_profile_regression::assert_runtime_profile_sync(&state, game.id, &challenge_dir)
         .await;

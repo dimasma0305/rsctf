@@ -187,7 +187,7 @@
           "label": "Activer la capture de trafic"
         },
         "type": {
-          "description": "Non modifiable après création",
+          "description": "Un administrateur peut changer le type quand le défi est désactivé",
           "label": "Type"
         }
       },
@@ -285,7 +285,7 @@
           "placeholder": "Laissez vide pour désactiver"
         },
         "member_limit": {
-          "description": "0 signifie membres illimités de l'équipe",
+          "description": "Les nouveaux événements acceptent par défaut 1 joueur par équipe. Saisissez 0 pour autoriser toute l’équipe à participer.",
           "label": "Nombre maximal de membres de l'équipe"
         },
         "poster": "Affiche",

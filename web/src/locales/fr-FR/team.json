@@ -9,11 +9,8 @@
     "copy_invite_link": "Copy Invite Link"
   },
   "content": {
+    "membership_limit": "Vous pouvez appartenir à {{limit}} équipes au maximum. Quittez une équipe avant d’en rejoindre ou d’en créer une autre.",
     "create": "Vous pouvez créer une équipe et inviter d'autres à se joindre.",
-    "disallow_create": {
-      "content": "Vous avez atteint le nombre maximum d'équipes que vous pouvez avoir.<br/>Veuillez dissoudre une équipe existante pour en créer une nouvelle.",
-      "title": "Vous avez dépassé la limite"
-    },
     "disband": {
       "confirm": {
         "message": "Êtes-vous sûr de vouloir dissoudre l'équipe \"{{team}}\" ?",

@@ -21,6 +21,7 @@ pub(crate) mod challenge_builds;
 pub mod challenge_images;
 pub(crate) mod challenge_lifecycle;
 pub(crate) mod challenge_mutations;
+pub(crate) mod challenge_scoring;
 pub mod challenge_workloads;
 pub(crate) mod configuration_effects;
 pub mod container;

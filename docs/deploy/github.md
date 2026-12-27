@@ -131,11 +131,29 @@ Important behavior:
 - Missing played manifests are retained as disabled tombstones, and unsafe removal is rejected while an active or unfinished event state still depends on the challenge.
 - Private repositories need a PAT. Push-on-edit needs a writable branch and write-capable PAT.
 - Tags or detached refs cannot receive push-back edits.
-- Interval fields are stored and displayed, but background interval scanning is not currently scheduled. Use the manual scan action after a repository change.
+- Use **Scan** to sync immediately or configure the binding's scan interval for scheduled updates.
 - PATs are stored in PostgreSQL and omitted from API responses; database backups must still be treated as sensitive.
 - A scan may build checked-in Dockerfiles and resolve/install pinned checker wheels. Treat the selected repository commit and its package dependencies as administrator-approved executable input, and give the scanning rsctf process outbound access to PyPI and its file hosts when requirements are present.
 
 Prefer a fine-grained token limited to the one challenge repository and only the contents permissions the workflow needs. Use a read-only token unless push-on-edit is required.
+
+### Repository sync during live play
+
+**Starting a challenge or scoring must not restrict repository sync.** Manual
+and scheduled scans must support the same repository changes during play as
+before kickoff. A running challenge alone must never trigger a content-only
+scan, a policy block or a maintenance requirement.
+
+This applies to new challenges and updates to existing challenges, including
+flags, scoring settings, images, checkers and starter ZIPs. Keep the usual
+authorization and validation checks. Preserve challenge IDs, submissions,
+solves and scoring history when updating a challenge in place.
+
+::: warning Current implementation
+The scanner can still return `LiveContent` after kickoff. This means it synced
+player-facing content only. Check the [rescan guide](../organizers/sample-repository#understand-rescans)
+before relying on changes to a running service.
+:::
 
 ## Contributing to the docs
 

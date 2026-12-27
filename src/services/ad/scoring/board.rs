@@ -488,6 +488,16 @@ pub async fn build_ad_scoreboard(
     is_monitor: bool,
     now: DateTime<Utc>,
 ) -> AppResult<AdScoreboard> {
+    score_with_exclusion(pool, game_id, is_monitor, now, None).await
+}
+
+pub(crate) async fn score_with_exclusion(
+    pool: &PgPool,
+    game_id: i32,
+    is_monitor: bool,
+    now: DateTime<Utc>,
+    raw_challenge: Option<i32>,
+) -> AppResult<AdScoreboard> {
     // Reject absent/deleting games before entering the potentially writing
     // rollup transaction. Unlisted events use the same standings rules.
     let visible_end = sqlx::query_scalar::<_, DateTime<Utc>>(
@@ -669,6 +679,14 @@ pub async fn build_ad_scoreboard(
             Vec::new(),
         ),
     };
+    let policies = crate::services::challenge_scoring::policies(
+        &mut transaction,
+        game_id,
+        crate::utils::enums::ChallengeType::AttackDefense,
+        game.freeze_time_utc.filter(|_| is_frozen_view),
+        raw_challenge,
+    )
+    .await?;
     transaction
         .commit()
         .await
@@ -931,6 +949,7 @@ pub async fn build_ad_scoreboard(
     }
 
     apply_field_best_normalization(&mut team_rows, &mut challenges);
+    super::apply_decisions(&mut team_rows, &challenges, &policies);
     sort_and_rank_team_rows(&mut team_rows);
 
     // Never expose live operator timing through a frozen or historical board.

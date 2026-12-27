@@ -41,6 +41,16 @@ async fn build_koth_scoreboard(
     is_monitor: bool,
     now: DateTime<Utc>,
 ) -> AppResult<KothScoreboardModel> {
+    score_with_exclusion(st, game, is_monitor, now, None).await
+}
+
+pub(in crate::controllers::game) async fn score_with_exclusion(
+    st: &SharedState,
+    game: &game::Model,
+    is_monitor: bool,
+    now: DateTime<Utc>,
+    raw_challenge: Option<i32>,
+) -> AppResult<KothScoreboardModel> {
     // ICPC freeze: a non-monitor inside `[FreezeTimeUtc, EndTimeUtc)` sees the
     // FROZEN board; monitors always see it live.
     let is_frozen_view = crate::utils::scoring::public_scoreboard_frozen(
@@ -100,7 +110,16 @@ async fn build_koth_scoreboard(
             }
         })
         .collect();
-    let teams = build_team_rows(&board, &enabled);
+    let mut teams = build_team_rows(&board, &enabled);
+    let policies = crate::services::challenge_scoring::read_policies(
+        st.pg(),
+        game.id,
+        crate::utils::enums::ChallengeType::KingOfTheHill,
+        game.freeze_time_utc.filter(|_| is_frozen_view),
+        raw_challenge,
+    )
+    .await?;
+    apply_decisions(&mut teams, &hills, &policies);
     let current_epoch = board
         .scoring_start_round
         .filter(|start| board.latest_round >= *start)
@@ -127,6 +146,43 @@ async fn build_koth_scoreboard(
         hills,
         teams,
     })
+}
+
+pub(in crate::controllers::game) fn apply_decisions(
+    teams: &mut [KothTeamScoreRow],
+    hills: &[KothScoreboardHill],
+    policies: &crate::services::challenge_scoring::Policies,
+) {
+    if policies.is_empty() {
+        return;
+    }
+    for team in teams.iter_mut() {
+        // Both lists follow the same enabled-hill order in build_team_rows.
+        for (cell, hill) in team.hills.iter_mut().zip(hills) {
+            if let Some(points) =
+                crate::services::challenge_scoring::held(policies, cell.challenge_id, team.team_id)
+            {
+                cell.settled_normalized_points = points.settled;
+                cell.projected_normalized_points = points.projected;
+            }
+            debug_assert_eq!(cell.challenge_id, hill.challenge_id);
+        }
+        team.settled_total = team
+            .hills
+            .iter()
+            .zip(hills)
+            .map(|(c, h)| c.settled_normalized_points * h.settled_share)
+            .sum::<f64>()
+            .clamp(0.0, 100.0);
+        team.projected_total = team
+            .hills
+            .iter()
+            .zip(hills)
+            .map(|(c, h)| c.projected_normalized_points * h.projected_share)
+            .sum::<f64>()
+            .clamp(0.0, 100.0);
+    }
+    sort_and_rank_team_rows(teams);
 }
 
 async fn koth_scoreboard_bundle(

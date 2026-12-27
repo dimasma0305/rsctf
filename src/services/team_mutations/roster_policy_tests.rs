@@ -28,7 +28,7 @@ async fn add_if_allowed(pool: &sqlx::PgPool, team_id: i32, user_id: Uuid) -> App
         .bind(user_id)
         .execute(&mut **roster.transaction_mut())
         .await
-        .map_err(|error| AppError::internal(error.to_string()))?;
+        .map_err(membership_insert_error)?;
     roster.release().await
 }
 
@@ -72,6 +72,8 @@ async fn public_roster_removal_obeys_scoring_and_active_lock_fences() {
         r#"
         CREATE TABLE "Teams" (
           id INTEGER PRIMARY KEY,
+          captain_id UUID NOT NULL DEFAULT gen_random_uuid(),
+          deletion_pending BOOLEAN NOT NULL DEFAULT FALSE,
           locked BOOLEAN NOT NULL
         );
         CREATE TABLE "Configs" (
@@ -121,6 +123,108 @@ async fn public_roster_removal_obeys_scoring_and_active_lock_fences() {
     .execute(&pool)
     .await
     .expect("create roster policy fixture");
+    // Existing accounts can still see their old teams. Reapplying the
+    // migration and restoring an existing membership must be harmless.
+    let legacy = Uuid::new_v4();
+    sqlx::query(
+        r#"INSERT INTO "Teams" (id, locked, captain_id)
+           SELECT n, FALSE, $1 FROM generate_series(50, 60) n"#,
+    )
+    .bind(legacy)
+    .execute(&pool)
+    .await
+    .unwrap();
+    for _ in 0..2 {
+        sqlx::raw_sql(crate::migrations::m0416_team_capacity::UP_SQL)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            r#"INSERT INTO "TeamMembers" (team_id, user_id)
+               VALUES (50, $1) ON CONFLICT (team_id, user_id) DO NOTHING"#,
+        )
+        .bind(legacy)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(r#"SELECT COUNT(*) FROM "Teams" WHERE captain_id = $1"#)
+            .bind(legacy)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        11
+    );
+    assert!(add_if_allowed(&pool, 19, legacy).await.is_err());
+    assert!(!membership_exists(&pool, 19, legacy).await);
+
+    // Different teams take different roster locks. Only one of two invites
+    // can use this account's tenth slot, even with a captain-only legacy row.
+    let player = Uuid::new_v4();
+    sqlx::query(
+        r#"INSERT INTO "Teams" (id, captain_id, locked, deletion_pending)
+           SELECT n, CASE WHEN n <= 31 THEN $1 ELSE gen_random_uuid() END, FALSE, n = 41
+             FROM generate_series(30, 41) n"#,
+    )
+    .bind(player)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        r#"INSERT INTO "TeamMembers" (team_id, user_id)
+           SELECT id, $1 FROM "Teams" WHERE id BETWEEN 31 AND 38 OR id = 41"#,
+    )
+    .bind(player)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (left, right) = tokio::join!(
+        add_if_allowed(&pool, 39, player),
+        add_if_allowed(&pool, 40, player)
+    );
+    let (joined, refused, failure) = match (left, right) {
+        (Ok(()), Err(error)) => (39, 40, error),
+        (Err(error), Ok(())) => (40, 39, error),
+        other => panic!("expected exactly one membership, got {other:?}"),
+    };
+    assert!(failure.to_string().contains("at most 10 teams"));
+    assert!(membership_exists(&pool, joined, player).await);
+    assert!(!membership_exists(&pool, refused, player).await);
+    remove_if_allowed(&pool, joined, player).await.unwrap();
+    add_if_allowed(&pool, refused, player).await.unwrap();
+
+    // A captain may be represented by both tables. Race two additions for
+    // the final place, then verify that a missing captain row frees no slot.
+    sqlx::raw_sql(
+        r#"INSERT INTO "TeamMembers" (team_id, user_id)
+           SELECT id, captain_id FROM "Teams" WHERE id = 18;
+           INSERT INTO "TeamMembers" (team_id, user_id)
+           SELECT 18, gen_random_uuid() FROM generate_series(1, 98)"#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (left, right) = tokio::join!(
+        add_if_allowed(&pool, 18, Uuid::new_v4()),
+        add_if_allowed(&pool, 18, Uuid::new_v4())
+    );
+    let failure = match (left, right) {
+        (Ok(()), Err(error)) | (Err(error), Ok(())) => error,
+        other => panic!("expected one successful admission, got {other:?}"),
+    };
+    assert_eq!(failure.to_string(), "Team is full");
+    sqlx::query(
+        r#"DELETE FROM "TeamMembers" WHERE team_id = 18
+             AND user_id = (SELECT captain_id FROM "Teams" WHERE id = 18)"#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let overflow = Uuid::new_v4();
+    let error = add_if_allowed(&pool, 18, overflow).await.unwrap_err();
+    assert_eq!(error.to_string(), "Team is full");
+    assert!(!membership_exists(&pool, 18, overflow).await);
 
     let mut transaction = pool.begin().await.unwrap();
     assert!(!lock_team_on_accept_if_enabled(&mut transaction, 18)

@@ -187,7 +187,7 @@
           "label": "開啟流量捕獲"
         },
         "type": {
-          "description": "創建後不可更改",
+          "description": "管理員可在停用題目時變更類型",
           "label": "題目類型"
         }
       },
@@ -285,7 +285,7 @@
           "placeholder": "留空以禁用"
         },
         "member_limit": {
-          "description": "0 表示不限制隊伍人數",
+          "description": "新賽事預設每隊 1 人參賽。設為 0 可讓全隊參賽。",
           "label": "隊伍人數限制"
         },
         "poster": "比賽海報",

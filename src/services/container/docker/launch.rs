@@ -50,8 +50,7 @@ impl DockerContainerManager {
         if hosted {
             stateless::check_image(&inspected_image, &spec.image)?;
         }
-        let restricted_profile = image_requests_restricted_profile(&inspected_image);
-        super::proxy_links::validate_image(&spec, &inspected_image, restricted_profile)?;
+        super::proxy_links::validate_image(&spec, &inspected_image)?;
 
         // 2. Environment: caller-supplied vars plus the dynamic flag contract.
         let mut env: Vec<String> = spec.env.iter().map(|(k, v)| format!("{k}={v}")).collect();
@@ -86,12 +85,10 @@ impl DockerContainerManager {
         // 4. Resource limits: memory (MB → bytes), CPU quota (whole cores →
         // nano-cpus), a pids cap to blunt fork bombs, and an init process so a
         // forking PID 1 cannot accumulate zombies.
-        let mut host_config =
-            docker::challenge_host_config(&spec, restricted_profile, storage_opt, port_bindings);
+        let mut host_config = docker::challenge_host_config(&spec, storage_opt, port_bindings);
 
         let mut labels = scoped_managed_labels(&self.scope);
         labels.insert(LAUNCH_SPEC_LABEL.to_string(), launch_fingerprint.clone());
-        stamp_restricted_profile(&mut labels, restricted_profile);
         stamp_storage_quota_policy(&mut labels, storage_quota_enforced);
         if let Some(operation_id) = spec.operation_id.as_ref() {
             labels.insert(OPERATION_LABEL.to_string(), operation_id.clone());
@@ -110,7 +107,6 @@ impl DockerContainerManager {
             &self.scope,
             &spec,
             &launch_fingerprint,
-            restricted_profile,
             storage_quota_enforced,
         )
         .await?;
@@ -186,7 +182,6 @@ impl DockerContainerManager {
                         &self.scope,
                         &spec,
                         &launch_fingerprint,
-                        restricted_profile,
                         storage_quota_enforced,
                     )
                     .await?;

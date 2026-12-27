@@ -14,6 +14,9 @@ import { WithNavBar } from '@Components/WithNavbar'
 import { WithRole } from '@Components/WithRole'
 import { usePlayerGuide } from '@Components/guide/PlayerGuide'
 import { LoadingState } from '@Components/ui/LoadingState'
+import { ResultPagination } from '@Components/ui/ResultPagination'
+import { teamPageCount } from '@Utils/TeamPaging'
+import { teamLimitReached } from '@Utils/TeamPolicy'
 import { useIsMobile } from '@Utils/ThemeOverride'
 import { useConfig } from '@Hooks/useConfig'
 import { usePageTitle } from '@Hooks/usePageTitle'
@@ -23,7 +26,17 @@ import classes from '@Styles/Teams.module.css'
 
 const Teams: FC = () => {
   const { user, error: userError, mutate: mutateUser } = useUser()
-  const { teams, mutate: mutateTeams, error: teamsError } = useTeams()
+  const [page, setPage] = useState(1)
+  const { teams, mutate: mutateTeams, error: teamsError } = useTeams(page)
+  const [pages, setPages] = useState(1)
+  useEffect(() => {
+    if (!teams) return
+    if (page > 1 && teams.length === 0) {
+      setPage(1)
+      return
+    }
+    setPages(teamPageCount(teams[0]?.totalTeams))
+  }, [page, teams])
   const { config } = useConfig()
   const { preferences: guidePreferences, completeTeamSetup } = usePlayerGuide()
 
@@ -52,13 +65,14 @@ const Teams: FC = () => {
     if ((teams?.length ?? 0) > 0 && guidePreferences.activeTourStep === 'team') completeTeamSetup()
   }, [completeTeamSetup, guidePreferences.activeTourStep, teams?.length])
 
-  const teamsOwned = teams?.filter((t) => t.members?.some((m) => m?.captain && m.id === user?.userId))
-  const disallowCreate = (teamsOwned?.length ?? 0) >= 3
   const allowTeamCreation = config.allowTeamCreation !== false
+  const { totalTeams, maxTeamsPerUser } = teams?.[0] ?? {}
+  const atTeamLimit = teamLimitReached(totalTeams, maxTeamsPerUser)
 
   const isMobile = useIsMobile()
 
   const { t } = useTranslation()
+  const membershipNotice = atTeamLimit ? t('team.content.membership_limit', { limit: maxTeamsPerUser }) : undefined
 
   usePageTitle(t('team.title.index'))
 
@@ -69,9 +83,15 @@ const Teams: FC = () => {
 
   const teamActions = (
     <Group gap="sm" className={classes.headerActions}>
+      {totalTeams !== undefined && maxTeamsPerUser !== undefined && (
+        <Text size="sm" c="dimmed">
+          {t('team.title.index')} · {totalTeams} / {maxTeamsPerUser}
+        </Text>
+      )}
       <Button
         leftSection={<Icon path={mdiHumanGreetingVariant} size={1} />}
         variant="default"
+        disabled={atTeamLimit}
         onClick={() => setJoinOpened(true)}
         data-guide="team-join"
       >
@@ -80,6 +100,7 @@ const Teams: FC = () => {
       {allowTeamCreation && (
         <Button
           leftSection={<Icon path={mdiAccountMultiplePlus} size={1} />}
+          disabled={atTeamLimit}
           onClick={() => setCreateOpened(true)}
           data-guide="team-create"
         >
@@ -107,6 +128,11 @@ const Teams: FC = () => {
             // Always here, so nothing moves when the team list arrives.
             actions={teamActions}
           />
+          {membershipNotice && (
+            <Text size="sm" role="status">
+              {membershipNotice}
+            </Text>
+          )}
           {teamsError || userError ? (
             <Center className={classes.stateSection}>
               <Stack align="center" gap="md" className={classes.errorCard} role="alert">
@@ -136,9 +162,9 @@ const Teams: FC = () => {
           ) : teams && user ? (
             teams.length > 0 ? (
               <SimpleGrid cols={isMobile ? 1 : 2} spacing="xl" p={isMobile ? 'sm' : '2rem'} w="100%">
-                {(teams || []).map((t, i) => (
+                {teams.map((t) => (
                   <TeamCard
-                    key={i}
+                    key={t.id}
                     team={t}
                     isCaptain={t.members?.some((m) => m?.captain && m.id === user?.userId) ?? false}
                     onEdit={() => onEditTeam(t)}
@@ -169,12 +195,16 @@ const Teams: FC = () => {
               <LoadingState label={t('team.content.loading', 'Loading teams…')} showLabel />
             </Center>
           )}
+          {pages > 1 && (
+            <ResultPagination label={t('team.title.index')} value={page} total={pages} onChange={setPage} />
+          )}
         </Stack>
 
         <TeamJoinModal
           opened={joinOpened}
           title={t('team.button.join')}
           code={joinTeamCode}
+          membershipNotice={membershipNotice}
           onCodeChange={setJoinTeamCode}
           onClose={closeJoin}
           mutate={mutateTeams}
@@ -187,7 +217,6 @@ const Teams: FC = () => {
           <TeamCreateModal
             opened={createOpened}
             title={t('team.button.create')}
-            disallowCreate={disallowCreate ?? false}
             onClose={() => setCreateOpened(false)}
             mutate={mutateTeams}
             onTeamReady={completeTeamSetup}

@@ -384,17 +384,14 @@ pub(super) async fn import_from_dir(
     if manifests.is_empty() {
         return result;
     }
-    let pending_submitter = match policy {
-        crate::services::git_sync::ImportPolicy::PendingReview {
-            submitted_by_user_id,
-        } => Some(submitted_by_user_id),
-        crate::services::git_sync::ImportPolicy::Trusted => None,
+    let pending_submitter = match validate_import_batch(policy, manifests.len()) {
+        Ok(submitter) => submitter,
+        Err(error) => {
+            result.failed = manifests.len() as i32;
+            result.messages.push(error.to_string());
+            return result;
+        }
     };
-    if let Err(error) = validate_import_batch(policy, manifests.len()) {
-        result.failed = manifests.len() as i32;
-        result.messages.push(error.to_string());
-        return result;
-    }
     let mut configuration_lock =
         match crate::services::ad_engine::acquire_ad_game_lock(&st.db, game_id).await {
             Ok(lock) => lock,

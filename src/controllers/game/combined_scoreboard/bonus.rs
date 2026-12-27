@@ -18,13 +18,14 @@ pub(crate) struct BonusImpact {
     new_rank: i32,
 }
 
-fn remove_rewards(board: &mut ScoreboardModel) {
+fn remove_rewards(board: &mut ScoreboardModel, held: &HashSet<i32>) {
     // Only completed, scoring-eligible solves can have a blood tier. Preserve
     // partial progress, ineligible solves, timestamps, badges and rank eligibility.
     let base: HashMap<_, _> = board
         .challenges
         .values()
         .flatten()
+        .filter(|challenge| !held.contains(&challenge.id))
         .map(|challenge| (challenge.id, challenge.score))
         .collect();
     for team in &mut board.items {
@@ -57,15 +58,26 @@ pub(crate) async fn preview_zero_bonus(
         ));
     }
     let project = projector(st, game, true, &board).await?;
-    project_changes(board, project)
+    let held = crate::services::challenge_scoring::read_policies(
+        st.pg(),
+        game.id,
+        ChallengeType::StaticAttachment,
+        None,
+        None,
+    )
+    .await?
+    .into_keys()
+    .collect();
+    project_changes(board, project, &held)
 }
 
 fn project_changes(
     mut board: ScoreboardModel,
     project: impl Fn(&ScoreboardModel) -> CombinedScoreboardModel,
+    held: &HashSet<i32>,
 ) -> AppResult<Vec<BonusImpact>> {
     let before = project(&board);
-    remove_rewards(&mut board);
+    remove_rewards(&mut board, held);
     let after: HashMap<_, _> = project(&board)
         .items
         .into_iter()

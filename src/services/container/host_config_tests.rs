@@ -6,7 +6,7 @@ use bollard::models::{ContainerConfig, HealthConfig, ImageInspect};
 use super::bounded_log_config;
 use super::docker::{
     challenge_host_config, clamped_image_health_config, docker_network_mode,
-    restricted_tmpfs_mounts, MIN_HEALTH_INTERVAL_NANOS,
+    MIN_HEALTH_INTERVAL_NANOS,
 };
 use super::tests::fingerprint_spec;
 
@@ -15,7 +15,7 @@ fn linux_challenge_containers_run_under_init_with_bounded_pids() {
     // The local backend never creates Windows containers (the worker agent owns
     // that path), so every HostConfig it builds is a Linux one.
     let spec = fingerprint_spec();
-    let config = challenge_host_config(&spec, false, None, None);
+    let config = challenge_host_config(&spec, None, None);
 
     assert_eq!(config.init, Some(true));
     assert_eq!(config.pids_limit, Some(512));
@@ -30,13 +30,9 @@ fn linux_challenge_containers_run_under_init_with_bounded_pids() {
     assert_eq!(config.network_mode, docker_network_mode(&spec));
     assert_eq!(config.cap_drop, None);
     assert_eq!(config.readonly_rootfs, None);
+    assert_eq!(config.security_opt, None);
+    assert_eq!(config.tmpfs, None);
     assert!(config.log_config.is_some());
-
-    let restricted = challenge_host_config(&spec, true, None, None);
-    assert_eq!(restricted.init, Some(true));
-    assert_eq!(restricted.cap_drop, Some(vec!["ALL".to_string()]));
-    assert_eq!(restricted.readonly_rootfs, Some(true));
-    assert_eq!(restricted.tmpfs, Some(restricted_tmpfs_mounts()));
 }
 
 #[test]

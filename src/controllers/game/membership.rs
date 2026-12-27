@@ -540,21 +540,20 @@ pub(crate) async fn persist_game_join_locked(
     .await
     .map_err(|error| AppError::internal(error.to_string()))?;
 
-    if mutation.member_limit > 0 {
-        let member_count: i64 = sqlx::query_scalar(
-            r#"SELECT COUNT(*)::bigint
-                  FROM "UserParticipations"
-                 WHERE participation_id = $1"#,
-        )
-        .bind(part_id)
-        .fetch_one(&mut **transaction)
-        .await
-        .map_err(|error| AppError::internal(error.to_string()))?;
-        if member_count >= i64::from(mutation.member_limit) {
-            return Err(AppError::bad_request(
-                "The number of participants in the team exceeds the limit",
-            ));
-        }
+    let limit = crate::services::game_config::event_team_capacity(mutation.member_limit);
+    let member_count: i64 = sqlx::query_scalar(
+        r#"SELECT COUNT(*)::bigint
+              FROM "UserParticipations"
+             WHERE participation_id = $1"#,
+    )
+    .bind(part_id)
+    .fetch_one(&mut **transaction)
+    .await
+    .map_err(|error| AppError::internal(error.to_string()))?;
+    if member_count >= i64::from(limit) {
+        return Err(AppError::bad_request(
+            "The number of participants in the team exceeds the limit",
+        ));
     }
 
     let linked = sqlx::query(

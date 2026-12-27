@@ -7,19 +7,15 @@ use std::path::Path;
 use std::time::Duration;
 
 use crate::app_state::SharedState;
-use crate::models::data::{flag_context, game, game_challenge};
-#[cfg(test)]
-use crate::utils::enums::ChallengeReviewStatus;
+use crate::models::data::{game, game_challenge};
 use crate::utils::enums::{
-    ChallengeBuildStatus, ChallengeType, ChallengeVariantMode, NetworkMode, ScoreCurve,
-    SolveReceiptMode,
+    ChallengeBuildStatus, ChallengeType, ChallengeVariantMode, NetworkMode, SolveReceiptMode,
 };
+#[cfg(test)]
+use crate::utils::enums::{ChallengeReviewStatus, ScoreCurve};
 use crate::utils::error::{AppError, AppResult};
 use chrono::Utc;
-use sea_orm::{
-    ActiveModelTrait, ConnectionTrait, DatabaseBackend, EntityTrait, Set, Statement,
-    TransactionTrait,
-};
+use sea_orm::{ActiveModelTrait, EntityTrait, Set, TransactionTrait};
 
 mod checker;
 pub(crate) use checker::validate_checker_environment;
@@ -31,8 +27,6 @@ mod checker_gc;
 pub(crate) use checker_gc::acquire_checker_execution_lease;
 pub use checker_gc::collect_stale_checker_revisions;
 pub(crate) use checker_gc::try_lock_checker_publication;
-
-pub(crate) use reviewed::acquire_checker_artifact_guard;
 
 mod reviewed;
 pub(crate) use reviewed::prepare_checker as prepare_reviewed_checker;
@@ -54,21 +48,21 @@ mod checkout_snapshot;
 mod limits;
 pub use checkout_snapshot::CheckoutSnapshot;
 mod package;
-use package::{find_dockerfile_context, image_tag, parse_enum, resolve_category, zip_context_dir};
+use package::{find_dockerfile_context, resolve_category, zip_context_dir};
 mod archive;
+mod binding;
 use archive::{discard_archive, finish_archive_post_commit, publish_archive, stage_archive};
+pub(crate) use binding::check_lease as check_binding_lease;
 mod fence;
-pub(crate) mod live_content;
+mod live_content;
 use fence::{reacquire_import, snapshot_import};
 mod generator;
 pub(crate) use generator::GENERATOR_CONTEXT_SUBDIR;
 
-fn disable_blood_bonus_or_default(value: Option<bool>) -> bool {
-    value.unwrap_or(true)
-}
 use generator::{ensure_source_archive_refresh_allowed, resolve_generator_import_intent};
 mod manifest;
 mod patch_starter;
+pub(crate) use manifest::read_manifest;
 pub use manifest::{
     parse_event_manifest, AdSection, ChallengeYaml, ContainerSection, GzEventAd, GzEventModel,
 };
@@ -77,7 +71,6 @@ pub use discovery::{discover_challenges, discover_events};
 mod build_matrix;
 pub use build_matrix::{RepositoryContainerBuild, RepositoryContainerKind};
 mod validation;
-use validation::resolve_challenge_scoring;
 pub use validation::{
     validate_repository, RepositoryDiagnostic, RepositoryDiagnosticLevel,
     RepositoryValidationReport,
@@ -90,16 +83,13 @@ pub use import_identity::{
     import_manifest, import_manifest_with_source_identity, import_repository_snapshot_manifest,
 };
 mod runtime;
-use runtime::{live_runtime_update_deferred, LiveRuntimeIntent};
+use runtime::LiveRuntimeIntent;
 mod grading;
-use grading::{competition_scoring_started_locked, grading_fence_locked, GradingIntent};
+use grading::{grading_fence_locked, GradingIntent};
 mod policy;
 pub use policy::ImportPolicy;
 pub(crate) use policy::MAX_PENDING_CHALLENGES_PER_USER_GAME;
-use policy::{
-    initialize_new_import_review, validate_flag_definition, validate_pending_manifest,
-    MAX_PENDING_MANIFEST_BYTES,
-};
+use policy::{initialize_new_import_review, validate_flag_definition, validate_pending_manifest};
 #[cfg(test)]
 use policy::{MAX_PENDING_HINTS, MAX_PENDING_STATIC_FLAGS};
 mod provenance;
@@ -123,27 +113,8 @@ const MAX_REPO_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_REPO_TOTAL_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_REPO_DEPTH: usize = 32;
 
-/// Parse a `challenge.yml` / `challenge.yaml` manifest and persist the resulting
-/// `GameChallenge` (plus its static `FlagContext` rows) under `game_id`.
-///
-/// Ports RSCTF `ChallengeImportService.ImportOneAsync` +
-/// `ChallengeRepository.CreateChallenge`: deserialize the yaml
-/// ([`ChallengeYaml`], mirroring `ChallengeYamlSerializer`'s model), map it onto
-/// the flattened challenge/base fields, then persist. Repository-backed rows
-/// are updated in place by durable manifest path so submissions and solve state
-/// retain the same challenge id across scans.
-///
-/// This function owns a two-phase per-game A&D/KotH configuration fence: it
-/// snapshots identity, releases all domain locks for blob/checker preparation,
-/// then reacquires game -> definition and revalidates exact row revisions before
-/// publication. Callers must not wrap it in another game-control transaction.
-/// [`ImportPolicy`] establishes a new row's review state and decides whether
-/// build/checker preparation may run; an update preserves its established
-/// review and enabled state.
-///
-/// Errors: a missing/empty `name`, an unknown `type`, `ignore: true`, or a
-/// nonexistent `game_id` all map to [`AppError::bad_request`]; a yaml parse
-/// failure or a DB error maps through [`AppError`].
+/// Stage artifacts outside domain locks and publish under the game's definition
+/// fences. Callers must not hold a game lock while importing a manifest.
 pub(super) async fn import_manifest_inner(
     st: &SharedState,
     game_id: i32,
@@ -152,55 +123,21 @@ pub(super) async fn import_manifest_inner(
     import_source_identity: Option<&str>,
     source_yaml_path_override: Option<&str>,
 ) -> AppResult<ManifestImportResult> {
-    if policy.is_pending() {
-        let manifest_bytes = tokio::fs::metadata(manifest)
-            .await
-            .map_err(|e| AppError::internal(format!("git_sync: stat {}: {e}", manifest.display())))?
-            .len();
-        if manifest_bytes > MAX_PENDING_MANIFEST_BYTES {
-            return Err(AppError::bad_request(format!(
-                "user-submitted manifests may be at most {MAX_PENDING_MANIFEST_BYTES} bytes"
-            )));
-        }
-    }
-
-    let raw = tokio::fs::read_to_string(manifest)
-        .await
-        .map_err(|e| AppError::internal(format!("git_sync: read {}: {e}", manifest.display())))?;
-    let model: ChallengeYaml = serde_norway::from_str(&raw)
-        .map_err(|e| AppError::bad_request(format!("invalid challenge.yaml: {e}")))?;
+    let (model, challenge_type) = manifest::read_challenge(manifest).await?;
     if policy.is_pending() {
         validate_pending_manifest(&model)?;
     }
-
-    let name = model
-        .name
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| AppError::bad_request("challenge.yaml missing 'name'"))?
-        .to_string();
-
-    // `ignore: true` opts the challenge out of sync entirely — never created.
-    if model.ignore == Some(true) {
-        return Err(AppError::bad_request(format!(
-            "'{name}' has ignore: true — it is not synced; any existing challenge is retained, and repository removal requires deleting the manifest"
-        )));
-    }
-
-    let raw_type = model.challenge_type.as_deref().unwrap_or("");
-    let challenge_type = parse_enum::<ChallengeType>(raw_type)
-        .ok_or_else(|| AppError::bad_request(format!("unknown challenge type '{raw_type}'")))?;
+    let name = model.name.as_deref().unwrap_or_default().trim().to_owned();
     // Take an exact, short database snapshot first. All package inspection,
     // blob loading/staging, and checker preparation below happens after these
     // domain locks have been released.
-    let import_snapshot = snapshot_import(
+    let mut import_snapshot = snapshot_import(
         st,
         game_id,
         manifest,
         import_source_identity,
         source_yaml_path_override,
-        fence::ImportScope::Full(policy),
+        policy,
     )
     .await?;
     let game = import_snapshot.game.clone();
@@ -312,15 +249,8 @@ pub(super) async fn import_manifest_inner(
     // Repository manifests share the exact defaults and validation policy used
     // by interactive challenge creation. Invalid authored values fail closed;
     // they are never silently clamped into a different scoring policy.
-    let scoring = resolve_challenge_scoring(&model)?;
-    let min_score_rate = scoring.min_score_rate;
-    let difficulty = scoring.difficulty;
-    let score_curve = model.score_curve.unwrap_or_else(|| {
-        existing
-            .as_ref()
-            .map_or(ScoreCurve::Standard, |challenge| challenge.score_curve)
-    });
-    let submission_limit = scoring.submission_limit;
+    let binding_scan = matches!(policy, ImportPolicy::BindingScan { .. });
+    let scoring = grading::ResolvedChallengeScoring::resolve(&model, existing.as_ref())?;
     let flag_solve_mode = model.flag_solve_mode.unwrap_or_else(|| {
         existing
             .as_ref()
@@ -328,6 +258,9 @@ pub(super) async fn import_manifest_inner(
                 c.flag_solve_mode
             })
     });
+    if binding_scan {
+        crate::utils::flag_progress::validate_mode(flag_solve_mode, challenge_type, variant_mode)?;
+    }
 
     let (content, hints, released_hint_count) =
         live_content::challenge_text(&model, existing.as_ref())?;
@@ -336,14 +269,21 @@ pub(super) async fn import_manifest_inner(
     let flag_template = container
         .and_then(|c| c.flag_template.clone())
         .or(model.flag_template.clone())
+        .or_else(|| {
+            existing
+                .as_ref()
+                .filter(|_| binding_scan)
+                .and_then(|c| c.flag_template.clone())
+        })
         .filter(|template| !crate::utils::flag_policy::is_blank(template));
 
     // Container fields only apply to container-typed challenges. `provide:`
     // attachments and the image auto-build pipeline are separate slices.
     let is_container = challenge_type.is_container();
-    let preserve_live_runtime = existing
-        .as_ref()
-        .is_some_and(|challenge| challenge.is_enabled && challenge.challenge_type.is_container());
+    let preserve_live_runtime = !binding_scan
+        && existing.as_ref().is_some_and(|challenge| {
+            challenge.is_enabled && challenge.challenge_type.is_container()
+        });
     let preserve_completed_import_build = import_source_identity.is_some()
         && existing.as_ref().is_some_and(|challenge| {
             challenge.build_status == ChallengeBuildStatus::Success
@@ -376,9 +316,6 @@ pub(super) async fn import_manifest_inner(
     } else {
         None
     };
-    if let Some(storage_limit) = storage_limit {
-        crate::services::container::validate_storage_limit_value(storage_limit)?;
-    }
     let expose_port = if is_container {
         container.and_then(|c| c.expose_port)
     } else {
@@ -398,9 +335,6 @@ pub(super) async fn import_manifest_inner(
             .and_then(|c| c.network_mode)
             .unwrap_or(NetworkMode::Open),
     );
-    if let Some(network_mode) = network_mode {
-        crate::services::container::validate_network_mode_value(challenge_type, network_mode)?;
-    }
 
     // A&D-engine knobs. Egress is deny-by-default; self-reset retains the
     // upstream default. A sparse manifest must opt into outbound access.
@@ -418,7 +352,19 @@ pub(super) async fn import_manifest_inner(
         flag_template.as_deref(),
         &requested_static_flags,
     )?;
-    let disable_blood_bonus = disable_blood_bonus_or_default(model.disable_blood_bonus);
+    let sync_flags = !binding_scan || model.flags.is_some();
+    if binding_scan
+        && sync_flags
+        && requested_static_flags.is_empty()
+        && existing.as_ref().is_some_and(|c| c.is_enabled)
+        && matches!(
+            challenge_type,
+            ChallengeType::StaticAttachment | ChallengeType::StaticContainer
+        )
+        && variant_mode == ChallengeVariantMode::Disabled
+    {
+        return Err(AppError::bad_request("An enabled static challenge needs at least one flag. Omit flags to retain the current list."));
+    }
     let declared_checker_image = if uses_ad {
         ad.and_then(|a| a.checker_image.clone())
             .map(|s| s.trim().to_string())
@@ -448,24 +394,8 @@ pub(super) async fn import_manifest_inner(
         ad_self_hosted,
         enable_traffic_capture,
     )?;
-    if declared_checker_image
-        .as_deref()
-        .is_some_and(|value| !value.contains("{{"))
-    {
-        return Err(AppError::bad_request(
-            "container-based ad.checkerImage references are not supported; include checker/run.py for the process sandbox",
-        ));
-    }
 
-    // --- Auto-build resolution (port of ChallengeImportService.ResolveBuildIntent
-    // + the ./checker auto-build). A container/AD challenge that names no usable
-    // registry image but ships a Dockerfile in the conventional spot gets its image
-    // AUTO-BUILT: generate a deterministic tag, persist the complete package plus
-    // its Docker context selector (so source provenance and rebuild bytes stay
-    // together), mark it Queued, and fire the build seam after INSERT. Without this,
-    // imported container challenges land with container_image=NULL / build_status=None
-    // and can never spawn. `is_container()` covers StaticContainer/DynamicContainer AND
-    // AttackDefense/KingOfTheHill, so the A&D service / KotH hill image builds here too.
+    // Local contexts and registry pulls both require an immutable image.
     let mut container_image = declared_container_image.clone();
     let mut build_status = ChallengeBuildStatus::None;
     // Pending uploads disappear when the request ends. Persist their complete
@@ -501,7 +431,11 @@ pub(super) async fn import_manifest_inner(
         } else {
             build_context_subdir = Some(".".to_string());
         }
-        container_image = Some(image_tag(game_id, &name));
+        container_image = Some(binding::local_tag(
+            existing.as_ref().filter(|_| binding_scan),
+            game_id,
+            &name,
+        ));
         if !preserve_live_runtime {
             if policy.may_execute() && archive_package.is_none() {
                 // Preserve the complete reviewed package, not only the Docker
@@ -526,14 +460,6 @@ pub(super) async fn import_manifest_inner(
         queue_challenge_build = true;
     }
 
-    // A&D/KotH functional checker: prepare an isolated venv from ./checker/ (no
-    // Docker), optionally installing constrained wheel-only requirements.
-    // `ad_checker_image` now holds the prepared checker DIRECTORY
-    // (`<dir>/venv/bin/python3` + `<dir>/src/run.py`) that the run path
-    // sandbox-execs. A newly pending row deliberately stores no executable path:
-    // its source is the durable archive above, and approval publishes a reviewed
-    // immutable revision before activation. If its image build fails, the valid
-    // path may remain on the still-inert row so a retry can reuse it safely.
     let checker_source = uses_ad
         .then(|| checker_source_dir(&package_dir.join("checker")))
         .flatten();
@@ -548,9 +474,12 @@ pub(super) async fn import_manifest_inner(
             archive_package = Some(package::zip_checker(package_dir).await?);
         }
     }
-    let runtime_update_deferred = match existing.as_ref().filter(|_| preserve_live_runtime) {
+    let comparison = match existing
+        .as_ref()
+        .filter(|_| preserve_live_runtime || (binding_scan && is_container))
+    {
         Some(challenge) => {
-            live_runtime_update_deferred(
+            runtime::compare(
                 st,
                 challenge,
                 &LiveRuntimeIntent {
@@ -578,42 +507,40 @@ pub(super) async fn import_manifest_inner(
             )
             .await?
         }
-        None => false,
+        None => runtime::Comparison::default(),
     };
-    // A trusted rescan may replace an incomplete environment for unchanged
-    // checker source. The import fence still requires the normal maintenance
-    // editing window after scoring starts.
-    let repair_checker = if preserve_live_runtime && policy.may_execute() {
-        match (existing.as_ref(), checker_source.as_deref()) {
-            (Some(challenge), Some(source))
-                if runtime::checker_source_matches(challenge, Some(source)).await =>
-            {
-                if let Some(revision) = challenge.ad_checker_image.as_deref() {
-                    !checker::matches_requested_environment(Path::new(revision), source).await?
-                } else {
-                    false
-                }
-            }
-            _ => false,
-        }
-    } else {
-        false
-    };
-    let checker_prep = if policy.may_execute() && (!preserve_live_runtime || repair_checker) {
-        checker_source.map(|source| {
+    let runtime_update_deferred =
+        preserve_live_runtime && (comparison.settings_changed || !comparison.image_matches);
+    let reuse_image = binding_scan
+        && comparison.image_matches
+        && existing.as_ref().is_some_and(|previous| {
+            previous.build_status == ChallengeBuildStatus::Success
+                && previous.build_image_digest.is_some()
+        });
+    queue_challenge_build &= !reuse_image;
+    let checker_healthy = comparison.checker_matches
+        && runtime::checker_healthy(existing.as_ref(), checker_source.as_deref()).await?;
+    let reuse_checker = binding_scan && checker_healthy;
+    let repair_checker = preserve_live_runtime && comparison.checker_matches && !checker_healthy;
+    let checker_prep = checker_source
+        .filter(|_| {
+            policy.may_execute() && (!preserve_live_runtime || repair_checker) && !reuse_checker
+        })
+        .map(|source| {
             (
                 checker_dest_dir(Path::new(&st.config.storage_root), game_id, &name),
                 source,
             )
-        })
-    } else {
-        None
-    };
+        });
     let is_update = existing.is_some();
+    let retain_source = binding_scan
+        && comparison.source_matches
+        && comparison.checker_matches
+        && !generator_intent.source_archive_refresh_required;
     let archive_intent = stage_archive(
         st,
         game_id,
-        preserve_live_runtime,
+        preserve_live_runtime || retain_source,
         archive_package.as_deref(),
     )
     .await?;
@@ -626,23 +553,45 @@ pub(super) async fn import_manifest_inner(
         is_update,
     )
     .await;
-    let mut ad_checker_image = None;
+    if binding_scan && matches!(attachment_intent, attach::AttachmentIntent::Failed) {
+        discard_archive(st, &archive_intent).await;
+        return Err(AppError::bad_request(
+            "The repository handout could not be staged. The previous challenge was retained.",
+        ));
+    }
+    let plan = binding::Plan {
+        policy,
+        kind: challenge_type,
+        starter: starter.as_ref(),
+        archive: &archive_intent,
+        image: container_image.as_deref(),
+        selector: build_context_subdir.as_deref(),
+        runtime_profile: runtime_profile.as_deref(),
+        self_hosted: ad_self_hosted,
+        shared: enable_shared_container,
+        rebuild: queue_challenge_build,
+        runtime_changed: comparison.settings_changed
+            || !comparison.source_matches
+            || checker_prep.is_some(),
+    };
+    let candidate = match plan.prepare(st, &mut import_snapshot).await {
+        Ok(candidate) => candidate,
+        Err(error) => {
+            discard_archive(st, &archive_intent).await;
+            discard_attachment(st, &attachment_intent).await;
+            return Err(error);
+        }
+    };
+    if let Some(next) = &candidate {
+        queue_challenge_build = next.build_status == ChallengeBuildStatus::Queued;
+    }
+    let mut ad_checker_image = existing
+        .as_ref()
+        .filter(|_| reuse_checker)
+        .and_then(|c| c.ad_checker_image.clone());
     let mut checker_artifact_guard = None;
-
-    // A trusted challenge is Active at INSERT time. Publish its immutable checker
-    // revision first so no engine replica can observe a path while it is being
-    // copied or while its venv is still under construction. Pending-review
-    // imports remain inert and deliberately execute no checker preparation.
     let checker_prepared = if let Some((dest, src_dir)) = checker_prep.as_ref() {
-        let prepared = match reviewed::stage_import(st, &archive_intent, dest, src_dir).await {
-            Ok(prepared) => prepared,
-            Err(error) => {
-                discard_archive(st, &archive_intent).await;
-                discard_attachment(st, &attachment_intent).await;
-                return Err(error);
-            }
-        };
-        let guard = match acquire_checker_artifact_guard(st).await {
+        let guard = match reviewed::publish_import(st, &archive_intent, dest, src_dir).await {
             Ok(guard) => guard,
             Err(error) => {
                 discard_archive(st, &archive_intent).await;
@@ -650,14 +599,6 @@ pub(super) async fn import_manifest_inner(
                 return Err(error);
             }
         };
-        if let Err(error) = prepared.publish().await {
-            if let Err(release_error) = guard.release().await {
-                tracing::warn!(%release_error, "checker publication guard release failed");
-            }
-            discard_archive(st, &archive_intent).await;
-            discard_attachment(st, &attachment_intent).await;
-            return Err(error);
-        }
         ad_checker_image = Some(dest.clone());
         checker_artifact_guard = Some(guard);
         true
@@ -708,18 +649,24 @@ pub(super) async fn import_manifest_inner(
         am.id = Set(challenge_id);
     }
     am.game_id = Set(game_id);
-    am.title = Set(name);
-    am.content = Set(content);
+    let live_text = existing
+        .as_ref()
+        .filter(|_| binding_scan)
+        .map(|c| (c, &model));
+    if live_text.is_none() {
+        am.title = Set(name);
+        am.content = Set(content);
+        am.hints = Set(hints);
+        am.released_hint_count = Set(released_hint_count);
+    }
     am.category = Set(category);
     am.challenge_type = Set(challenge_type);
-    am.hints = Set(hints);
-    am.released_hint_count = Set(released_hint_count);
     // Record the manifest's durable path so later scans update this same row.
     // Existing repository rows keep their primary key, solve aggregates,
     // submissions, enabled/review state, and live runtime ownership fields.
     am.source_yaml_path = Set(source_yaml_path);
     if !preserve_live_runtime {
-        if !preserve_completed_import_build {
+        if !preserve_completed_import_build && !reuse_image && candidate.is_none() {
             am.container_image = Set(container_image);
             am.build_status = Set(build_status);
             am.build_image_digest = Set(None);
@@ -777,53 +724,51 @@ pub(super) async fn import_manifest_inner(
     // lose the safe loaded-model merge that preserves fields not owned by YAML.
     let grading_intent = GradingIntent {
         flag_solve_mode,
-        submission_limit,
-        disable_blood_bonus,
-        original_score: crate::utils::scoring::DEFAULT_JEOPARDY_ORIGINAL_SCORE,
-        min_score_rate,
-        difficulty,
-        score_curve,
+        scoring,
         flag_template: flag_template.as_deref(),
         static_flags: &requested_static_flags,
     };
+    let regrade = binding_scan
+        && !uses_ad
+        && existing.as_ref().is_some_and(|c| {
+            scoring != grading::ResolvedChallengeScoring::from(c)
+                || c.flag_solve_mode != flag_solve_mode
+        });
     let persisted: AppResult<(game_challenge::Model, bool)> = async {
-        let transaction = st.db.begin().await?;
-        let competition_scoring_started =
-            competition_scoring_started_locked(&transaction, game_id).await?;
-        if existing
-            .as_ref()
-            .is_some_and(|challenge| !challenge.challenge_type.uses_ad_engine())
-        {
-            crate::utils::scoring::lock_jeopardy_flags_exclusive_orm(
-                &transaction,
-                existing.as_ref().expect("update has an existing row").id,
+        if let Some(c) = existing.as_ref().filter(|c| {
+            binding_scan && sync_flags && comparison.static_flags_changed && c.is_enabled
+        }) {
+            crate::services::repository_bindings::live_rollout::stage_flag_rotation(
+                st.pg(),
+                c,
+                requested_static_flags.first().map(String::as_str),
             )
             .await?;
         }
-        // Games is locked before JFLG, matching normal submissions. Slow
-        // packaging/checker preparation therefore cannot leave a stale
-        // pre-start decision capable of changing live or historical grading.
+        let transaction = st.db.begin().await?;
+        // Only a lease-checked binding snapshot can change live grading.
+        // Keep the same exclusive game and flag locks as ordinary imports.
         let grading_fence = grading_fence_locked(
             &transaction,
             game_id,
             existing.as_ref(),
-            competition_scoring_started,
+            policy,
             &grading_intent,
         )
         .await?;
         if !grading_fence.protected {
-            crate::utils::flag_progress::validate_mode(
-                flag_solve_mode,
-                challenge_type,
-                variant_mode,
-            )?;
+            if !binding_scan {
+                crate::utils::flag_progress::validate_mode(
+                    flag_solve_mode,
+                    challenge_type,
+                    variant_mode,
+                )?;
+            }
             am.flag_solve_mode = Set(flag_solve_mode);
-            am.submission_limit = Set(submission_limit);
-            am.disable_blood_bonus = Set(disable_blood_bonus);
-            am.original_score = Set(crate::utils::scoring::DEFAULT_JEOPARDY_ORIGINAL_SCORE);
-            am.min_score_rate = Set(min_score_rate);
-            am.difficulty = Set(difficulty);
-            am.score_curve = Set(score_curve);
+            scoring.apply(&mut am);
+            if let Some(previous) = existing.as_ref().filter(|_| regrade) {
+                am.revision = Set(previous.revision + 1);
+            }
             if !preserve_live_runtime {
                 am.flag_template = Set(flag_template.clone());
             }
@@ -854,35 +799,14 @@ pub(super) async fn import_manifest_inner(
                 .await?
                 .ok_or_else(|| AppError::not_found("Challenge not found"))?;
         }
-        if is_update && !preserve_live_runtime && !grading_fence.protected {
-            // Dynamic/runtime flags are ownership records, not repository
-            // policy. Replace only unoccupied flags that no GameInstance still
-            // references, all under the submit-side exclusive grading fence.
-            transaction
-                .execute(Statement::from_sql_and_values(
-                    DatabaseBackend::Postgres,
-                    r#"DELETE FROM "FlagContexts" flag
-                        WHERE flag.challenge_id = $1
-                          AND flag.is_occupied = FALSE
-                          AND NOT EXISTS (
-                              SELECT 1 FROM "GameInstances" instance
-                               WHERE instance.flag_id = flag.id
-                          )"#,
-                    [challenge.id.into()],
-                ))
-                .await?;
-        }
-        if !preserve_live_runtime && !grading_fence.protected {
-            for flag in &requested_static_flags {
-                flag_context::ActiveModel {
-                    flag: Set(flag.clone()),
-                    is_occupied: Set(false),
-                    challenge_id: Set(Some(challenge.id)),
-                    ..Default::default()
-                }
-                .insert(&transaction)
-                .await?;
-            }
+        if sync_flags && !preserve_live_runtime && !grading_fence.protected {
+            grading::publish_flags_locked(
+                &transaction,
+                challenge.id,
+                is_update,
+                &requested_static_flags,
+            )
+            .await?;
         }
         transaction.commit().await?;
         Ok((challenge, grading_fence.update_deferred))
@@ -906,21 +830,28 @@ pub(super) async fn import_manifest_inner(
     // Bytes were staged before the mutation fence. Only short owner/refcount
     // transactions run here; cache invalidation and physical purge wait until
     // every game/definition lock has been released.
-    let archive_post_commit =
-        match publish_archive(st, &challenge, &archive_intent, ad_checker_image.as_deref()).await {
-            Ok(post_commit) => post_commit,
-            Err(error) => {
-                let _ = mutation_fence.release().await;
-                if let Some(guard) = checker_artifact_guard.take() {
-                    let _ = guard.release().await;
-                }
-                discard_archive(st, &archive_intent).await;
-                discard_attachment(st, &attachment_intent).await;
-                return Err(error);
+    let archive_post_commit = match publish_archive(
+        st,
+        &challenge,
+        &archive_intent,
+        ad_checker_image.as_deref().filter(|_| !repair_checker),
+        candidate.as_ref(),
+    )
+    .await
+    {
+        Ok(post_commit) => post_commit,
+        Err(error) => {
+            let _ = mutation_fence.release().await;
+            if let Some(guard) = checker_artifact_guard.take() {
+                let _ = guard.release().await;
             }
-        };
+            discard_archive(st, &archive_intent).await;
+            discard_attachment(st, &attachment_intent).await;
+            return Err(error);
+        }
+    };
     let (attachment_synced, attachment_post_commit, attachment_publication_failed) =
-        match publish_attachment(st, challenge.id, &attachment_intent, is_update).await {
+        match publish_attachment(st, challenge.id, &attachment_intent, is_update, live_text).await {
             Ok((synced, post_commit)) => (synced, post_commit, false),
             Err(failure) => {
                 tracing::warn!(error = %failure.error, challenge_id = challenge.id, "git_sync: attachment publication failed");
@@ -937,6 +868,9 @@ pub(super) async fn import_manifest_inner(
         _ => Ok(()),
     };
     let fence_release = mutation_fence.release().await;
+    if regrade {
+        grading::refresh_scores(st, &game).await;
+    }
     if let Some(guard) = checker_artifact_guard.take() {
         if let Err(error) = guard.release().await {
             tracing::warn!(%error, "checker publication guard release failed");

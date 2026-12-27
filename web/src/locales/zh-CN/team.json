@@ -9,11 +9,8 @@
     "copy_invite_link": "Copy Invite Link"
   },
   "content": {
+    "membership_limit": "你最多可加入 {{limit}} 支队伍。请先退出一支队伍，再加入或创建其他队伍。",
     "create": "创建一个队伍，并且邀请其他人加入。",
-    "disallow_create": {
-      "content": "你已经超过了允许拥有的队伍数量限制。<br/>你可以解散现有队伍并创建一个新队伍。",
-      "title": "超出队伍数量限制"
-    },
     "disband": {
       "confirm": {
         "message": "你确定要解散队伍 \"{{team}}\" 吗？",

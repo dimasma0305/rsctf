@@ -235,15 +235,6 @@ async fn begin_admitted<'a>(
     Ok(Ok(transaction))
 }
 
-fn pending_submitter(policy: ImportPolicy) -> Option<Uuid> {
-    match policy {
-        ImportPolicy::PendingReview {
-            submitted_by_user_id,
-        } => Some(submitted_by_user_id),
-        ImportPolicy::Trusted => None,
-    }
-}
-
 fn policy_code(policy: ImportPolicy) -> i16 {
     if matches!(policy, ImportPolicy::Trusted) {
         POLICY_TRUSTED

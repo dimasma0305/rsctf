@@ -44,7 +44,7 @@ pub(crate) async fn registration_image(
     Ok(approved)
 }
 
-/// Seed the organizer's starter before kickoff. An existing starter belongs to
+/// Seed a newly imported hosted challenge. An existing starter belongs to
 /// the challenge editor, which alone may replace it with an expected tree ID.
 pub(crate) async fn seed_from_repository(
     connection: &mut PgConnection,
@@ -60,7 +60,7 @@ pub(crate) async fn seed_from_repository(
     }
     sqlx::query(
         r#"WITH hosted AS MATERIALIZED (
-             SELECT c.id, g.start_time_utc
+             SELECT c.id
                FROM "Games" g JOIN "GameChallenges" c ON c.game_id=g.id
               WHERE g.id=$1 AND c.id=$2 AND c."Type"=$3
                 AND NOT c.ad_self_hosted AND NOT c.deletion_pending AND NOT g.deletion_pending
@@ -68,7 +68,6 @@ pub(crate) async fn seed_from_repository(
            )
            INSERT INTO "AdPatchStarters" (challenge_id,tree_id,archive,ssh_sources,zip_patch_enabled,allow_starter_download)
            SELECT h.id,$4,$5,$6,$7,$8 FROM hosted h
-            WHERE h.start_time_utc > clock_timestamp()
            ON CONFLICT (challenge_id) DO NOTHING"#,
     )
     .bind(game_id)

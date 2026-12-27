@@ -33,6 +33,23 @@ pub(super) async fn stage_import(
     }
 }
 
+pub(super) async fn publish_import(
+    st: &SharedState,
+    archive: &super::archive::ArchiveIntent,
+    dest: &str,
+    source: &Path,
+) -> AppResult<crate::utils::single_flight::PgAdvisoryLock> {
+    let prepared = stage_import(st, archive, dest, source).await?;
+    let guard = acquire_checker_artifact_guard(st).await?;
+    if let Err(error) = prepared.publish().await {
+        if let Err(release_error) = guard.release().await {
+            tracing::warn!(%release_error, "checker publication guard release failed");
+        }
+        return Err(error);
+    }
+    Ok(guard)
+}
+
 /// Prepare or validate the process checker from the immutable source archive.
 /// A prior failed approval may already have published a valid revision while the
 /// challenge remained inert; that revision is safe to reuse on retry.

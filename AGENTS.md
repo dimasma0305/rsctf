@@ -5,6 +5,19 @@ rsctf is a Rust CTF platform with an Axum backend and a React/Vite client in
 behavior in the layer that owns it. The rules below are mandatory for new work
 and for the code it changes.
 
+## Documentation authority and permission
+
+The [RSCTF documentation](docs/) is the source of truth for intended product
+behavior. Read the relevant pages before changing code. If the implementation
+differs, flag the discrepancy and follow the documented behavior when fixing it.
+
+Get explicit permission from the user before creating, editing, moving,
+renaming, deleting or regenerating any file under `docs/`. A direct request
+for a specific documentation change authorizes that change only. A request
+to implement, test or release code alone does not authorize documentation
+changes. If another documentation change is needed, describe it and wait for
+approval before making it.
+
 ## Mandatory engineering workflow
 
 For any implementation, debugging, review, optimization, test-harness, release, or

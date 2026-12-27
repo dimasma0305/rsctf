@@ -75,6 +75,7 @@ pub use listing::{koth_hills, KothHillListItem};
 pub use routes::{router, stateful_router, web_router};
 pub(crate) use scoreboard::build_koth_scoreboard_cached;
 pub use scoreboard::scoreboard;
+pub(super) use scoreboard::{apply_decisions, score_with_exclusion};
 pub(crate) use scoring::{invalidate_rollups_for_end_change, lock_epoch_rollups};
 use scoring::{load_koth_scoring, KothScoringSnapshot};
 pub use timeline::{timeline, KothScoreTimelineModel, KothTeamTimeline, KothTimelinePoint};

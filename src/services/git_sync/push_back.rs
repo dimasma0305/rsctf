@@ -24,7 +24,7 @@ use crate::utils::scoring::{
 /// REGENERATE a `challenge.yml` from the DB row (the inverse of
 /// [`import_manifest`](super::import_manifest)). A separate struct so the read
 /// model stays Deserialize-only. Most default/absent fields are omitted;
-/// scoreCurve is explicit because omission preserves the destination's curve.
+/// Jeopardy grading is explicit so a reset to defaults also round-trips.
 #[derive(Debug, Serialize)]
 struct ChallengeYamlOut {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -47,6 +47,8 @@ struct ChallengeYamlOut {
     /// attachment row, so push-on-edit carries it forward from the owned yaml.
     #[serde(skip_serializing_if = "Option::is_none")]
     provide: Option<String>,
+    #[serde(rename = "originalScore", skip_serializing_if = "Option::is_none")]
+    original_score: Option<i32>,
     #[serde(rename = "minScoreRate", skip_serializing_if = "Option::is_none")]
     min_score_rate: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -170,6 +172,7 @@ pub(crate) struct ChallengePushSnapshot {
     pub(crate) enable_traffic_capture: bool,
     pub(crate) enable_shared_container: bool,
     pub(crate) disable_blood_bonus: bool,
+    pub(crate) original_score: i32,
     pub(crate) min_score_rate: f64,
     pub(crate) difficulty: f64,
     pub(crate) score_curve: ScoreCurve,
@@ -209,6 +212,7 @@ impl From<&game_challenge::Model> for ChallengePushSnapshot {
             enable_traffic_capture: challenge.enable_traffic_capture,
             enable_shared_container: challenge.enable_shared_container,
             disable_blood_bonus: challenge.disable_blood_bonus,
+            original_score: challenge.original_score,
             min_score_rate: challenge.min_score_rate,
             difficulty: challenge.difficulty,
             score_curve: challenge.score_curve,
@@ -237,11 +241,8 @@ impl From<&game_challenge::Model> for ChallengePushSnapshot {
 /// [`import_manifest`](super::import_manifest)'s field mapping, mirroring RSCTF
 /// `ChallengeYamlSerializer.Serialize`.
 ///
-/// Round-trip-safe: most default fields are omitted (defaults match the
-/// importer — a 10-point minimum from the default 1,000, `difficulty 5`, egress
-/// false, self-reset true). The score curve is always explicit so importing an
-/// exported Standard selection can replace an existing non-default curve.
-/// Platform-managed state (build status/log, original score, archive path)
+/// Write Jeopardy scoring explicitly because sparse rescans preserve saved
+/// values. Platform-managed state (build status/log, archive path)
 /// is never written. An AUTO-BUILT image tag (`rsctf/<game>/…`, see the parent
 /// module's `image_tag`) is omitted so the "build from ./src" intent
 /// round-trips instead of freezing into a "pull this registry image" on re-sync.
@@ -262,12 +263,20 @@ pub(crate) fn serialize_challenge_snapshot_preserving_source(
     flag_texts: &[String],
     source_yaml: &str,
 ) -> AppResult<String> {
-    let source = serde_norway::from_str::<super::ChallengeYaml>(source_yaml).map_err(|error| {
-        AppError::bad_request(format!(
-            "push-back: current challenge manifest is invalid: {error}"
-        ))
+    if source_yaml.len() as u64 > super::manifest::MAX_MANIFEST_BYTES {
+        return Err(AppError::bad_request(
+            "Source manifest exceeds the 1 MiB limit",
+        ));
+    }
+    let source = serde_norway::from_str::<super::ChallengeYaml>(source_yaml).map_err(|_| {
+        AppError::bad_request(
+            "Invalid source manifest. Run rsctf challenge check before push-back.",
+        )
     })?;
-    serialize_challenge_inner(ch, flag_texts, source.provide, source.ad.as_ref())
+    let yaml = serialize_challenge_inner(ch, flag_texts, source.provide, source.ad.as_ref())?;
+    // Apply the import rules to the final combination of saved and authored fields.
+    super::manifest::parse_challenge(&yaml)?;
+    Ok(yaml)
 }
 
 fn serialize_challenge_inner(
@@ -285,6 +294,7 @@ fn serialize_challenge_inner(
 
     let managed_generator = ch.variant_generator_build_context_subdir.as_deref()
         == Some(super::GENERATOR_CONTEXT_SUBDIR);
+    let jeopardy = !ch.challenge_type.uses_ad_engine();
     let mut out = ChallengeYamlOut {
         name: Some(ch.title.clone()),
         author,
@@ -304,14 +314,16 @@ fn serialize_challenge_inner(
         provide: provide
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty()),
-        min_score_rate: (ch.min_score_rate != DEFAULT_JEOPARDY_MIN_SCORE_RATE)
+        original_score: jeopardy.then_some(ch.original_score),
+        min_score_rate: (jeopardy || ch.min_score_rate != DEFAULT_JEOPARDY_MIN_SCORE_RATE)
             .then_some(ch.min_score_rate),
-        difficulty: (ch.difficulty != DEFAULT_JEOPARDY_DIFFICULTY).then_some(ch.difficulty),
+        difficulty: (jeopardy || ch.difficulty != DEFAULT_JEOPARDY_DIFFICULTY)
+            .then_some(ch.difficulty),
         score_curve: ch.score_curve,
         flag_solve_mode: ch.flag_solve_mode,
-        submission_limit: (ch.submission_limit != DEFAULT_CHALLENGE_SUBMISSION_LIMIT)
+        submission_limit: (jeopardy || ch.submission_limit != DEFAULT_CHALLENGE_SUBMISSION_LIMIT)
             .then_some(ch.submission_limit),
-        disable_blood_bonus: ch.disable_blood_bonus.then_some(true),
+        disable_blood_bonus: Some(ch.disable_blood_bonus),
         variant_mode: (ch.variant_mode != ChallengeVariantMode::Disabled)
             .then_some(ch.variant_mode),
         variant_generator_image: (!managed_generator)
@@ -675,12 +687,11 @@ mod tests {
     }
 
     #[test]
-    fn source_round_trip_preserves_provide_egress_network_and_authored_image() {
+    fn source_round_trip_preserves_provide_egress_and_authored_image() {
         let mut challenge = challenge(ChallengeType::AttackDefense);
         challenge.container_image =
             Some("ghcr.io/acme/rsctf/example-service@sha256:0123".to_string());
         challenge.ad_allow_egress = true;
-        challenge.network_mode = Some(NetworkMode::Isolated);
 
         let yaml = serialize_challenge_snapshot_preserving_source(
             &ChallengePushSnapshot::from(&challenge),
@@ -695,12 +706,37 @@ mod tests {
             container.container_image.as_deref(),
             challenge.container_image.as_deref()
         );
-        assert_eq!(container.network_mode, Some(NetworkMode::Isolated));
+        assert_eq!(container.network_mode, None);
         assert_eq!(
             parsed.ad.expect("ad block").allow_egress,
             Some(true),
             "allowEgress=true must survive a push and subsequent parse"
         );
+    }
+
+    #[test]
+    fn isolated_network_round_trips_only_for_supported_types() {
+        let mut snapshot = ChallengePushSnapshot::from(&challenge(ChallengeType::StaticContainer));
+        snapshot.network_mode = Some(NetworkMode::Isolated);
+        let render = |ch: &ChallengePushSnapshot| {
+            serialize_challenge_snapshot_preserving_source(ch, &[], "name: Example")
+        };
+        let container = parse(&render(&snapshot).unwrap()).container.unwrap();
+        assert_eq!(container.network_mode, Some(NetworkMode::Isolated));
+        snapshot.challenge_type = ChallengeType::AttackDefense;
+        assert!(render(&snapshot).is_err());
+    }
+
+    #[test]
+    fn push_back_refuses_to_discard_unknown_settings() {
+        let challenge = challenge(ChallengeType::StaticAttachment);
+        let error = serialize_challenge_snapshot_preserving_source(
+            &ChallengePushSnapshot::from(&challenge),
+            &[],
+            "name: Example\nmisspelled: private-example\n",
+        )
+        .unwrap_err();
+        assert!(!error.to_string().contains("private-example"));
     }
 
     #[test]
@@ -800,6 +836,21 @@ mod tests {
         assert_eq!(container.network_mode, None);
         assert_eq!(parsed.min_score_rate, None);
         assert!(parsed.ad.is_none());
+    }
+
+    #[test]
+    fn jeopardy_grading_round_trips_explicit_resets_and_enabled_bonuses() {
+        let mut row = challenge(ChallengeType::StaticAttachment);
+        for score in [0, 750, 1000] {
+            row.original_score = score;
+            let yaml = serialize_challenge(&row, &[]).unwrap();
+            let parsed = parse(&yaml);
+            assert_eq!(parsed.original_score, Some(score));
+            assert_eq!(parsed.disable_blood_bonus, Some(false));
+            assert_eq!(parsed.submission_limit, Some(0));
+            assert_eq!(parsed.difficulty, Some(5.0));
+            assert_eq!(parsed.min_score_rate, Some(DEFAULT_JEOPARDY_MIN_SCORE_RATE));
+        }
     }
 
     #[test]

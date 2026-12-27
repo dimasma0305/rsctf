@@ -113,6 +113,101 @@ async fn accepted_team_can_enroll_after_scoring_starts() {
         1
     );
 
+    // An account can belong to other teams but can represent only one in
+    // this event. The default solo setting also excludes a second player.
+    for (participant, team, expected) in [
+        (user_id, 10, "Already participating in this game"),
+        (
+            Uuid::new_v4(),
+            9,
+            "The number of participants in the team exceeds the limit",
+        ),
+    ] {
+        let mut locks = MembershipMutationLocks::acquire(&pool, participant, 7, team, true)
+            .await
+            .unwrap();
+        locks.acquire_game_advisory().await.unwrap();
+        let result = persist_game_join_locked(
+            locks.transaction_mut(),
+            JoinMutation {
+                user_id: participant,
+                game_id: 7,
+                team_id: team,
+                division_id: None,
+                target_status: ParticipationStatus::Accepted,
+                token: "another",
+                member_limit: crate::services::game_config::default_team_member_count_limit(),
+                scoring_started: true,
+            },
+        )
+        .await;
+        assert_eq!(result.unwrap_err().to_string(), expected);
+    }
+
+    // Four teammates are registered for both events. A fifth can enter
+    // only the event without a four-player limit.
+    sqlx::query(
+        r#"INSERT INTO "UserParticipations" (user_id, game_id, team_id, participation_id)
+           SELECT gen_random_uuid(), 7, 9, $1 FROM generate_series(1, 3)"#,
+    )
+    .bind(joined.participation_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        r#"WITH other AS (
+               INSERT INTO "Participations" (status, token, game_id, team_id)
+               VALUES ($1, 'other-event', 8, 9) RETURNING id
+           )
+           INSERT INTO "UserParticipations" (user_id, game_id, team_id, participation_id)
+           SELECT member.user_id, 8, 9, other.id
+             FROM other CROSS JOIN "UserParticipations" member
+            WHERE member.game_id = 7 AND member.team_id = 9"#,
+    )
+    .bind(ParticipationStatus::Accepted as i16)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let late_member = Uuid::new_v4();
+    for (game_id, member_limit) in [(7, 4), (8, 0)] {
+        let mut locks = MembershipMutationLocks::acquire(&pool, late_member, game_id, 9, true)
+            .await
+            .unwrap();
+        locks.acquire_game_advisory().await.unwrap();
+        let result = persist_game_join_locked(
+            locks.transaction_mut(),
+            JoinMutation {
+                user_id: late_member,
+                game_id,
+                team_id: 9,
+                division_id: None,
+                target_status: ParticipationStatus::Accepted,
+                token: "late-member",
+                member_limit,
+                scoring_started: true,
+            },
+        )
+        .await;
+        if member_limit == 0 {
+            assert!(result.unwrap().is_accepted());
+            locks.release().await.unwrap();
+        } else {
+            assert_eq!(
+                result.unwrap_err().to_string(),
+                "The number of participants in the team exceeds the limit"
+            );
+            drop(locks);
+        }
+    }
+    let counts = sqlx::query_as::<_, (i32, i64)>(
+        r#"SELECT game_id, COUNT(*) FROM "UserParticipations"
+           WHERE team_id = 9 GROUP BY game_id ORDER BY game_id"#,
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(counts, [(7, 4), (8, 5)]);
+
     pool.close().await;
     sqlx::query(&format!(r#"DROP SCHEMA "{schema}" CASCADE"#))
         .execute(&admin)

@@ -132,9 +132,9 @@ const RepoBindings: FC = () => {
   const flash = (r: RepoBindingScanResultModel) => {
     setLastResult(r)
     showNotification({
-      color: r.failures === 0 && r.outcome !== 'PolicyBlocked' && r.outcome !== 'PermanentFailure' ? 'teal' : 'orange',
+      color: r.failures === 0 && (r.outcome === 'Success' || r.outcome === 'NoChange') ? 'teal' : 'orange',
       title: r.outcome === 'LiveContent'
-        ? t('admin.notification.repo_binding.live_content', 'Live content synced')
+        ? t('admin.notification.repo_binding.live_content', 'Previous scan only synced content')
         : t('admin.notification.repo_binding.scanned'),
       message: t('admin.notification.repo_binding.summary', {
         games: r.gamesCreated + r.gamesUpdated,
@@ -649,7 +649,7 @@ const RepoBindings: FC = () => {
                       <Text size="sm" role="status">
                         {t(
                           'admin.content.repo_binding.live_content',
-                          'Live events sync text, hints and attachments for existing challenges. Scoring, services and team patches stay unchanged.'
+                          'The previous scan only synced content. The next scan will also check images and running instances.'
                         )}
                       </Text>
                     )}
@@ -658,7 +658,7 @@ const RepoBindings: FC = () => {
                         {b.scanOutcome === 'PolicyBlocked'
                           ? t(
                               'admin.content.repo_binding.policy_blocked',
-                              'The previous scan was blocked. Run Scan to retry the current commit.'
+                              'The previous scan was blocked. The next scan will retry this commit.'
                             )
                           : t(
                               'admin.content.repo_binding.permanent_failure',

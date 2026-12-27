@@ -8,6 +8,7 @@
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
+use crate::services::team_mutations::roster_policy::membership_insert_error;
 use crate::utils::enums::Role;
 use crate::utils::error::{is_unique_violation, AppError, AppResult};
 
@@ -162,20 +163,6 @@ async fn assign_team(
     match target {
         TeamTarget::Existing { id, .. } => {
             if !already_member {
-                let member_count: i64 = sqlx::query_scalar(
-                    r#"SELECT COUNT(*)::bigint FROM (
-                           SELECT captain_id AS user_id FROM "Teams" WHERE id = $1
-                           UNION
-                           SELECT user_id FROM "TeamMembers" WHERE team_id = $1
-                       ) roster"#,
-                )
-                .bind(id)
-                .fetch_one(&mut **transaction)
-                .await
-                .map_err(database_error)?;
-                if member_count >= crate::controllers::team::MAX_TEAM_MEMBERS as i64 {
-                    return Err(AppError::bad_request("Team is full"));
-                }
                 sqlx::query(
                     r#"INSERT INTO "TeamMembers" (team_id, user_id) VALUES ($1, $2)
                        ON CONFLICT (team_id, user_id) DO NOTHING"#,
@@ -184,20 +171,11 @@ async fn assign_team(
                 .bind(user_id)
                 .execute(&mut **transaction)
                 .await
-                .map_err(database_error)?;
+                .map_err(membership_insert_error)?;
             }
             Ok(Some(id))
         }
         TeamTarget::New(name) => {
-            let captained: i64 =
-                sqlx::query_scalar(r#"SELECT COUNT(*)::bigint FROM "Teams" WHERE captain_id = $1"#)
-                    .bind(user_id)
-                    .fetch_one(&mut **transaction)
-                    .await
-                    .map_err(database_error)?;
-            if captained >= crate::controllers::team::MAX_TEAMS_ALLOWED as i64 {
-                return Err(AppError::bad_request("Exceeded team creation limit"));
-            }
             let id: i32 = sqlx::query_scalar(
                 r#"INSERT INTO "Teams"
                      (name, bio, avatar_hash, locked, deletion_pending, invite_token, captain_id)
@@ -209,13 +187,13 @@ async fn assign_team(
             .bind(user_id)
             .fetch_one(&mut **transaction)
             .await
-            .map_err(database_error)?;
+            .map_err(membership_insert_error)?;
             sqlx::query(r#"INSERT INTO "TeamMembers" (team_id, user_id) VALUES ($1, $2)"#)
                 .bind(id)
                 .bind(user_id)
                 .execute(&mut **transaction)
                 .await
-                .map_err(database_error)?;
+                .map_err(membership_insert_error)?;
             Ok(Some(id))
         }
     }

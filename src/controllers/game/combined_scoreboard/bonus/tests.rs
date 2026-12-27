@@ -147,9 +147,11 @@ fn preview_recomputes_attainable_points_and_ties_without_granting_ineligible_poi
 ) -> AppResult<()> {
     let board = sample_board();
     let counts = ModeChallengeCounts::from_board(&board);
-    let changes = project_changes(board, |snapshot| {
-        combine_scoreboards(None, None, snapshot, None, None, &HashMap::new(), counts)
-    })?;
+    let changes = project_changes(
+        board,
+        |snapshot| combine_scoreboards(None, None, snapshot, None, None, &HashMap::new(), counts),
+        &HashSet::new(),
+    )?;
     let totals: Vec<_> = changes
         .iter()
         .map(|team| {
@@ -182,11 +184,21 @@ fn preview_recomputes_attainable_points_and_ties_without_granting_ineligible_poi
 }
 
 #[test]
+fn bonus_removal_keeps_a_score_hold_in_place() {
+    let mut board = sample_board();
+    board.items[0].solved_challenges[0].score = 0;
+    board.items[0].score = 0;
+    remove_rewards(&mut board, &HashSet::from([1]));
+    assert_eq!(board.items[0].score, 0);
+    assert_eq!(board.items[1].score, 103);
+}
+
+#[test]
 fn zero_bonus_preserves_badges_and_is_idempotent() {
     let mut board = sample_board();
     let at = board.items[0].solved_challenges[0].time;
-    remove_rewards(&mut board);
-    remove_rewards(&mut board);
+    remove_rewards(&mut board, &HashSet::new());
+    remove_rewards(&mut board, &HashSet::new());
     assert_eq!(board.blood_bonus, 0);
     for (team, badge) in board.items.iter().zip([
         SubmissionType::FirstBlood,

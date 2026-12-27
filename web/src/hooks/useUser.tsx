@@ -100,20 +100,24 @@ export const useUserRole = () => {
   return { role: user?.role, error }
 }
 
-export const useTeams = () => {
+export const useTeams = (page = 1) => {
   const { mutate: mutateCache } = useSWRConfig()
   const {
     data: teams,
     error,
     mutate: mutateTeams,
-  } = api.team.useTeamGetTeamsInfo({
-    refreshInterval: 0,
-    refreshWhenHidden: false,
-    refreshWhenOffline: false,
-    shouldRetryOnError: false,
-    revalidateOnFocus: false,
-    revalidateOnReconnect: false,
-  })
+  } = api.team.useTeamGetTeamsInfo(
+    {
+      refreshInterval: 0,
+      refreshWhenHidden: false,
+      refreshWhenOffline: false,
+      shouldRetryOnError: false,
+      revalidateOnFocus: false,
+      revalidateOnReconnect: false,
+    },
+    true,
+    page
+  )
 
   const mutate: KeyedMutator<TeamInfoModel[]> = useCallback(
     async <MutationData = TeamInfoModel[],>(
@@ -131,7 +135,7 @@ export const useTeams = () => {
 }
 
 /** Compact, one-shot team choices for event enrollment. */
-export const useTeamSelector = (active = true) => {
+export const useTeamSelector = (active = true, page = 1) => {
   const query = api.team.useTeamGetSelector(
     {
       refreshInterval: 0,
@@ -141,7 +145,8 @@ export const useTeamSelector = (active = true) => {
       revalidateOnFocus: false,
       revalidateOnReconnect: false,
     },
-    active
+    active,
+    page
   )
 
   return { teams: query.data, error: query.error, mutate: query.mutate }

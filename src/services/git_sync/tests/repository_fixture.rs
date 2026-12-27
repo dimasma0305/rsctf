@@ -22,6 +22,28 @@ pub(crate) struct RepositoryFixture {
     pub(crate) now: chrono::DateTime<Utc>,
 }
 
+impl RepositoryFixture {
+    pub(crate) async fn scan_policy(&self) -> crate::services::git_sync::ImportPolicy {
+        let owner = uuid::Uuid::new_v4();
+        let attempt = sqlx::query_scalar::<_, i64>(
+            r#"UPDATE "RepoBindings"
+            SET scan_attempt=scan_attempt+1, scan_lease_owner=$2,
+                scan_lease_expires_at_utc=clock_timestamp()+interval '5 minutes'
+            WHERE id=$1 RETURNING scan_attempt"#,
+        )
+        .bind(self.binding.id)
+        .bind(owner)
+        .fetch_one(self.state.pg())
+        .await
+        .unwrap();
+        crate::services::git_sync::ImportPolicy::BindingScan {
+            owner,
+            attempt,
+            manual: false,
+        }
+    }
+}
+
 pub(crate) async fn repository_fixture() -> RepositoryFixture {
     let test_db = crate::utils::test_database::TestDatabase::new("repo_sync").await;
     let database = SqlxPostgresConnector::from_sqlx_postgres_pool(test_db.pool.clone());

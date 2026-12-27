@@ -9,11 +9,8 @@
     "copy_invite_link": "Copy Invite Link"
   },
   "content": {
+    "membership_limit": "Bạn có thể tham gia tối đa {{limit}} đội. Hãy rời một đội trước khi tham gia hoặc tạo đội khác.",
     "create": "Bạn có thể tạo một đội và mời người khác gia nhập. Mỗi người chơi chỉ có thể tạo một đội.",
-    "disallow_create": {
-      "content": "Bạn đã đạt giới hạn tối đa số đội có thể tạo.<br/>Vui lòng giải tán một đội hiện có để tạo đội mới.",
-      "title": "Bạn đã vượt quá giới hạn"
-    },
     "disband": {
       "confirm": {
         "message": "Bạn có chắc chắn muốn giải tán đội \"{{team}}\" không?",

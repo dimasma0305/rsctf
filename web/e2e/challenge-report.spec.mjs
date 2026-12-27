@@ -69,6 +69,39 @@ test('challenge type and unsolved filters stay in their tab after reload', async
   await second.close()
 })
 
+test('desktop challenge details follow the grid and scroll independently', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 720 })
+  const game = createCompetitionFixture()
+  for (const id of [9070, 9090]) {
+    game.responses[`/api/game/901/challenges/${id}`].content = 'Long challenge description.\n\n'.repeat(60)
+  }
+  await player(page, game)
+  const panel = page.locator('[data-challenge-detail]')
+  await panel.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(panel).toHaveCount(0)
+
+  await page.getByRole('link', { name: /Challenge 070/ }).click()
+  const heading = panel.locator('#competition-challenge-title')
+  await expect(heading).toContainText('Challenge 070')
+  const submit = panel.locator('form button[type="submit"]')
+  await expect(submit).toBeVisible()
+  await expect(panel).toBeInViewport({ ratio: 0.99 })
+  expect(await page.evaluate(() => scrollY > innerHeight)).toBe(true)
+
+  await page.evaluate(() => window.scrollBy(0, innerHeight))
+  await expect(panel).toBeInViewport({ ratio: 0.99 })
+  const gridPosition = await page.evaluate(() => scrollY)
+  await panel.press('End')
+  await expect(submit).toBeInViewport()
+  expect(await panel.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  expect(await page.evaluate(() => scrollY)).toBe(gridPosition)
+
+  await page.getByRole('link', { name: /Challenge 090/ }).click()
+  await expect(heading).toContainText('Challenge 090')
+  await expect(heading).toBeInViewport()
+  await expect.poll(() => panel.evaluate(el => el.scrollTop)).toBe(0)
+})
+
 test('Back explains a filtered selection and Close restores focus to search', async ({ page }, info) => {
   await page.setViewportSize({ width: 1600, height: 1000 })
   await player(page)

@@ -1,4 +1,37 @@
 {
+  "controls": {
+    "title": "Skor & jenis",
+    "action": "Tindakan soal",
+    "reset": "Atur ulang skor",
+    "restore": "Pulihkan skor",
+    "live": "Lanjutkan skor langsung",
+    "type": "Ubah jenis soal",
+    "disable": "Nonaktifkan soal dari daftar soal terlebih dahulu. Untuk A&D atau KotH yang sudah dinilai, buka jendela pemeliharaan di Operasi sebelum menonaktifkannya.",
+    "enable": "Aktifkan soal untuk mengubah skornya.",
+    "target": "Jenis baru · saat ini {{current}}",
+    "reset_help": "Simpan skor saat ini, lalu tahan skor soal di nol untuk semua tim. Permainan berlanjut. Skor tersimpan bisa dipulihkan atau penilaian langsung dilanjutkan.",
+    "restore_help": "Pilih skor yang disimpan tepat sebelum tindakan sebelumnya. Skor tetap sampai penilaian langsung dilanjutkan. Hasil berikutnya tetap tersimpan.",
+    "live_help": "Hitung kembali semua hasil yang sah, termasuk saat skor ditahan.",
+    "compare": "Tinjau poin soal, skor keseluruhan dan peringkat setiap tim. Skor langsung mencakup hasil terbaru. Perubahan hanya berlaku untuk soal ini.",
+    "points": "Poin {{before}} → {{after}} · langsung {{live}}",
+    "projected": "Proyeksi {{before}} → {{after}} · langsung {{live}}",
+    "snapshot": "Skor sebelum tindakan",
+    "no_snapshot": "Tidak ada skor yang cocok di halaman ini",
+    "history": "Riwayat keputusan",
+    "active": "Skor ditahan",
+    "reason": "Alasan untuk log audit",
+    "preview": "Pratinjau perubahan",
+    "saved": "Soal diperbarui. Keputusan tercatat.",
+    "failed": "Perubahan tidak dapat diverifikasi. Periksa riwayat sebelum mencoba lagi.",
+    "conversion": "Soal tetap nonaktif. Tidak ada instans aktif atau perubahan peringkat. Kontainer bersama dan reset layanan mandiri akan dinonaktifkan. Skor tetap terkait format awal. Flag tersimpan: {{flags}}. Sumber daya: {{resources}}. Tinjau pengaturan sebelum mengaktifkan.",
+    "attachment": "lampiran",
+    "image": "image",
+    "checker": "pemeriksa",
+    "starter": "ZIP awal",
+    "none": "tidak ada",
+    "newer": "Lebih baru",
+    "older": "Lebih lama"
+  },
   "bonus": {
     "unavailable": "Pengaturan bonus saat ini tidak dapat dimuat.",
     "current": "Bonus penyelesaian pertama / kedua / ketiga",
@@ -729,7 +762,7 @@
           "label": "Aktifkan tangkapan traffic"
         },
         "type": {
-          "description": "Setelah dibuat, tidak bisa diubah",
+          "description": "Admin dapat mengubah jenis saat soal nonaktif",
           "label": "Jenis"
         }
       },
@@ -827,7 +860,7 @@
           "placeholder": "Biarkan kosong untuk menonaktifkan"
         },
         "member_limit": {
-          "description": "0 berarti anggota tim tidak terbatas",
+          "description": "Secara bawaan, tiap tim dapat mendaftarkan 1 pemain di acara baru. Isi 0 agar semua anggota bisa ikut.",
           "label": "Batas maks anggota tim"
         },
         "poster": "Poster",
@@ -1071,7 +1104,9 @@
       "stats": "<1>{{current}}</1> dari <1>{{total}}</1> pengguna yang ditampilkan"
     },
     "repo_binding": {
-      "policy_blocked": "Impor tertahan aturan pertandingan. Commit yang sama tidak diimpor berulang; lihat alasannya di bawah.",
+      "interval_help": "Periksa pembaruan setiap 60 hingga 86.400 detik. Image yang berubah akan dibangun ulang dan diterapkan ke instans aktif. Jika build sesuai permintaan diaktifkan, image yang memenuhi syarat dan belum digunakan akan dibangun saat pertama kali dipakai.",
+      "live_content": "Pemindaian sebelumnya hanya menyinkronkan konten. Pemindaian berikutnya juga akan memeriksa image dan instans aktif.",
+      "policy_blocked": "Pemindaian sebelumnya terhenti. Pemindaian berikutnya akan mencoba lagi commit ini.",
       "permanent_failure": "Revisi ini perlu perbaikan source atau konfigurasi. Push commit baru atau gunakan Scan setelah memperbaikinya."
     }
   },

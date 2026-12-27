@@ -1,17 +1,19 @@
 WITH evidence AS (
-    SELECT f.participation_id, f.challenge_id, s.submit_time_utc, 1::bigint completed, 1 required
+    SELECT f.participation_id, f.challenge_id, s.submit_time_utc, TRUE solved, NULL::integer required
       FROM "FirstSolves" f
       JOIN "Submissions" s ON s.id=f.submission_id AND s.participation_id=f.participation_id AND s.challenge_id=f.challenge_id
       JOIN "GameChallenges" c ON c.id=f.challenge_id AND c.game_id=s.game_id
-     WHERE c.game_id=ANY($1) AND c.flag_solve_mode=0 AND s.status=1
+     WHERE c.game_id=ANY($1) AND s.status=1
     UNION ALL
-    SELECT p.participation_id, p.challenge_id, s.submit_time_utc, 1::bigint, p.required_count
+    SELECT p.participation_id, p.challenge_id, s.submit_time_utc, FALSE, p.required_count
       FROM "StaticFlagProgress" p
       JOIN "Submissions" s ON s.id=p.submission_id AND s.participation_id=p.participation_id AND s.challenge_id=p.challenge_id
       JOIN "GameChallenges" c ON c.id=p.challenge_id AND c.game_id=s.game_id
-     WHERE c.game_id=ANY($1) AND c.flag_solve_mode=1 AND s.status IN (1,4)
+     WHERE c.game_id=ANY($1) AND s.status=4
 ), progress AS (
-    SELECT e.participation_id, e.challenge_id, COUNT(*)::numeric / MAX(e.required) AS fraction
+    SELECT e.participation_id, e.challenge_id,
+           CASE WHEN BOOL_OR(e.solved) THEN 1::numeric
+                ELSE COUNT(*)::numeric / MIN(e.required) END AS fraction
       FROM evidence e
       JOIN "GameChallenges" c ON c.id=e.challenge_id AND c.is_enabled AND c.review_status=$2
       JOIN "Games" g ON g.id=c.game_id

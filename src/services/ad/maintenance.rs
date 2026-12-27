@@ -15,6 +15,7 @@ mod patch_image_tests;
 pub(crate) mod patch_images;
 #[cfg(test)]
 mod pg_tests;
+pub(crate) mod repository;
 mod resume;
 #[cfg(test)]
 mod runtime_tests;
@@ -121,6 +122,19 @@ pub(crate) async fn enter_if_due(
     .fetch_one(&mut *connection)
     .await
     .map_err(database_error)?;
+    // A disabled/detached binding or a later operator pause cancels a
+    // pending automatic request before it can take ownership of scoring.
+    let cancelled = sqlx::query(
+        r#"UPDATE "CompetitionMaintenanceWindows" w SET state='Cancelled', completed_at=clock_timestamp()
+           WHERE w.game_id=$1 AND w.state='Requested' AND w.repository_binding_id IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM "Games" g JOIN "RepoBindings" b ON b.id=g.repo_binding_id
+                WHERE g.id=w.game_id AND b.id=w.repository_binding_id AND NOT g.ad_scoring_paused
+                  AND (b.status=0 OR b.scan_lease_expires_at_utc>clock_timestamp()))"#,
+    ).bind(game_id).execute(&mut *connection).await?;
+    if cancelled.rows_affected() > 0 {
+        control.release().await?;
+        return Ok(false);
+    }
     let latest: Option<(i32, bool)> = sqlx::query_as(
         r#"SELECT number, pipeline_completed_at IS NOT NULL AND end_time_utc <= clock_timestamp()
              FROM "AdRounds" WHERE game_id = $1 ORDER BY number DESC LIMIT 1 FOR UPDATE"#,
@@ -156,6 +170,14 @@ pub(crate) async fn enter_if_due(
     .execute(&mut *connection)
     .await
     .map_err(database_error)?;
+    sqlx::query(
+        r#"UPDATE "RepoBindings" SET next_scan_utc=clock_timestamp()
+           WHERE id=(SELECT repository_binding_id FROM "CompetitionMaintenanceWindows"
+                     WHERE game_id=$1 AND state='Editing')"#,
+    )
+    .bind(game_id)
+    .execute(&mut *connection)
+    .await?;
     control.release().await?;
     Ok(true)
 }

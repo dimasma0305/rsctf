@@ -4,7 +4,7 @@
 use super::{
     denied, ContainerInspectResponse, DockerContainerManager, Link, Network, LINK_LABEL, PORT_LABEL,
 };
-use crate::services::container::{docker, stateless, OPERATION_LABEL};
+use crate::services::container::OPERATION_LABEL;
 use crate::utils::error::AppResult;
 
 pub(super) fn canonical(id: &str) -> bool {
@@ -69,9 +69,7 @@ impl Link {
             || labels.get(LINK_LABEL) != Some(&self.id)
             || labels.get(OPERATION_LABEL).is_none_or(String::is_empty)
             || declared_port(info)? != port
-            || !docker::restricted_profile_matches(info, true)
-            || stateless::check_container(info).is_err()
-            || host.cap_add.as_ref().is_some_and(|caps| !caps.is_empty())
+            || !super::isolated_host_matches(info)
             || host.network_mode.as_ref() != Some(&self.name)
             || host.publish_all_ports != Some(false)
             || host.port_bindings.as_ref().is_some_and(|b| !b.is_empty())

@@ -192,7 +192,7 @@
           "label": "Bật ghi lại lưu lượng."
         },
         "type": {
-          "description": "Không thể thay đổi một khi đã tạo",
+          "description": "Quản trị viên có thể đổi loại khi thử thách bị tắt",
           "label": "Loại"
         }
       },
@@ -290,7 +290,7 @@
           "placeholder": "Để trống để tắt"
         },
         "member_limit": {
-          "description": "Đặt 0 để không giới hạn số thành viên",
+          "description": "Sự kiện mới mặc định cho phép 1 người chơi mỗi đội. Nhập 0 để cả đội có thể tham gia.",
           "label": "Số thành viên tối đa trong đội."
         },
         "poster": "Poster",

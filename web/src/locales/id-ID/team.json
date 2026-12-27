@@ -9,11 +9,8 @@
     "copy_invite_link": "Salin tautan undangan"
   },
   "content": {
+    "membership_limit": "Kamu bisa bergabung dengan maksimal {{limit}} tim. Keluar dari satu tim sebelum bergabung atau membuat tim baru.",
     "create": "Kamu bisa membuat tim dan mengundang orang lain untuk bergabung.",
-    "disallow_create": {
-      "content": "Anda telah mencapai jumlah maksimum tim yang dapat Anda miliki.<br/>Mohon untuk membubarkan tim yang ada untuk membuat tim baru.",
-      "title": "Anda telah melebihi batas"
-    },
     "disband": {
       "confirm": {
         "message": "Apakah kamu yakin ingin membubarkan tim \"{{team}}\"?",

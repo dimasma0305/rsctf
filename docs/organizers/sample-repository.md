@@ -148,16 +148,21 @@ action.
 
 ## Understand rescans
 
-After kickoff, scheduled scans and **Scan** in **Repository Bindings** sync the
-title, author, description, hints and handout of each existing challenge.
-Keep its manifest at the same path. Live sync skips new or ignored manifests
-and leaves missing challenges in place. It does not change scores, flags,
-service images, checkers, starter ZIPs or team patches.
+The [live sync policy](../deploy/github#repository-sync-during-live-play)
+requires full repository sync even after a challenge starts. Check the result
+of each scheduled or manual scan in **Admin → Repository Bindings**.
+
+If the result is `LiveContent`, the scanner updated only the title, author,
+description, hints and handout of existing challenges at the same manifest
+paths. It skipped new or ignored manifests and left missing challenges in
+place. Scores, flags, service images, checkers, starter ZIPs and team patches
+remain unchanged.
 
 New hints are drafts. Changing a released hint returns it and later hints to
 draft, so review and release them again. If a handout fails to load, the
 previous content of that challenge stays available. Fix the file and rescan.
-To apply other changes, use **Scan** during an open maintenance editing window.
+For deferred A&D or KotH runtime changes, use **Scan** during an open
+[maintenance editing window](./live-maintenance).
 
 Event settings from `.gzevent` seed only a new game; later Admin edits to that game are preserved. Challenges keep a stable identity based on the binding and their path relative to the event manifest. A rescan updates mutable repository-owned fields in place, so challenge IDs, solves, submissions, first-solve records, counters, and scoring history remain intact.
 

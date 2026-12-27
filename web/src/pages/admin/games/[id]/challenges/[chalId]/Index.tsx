@@ -42,6 +42,7 @@ import { HintList } from '@Components/HintList'
 import { InstanceEntry } from '@Components/InstanceEntry'
 import { RequestError } from '@Components/RequestError'
 import { AdminTeamPatching } from '@Components/admin/AdminTeamPatching'
+import { ChallengeControl } from '@Components/admin/ChallengeControl'
 import { ChallengePreviewModal } from '@Components/admin/ChallengePreviewModal'
 import { CompetitionMaintenancePanel } from '@Components/admin/CompetitionMaintenancePanel'
 import { ContainerExecModal } from '@Components/admin/ContainerExecModal'
@@ -746,6 +747,15 @@ const GameChallengeEdit: FC = () => {
             </Badge>
           </Group>
           <Group wrap="wrap" justify="right" w={{ base: '100%', lg: 'auto' }}>
+            {challenge && (
+              <ChallengeControl key={`${numId}:${numCId}:${challenge.revision}`}
+                gameId={numId} challengeId={numCId} challenge={challenge}
+                disabled={disabled || dirty || building || inFlightBuild}
+                onSaved={() => {
+                  void Promise.all([mutate(), mutateChals()]).catch(error => showErrorMsg(error, t))
+                }}
+              />
+            )}
             <Menu position="bottom-end">
               <Menu.Target>
                 <Button

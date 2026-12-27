@@ -4,8 +4,8 @@ import { mdiCheck, mdiClose } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { AccessibleModal, AccessibleModalProps } from '@Components/AccessibleModal'
+import { ACTION_COLORS } from '@Components/ui/buttonScale'
 import { collectEncryptedFingerprintIdentity } from '@Utils/FingerprintIdentity'
 import { showErrorMsg } from '@Utils/Shared'
 import { isValidTeamInviteCode, teamInviteFromInput } from '@Utils/TeamInvite'
@@ -14,6 +14,7 @@ import api from '@Api'
 
 interface TeamJoinModalProps extends AccessibleModalProps {
   code: string
+  membershipNotice?: string
   onCodeChange: (code: string) => void
   mutate: () => void
   onTeamReady?: () => void
@@ -23,6 +24,7 @@ interface TeamJoinModalProps extends AccessibleModalProps {
 
 export const TeamJoinModal: FC<TeamJoinModalProps> = ({
   code,
+  membershipNotice,
   onCodeChange,
   mutate,
   onTeamReady,
@@ -59,7 +61,7 @@ export const TeamJoinModal: FC<TeamJoinModalProps> = ({
   }
 
   const onJoinTeam = async () => {
-    if (joinOperationRef.current) return
+    if (joinOperationRef.current || membershipNotice) return
     if (!validCode) {
       showNotification({
         color: 'red',
@@ -137,7 +139,9 @@ export const TeamJoinModal: FC<TeamJoinModalProps> = ({
           void onJoinTeam()
         }}
       >
-        <Text size="sm">{t('team.content.join')}</Text>
+        <Text size="sm" role="status">
+          {membershipNotice ?? t('team.content.join')}
+        </Text>
         <TextInput
           data-guide="team-join-code"
           label={t('team.label.invite_code')}
@@ -149,7 +153,7 @@ export const TeamJoinModal: FC<TeamJoinModalProps> = ({
           placeholder="team:0:01234567890123456789012345678901"
           w="100%"
           value={code}
-          disabled={joining}
+          disabled={joining || Boolean(membershipNotice)}
           error={code.length > 0 && !validCode ? t('team.notification.join.wrong_invite_code') : undefined}
           styles={{ error: { color: 'var(--app-text-primary)' } }}
           onChange={(event) => onCodeChange(teamInviteFromInput(event.currentTarget.value, window.location.origin))}
@@ -159,7 +163,7 @@ export const TeamJoinModal: FC<TeamJoinModalProps> = ({
           fullWidth
           color={ACTION_COLORS.positive}
           loading={joining}
-          disabled={joining || !validCode}
+          disabled={joining || !validCode || Boolean(membershipNotice)}
           data-guide="team-join-submit"
         >
           {t('team.button.join')}

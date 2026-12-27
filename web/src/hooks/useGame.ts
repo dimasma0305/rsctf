@@ -6,6 +6,7 @@ import { GameStatus } from '@Components/GameCard'
 import { serviceAddress } from '@Utils/AdServiceAddress'
 import { isRetryableHttpError } from '@Utils/HttpError'
 import { getServerNowMilliseconds, useServerNow } from '@Utils/ServerClock'
+import { eventTeamCapacity } from '@Utils/TeamPolicy'
 import { useViewerIdentity, viewerScopedKey } from '@Utils/ViewerIdentity'
 import {
   CompletionPollSWRConfig,
@@ -428,9 +429,8 @@ export const getGameDurationMinutes = (status: GameStatus, startTime: Dayjs, end
   Math.max(0, status === GameStatus.OnGoing ? endTime.diff(now, 'minute') : endTime.diff(startTime, 'minute'))
 
 export const toLimitTag = (t: TFunction, limit?: number) => {
-  if (!limit || limit === 0) return t('interface.event.unlimited')
   if (limit === 1) return t('interface.event.solo')
-  return t('interface.event.team_limit', { count: limit })
+  return t('interface.event.team_limit', { count: eventTeamCapacity(limit) })
 }
 
 export const useAdminGame = (numId: number) => {

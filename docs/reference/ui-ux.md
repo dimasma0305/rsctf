@@ -192,6 +192,28 @@ target without overlapping neighboring controls.
   On a failed read, keep available rows visible and offer **Retry** beside
   the failure. Show bulk file actions only for a populated selection.
 
+### Administrator control over challenges
+
+Administrators must have full control over each challenge they manage, including
+after scoring starts. See the
+[organizer guide](../organizers/challenges#control-scoring-and-challenge-type) for the workflow.
+
+Group these actions in the challenge editor, separate from service resets and
+event-wide operations.
+
+| Action | Required behavior |
+| --- | --- |
+| **Reset scoring** | Save a dated snapshot, then reset every team's points for this challenge to zero. Keep submissions, solves and round evidence for review. |
+| **Restore scoring** | Let the admin choose a snapshot from this challenge and preview the points each team would recover or lose. Show any results recorded since the snapshot and preserve them in history. |
+| **Resume live scoring** | Show the result of counting all eligible evidence again, including play during a hold. |
+| **Change challenge type** | Show the current and proposed types side by side. Validate the new settings and explain which scores, attachments, flags, checkers and running services would be affected. Never reset scores implicitly. |
+
+Before confirmation, name the event and challenge and preview changes to team
+totals and rankings. Leave other challenges' results intact. If live play
+requires a pause or maintenance window, explain why and show how to start it.
+Require server authorization, reject stale previews and record who confirmed
+each change, when and why.
+
 ### A&D and KoTH challenges
 
 - Keep the category and mode visible when a challenge opens. Mark the

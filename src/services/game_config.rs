@@ -9,12 +9,33 @@ use chrono::{DateTime, Utc};
 use sea_orm::EntityTrait;
 
 use crate::services::ad_engine::koth_cycle::CrownShapeError;
+use crate::services::team_mutations::roster_policy::MAX_TEAM_MEMBERS;
 use crate::utils::error::{AppError, AppResult};
 
 mod clone_checkers;
 pub(crate) use clone_checkers::{
     validate_clone_source_revisions, verify_clone_checkers, MAX_CLONE_CHALLENGES,
 };
+
+/// Only list a new event publicly when its creator explicitly opts in.
+pub(crate) fn new_event_hidden(hidden: Option<bool>) -> bool {
+    hidden.unwrap_or(true)
+}
+
+/// New events start solo. An explicit zero keeps the existing behavior of
+/// allowing the whole roster to participate.
+pub(crate) const fn default_team_member_count_limit() -> i32 {
+    1
+}
+
+/// Older events may have a larger value or zero. Neither permits more
+/// participants than a full roster, even if members leave during the event.
+pub(crate) fn event_team_capacity(configured: i32) -> i32 {
+    match configured {
+        0 => MAX_TEAM_MEMBERS,
+        limit => limit.min(MAX_TEAM_MEMBERS),
+    }
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct GameConfiguration {
@@ -56,6 +77,11 @@ impl GameConfiguration {
             return Err(AppError::bad_request(
                 "Team member limit cannot be negative.",
             ));
+        }
+        if self.team_member_count_limit > MAX_TEAM_MEMBERS {
+            return Err(AppError::bad_request(format!(
+                "Team member limit cannot exceed {MAX_TEAM_MEMBERS}."
+            )));
         }
         if self.container_count_limit < 0 {
             return Err(AppError::bad_request(
@@ -200,6 +226,18 @@ mod tests {
             koth_cycle_ticks: 3,
             koth_champion_cooldown_ticks: 1,
             koth_claim_confirmation_ticks: 2,
+        }
+    }
+
+    #[test]
+    fn team_size_settings_cannot_exceed_the_roster_cap() {
+        let mut config = valid();
+        config.team_member_count_limit = 100;
+        assert!(config.validate().is_ok());
+        config.team_member_count_limit = 101;
+        assert!(config.validate().is_err());
+        for (requested, expected) in [(0, 100), (1, 1), (4, 4), (100, 100), (101, 100)] {
+            assert_eq!(super::event_team_capacity(requested), expected);
         }
     }
 

@@ -123,8 +123,12 @@ async fn reject_symlinks(root: &std::path::Path) -> AppResult<()> {
 fn compare(original: &[u8], incoming: &[u8], name: &str) -> AppResult<super::super::ChallengeYaml> {
     let (before, before_yaml) = package_projection(original, name)?;
     let (after, after_yaml) = package_projection(incoming, name)?;
-    let parsed = serde_norway::from_slice(&after_yaml)
-        .map_err(|_| AppError::bad_request("Invalid challenge YAML"))?;
+    let incoming_yaml = std::str::from_utf8(&after_yaml)
+        .map_err(|_| AppError::bad_request("YAML manifest must be UTF-8"))?;
+    let (parsed, kind) = super::super::manifest::parse_challenge(incoming_yaml)?;
+    if kind != crate::utils::enums::ChallengeType::AttackDefense {
+        return Err(mixed());
+    }
     if before != after || non_patch_yaml(&before_yaml)? != non_patch_yaml(&after_yaml)? {
         return Err(mixed());
     }
@@ -138,10 +142,10 @@ fn package_projection(bytes: &[u8], name: &str) -> AppResult<(Files, Vec<u8>)> {
     crate::services::challenge_builds::visit_package_files(bytes, |path, mode, _, data| {
         if path == name {
             let mut content = Vec::new();
-            data.take(1024 * 1024 + 1)
+            data.take(super::super::manifest::MAX_MANIFEST_BYTES + 1)
                 .read_to_end(&mut content)
                 .map_err(|error| error.to_string())?;
-            if content.len() > 1024 * 1024 {
+            if content.len() as u64 > super::super::manifest::MAX_MANIFEST_BYTES {
                 return Err("Challenge YAML exceeds limit".into());
             }
             yaml = Some(content);

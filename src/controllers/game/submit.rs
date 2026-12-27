@@ -668,8 +668,10 @@ pub async fn submit(
                 flag,
             )
             .await?;
-            if !progress.is_complete() {
-                result = AnswerResult::Partial;
+            match progress {
+                Some(value) if !value.is_complete() => result = AnswerResult::Partial,
+                None => matched_static_flag = None, // Already solved, including under an earlier mode.
+                Some(_) => {}
             }
         }
     }

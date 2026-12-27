@@ -13,11 +13,17 @@ use super::ChallengeYaml;
 /// approval; trusted manager/repository imports preserve the inline flow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImportPolicy {
-    PendingReview { submitted_by_user_id: Uuid },
+    PendingReview {
+        submitted_by_user_id: Uuid,
+    },
     Trusted,
+    BindingScan {
+        owner: Uuid,
+        attempt: i64,
+        manual: bool,
+    },
 }
 
-pub(super) const MAX_PENDING_MANIFEST_BYTES: u64 = 1024 * 1024;
 pub(super) const MAX_PENDING_STATIC_FLAGS: usize = 64;
 pub(super) const MAX_PENDING_HINTS: usize = 64;
 pub(crate) const MAX_PENDING_CHALLENGES_PER_USER_GAME: i64 = 10;
@@ -27,16 +33,16 @@ impl ImportPolicy {
     pub(super) fn review_status(self) -> ChallengeReviewStatus {
         match self {
             Self::PendingReview { .. } => ChallengeReviewStatus::Pending,
-            Self::Trusted => ChallengeReviewStatus::Active,
+            Self::Trusted | Self::BindingScan { .. } => ChallengeReviewStatus::Active,
         }
     }
 
     pub(super) fn reviewed_at(self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
-        matches!(self, Self::Trusted).then_some(now)
+        matches!(self, Self::Trusted | Self::BindingScan { .. }).then_some(now)
     }
 
     pub(super) fn may_execute(self) -> bool {
-        matches!(self, Self::Trusted)
+        matches!(self, Self::Trusted | Self::BindingScan { .. })
     }
 
     pub(super) fn submitted_by_user_id(self) -> Option<Uuid> {
@@ -44,8 +50,18 @@ impl ImportPolicy {
             Self::PendingReview {
                 submitted_by_user_id,
             } => Some(submitted_by_user_id),
-            Self::Trusted => None,
+            Self::Trusted | Self::BindingScan { .. } => None,
         }
+    }
+
+    /// A scheduler lease must never become a reusable upload job policy.
+    pub(crate) fn upload_submitter(self) -> AppResult<Option<Uuid>> {
+        if matches!(self, Self::BindingScan { .. }) {
+            return Err(AppError::bad_request(
+                "A repository scan requires an immutable binding snapshot",
+            ));
+        }
+        Ok(self.submitted_by_user_id())
     }
 
     pub(super) fn is_pending(self) -> bool {

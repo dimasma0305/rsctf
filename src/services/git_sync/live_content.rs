@@ -1,9 +1,6 @@
-//! A live scan can publish player-facing content for an existing binding only.
-//! No build, checker, source archive, patch policy or grading work runs here.
-#![deny(clippy::unwrap_used, clippy::expect_used)]
+//! Publish visible text and its staged handout in the same transaction.
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 
-use super::attach::{publish_attachment_locked, AttachmentIntent};
-use super::fence::{ImportScope, ImportSnapshot};
 use super::*;
 
 pub(super) fn challenge_text(
@@ -35,68 +32,11 @@ pub(super) fn challenge_text(
     Ok((content, hints, released))
 }
 
-#[derive(PartialEq, Eq, Debug)]
-pub(crate) enum LiveUpdate {
-    Updated,
-    Unchanged,
-    Skipped,
-}
-
-/// The caller derives the source path from the immutable checkout snapshot.
-pub(crate) async fn sync_existing(
-    st: &SharedState,
-    game_id: i32,
-    manifest: &Path,
-    source: &str,
-) -> AppResult<LiveUpdate> {
-    let snapshot = snapshot_import(
-        st,
-        game_id,
-        manifest,
-        None,
-        Some(source),
-        ImportScope::LiveContent,
-    )
-    .await?;
-    let Some(challenge) = snapshot.existing.as_ref() else {
-        return Ok(LiveUpdate::Skipped);
-    };
-    let raw = tokio::fs::read_to_string(manifest)
-        .await
-        .map_err(|e| AppError::internal(format!("git_sync: read manifest: {e}")))?;
-    let model: ChallengeYaml = serde_norway::from_str(&raw)
-        .map_err(|e| AppError::bad_request(format!("invalid challenge.yaml: {e}")))?;
-    if model.ignore == Some(true) {
-        return Ok(LiveUpdate::Skipped);
-    }
-    if parse_enum::<ChallengeType>(model.challenge_type.as_deref().unwrap_or_default())
-        != Some(challenge.challenge_type)
-    {
-        return Err(AppError::bad_request(
-            "Live sync requires the existing challenge type",
-        ));
-    }
-    let package = manifest
-        .parent()
-        .ok_or_else(|| AppError::bad_request("Missing package directory"))?;
-    let attachment = stage_attachment(st, game_id, package, model.provide.as_deref(), true).await;
-    let result = publish(st, &snapshot, &model, &attachment).await;
-    if result.is_err() {
-        discard_attachment(st, &attachment).await;
-    }
-    result
-}
-
-async fn publish(
-    st: &SharedState,
-    snapshot: &ImportSnapshot,
+pub(super) async fn publish(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    challenge: &game_challenge::Model,
     model: &ChallengeYaml,
-    attachment: &AttachmentIntent,
-) -> AppResult<LiveUpdate> {
-    let challenge = snapshot
-        .existing
-        .as_ref()
-        .ok_or_else(|| AppError::conflict("Missing challenge"))?;
+) -> AppResult<()> {
     let title = model
         .name
         .as_deref()
@@ -104,12 +44,9 @@ async fn publish(
         .filter(|s| !s.is_empty())
         .ok_or_else(|| AppError::bad_request("challenge.yaml missing 'name'"))?;
     let (content, hints, released) = challenge_text(model, Some(challenge))?;
-    let mut fence = reacquire_import(st, challenge.game_id, snapshot, None).await?;
-    let tx = fence.transaction_mut();
-    let post_commit = publish_attachment_locked(tx, challenge.id, attachment, true).await?;
     // The attachment owner swap and text change must commit together. Do not
     // invalidate an organizer's edit revision on a byte-identical rescan.
-    let changed = sqlx::query(
+    sqlx::query(
         r#"UPDATE "GameChallenges"
               SET title = $3, content = $4, hints = $5, released_hint_count = $6,
                   revision = revision + 1
@@ -127,14 +64,6 @@ async fn publish(
     .bind(released)
     .bind(challenge.attachment_id)
     .execute(&mut **tx)
-    .await?
-    .rows_affected();
-    let committed = fence.release().await;
-    finish_attachment_post_commit(st, post_commit).await;
-    committed?;
-    Ok(if changed == 1 {
-        LiveUpdate::Updated
-    } else {
-        LiveUpdate::Unchanged
-    })
+    .await?;
+    Ok(())
 }

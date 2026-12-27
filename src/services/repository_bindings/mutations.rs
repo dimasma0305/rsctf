@@ -9,7 +9,10 @@ pub(crate) async fn commit_already_applied(
     let Some(commit_sha) = commit_sha else {
         return Ok(false);
     };
-    if binding.last_commit_sha.as_deref() != Some(commit_sha) {
+    if binding.scan_outcome == RepoScanOutcome::LiveContent.as_str()
+        || binding.scan_outcome == RepoScanOutcome::PolicyBlocked.as_str()
+        || binding.last_commit_sha.as_deref() != Some(commit_sha)
+    {
         return Ok(false);
     }
     let clean = sqlx::query_scalar::<_, bool>(
@@ -26,6 +29,21 @@ pub(crate) async fn commit_already_applied(
     .map_err(|error| AppError::internal(error.to_string()))?
     .unwrap_or(false);
     if !clean {
+        return Ok(false);
+    }
+    // A crash after publishing a digest may leave routes to switch even
+    // when the last recorded scan and the current branch tip agree.
+    let pending: bool = sqlx::query_scalar(
+        r#"SELECT EXISTS (SELECT 1 FROM "RepositoryRuntimeTargets" r
+             JOIN "GameChallenges" d ON d.id=r.challenge_id
+             JOIN "Games" g ON g.id=d.game_id AND g.repo_binding_id=r.binding_id
+             WHERE r.binding_id=$1 AND NOT d.deletion_pending AND NOT g.deletion_pending
+               AND d.is_enabled AND r.digest=d.build_image_digest)"#,
+    )
+    .bind(binding.id)
+    .fetch_one(st.pg())
+    .await?;
+    if pending {
         return Ok(false);
     }
     let generators = sqlx::query_scalar::<_, String>(

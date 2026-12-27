@@ -123,7 +123,7 @@ async fn board(f: &RepositoryFixture, monitor: bool) -> crate::controllers::game
 #[tokio::test]
 #[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
 async fn live_content_keeps_required_flags_partial_credit_and_completion() {
-    use super::super::live_content::{sync_existing, LiveUpdate};
+    use super::super::import_repository_snapshot_manifest;
     let f = repository_fixture().await;
     let cid = challenge(&f, "live_halves", FlagSolveMode::Required, 2).await;
     let (user, team, part) = actor(&f, "live_team").await;
@@ -144,21 +144,27 @@ async fn live_content_keeps_required_flags_partial_credit_and_completion() {
         .join("event/live_halves");
     let manifest = package.join("challenge.yml");
     tokio::fs::write(&manifest,
-        "name: Corrected title\ntype: StaticAttachment\nflagSolveMode: Any\nflags: [replacement]\ndescription: Updated instructions\nhints: [new hint]\n")
+        "name: Corrected title\ntype: StaticAttachment\nflagSolveMode: Any\nflags: [replacement]\noriginalScore: 1200\ndescription: Updated instructions\nhints: [new hint]\n")
         .await.unwrap();
     tokio::fs::write(package.join("dist/README.txt"), "Updated handout")
         .await
         .unwrap();
     let source = format!("binding/{}/event/live_halves/challenge.yml", f.binding.id);
-    assert_eq!(
-        sync_existing(&f.state, f.game.id, &manifest, &source)
-            .await
-            .unwrap(),
-        LiveUpdate::Updated
-    );
+    let result = import_repository_snapshot_manifest(
+        &f.state,
+        f.game.id,
+        &manifest,
+        f.scan_policy().await,
+        f.binding.id,
+        &source,
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.challenge_id, cid);
+    assert!(!result.grading_update_deferred && result.attachment_synced);
     let partial = board(&f, true).await;
     let item = partial.items.iter().find(|item| item.id == team).unwrap();
-    assert_eq!((item.score, item.solved_count), (500, 0));
+    assert_eq!((item.score, item.solved_count), (600, 0));
     assert_eq!(
         crate::services::static_flags::player_progress(
             f.state.pg(),
@@ -170,12 +176,261 @@ async fn live_content_keeps_required_flags_partial_credit_and_completion() {
         .completed(),
         1
     );
-    let full = attempt(&f, &user, cid, "fixture{live_halves_2}")
+    let obsolete = attempt(&f, &user, cid, "fixture{live_halves_2}")
         .await
         .unwrap();
+    assert_eq!(
+        verdict(&f, obsolete).await,
+        AnswerResult::WrongAnswer as i16
+    );
+    sqlx::query(r#"UPDATE "Games" SET freeze_time_utc=clock_timestamp() WHERE id=$1"#)
+        .bind(f.game.id)
+        .execute(f.state.pg())
+        .await
+        .unwrap();
+    crate::controllers::game::invalidate_game_row_cache(f.game.id);
+    let full = attempt(&f, &user, cid, "replacement").await.unwrap();
     assert_eq!(verdict(&f, full).await, AnswerResult::Accepted as i16);
     let completed = board(&f, true).await;
     let item = completed.items.iter().find(|item| item.id == team).unwrap();
+    assert_eq!((item.score, item.solved_count), (1200, 1));
+    let frozen = board(&f, false).await;
+    let item = frozen.items.iter().find(|item| item.id == team).unwrap();
+    assert_eq!((item.score, item.solved_count), (600, 0));
+    for (public, expected) in [(true, (0.5, 0)), (false, (1.0, 1))] {
+        let counts = crate::services::static_flags::effective_counts(
+            f.state.pg(),
+            &[GameId(f.game.id)],
+            public,
+        )
+        .await
+        .unwrap();
+        assert_eq!(counts[&cid], expected);
+    }
+    assert_eq!(verdict(&f, first).await, AnswerResult::Partial as i16);
+    drop(f.state);
+    f.test_db.close().await;
+    tokio::fs::remove_dir_all(f.root).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn binding_regrades_all_teams_and_preserves_earned_keys_and_first_solves() {
+    use super::super::{import_repository_snapshot_manifest, ImportPolicy};
+    use crate::utils::enums::ScoreCurve;
+    let f = repository_fixture().await;
+    let cid = challenge(&f, "regrade", FlagSolveMode::Any, 1).await;
+    let (a, team_a, part_a) = actor(&f, "regrade_a").await;
+    let (b, team_b, part_b) = actor(&f, "regrade_b").await;
+    sqlx::query(r#"UPDATE "Games" SET start_time_utc=now()-interval '1 hour' WHERE id=$1"#)
+        .bind(f.game.id)
+        .execute(f.state.pg())
+        .await
+        .unwrap();
+    crate::controllers::game::invalidate_game_row_cache(f.game.id);
+    let first = attempt(&f, &a, cid, "fixture{regrade_1}").await.unwrap();
+    assert_eq!(verdict(&f, first).await, AnswerResult::Accepted as i16);
+    let path = f
+        .root
+        .join("repos")
+        .join(f.binding.id.to_string())
+        .join("event/regrade/challenge.yml");
+    let source = format!("binding/{}/event/regrade/challenge.yml", f.binding.id);
+    let policy = f.scan_policy().await;
+    let rescan = |input: &str, policy| {
+        std::fs::write(
+            &path,
+            format!("name: Regraded\ntype: StaticAttachment\n{input}\n"),
+        )
+        .unwrap();
+        import_repository_snapshot_manifest(
+            &f.state,
+            f.game.id,
+            &path,
+            policy,
+            f.binding.id,
+            &source,
+        )
+    };
+    let update = "score: 800\nminScoreRate: 1\ndifficulty: 3\nscoreCurve: Linear\ndisableBloodBonus: false\nsubmissionLimit: 8\nflagSolveMode: Required\nflags: [alpha, bravo]";
+    for _ in 0..2 {
+        let result = rescan(update, policy).await.unwrap();
+        assert!(!result.grading_update_deferred && !result.created && !result.build_queued);
+        assert_eq!(result.challenge_id, cid);
+    }
+    let wrong = attempt(&f, &b, cid, "fixture{regrade_1}").await.unwrap();
+    assert_eq!(verdict(&f, wrong).await, AnswerResult::WrongAnswer as i16);
+    let partial = attempt(&f, &b, cid, "alpha").await.unwrap();
+    assert_eq!(verdict(&f, partial).await, AnswerResult::Partial as i16);
+    let standings = board(&f, true).await;
+    assert_eq!(
+        standings
+            .items
+            .iter()
+            .find(|i| i.id == team_a)
+            .unwrap()
+            .score,
+        800
+    );
+    assert_eq!(
+        standings
+            .items
+            .iter()
+            .find(|i| i.id == team_b)
+            .unwrap()
+            .score,
+        400
+    );
+    let details = |part| {
+        crate::services::static_flags::player_progress(
+            f.state.pg(),
+            ParticipationId(part),
+            ChallengeId(cid),
+        )
+    };
+    assert!(details(part_a).await.unwrap().is_complete());
+    let ImportPolicy::BindingScan {
+        owner,
+        attempt: lease,
+        ..
+    } = policy
+    else {
+        unreachable!()
+    };
+    let manual = ImportPolicy::BindingScan {
+        owner,
+        attempt: lease,
+        manual: true,
+    };
+    // Adding a new phase cannot dilute credit already earned. A repeated key
+    // cannot count twice, even if the rest of the list changes.
+    assert!(
+        !rescan("originalScore: 600\nflags: [alpha, charlie, delta]", manual)
+            .await
+            .unwrap()
+            .grading_update_deferred
+    );
+    let duplicate = attempt(&f, &b, cid, "alpha").await.unwrap();
+    assert_eq!(verdict(&f, duplicate).await, AnswerResult::Partial as i16);
+    assert_eq!(details(part_b).await.unwrap().fraction(), 0.5);
+    for invalid in [
+        "originalScore: -1\nflags: [bad]",
+        "flags: []",
+        "score: 10\noriginalScore: 20",
+    ] {
+        assert!(rescan(invalid, manual).await.is_err());
+    }
+    rescan("description: Just text", manual).await.unwrap();
+    let settings: (i32, f64, f64, i16, bool, i32, i16) = sqlx::query_as(
+        r#"SELECT original_score,min_score_rate,difficulty,score_curve,disable_blood_bonus,
+                  submission_limit,flag_solve_mode FROM "GameChallenges" WHERE id=$1"#,
+    )
+    .bind(cid)
+    .fetch_one(f.state.pg())
+    .await
+    .unwrap();
+    assert_eq!(
+        settings,
+        (
+            600,
+            1.0,
+            3.0,
+            ScoreCurve::Linear as i16,
+            false,
+            8,
+            FlagSolveMode::Required as i16
+        )
+    );
+    let final_answer = attempt(&f, &b, cid, "charlie").await.unwrap();
+    assert_eq!(
+        verdict(&f, final_answer).await,
+        AnswerResult::Accepted as i16
+    );
+    let replay = attempt(&f, &a, cid, "delta").await.unwrap();
+    assert_eq!(verdict(&f, replay).await, AnswerResult::Accepted as i16);
+    let standings = board(&f, true).await;
+    for team in [team_a, team_b] {
+        let item = standings.items.iter().find(|i| i.id == team).unwrap();
+        assert_eq!((item.score, item.solved_count), (600, 1));
+    }
+    let renewed = f.scan_policy().await;
+    assert!(rescan("score: 20\nflags: [obsolete]", manual)
+        .await
+        .is_err());
+    rescan(
+        "score: 1000\nminScoreRate: 0.5\ndifficulty: 2\nflagSolveMode: Any",
+        renewed,
+    )
+    .await
+    .unwrap();
+    // Two full solves with Linear decay and a 50% floor are worth 750 each.
+    let standings = board(&f, true).await;
+    for team in [team_a, team_b] {
+        let item = standings.items.iter().find(|i| i.id == team).unwrap();
+        assert_eq!((item.score, item.solved_count), (750, 1));
+    }
+    let counts =
+        crate::services::static_flags::effective_counts(f.state.pg(), &[GameId(f.game.id)], false)
+            .await
+            .unwrap();
+    assert_eq!(counts[&cid], (2.0, 2));
+    let solves: Vec<i32> = sqlx::query_scalar(
+        r#"SELECT submission_id FROM "FirstSolves" WHERE challenge_id=$1 ORDER BY submission_id"#,
+    )
+    .bind(cid)
+    .fetch_all(f.state.pg())
+    .await
+    .unwrap();
+    assert_eq!(solves, vec![first, final_answer]);
+    assert_eq!(verdict(&f, partial).await, AnswerResult::Partial as i16);
+    drop(f.state);
+    f.test_db.close().await;
+    tokio::fs::remove_dir_all(f.root).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn reducing_required_flags_keeps_credit_without_awarding_a_synthetic_solve() {
+    let f = repository_fixture().await;
+    let cid = challenge(&f, "smaller", FlagSolveMode::Required, 3).await;
+    let (user, team, _) = actor(&f, "smaller_team").await;
+    sqlx::query(r#"UPDATE "Games" SET start_time_utc=now()-interval '1 hour' WHERE id=$1"#)
+        .bind(f.game.id)
+        .execute(f.state.pg())
+        .await
+        .unwrap();
+    crate::controllers::game::invalidate_game_row_cache(f.game.id);
+    let prior = attempt(&f, &user, cid, "fixture{smaller_1}").await.unwrap();
+    let path = f
+        .root
+        .join("repos")
+        .join(f.binding.id.to_string())
+        .join("event/smaller/challenge.yml");
+    tokio::fs::write(
+        &path,
+        "name: Shorter\ntype: StaticAttachment\nflags: [new_answer]\n",
+    )
+    .await
+    .unwrap();
+    let source = format!("binding/{}/event/smaller/challenge.yml", f.binding.id);
+    super::super::import_repository_snapshot_manifest(
+        &f.state,
+        f.game.id,
+        &path,
+        f.scan_policy().await,
+        f.binding.id,
+        &source,
+    )
+    .await
+    .unwrap();
+    let before = board(&f, true).await;
+    let item = before.items.iter().find(|item| item.id == team).unwrap();
+    assert_eq!((item.score, item.solved_count), (333, 0));
+    let new = attempt(&f, &user, cid, "new_answer").await.unwrap();
+    assert_eq!(verdict(&f, prior).await, AnswerResult::Partial as i16);
+    assert_eq!(verdict(&f, new).await, AnswerResult::Accepted as i16);
+    let after = board(&f, true).await;
+    let item = after.items.iter().find(|item| item.id == team).unwrap();
     assert_eq!((item.score, item.solved_count), (1000, 1));
     drop(f.state);
     f.test_db.close().await;
@@ -297,7 +552,7 @@ async fn multi_flag_submissions_scores_duplicates_and_freeze() {
     assert_eq!(steps[0]["score"], 410);
     assert_eq!(steps[1]["score"], 820);
 
-    // A content sync may not silently change a live challenge's grading mode.
+    // Standalone uploads do not have the binding scan's lease or live-edit authority.
     let manifest = f
         .root
         .join("repos")

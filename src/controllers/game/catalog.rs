@@ -319,8 +319,9 @@ async fn load_challenge_catalog(
                        challenge.difficulty, challenge.accepted_count,
                        challenge.score_curve,
                        challenge.flag_solve_mode,
-                       (SELECT COUNT(*) FROM "StaticFlagProgress" p WHERE p.participation_id=eligible.id AND p.challenge_id=challenge.id) AS flags_completed,
-                       (SELECT COUNT(DISTINCT flag) FROM "FlagContexts" WHERE challenge_id=challenge.id) AS flags_required,
+                       progress.completed AS flags_completed,
+                       COALESCE(progress.required, (SELECT COUNT(DISTINCT flag)
+                           FROM "FlagContexts" WHERE challenge_id=challenge.id)) AS flags_required,
                        first_solve.challenge_id IS NOT NULL AS solved,
                        game.id AS game_id, game.title AS game_title,
                        game.start_time_utc AS game_start,
@@ -328,6 +329,11 @@ async fn load_challenge_catalog(
                   FROM eligible
                   JOIN "Games" game ON game.id = eligible.game_id
                   JOIN "GameChallenges" challenge ON challenge.game_id = game.id
+                  CROSS JOIN LATERAL (
+                      SELECT COUNT(*) AS completed, MIN(p.required_count)::bigint AS required
+                        FROM "StaticFlagProgress" p
+                       WHERE p.participation_id=eligible.id AND p.challenge_id=challenge.id
+                  ) progress
                   LEFT JOIN "Divisions" division
                     ON division.id = eligible.division_id
                    AND division.game_id = eligible.game_id
@@ -425,13 +431,14 @@ async fn load_challenge_catalog(
                 )
             };
             Ok(ChallengeCatalogItem {
-                flag_progress: (row.flag_solve_mode == 1).then(|| {
-                    crate::utils::flag_progress::FlagProgress::new(
-                        crate::utils::enums::FlagSolveMode::Required,
-                        row.flags_completed as u32,
-                        row.flags_required as u32,
-                    )
-                }),
+                flag_progress: crate::services::static_flags::visible_progress(
+                    row.flag_solve_mode == 1,
+                    crate::services::static_flags::earned_progress(
+                        row.flags_completed,
+                        row.flags_required,
+                        row.solved,
+                    ),
+                ),
                 id: row.id,
                 title: row.title,
                 category,

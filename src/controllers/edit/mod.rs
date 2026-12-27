@@ -703,6 +703,20 @@ pub(crate) fn without_runtime() -> Router<SharedState> {
             get(test_container::import_jobs::get_job),
         )
         .route(
+            "/api/edit/games/{id}/challenges/{cId}/control",
+            limited(Policy::Query, get(games::challenge_control::history)),
+        )
+        .route(
+            "/api/edit/games/{id}/challenges/{cId}/control/preview",
+            limited(Policy::Concurrency, post(games::challenge_control::preview))
+                .layer(DefaultBodyLimit::max(4096)),
+        )
+        .route(
+            "/api/edit/games/{id}/challenges/{cId}/control/apply",
+            limited(Policy::Concurrency, post(games::challenge_control::apply))
+                .layer(DefaultBodyLimit::max(4096)),
+        )
+        .route(
             "/api/edit/games/{id}/challenges/{cId}/hints/release",
             post(release_next_hint),
         )

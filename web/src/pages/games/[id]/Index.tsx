@@ -43,7 +43,7 @@ import { CHALLENGE_CATALOG_PATH, invalidatePlayerReads } from '@Utils/PlayerRead
 import { showErrorMsg } from '@Utils/Shared'
 import { useIsMobile } from '@Utils/ThemeOverride'
 import { useConfig } from '@Hooks/useConfig'
-import { shouldRedirectGameLandingError, useGame, useGameStatus } from '@Hooks/useGame'
+import { shouldRedirectGameLandingError, toLimitTag, useGame, useGameStatus } from '@Hooks/useGame'
 import { usePageTitle } from '@Hooks/usePageTitle'
 import { useTeamSelector, useUser } from '@Hooks/useUser'
 import api, { GameJoinModel, ParticipationStatus } from '@Api'
@@ -348,11 +348,7 @@ const GameDetail: FC = () => {
                 </span>
                 {game && (
                   <Badge variant="outline" data-team-size>
-                    {game.limit === 0
-                      ? t('game.tag.multiplayer')
-                      : game.limit === 1
-                        ? t('game.tag.individual')
-                        : t('game.tag.limited', { count: game.limit })}
+                    {toLimitTag(t, game.limit)}
                   </Badge>
                 )}
                 {game?.practiceMode && (

@@ -3,6 +3,7 @@ import { mdiLockOutline, mdiCrown, mdiArrowRight } from '@mdi/js'
 import { Icon } from '@mdi/react'
 import { FC } from 'react'
 import { useTranslation } from 'react-i18next'
+import { MAX_TEAM_MEMBERS } from '@Utils/TeamPolicy'
 import { TeamInfoModel } from '@Api'
 import classes from '@Styles/TeamCard.module.css'
 
@@ -15,6 +16,7 @@ interface TeamCardProps {
 export const TeamCard: FC<TeamCardProps> = ({ team, isCaptain, onEdit }) => {
   const { t } = useTranslation()
   const name = team.name ?? t('team.label.name', 'Team')
+  const memberCount = team.memberCount ?? team.members?.length ?? 0
   const action = isCaptain
     ? t('common.workspace.manage_team', 'Manage team')
     : t('common.workspace.view_team', 'View team')
@@ -55,7 +57,7 @@ export const TeamCard: FC<TeamCardProps> = ({ team, isCaptain, onEdit }) => {
       </Text>
       <Group justify="space-between" wrap="wrap">
         <Text size="xs" c="dimmed">
-          {t('team.label.members')} · {team.members?.length ?? 0}
+          {t('team.label.members')} · {memberCount} / {MAX_TEAM_MEMBERS}
         </Text>
         <Avatar.Group className={classes.avatarGroup}>
           {team.members?.slice(0, 6).map((member) => (
@@ -71,9 +73,9 @@ export const TeamCard: FC<TeamCardProps> = ({ team, isCaptain, onEdit }) => {
               </Avatar>
             </Tooltip>
           ))}
-          {(team.members?.length ?? 0) > 6 && (
+          {memberCount > 6 && (
             <Avatar size={30} radius="xl">
-              +{team.members!.length - 6}
+              +{memberCount - 6}
             </Avatar>
           )}
         </Avatar.Group>

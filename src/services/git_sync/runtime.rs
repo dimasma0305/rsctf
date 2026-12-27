@@ -87,6 +87,19 @@ pub(super) async fn checker_source_matches(
     }
 }
 
+pub(super) async fn checker_healthy(
+    existing: Option<&game_challenge::Model>,
+    source: Option<&Path>,
+) -> AppResult<bool> {
+    match (existing.and_then(|c| c.ad_checker_image.as_deref()), source) {
+        (Some(path), Some(source)) => {
+            super::checker::matches_requested_environment(Path::new(path), source).await
+        }
+        (None, None) => Ok(true),
+        _ => Ok(false),
+    }
+}
+
 async fn static_flag_policy_matches(
     st: &SharedState,
     challenge: &game_challenge::Model,
@@ -107,40 +120,53 @@ async fn static_flag_policy_matches(
     Ok(stored == requested)
 }
 
-/// Return true unless every launch-affecting input can be proven byte-for-byte
-/// equivalent to the currently published runtime.
-pub(super) async fn live_runtime_update_deferred(
+#[derive(Default)]
+pub(super) struct Comparison {
+    pub settings_changed: bool,
+    pub static_flags_changed: bool,
+    pub image_matches: bool,
+    pub source_matches: bool,
+    pub checker_matches: bool,
+}
+
+pub(super) async fn compare(
     st: &SharedState,
     challenge: &game_challenge::Model,
     intent: &LiveRuntimeIntent<'_>,
-) -> AppResult<bool> {
+) -> AppResult<Comparison> {
     let local_source_matches = local_build_source_matches(st, challenge, intent).await;
     let checker_matches = checker_source_matches(challenge, intent.checker_source).await;
     let flag_policy_matches =
         static_flag_policy_matches(st, challenge, intent.static_flags).await?;
-    Ok(
-        challenge.container_image.as_deref() != intent.container_image
-            || challenge.runtime_profile.as_deref() != intent.runtime_profile
-            || challenge.memory_limit != intent.memory_limit
-            || challenge.storage_limit != intent.storage_limit
-            || challenge.cpu_count != intent.cpu_count
-            || challenge.expose_port != intent.expose_port
-            || challenge.flag_template.as_deref() != intent.flag_template
-            || challenge.build_context_subdir.as_deref() != intent.build_context_subdir
-            || challenge.enable_traffic_capture != intent.enable_traffic_capture
-            || challenge.enable_shared_container != intent.enable_shared_container
-            || challenge.network_mode != intent.network_mode
-            || challenge.ad_allow_egress != intent.ad_allow_egress
-            || challenge.ad_allow_self_reset != intent.ad_allow_self_reset
-            || challenge.ad_ssh_requires_flag != intent.ad_ssh_requires_flag
-            || challenge.ad_allow_own_flag_for_ssh_unlock
-                != intent.ad_allow_own_flag_for_ssh_unlock
-            || challenge.ad_self_hosted != intent.ad_self_hosted
-            || mutable_registry_reference_is_unverifiable(intent.declared_container_image)
-            || !local_source_matches
-            || !checker_matches
-            || !flag_policy_matches,
-    )
+    let image_matches = challenge.container_image.as_deref() == intent.container_image
+        && challenge.build_context_subdir.as_deref() == intent.build_context_subdir
+        && local_source_matches
+        && !mutable_registry_reference_is_unverifiable(intent.declared_container_image);
+    let settings_changed = challenge.container_image.as_deref() != intent.container_image
+        || challenge.runtime_profile.as_deref() != intent.runtime_profile
+        || challenge.memory_limit != intent.memory_limit
+        || challenge.storage_limit != intent.storage_limit
+        || challenge.cpu_count != intent.cpu_count
+        || challenge.expose_port != intent.expose_port
+        || challenge.flag_template.as_deref() != intent.flag_template
+        || challenge.build_context_subdir.as_deref() != intent.build_context_subdir
+        || challenge.enable_traffic_capture != intent.enable_traffic_capture
+        || challenge.enable_shared_container != intent.enable_shared_container
+        || challenge.network_mode != intent.network_mode
+        || challenge.ad_allow_egress != intent.ad_allow_egress
+        || challenge.ad_allow_self_reset != intent.ad_allow_self_reset
+        || challenge.ad_ssh_requires_flag != intent.ad_ssh_requires_flag
+        || challenge.ad_allow_own_flag_for_ssh_unlock != intent.ad_allow_own_flag_for_ssh_unlock
+        || challenge.ad_self_hosted != intent.ad_self_hosted
+        || !checker_matches
+        || !flag_policy_matches;
+    Ok(Comparison {
+        settings_changed,
+        static_flags_changed: !flag_policy_matches,
+        image_matches,
+        source_matches: local_source_matches,
+        checker_matches,
+    })
 }
 
 pub(super) fn selected_profile(

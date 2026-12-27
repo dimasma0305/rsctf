@@ -33,7 +33,7 @@ async fn enqueue_zip_owned(
     policy: ImportPolicy,
 ) -> AppResult<axum::response::Response> {
     let hash = sha256_hex(&bytes);
-    let source_key = match pending_submitter(policy) {
+    let source_key = match policy.upload_submitter()? {
         Some(submitter) => format!("zip:{hash}:pending:{submitter}"),
         None => format!("zip:{hash}:trusted"),
     };

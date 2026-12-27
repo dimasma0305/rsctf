@@ -572,7 +572,9 @@ The existing private bind and host firewall remain required for Open services.
   address and MAC, IPv6 disablement, owner identity and existing membership.
   Launch checks the firewall again. Treat firewall drift as an incident.
 - Use Jeopardy, PlatformProxy, Isolated networking, no egress or callbacks,
-  and a volume-free image labelled `org.rsctf.security-profile=restricted-v1`.
+  and a volume-free image. Each isolated proxy link enforces a read-only
+  root filesystem, drops all capabilities, prevents privilege escalation
+  and provides a 256 MiB `noexec` tmpfs at `/tmp` without an image label.
   A stable operation ID is required. A busy pool returns temporary unavailability.
   A retained CREATED instance reserves its slot for the same operation.
   Disabled or incompatible links never cause an isolated workload to publish.

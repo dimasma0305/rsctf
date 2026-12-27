@@ -239,6 +239,7 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
   const reviewStartRef = useRef<HTMLButtonElement>(null)
   const reviewCommentRef = useRef<HTMLTextAreaElement>(null)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
+  const inlinePanelRef = useRef<HTMLElement>(null)
   const panelHeadingRef = useRef<HTMLHeadingElement>(null)
   const [patchResult, setPatchResult] = useState<
     (PatchUnlockResult & FlagVerdictState & { challengeId?: number }) | null
@@ -301,6 +302,7 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
   useEffect(() => {
     const heading = panelHeadingRef.current
     if (!embedded || !modalProps.opened || !heading || heading.closest('[inert]')) return
+    if (inlinePanelRef.current) inlinePanelRef.current.scrollTop = 0
     // The detail response can arrive after the player has returned to the toolbar.
     if (document.activeElement?.closest('[data-challenge-toolbar], [role="dialog"]')) return
     heading.focus({ preventScroll: true })
@@ -1153,6 +1155,8 @@ export const ChallengeModal: FC<ChallengeModalProps> = (props) => {
   } else if (embedded) {
     presentation = modalProps.opened ? (
       <section
+        ref={inlinePanelRef}
+        tabIndex={0}
         className={classes.inlinePanel}
         data-continuous={isAd || undefined}
         aria-labelledby="competition-challenge-title"

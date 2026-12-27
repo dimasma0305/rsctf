@@ -3,6 +3,7 @@ use super::*;
 #[cfg(target_os = "linux")]
 mod checker_publication;
 mod live_content;
+mod live_images;
 mod multi_flag_regression;
 #[cfg(target_os = "linux")]
 mod object_peer;
@@ -17,9 +18,14 @@ mod variant_generator_regression;
 
 #[test]
 fn repository_challenges_disable_blood_bonus_unless_explicitly_enabled() {
-    assert!(disable_blood_bonus_or_default(None));
-    assert!(disable_blood_bonus_or_default(Some(true)));
-    assert!(!disable_blood_bonus_or_default(Some(false)));
+    for (value, expected) in [(None, true), (Some(true), true), (Some(false), false)] {
+        let yaml = ChallengeYaml {
+            disable_blood_bonus: value,
+            ..Default::default()
+        };
+        let resolved = grading::ResolvedChallengeScoring::resolve(&yaml, None).unwrap();
+        assert_eq!(resolved.disable_blood_bonus, expected);
+    }
 }
 
 #[test]

@@ -15,15 +15,9 @@ use super::{
 use crate::app_state::SharedState;
 use crate::utils::error::{AppError, AppResult};
 
-#[derive(Clone, Copy)]
-pub(super) enum ImportScope {
-    Full(ImportPolicy),
-    LiveContent,
-}
-
 #[derive(Clone)]
 pub(super) struct ImportSnapshot {
-    scope: ImportScope,
+    policy: ImportPolicy,
     pub(super) game: game::Model,
     pub(super) existing: Option<game_challenge::Model>,
     pub(super) source_yaml_path: Option<String>,
@@ -32,15 +26,57 @@ pub(super) struct ImportSnapshot {
     challenge_revision: Option<String>,
 }
 
+impl ImportSnapshot {
+    /// Only accept the precise scoring pause initiated for this binding.
+    pub(super) async fn confirm_maintenance(&mut self, st: &SharedState) -> AppResult<()> {
+        let id = self.game.id;
+        let mut control = crate::services::ad_engine::acquire_ad_game_lock(&st.db, id).await?;
+        let db = &mut **control.transaction_mut();
+        let ImportPolicy::BindingScan { owner, manual, .. } = self.policy else {
+            return Err(AppError::conflict("Repository scan lease missing"));
+        };
+        let owns_window: bool = sqlx::query_scalar(
+            r#"SELECT EXISTS(SELECT 1 FROM "CompetitionMaintenanceWindows"
+               WHERE game_id=$1 AND state='Editing'
+                 AND ((repository_binding_id=$2 AND actor_id=$3)
+                       OR ($4 AND repository_binding_id IS NULL)))"#,
+        )
+        .bind(id)
+        .bind(self.game.repo_binding_id)
+        .bind(owner)
+        .bind(manual)
+        .fetch_one(&mut *db)
+        .await?;
+        if !owns_window {
+            return Err(AppError::conflict("The repository rollout window changed"));
+        }
+        let current = load_game_locked(db, id).await?;
+        let (revision, deleting, _) = game_revision(db, id).await?;
+        let mut expected = self.game.clone();
+        if !expected.ad_scoring_paused {
+            expected.ad_scoring_paused = true;
+            expected.ad_scoring_paused_at = current.ad_scoring_paused_at;
+            expected.ad_control_revision += 1;
+        }
+        if deleting
+            || current != expected
+            || !crate::services::ad::maintenance::editing_allowed(db, id).await?
+        {
+            return Err(AppError::conflict(
+                "Game changed before the repository rollout boundary",
+            ));
+        }
+        self.game_revision = revision;
+        control.release().await?;
+        Ok(())
+    }
+}
+
 pub(super) struct ImportMutationFence {
     game: crate::services::ad_engine::GameControlLock<'static>,
 }
 
 impl ImportMutationFence {
-    pub(super) fn transaction_mut(&mut self) -> &mut sqlx::Transaction<'static, sqlx::Postgres> {
-        self.game.transaction_mut()
-    }
-
     /// Reserve the database-generated ID while the game fence is held, then
     /// acquire its definition fence before the row can become visible. Sequence
     /// gaps on a failed import are harmless; a post-commit lock would leave a
@@ -313,7 +349,7 @@ pub(super) async fn snapshot_import(
     manifest: &Path,
     import_source_identity: Option<&str>,
     source_yaml_path_override: Option<&str>,
-    scope: ImportScope,
+    policy: ImportPolicy,
 ) -> AppResult<ImportSnapshot> {
     // Canonicalizing the repository path may hit a slow filesystem. Use only a
     // binding hint here, then prove it still matches the locked game row.
@@ -349,14 +385,16 @@ pub(super) async fn snapshot_import(
         }
     });
     let mut game_lock = crate::services::ad_engine::acquire_ad_game_lock(&st.db, game_id).await?;
-    match scope {
-        ImportScope::Full(_) => ensure_epoch_is_open(game_lock.transaction_mut(), game_id).await?,
-        ImportScope::LiveContent if source_yaml_path_override.is_none() => {
-            return Err(AppError::internal(
-                "Live content requires a bound repository snapshot",
-            ));
+    match policy {
+        ImportPolicy::BindingScan { .. } => {
+            if source_yaml_path_override.is_none() {
+                return Err(AppError::conflict(
+                    "A binding scan requires a repository snapshot",
+                ));
+            }
+            super::binding::check_lease(game_lock.transaction_mut(), binding_hint, policy).await?;
         }
-        ImportScope::LiveContent => {}
+        _ => ensure_epoch_is_open(game_lock.transaction_mut(), game_id).await?,
     }
     let (game_revision, game_deletion_pending, started_before_staging) =
         game_revision(game_lock.transaction_mut(), game_id).await?;
@@ -411,7 +449,7 @@ pub(super) async fn snapshot_import(
     };
     // Reject known-full pending queues before packaging/staging large content;
     // the same predicate is repeated authoritatively after reacquisition.
-    if let ImportScope::Full(policy) = scope {
+    {
         ensure_pending_capacity(
             game_lock.transaction_mut(),
             game_id,
@@ -425,7 +463,7 @@ pub(super) async fn snapshot_import(
         .await
         .map_err(|error| AppError::internal(error.to_string()))?;
     Ok(ImportSnapshot {
-        scope,
+        policy,
         started_before_staging,
         game,
         existing,
@@ -476,13 +514,24 @@ pub(super) async fn reacquire_import(
     import_source_identity: Option<&str>,
 ) -> AppResult<ImportMutationFence> {
     let mut game_lock = crate::services::ad_engine::acquire_ad_game_lock(&st.db, game_id).await?;
-    if matches!(snapshot.scope, ImportScope::Full(_)) {
-        ensure_epoch_is_open(game_lock.transaction_mut(), game_id).await?;
-    }
+    let constrained = match snapshot.policy {
+        policy @ ImportPolicy::BindingScan { .. } => {
+            super::binding::check_lease(
+                game_lock.transaction_mut(),
+                snapshot.game.repo_binding_id,
+                policy,
+            )
+            .await?;
+            false
+        }
+        _ => {
+            ensure_epoch_is_open(game_lock.transaction_mut(), game_id).await?;
+            true
+        }
+    };
     let (current_game_revision, deletion_pending, started) =
         game_revision(game_lock.transaction_mut(), game_id).await?;
-    if !snapshot.started_before_staging && started && matches!(snapshot.scope, ImportScope::Full(_))
-    {
+    if !snapshot.started_before_staging && started && constrained {
         return Err(AppError::conflict(
             "The competition started while content was staged. Retry the scan.",
         ));
@@ -526,7 +575,8 @@ pub(super) async fn reacquire_import(
             ));
         }
     }
-    if let ImportScope::Full(policy) = snapshot.scope {
+    {
+        let policy = snapshot.policy;
         ensure_pending_capacity(
             game_lock.transaction_mut(),
             game_id,

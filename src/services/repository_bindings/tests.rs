@@ -95,6 +95,51 @@ fn event_preflight_rejects_missing_and_nested_event_roots() {
 
 #[tokio::test]
 #[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
+async fn new_repository_events_default_to_unlisted_and_rescans_preserve_admin_visibility() {
+    let f = crate::services::git_sync::repository_fixture().await;
+    for (name, setting, expected) in [
+        ("omitted", "", true),
+        ("unlisted", "hidden: true", true),
+        ("public", "hidden: false", false),
+    ] {
+        let path = format!("{name}/.gzevent");
+        tokio::fs::create_dir_all(f.root.join(name)).await.unwrap();
+        let file = f.root.join(&path);
+        tokio::fs::write(&file, format!("title: {name}\n{setting}\n"))
+            .await
+            .unwrap();
+        let manifest = crate::services::git_sync::parse_event_manifest(&file)
+            .await
+            .unwrap();
+        let (id, created) = upsert_event_game(&f.state, f.binding.id, &manifest, &path, f.now)
+            .await
+            .unwrap();
+        assert!(created);
+        let visibility = || {
+            sqlx::query_scalar::<_, bool>(r#"SELECT hidden FROM "Games" WHERE id=$1"#)
+                .bind(id)
+                .fetch_one(f.state.pg())
+        };
+        assert_eq!(visibility().await.unwrap(), expected);
+        sqlx::query(r#"UPDATE "Games" SET hidden=$2 WHERE id=$1"#)
+            .bind(id)
+            .bind(!expected)
+            .execute(f.state.pg())
+            .await
+            .unwrap();
+        let rescanned = upsert_event_game(&f.state, f.binding.id, &manifest, &path, f.now)
+            .await
+            .unwrap();
+        assert_eq!(rescanned, (id, false));
+        assert_eq!(visibility().await.unwrap(), !expected);
+    }
+    drop(f.state);
+    f.test_db.close().await;
+    tokio::fs::remove_dir_all(f.root).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
 async fn repository_game_refresh_rejects_a_pending_hard_delete() {
     use std::str::FromStr;
 

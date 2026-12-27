@@ -185,12 +185,11 @@ async fn enroll_team_in_event(
 ) -> AppResult<i32> {
     let policy = load_event_policy(transaction, assignment).await?;
     validate_event_policy(assignment, &policy)?;
-    if policy.member_limit > 0
-        && roster.len() > usize::try_from(policy.member_limit).unwrap_or_default()
-    {
+    let limit = crate::services::game_config::event_team_capacity(policy.member_limit);
+    if roster.len() > usize::try_from(limit).unwrap_or_default() {
         return Err(AppError::bad_request(format!(
             "{} allows at most {} team members",
-            policy.title, policy.member_limit
+            policy.title, limit
         )));
     }
 

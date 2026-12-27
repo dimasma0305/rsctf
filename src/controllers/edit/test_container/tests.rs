@@ -93,6 +93,12 @@ fn public_batches_are_single_manifest_and_quota_is_identity_scoped() {
     let pending = crate::services::git_sync::ImportPolicy::PendingReview {
         submitted_by_user_id: Uuid::new_v4(),
     };
+    let scan = crate::services::git_sync::ImportPolicy::BindingScan {
+        owner: Uuid::new_v4(),
+        attempt: 1,
+        manual: false,
+    };
+    assert!(validate_import_batch(scan, 1).is_err());
     assert!(validate_import_batch(pending, 1).is_ok());
     assert!(validate_import_batch(pending, 2).is_err());
     assert!(validate_import_batch(crate::services::git_sync::ImportPolicy::Trusted, 2).is_ok());

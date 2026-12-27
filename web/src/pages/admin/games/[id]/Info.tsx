@@ -74,6 +74,7 @@ import { isRetryableHttpError } from '@Utils/HttpError'
 import { RetryableOperationKey } from '@Utils/RetryableOperationKey'
 import { getInputNumber, randomInviteCode, showErrorMsg, tryGetErrorMsg } from '@Utils/Shared'
 import { IMAGE_MIME_TYPES } from '@Utils/Shared'
+import { MAX_TEAM_MEMBERS } from '@Utils/TeamPolicy'
 import { createUuid } from '@Utils/Uuid'
 import { useConfig } from '@Hooks/useConfig'
 import { useAdminGame } from '@Hooks/useGame'
@@ -1052,6 +1053,8 @@ const GameInfoEdit: FC = () => {
                   description={t('admin.content.games.info.member_limit.description')}
                   disabled={disabled}
                   min={0}
+                  max={MAX_TEAM_MEMBERS}
+                  allowDecimal={false}
                   required
                   value={game?.teamMemberCountLimit ?? ''}
                   onChange={(e) => {

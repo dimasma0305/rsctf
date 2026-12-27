@@ -58,6 +58,14 @@ pub(crate) async fn execute_resume(
             .unwrap_or(Value::Null),
     )
     .map_err(|_| AppError::bad_request("windowId is required"))?;
+    resume_window(st, claimed.model.game_id, window_id).await
+}
+
+pub(super) async fn resume_window(
+    st: &SharedState,
+    game_id: i32,
+    window_id: Uuid,
+) -> AppResult<Value> {
     // Hold across teardown so a reclaimed lease cannot retire replacements
     // provisioned after another executor has completed this same window.
     let lock = crate::utils::single_flight::PgAdvisoryLock::acquire_provisioning(
@@ -65,7 +73,7 @@ pub(crate) async fn execute_resume(
         &format!("competition-maintenance:{window_id}"),
     )
     .await?;
-    let result = resume(st, claimed.model.game_id, window_id).await;
+    let result = resume(st, game_id, window_id).await;
     lock.release().await?;
     if let Err(error) = &result {
         sqlx::query(

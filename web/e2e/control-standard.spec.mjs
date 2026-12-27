@@ -87,6 +87,47 @@ async function checkLayout(page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 }
 
+test('challenge scoring requires a reason and lets the admin review then cancel without applying', async ({ page }) => {
+  const path = '/api/edit/games/19/challenges/74'
+  const detail = { ...fixture(path).body, isEnabled: true, originalScore: 500, scoreCurve: 'Standard' }
+  const points = { settled: 500, projected: 500 }
+  const preview = {
+    previewId: '46c5e953-a060-4119-9b8c-2bc0422c8a81',
+    gameTitle: 'Example event', challengeTitle: detail.title, currentType: detail.type,
+    targetType: detail.type, conversion: null, expiresAt: Date.now() + 120000,
+    teams: [{ teamId: 1, name: 'Example team', points, live: points, next: { settled: 0, projected: 0 },
+      overall: 50, newOverall: 0, rank: 1, newRank: 2 }],
+  }
+  const writes = await openFixture(page, '/admin/games/19/challenges/74', 'Admin', undefined, undefined, {
+    fixture(url) {
+      const target = new URL(url).pathname.toLowerCase()
+      if (target === path) return { body: detail }
+      if (target === path + '/control') return { body: [] }
+      if (target === path + '/control/preview') return { body: preview }
+    },
+  })
+  const trigger = page.getByRole('button', { name: 'Scoring & type' })
+  await trigger.focus()
+  await trigger.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Scoring & type' })
+  const review = dialog.getByRole('button', { name: 'Preview changes' })
+  await expect(review).toBeDisabled()
+  await dialog.getByLabel('Reason for the audit log').fill('Review a scoring correction')
+  const request = page.waitForRequest('**' + path + '/control/preview')
+  await review.click()
+  expect((await request).postDataJSON()).toEqual({
+    expectedRevision: detail.revision, reason: 'Review a scoring correction', change: { action: 'Reset' },
+  })
+  await expect(dialog.getByText('Example team')).toBeVisible()
+  await expect(dialog.getByText(/Points 500 → 0/)).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await checkLayout(page)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(trigger).toBeFocused()
+  expect(writes).toEqual([path + '/control/preview'])
+})
+
 // Read resolved colors so the assertions cover theme overrides and CSS variable precedence.
 async function controlColors(page) {
   await expect(page.locator('html')).toHaveCSS('--mantine-color-custom-7', /.+/)

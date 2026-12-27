@@ -67,19 +67,21 @@ pub(super) fn selected(spec: &ContainerSpec) -> bool {
     POOL.get().is_some() && eligible(spec)
 }
 
+fn isolated_host_matches(info: &ContainerInspectResponse) -> bool {
+    super::has_hardened_root(info) && super::super::stateless::check_container(info).is_ok()
+}
+
 // Placement is operator configuration, not part of the caller's launch
 // fingerprint. A retry must not cross the proxy link rollout boundary.
-pub(super) fn placement_matches(
-    labels: Option<&HashMap<String, String>>,
-    spec: &ContainerSpec,
-) -> bool {
-    let Some(labels) = labels else {
+pub(super) fn placement_matches(existing: &ContainerInspectResponse, spec: &ContainerSpec) -> bool {
+    let Some(labels) = existing.config.as_ref().and_then(|c| c.labels.as_ref()) else {
         return false;
     };
     if !selected(spec) {
         return !labels.contains_key(LINK_LABEL) && !labels.contains_key(PORT_LABEL);
     }
-    labels.get(PORT_LABEL) == Some(&spec.expose_port.to_string())
+    isolated_host_matches(existing)
+        && labels.get(PORT_LABEL) == Some(&spec.expose_port.to_string())
         && POOL.get().is_some_and(|pool| {
             pool.links
                 .iter()
@@ -90,7 +92,6 @@ pub(super) fn placement_matches(
 pub(super) fn validate_image(
     spec: &ContainerSpec,
     image: &bollard::models::ImageInspect,
-    restricted: bool,
 ) -> AppResult<()> {
     if image
         .config
@@ -102,15 +103,14 @@ pub(super) fn validate_image(
             "Challenge images cannot define Docker proxy link labels",
         ));
     }
-    if selected(spec)
-        && (!restricted
-            || image
-                .config
-                .as_ref()
-                .is_none_or(|c| c.volumes.as_ref().is_some_and(|v| !v.is_empty())))
+    if eligible(spec)
+        && image
+            .config
+            .as_ref()
+            .is_none_or(|c| c.volumes.as_ref().is_some_and(|v| !v.is_empty()))
     {
         return Err(AppError::bad_request(
-            "Isolated Docker proxy links require a volume-free restricted-v1 image",
+            "Isolated Docker proxy links require a volume-free image",
         ));
     }
     Ok(())
@@ -319,6 +319,11 @@ impl Reservation<'_> {
         port: i32,
     ) -> NetworkingConfig<String> {
         let link = self.link;
+        // These constraints belong to the reserved link, independent of image metadata.
+        host.readonly_rootfs = Some(true);
+        host.cap_drop = Some(vec!["ALL".to_string()]);
+        host.security_opt = Some(vec!["no-new-privileges:true".to_string()]);
+        host.tmpfs = Some(super::bounded_tmpfs_mounts());
         host.network_mode = Some(link.name.clone());
         host.publish_all_ports = Some(false);
         host.port_bindings = None;

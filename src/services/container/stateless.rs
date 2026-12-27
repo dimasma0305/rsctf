@@ -83,26 +83,24 @@ pub(super) fn check_launch(
     Ok(())
 }
 
-// Accept only the exact, bounded tmpfs of the platform's restricted profile.
+// Isolated links and older running containers may have the platform's exact
+// bounded scratch mount. Its presence alone never proves it is safe.
 pub(super) fn check_container(info: &ContainerInspectResponse) -> AppResult<()> {
     let (Some(config), Some(host), Some(mounts)) = (&info.config, &info.host_config, &info.mounts)
     else {
         return Err(AppError::conflict(MOUNT));
     };
-    let restricted = super::docker::restricted_profile_matches(info, true);
+    let hardened = super::docker::has_hardened_root(info);
     if host.privileged != Some(false)
         || config.volumes.as_ref().is_some_and(|v| !v.is_empty())
         || host.binds.as_ref().is_some_and(|v| !v.is_empty())
         || host.volumes_from.as_ref().is_some_and(|v| !v.is_empty())
         || host.mounts.as_ref().is_some_and(|v| !v.is_empty())
-        || (!restricted && host.tmpfs.as_ref().is_some_and(|v| !v.is_empty()))
+        || (!hardened && host.tmpfs.as_ref().is_some_and(|v| !v.is_empty()))
         || mounts.iter().any(|m| {
-            !restricted
+            !hardened
                 || m.typ != Some(bollard::models::MountPointTypeEnum::TMPFS)
-                || !m
-                    .destination
-                    .as_ref()
-                    .is_some_and(|path| super::docker::restricted_tmpfs_mounts().contains_key(path))
+                || m.destination.as_deref() != Some(super::docker::BOUNDED_TMPFS_PATH)
         })
     {
         return Err(AppError::conflict(MOUNT));

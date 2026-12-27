@@ -43,6 +43,15 @@ fn patch_uncompressed_sizes(archive: &mut [u8], declared_size: u32) {
 }
 
 #[test]
+fn sparse_game_imports_are_solo_and_preserve_explicit_full_rosters() {
+    let solo: ExportGameModel = serde_json::from_value(serde_json::json!({})).unwrap();
+    assert_eq!(solo.team_member_count_limit, 1);
+    let full: ExportGameModel =
+        serde_json::from_value(serde_json::json!({ "teamMemberCountLimit": 0 })).unwrap();
+    assert_eq!(full.team_member_count_limit, 0);
+}
+
+#[test]
 fn sparse_game_exports_receive_crown_cycle_defaults() {
     let model: ExportGameModel = serde_json::from_value(serde_json::json!({})).unwrap();
     assert_eq!(model.koth_epoch_ticks, 12);

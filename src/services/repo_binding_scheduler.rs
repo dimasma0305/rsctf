@@ -133,7 +133,8 @@ async fn claim_manual(pool: &sqlx::PgPool, id: i32) -> AppResult<RepoScanClaim> 
                       + make_interval(secs => $3),
                   scan_attempt = LEAST(9007199254740991, scan_attempt + 1),
                   current_activity = 'Scanning repository (manual)',
-                  scan_outcome = 'NoChange', blocked_commit_sha = NULL,
+                  scan_outcome = CASE WHEN scan_outcome IN ('LiveContent','PolicyBlocked')
+                    THEN scan_outcome ELSE 'NoChange' END, blocked_commit_sha = NULL,
                   scan_blocked_game_ids = '{}'
             WHERE id = $1
               AND (scan_lease_expires_at_utc IS NULL
@@ -225,7 +226,7 @@ async fn finish_success(
     let affected = sqlx::query(
         r#"UPDATE "RepoBindings"
               SET last_scan_utc = $4,
-                  last_commit_sha = CASE WHEN $8 IN ('Success', 'NoChange', 'LiveContent')
+                  last_commit_sha = CASE WHEN $8 IN ('Success', 'NoChange')
                     THEN COALESCE($5, last_commit_sha) ELSE last_commit_sha END,
                   scan_outcome = $8,
                   blocked_commit_sha = CASE WHEN $9 THEN $5 ELSE NULL END,
@@ -506,6 +507,7 @@ pub fn start(
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut workers = tokio::task::JoinSet::new();
+        let mut cleanup = tokio::task::JoinSet::new();
         let root = std::path::PathBuf::from(&st.config.storage_root).join("repos");
         if let Err(error) =
             crate::services::git_sync::cleanup_abandoned_checkouts(st.pg(), &root).await
@@ -520,6 +522,17 @@ pub fn start(
                     if changed.is_err() || *shutdown.borrow() { break; }
                 }
                 _ = ticker.tick() => {
+                    if cleanup.is_empty() {
+                        let state = st.clone();
+                        cleanup.spawn(async move {
+                            if crate::services::repository_bindings::live_rollout::drain(&state).await.is_err() {
+                                tracing::warn!("repository retirement cleanup deferred");
+                            }
+                            if crate::services::ad::maintenance::repository::recover(&state).await.is_err() {
+                                tracing::warn!("repository maintenance recovery deferred");
+                            }
+                        });
+                    }
                     let available = SCAN_BATCH.saturating_sub(workers.len() as i64);
                     if available > 0 {
                         match claim_due(st.pg(), available).await {
@@ -531,6 +544,11 @@ pub fn start(
                             },
                             Err(error) => tracing::error!(%error, "repository scheduler claim failed"),
                         }
+                    }
+                }
+                result = cleanup.join_next(), if !cleanup.is_empty() => {
+                    if let Some(Err(error)) = result {
+                        tracing::error!(%error, "repository cleanup failed");
                     }
                 }
                 result = workers.join_next(), if !workers.is_empty() => {
@@ -751,21 +769,24 @@ mod tests {
             "stale finalizer must not write"
         );
         let retry = claim_manual(&pool, 4).await.unwrap();
-        let cleared: bool = sqlx::query_scalar(r#"SELECT blocked_commit_sha IS NULL AND scan_outcome = 'NoChange' FROM "RepoBindings" WHERE id = 4"#)
+        let cleared: bool = sqlx::query_scalar(r#"SELECT blocked_commit_sha IS NULL AND scan_outcome = 'PolicyBlocked' FROM "RepoBindings" WHERE id = 4"#)
             .fetch_one(&pool).await.unwrap();
         assert!(cleared, "manual retry must reopen an unchanged revision");
         execution.result.outcome = RepoScanOutcome::LiveContent;
         execution.commit_sha = Some("live-revision".into());
         assert!(finish_success(&pool, &retry, &execution).await.unwrap());
         let applied: bool = sqlx::query_scalar(
-            r#"SELECT last_commit_sha = 'live-revision'
+            r#"SELECT last_commit_sha = 'applied-revision'
             AND blocked_commit_sha = 'live-revision' AND scan_outcome = 'LiveContent'
             AND scan_failures = 0 FROM "RepoBindings" WHERE id = 4"#,
         )
         .fetch_one(&pool)
         .await
         .unwrap();
-        assert!(applied);
+        assert!(
+            applied,
+            "a partial result cannot advance the fully imported revision"
+        );
         let retry = claim_manual(&pool, 4).await.unwrap();
         execution.result.outcome = RepoScanOutcome::PermanentFailure;
         execution.result.failures = 1;

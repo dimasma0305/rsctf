@@ -6,6 +6,51 @@ use super::{
 };
 
 #[test]
+fn new_events_default_to_unlisted_and_edits_preserve_visibility_when_omitted() {
+    use crate::services::game_config::new_event_hidden;
+
+    let mut current = super::update_support::tests::event_fixture();
+    let omitted: GameInfoModel = serde_json::from_value(serde_json::json!({})).unwrap();
+    assert!(new_event_hidden(omitted.hidden));
+    assert!(serde_json::from_value::<GameInfoModel>(serde_json::json!({"hidden": null})).is_err());
+    for hidden in [false, true] {
+        current.hidden = hidden;
+        let retained = super::update_support::requested_game(&current, &omitted, None);
+        assert_eq!(retained.hidden, hidden);
+        let explicit: GameInfoModel =
+            serde_json::from_value(serde_json::json!({"hidden": !hidden})).unwrap();
+        assert_eq!(new_event_hidden(explicit.hidden), !hidden);
+        let changed = super::update_support::requested_game(&current, &explicit, None);
+        assert_eq!(changed.hidden, !hidden);
+        let response = serde_json::to_value(GameInfoModel::from_game(&changed)).unwrap();
+        assert_eq!(response["hidden"], !hidden);
+    }
+}
+
+#[test]
+fn new_events_are_solo_and_edits_preserve_the_configured_team_size() {
+    let mut current = super::update_support::tests::event_fixture();
+    current.team_member_count_limit = 6;
+    let omitted: GameInfoModel = serde_json::from_value(serde_json::json!({})).unwrap();
+    assert_eq!(omitted.configuration().team_member_count_limit, 1);
+    let unchanged = super::update_support::requested_game(&current, &omitted, None);
+    assert_eq!(unchanged.team_member_count_limit, 6);
+    for limit in [0, 1, 4, 100] {
+        let model: GameInfoModel = serde_json::from_value(serde_json::json!({
+            "teamMemberCountLimit": limit
+        }))
+        .unwrap();
+        assert_eq!(model.configuration().team_member_count_limit, limit);
+        let changed = super::update_support::requested_game(&current, &model, None);
+        assert_eq!(changed.team_member_count_limit, limit);
+        assert_eq!(
+            GameInfoModel::from_game(&changed).team_member_count_limit,
+            Some(limit)
+        );
+    }
+}
+
+#[test]
 fn game_creation_keeps_every_supplied_ad_timing_field() {
     let model: GameInfoModel = serde_json::from_value(serde_json::json!({
         "adWarmupSeconds": 0,

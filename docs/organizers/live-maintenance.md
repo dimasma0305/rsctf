@@ -17,6 +17,12 @@ If validation or cleanup fails, scoring stays paused. The panel shows the failur
 | Event end time, late teams, suspension/reinstatement | Existing controls remain available. Late teams receive no credit for missed rounds. |
 | Past scores/evidence, scoring start, weights, completed epoch/cycle rules and historical roster | Remain locked. |
 
+For a single challenge, an Admin or Super Admin can use
+[Scoring & type](./challenges#control-scoring-and-challenge-type) to hold
+points at zero, restore a snapshot or resume live scoring. These decisions
+preserve the underlying evidence. Changing a scored A&D or KotH type requires
+an open maintenance window and a disabled challenge.
+
 A replacement image reference during live maintenance is pulled from that reference. The original uploaded archive remains available for audit; its old Dockerfile is not rebuilt under the replacement name. Prepared checkers must still contain `run.py` on the engine host. Multi-service `workloadSpec` remains a Jeopardy-only feature; A&D and KotH use their supported single-container runtime configuration.
 
 For hosted A&D challenges with a registered starter ZIP, an image replacement also changes the approved patch base. After all affected backends retire, the platform commits the new starter base and team image pins together, clears previous-image rollback targets, and marks queued, building, and Ready patches as Replaced. This includes teams running private patches. Saved source revisions and candidate data remain retained; teams must rebuild a saved revision against the new base before deploying it. Reset restores the new base, and an older pending reset, rollback, or activation cannot restore the superseded runtime generation.

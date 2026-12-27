@@ -12,12 +12,14 @@ use uuid::Uuid;
 use super::{TeamInfoModel, TeamSelectorInfoModel, TeamUserInfoModel};
 use crate::utils::error::{AppError, AppResult};
 
-const MAX_USER_TEAMS: i64 = 100;
-const MAX_MEMBERS_PER_TEAM: i64 = 100;
+// Response size only. Event registration enforces each game's participation limit.
+pub(super) const PAGE_SIZE: i64 = 100;
 
 #[derive(Debug, FromRow)]
 struct TeamProjectionRow {
     team_id: i32,
+    total_teams: i64,
+    member_count: i64,
     team_name: String,
     team_bio: Option<String>,
     team_avatar_hash: Option<String>,
@@ -27,13 +29,6 @@ struct TeamProjectionRow {
     user_name: Option<String>,
     member_avatar_hash: Option<String>,
     captain: Option<bool>,
-}
-
-#[derive(Debug, FromRow)]
-struct TeamSelectorRow {
-    id: i32,
-    name: String,
-    captain: bool,
 }
 
 const USER_TEAMS_SQL: &str = r#"
@@ -48,11 +43,11 @@ WITH eligible_ids AS MATERIALIZED (
      WHERE member.user_id = $1 AND team.deletion_pending = FALSE
 ), eligible_teams AS MATERIALIZED (
     SELECT team.id, team.name, team.bio, team.avatar_hash, team.locked,
-           team.profile_revision, team.captain_id
+           team.profile_revision, team.captain_id, COUNT(*) OVER () AS total_teams
       FROM eligible_ids
       JOIN "Teams" team ON team.id = eligible_ids.team_id
      ORDER BY team.id
-     LIMIT $2
+     LIMIT $2 OFFSET $3
 ), eligible_members AS (
     SELECT team.id AS team_id, team.captain_id AS user_id, TRUE AS captain
       FROM eligible_teams team
@@ -63,6 +58,7 @@ WITH eligible_ids AS MATERIALIZED (
       JOIN eligible_teams team ON team.id = member.team_id
 ), ranked AS (
     SELECT eligible_members.*,
+           COUNT(*) OVER (PARTITION BY eligible_members.team_id) AS member_count,
            ROW_NUMBER() OVER (
                PARTITION BY eligible_members.team_id
                ORDER BY eligible_members.captain DESC, eligible_members.user_id
@@ -71,12 +67,12 @@ WITH eligible_ids AS MATERIALIZED (
 )
 SELECT team.id AS team_id, team.name AS team_name, team.bio AS team_bio,
        team.avatar_hash AS team_avatar_hash, team.locked AS team_locked,
-       team.profile_revision,
+       team.profile_revision, team.total_teams, ranked.member_count,
        account.id AS member_id, account.user_name,
        account.avatar_hash AS member_avatar_hash, ranked.captain
   FROM eligible_teams team
-  LEFT JOIN ranked
-    ON ranked.team_id = team.id AND ranked.member_rank <= $3
+  JOIN ranked
+    ON ranked.team_id = team.id AND ranked.member_rank <= $2
   LEFT JOIN "AspNetUsers" account ON account.id = ranked.user_id
  ORDER BY team.id, ranked.captain DESC NULLS LAST, account.id
 "#;
@@ -92,11 +88,11 @@ WITH eligible_ids AS MATERIALIZED (
       JOIN "Teams" team ON team.id = member.team_id
      WHERE member.user_id = $1 AND team.deletion_pending = FALSE
 )
-SELECT team.id, team.name, team.captain_id = $1 AS captain
+SELECT team.id, team.name, team.captain_id = $1 AS captain, COUNT(*) OVER () AS total_teams
   FROM eligible_ids
   JOIN "Teams" team ON team.id = eligible_ids.team_id
  ORDER BY team.id
- LIMIT $2
+ LIMIT $2 OFFSET $3
 "#;
 
 fn avatar_url(hash: Option<String>) -> Option<String> {
@@ -106,11 +102,12 @@ fn avatar_url(hash: Option<String>) -> Option<String> {
 pub(super) async fn load_user_team_infos(
     pool: &PgPool,
     user_id: Uuid,
+    offset: u32,
 ) -> AppResult<Vec<TeamInfoModel>> {
     let rows = sqlx::query_as::<_, TeamProjectionRow>(USER_TEAMS_SQL)
         .bind(user_id)
-        .bind(MAX_USER_TEAMS)
-        .bind(MAX_MEMBERS_PER_TEAM)
+        .bind(PAGE_SIZE)
+        .bind(i64::from(offset))
         .fetch_all(pool)
         .await
         .map_err(|error| AppError::internal(error.to_string()))?;
@@ -118,6 +115,11 @@ pub(super) async fn load_user_team_infos(
     for row in rows {
         let team = teams.entry(row.team_id).or_insert_with(|| TeamInfoModel {
             id: row.team_id,
+            total_teams: Some(row.total_teams),
+            max_teams_per_user: Some(
+                crate::services::team_mutations::roster_policy::MAX_TEAMS_PER_USER,
+            ),
+            member_count: Some(row.member_count),
             name: row.team_name,
             bio: row.team_bio,
             avatar: avatar_url(row.team_avatar_hash),
@@ -129,8 +131,7 @@ pub(super) async fn load_user_team_infos(
             continue;
         };
         team.members
-            .as_mut()
-            .expect("current-user team projections always include a roster")
+            .get_or_insert_with(Vec::new)
             .push(TeamUserInfoModel {
                 id: member_id,
                 user_name: row.user_name,
@@ -144,24 +145,17 @@ pub(super) async fn load_user_team_infos(
     Ok(teams.into_values().collect())
 }
 
-pub(super) async fn load_team_selector(
+pub(crate) async fn load_team_selector(
     pool: &PgPool,
     user_id: Uuid,
+    offset: u32,
 ) -> AppResult<Vec<TeamSelectorInfoModel>> {
-    sqlx::query_as::<_, TeamSelectorRow>(TEAM_SELECTOR_SQL)
+    sqlx::query_as::<_, TeamSelectorInfoModel>(TEAM_SELECTOR_SQL)
         .bind(user_id)
-        .bind(MAX_USER_TEAMS)
+        .bind(PAGE_SIZE)
+        .bind(i64::from(offset))
         .fetch_all(pool)
         .await
-        .map(|rows| {
-            rows.into_iter()
-                .map(|row| TeamSelectorInfoModel {
-                    id: row.id,
-                    name: row.name,
-                    captain: row.captain,
-                })
-                .collect()
-        })
         .map_err(|error| AppError::internal(error.to_string()))
 }
 
@@ -175,18 +169,17 @@ mod tests {
 
     #[test]
     fn current_user_team_reads_are_fixed_query_and_response_bounded() {
-        assert!(USER_TEAMS_SQL.contains("LIMIT $2"));
+        assert!(USER_TEAMS_SQL.contains("LIMIT $2 OFFSET $3"));
         assert!(USER_TEAMS_SQL.contains("ROW_NUMBER() OVER"));
-        assert!(USER_TEAMS_SQL.contains("member_rank <= $3"));
-        assert!(TEAM_SELECTOR_SQL.contains("LIMIT $2"));
+        assert!(USER_TEAMS_SQL.contains("member_rank <= $2"));
+        assert!(TEAM_SELECTOR_SQL.contains("LIMIT $2 OFFSET $3"));
         assert!(!TEAM_SELECTOR_SQL.contains("AspNetUsers"));
-        assert_eq!(MAX_USER_TEAMS, 100);
-        assert_eq!(MAX_MEMBERS_PER_TEAM, 100);
+        assert_eq!(PAGE_SIZE, 100);
     }
 
     #[tokio::test]
     #[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
-    async fn selector_enforces_membership_and_caps_large_team_histories() {
+    async fn team_and_member_pages_preserve_membership_and_reach_the_last_row() {
         let database_url = std::env::var("RSCTF_TEST_DATABASE_URL")
             .expect("RSCTF_TEST_DATABASE_URL must point to disposable PostgreSQL");
         let admin = PgPoolOptions::new()
@@ -220,7 +213,9 @@ mod tests {
               id SERIAL PRIMARY KEY, team_id INTEGER NOT NULL, user_id UUID NOT NULL
             );
             CREATE TABLE "AspNetUsers" (
-              id UUID PRIMARY KEY, user_name TEXT, avatar_hash TEXT
+              id UUID PRIMARY KEY, user_name TEXT, avatar_hash TEXT,
+              bio TEXT NOT NULL DEFAULT '', real_name TEXT NOT NULL DEFAULT '',
+              std_number TEXT NOT NULL DEFAULT ''
             );
             "#,
         )
@@ -230,7 +225,7 @@ mod tests {
         let player = Uuid::new_v4();
         let other = Uuid::new_v4();
         sqlx::query(
-            r#"INSERT INTO "AspNetUsers" VALUES ($1, 'player', NULL), ($2, 'other', NULL)"#,
+            r#"INSERT INTO "AspNetUsers" (id, user_name, avatar_hash) VALUES ($1, 'player', NULL), ($2, 'other', NULL)"#,
         )
         .bind(player)
         .bind(other)
@@ -262,19 +257,50 @@ mod tests {
             .await
             .unwrap();
 
-        let selector = load_team_selector(&pool, player).await.unwrap();
-        assert_eq!(selector.len(), MAX_USER_TEAMS as usize);
+        sqlx::raw_sql(
+            r#"WITH extra AS (
+                   INSERT INTO "AspNetUsers" (id, user_name)
+                   SELECT gen_random_uuid(), 'member ' || n FROM generate_series(1, 103) n
+                   RETURNING id
+               )
+               INSERT INTO "TeamMembers" (team_id, user_id) SELECT 1, id FROM extra"#,
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let selector = load_team_selector(&pool, player, 0).await.unwrap();
+        assert_eq!(selector[0].total_teams, 102);
+        assert_eq!(selector.len(), PAGE_SIZE as usize);
         assert_eq!(selector[0].id, 0);
         assert!(!selector[0].captain);
         assert!(!selector.iter().any(|team| team.id == 999));
 
-        let teams = load_user_team_infos(&pool, player).await.unwrap();
-        assert_eq!(teams.len(), MAX_USER_TEAMS as usize);
+        let teams = load_user_team_infos(&pool, player, 0).await.unwrap();
+        assert_eq!(teams.len(), PAGE_SIZE as usize);
         assert!(teams.iter().all(|team| {
             team.members
                 .as_ref()
-                .is_some_and(|members| members.len() <= MAX_MEMBERS_PER_TEAM as usize)
+                .is_some_and(|members| members.len() <= PAGE_SIZE as usize)
         }));
+
+        let last = load_team_selector(&pool, player, 100).await.unwrap();
+        let more = load_user_team_infos(&pool, player, 100).await.unwrap();
+        assert_eq!(last.iter().map(|t| t.id).collect::<Vec<_>>(), [100, 101]);
+        assert_eq!(more.iter().map(|t| t.id).collect::<Vec<_>>(), [100, 101]);
+        assert_eq!(more[0].total_teams, Some(102));
+        assert_eq!(more[0].max_teams_per_user, Some(10));
+        assert_eq!(teams[1].member_count, Some(104));
+        let first = teams[1].members.as_ref().unwrap();
+        assert_eq!(first.len(), 100);
+        assert_eq!(first[0].id, player);
+        let remaining = super::super::profile::read_page(&pool, 1, 100)
+            .await
+            .unwrap();
+        assert_eq!(remaining.member_count, Some(104));
+        let tail = remaining.members.unwrap();
+        assert_eq!(tail.len(), 4);
+        assert!(tail.iter().all(|m| !first.iter().any(|f| f.id == m.id)));
 
         pool.close().await;
         sqlx::query(&format!(r#"DROP SCHEMA "{schema}" CASCADE"#))

@@ -187,7 +187,7 @@
           "label": "Habilitar Captura de Tráfico"
         },
         "type": {
-          "description": "No modificable tras creación",
+          "description": "Los administradores pueden cambiar el tipo con el reto desactivado",
           "label": "Tipo"
         }
       },
@@ -285,7 +285,7 @@
           "placeholder": "Deja en blanco para deshabilitar"
         },
         "member_limit": {
-          "description": "0 significa miembros ilimitados del equipo",
+          "description": "Los eventos nuevos admiten 1 jugador por equipo de forma predeterminada. Usa 0 para admitir a todo el equipo.",
           "label": "Máximo de Miembros del Equipo"
         },
         "poster": "Cartel",

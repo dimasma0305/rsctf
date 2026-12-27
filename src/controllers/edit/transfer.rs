@@ -75,7 +75,7 @@ pub struct ExportGameModel {
     pub solver_uploads_enabled: bool,
     #[serde(default)]
     pub invite_code: Option<String>,
-    #[serde(default)]
+    #[serde(default = "crate::services::game_config::default_team_member_count_limit")]
     pub team_member_count_limit: i32,
     #[serde(default = "default_container_limit")]
     pub container_count_limit: i32,

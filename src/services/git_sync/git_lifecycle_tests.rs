@@ -1,6 +1,23 @@
 use super::*;
 
 #[tokio::test]
+async fn unknown_yaml_key_cannot_replace_the_published_checkout() {
+    let fixture = Fixture::new().await;
+    fixture.sync(None).await.unwrap();
+    let previous = head_sha(&fixture.live).await.unwrap();
+    std::fs::write(
+        fixture.source.join("challenge.yaml"),
+        "name: Invalid\ntype: StaticAttachment\nscoreCurv: Linear\n",
+    )
+    .unwrap();
+    fixture.commit("misspelled scoring setting").await;
+    let error = fixture.sync(None).await.unwrap_err().to_string();
+    assert!(error.contains("challenge.yaml"));
+    assert_eq!(head_sha(&fixture.live).await.unwrap(), previous);
+    fixture.settled().await;
+}
+
+#[tokio::test]
 async fn ignored_challenge_does_not_block_publication_of_other_changes() {
     let f = Fixture::new().await;
     f.sync(None).await.unwrap();

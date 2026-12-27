@@ -25,7 +25,6 @@ const FIRST_SOLVE_SCOREBOARD_SQL: &str = r#"SELECT submission.participation_id, 
            ON challenge.id = submission.challenge_id
           AND challenge.game_id = submission.game_id
           AND challenge.is_enabled
-          AND challenge.flag_solve_mode = 0
           AND challenge.review_status = $3
         WHERE submission.game_id = $1 AND submission.status = $2"#;
 
@@ -329,6 +328,15 @@ pub(crate) async fn build_scoreboard(
     g: &game::Model,
     is_monitor: bool,
 ) -> AppResult<ScoreboardModel> {
+    score_with_exclusion(st, g, is_monitor, None).await
+}
+
+pub(super) async fn score_with_exclusion(
+    st: &SharedState,
+    g: &game::Model,
+    is_monitor: bool,
+    raw_challenge: Option<i32>,
+) -> AppResult<ScoreboardModel> {
     let _timer = crate::services::observability::SCOREBOARD_REBUILD.timer();
     let game_id = g.id;
 
@@ -362,17 +370,20 @@ pub(crate) async fn build_scoreboard(
     )
     .then_some(g.freeze_time_utc)
     .flatten();
-    let flag_snapshots = crate::services::static_flags::snapshots(
+    let policies = crate::services::challenge_scoring::read_policies(
+        st.pg(),
+        game_id,
+        ChallengeType::StaticAttachment,
+        cutoff,
+        raw_challenge,
+    )
+    .await?;
+    let mut progress = crate::services::static_flags::snapshots(
         st.pg(),
         crate::services::static_flags::GameId(game_id),
         cutoff,
     )
     .await?;
-    let progress: HashMap<_, _> = flag_snapshots
-        .iter()
-        .map(|(part, cid, _, _, progress, _)| ((*part, *cid), *progress))
-        .collect();
-    let mut flag_timings = HashMap::new();
 
     // FirstSolves is the canonical one-row-per-team-and-challenge accepted set.
     // Joining back to its submission provides the timestamp/user; joining Games
@@ -395,6 +406,15 @@ pub(crate) async fn build_scoreboard(
     // of the earliest accepted submission and surface it on the ChallengeItem.
     let mut solved: SolvesByParticipation = HashMap::new();
     for (participation_id, challenge_id, submit_time_utc, user_id) in &subs {
+        if cutoff.is_some_and(|cut| *submit_time_utc >= cut)
+            || meta_of.get(challenge_id).is_some_and(|c| {
+                c.deadline_utc.is_some_and(|end| *submit_time_utc > end)
+                    && (c.flag_solve_mode == crate::utils::enums::FlagSolveMode::Required
+                        || progress.contains_key(&(*participation_id, *challenge_id)))
+            })
+        {
+            continue;
+        }
         let per = solved.entry(*participation_id).or_default();
         per.entry(*challenge_id)
             .and_modify(|(t, u)| {
@@ -405,9 +425,15 @@ pub(crate) async fn build_scoreboard(
             })
             .or_insert((*submit_time_utc, *user_id));
     }
-    for (part, cid, time, user, _, steps) in flag_snapshots {
-        solved.entry(part).or_default().insert(cid, (time, user));
-        flag_timings.insert((part, cid), steps);
+    // A later completion can use a different flag policy. A post-freeze or
+    // late completion must never hide the earlier eligible partial credit.
+    for (&(part, cid), snapshot) in &mut progress {
+        let per = solved.entry(part).or_default();
+        if let Some(&(time, _)) = per.get(&cid) {
+            snapshot.complete(time);
+        } else {
+            per.insert(cid, (snapshot.time, snapshot.user));
+        }
     }
 
     // Resolve the submitting users to display names (RSCTF `ChallengeItem.UserName`).
@@ -494,10 +520,10 @@ pub(crate) async fn build_scoreboard(
             let Some(challenge) = meta_of.get(cid) else {
                 continue;
             };
-            // Freeze cutoff: post-freeze snapshots are entirely invisible.
-            if cutoff.is_some_and(|cut| *t >= cut) {
+            if challenge.challenge_type.uses_ad_engine() {
                 continue;
             }
+            // Both the partial and full evidence sets were cut at the freeze.
             let within_window = *t >= g.start_time_utc && *t < g.end_time_utc;
             let within_deadline = challenge.deadline_utc.is_none_or(|d| *t <= d);
             let within_valid = within_window && within_deadline;
@@ -505,7 +531,7 @@ pub(crate) async fn build_scoreboard(
             let score_eligible = within_valid && perm.contains(GamePermission::GET_SCORE);
             let affect_dynamic =
                 within_valid && perm.contains(GamePermission::AFFECT_DYNAMIC_SCORE);
-            let flags = progress.get(&(p.id, *cid));
+            let flags = progress.get(&(p.id, *cid)).map(|s| s.progress);
             let complete = flags.is_none_or(|flags| flags.is_complete());
             let blood_eligible =
                 within_valid && complete && perm.contains(GamePermission::GET_BLOOD);
@@ -590,7 +616,8 @@ pub(crate) async fn build_scoreboard(
             .get(chal_id)
             .map(|c| c.disable_blood_bonus)
             .unwrap_or(false);
-        let flags = progress.get(&(*part_id, *chal_id)).copied();
+        let snapshot = progress.get(&(*part_id, *chal_id));
+        let flags = snapshot.map(|s| s.progress);
         let mut sub_type = if flags.is_some_and(|flags| !flags.is_complete()) {
             SubmissionType::Partial
         } else {
@@ -637,30 +664,30 @@ pub(crate) async fn build_scoreboard(
         // Blood classification and the scoreboard badge are independent of the
         // optional point multiplier. Disabling the bonus keeps the tier but uses
         // the base score, matching the organizer-facing setting's meaning.
-        let contribution = if *score_eligible {
+        let held = part_team
+            .get(part_id)
+            .and_then(|team| crate::services::challenge_scoring::held(&policies, *chal_id, *team));
+        let contribution = if !*score_eligible {
+            0
+        } else if let Some(points) = held {
+            points.settled as i32
+        } else {
             solve_contribution(
                 flags.map_or(score, |flags| flags.points(score)),
                 bonus,
                 sub_type,
                 disable_blood,
             )
-        } else {
-            0
         };
         if let Some(team) = part_team.get(part_id) {
             let events = timeline_steps.entry(*team).or_default();
-            if let (Some(flags), Some(times)) = (flags, flag_timings.get(&(*part_id, *chal_id))) {
+            if let Some(snapshot) = snapshot {
                 let mut previous = 0;
-                for (index, at) in times.iter().enumerate() {
-                    let value = if index + 1 == times.len() {
+                for (index, (at, earned)) in snapshot.steps.iter().enumerate() {
+                    let value = if index + 1 == snapshot.steps.len() {
                         contribution
-                    } else if *score_eligible {
-                        crate::utils::flag_progress::FlagProgress::new(
-                            crate::utils::enums::FlagSolveMode::Required,
-                            index as u32 + 1,
-                            flags.required(),
-                        )
-                        .points(score)
+                    } else if *score_eligible && held.is_none() {
+                        earned.points(score)
                     } else {
                         0
                     };

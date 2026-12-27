@@ -1,4 +1,37 @@
 {
+  "controls": {
+    "title": "Scoring & type",
+    "action": "Challenge action",
+    "reset": "Reset scoring",
+    "restore": "Restore scoring",
+    "live": "Resume live scoring",
+    "type": "Change challenge type",
+    "disable": "Disable this challenge in the challenge list first. For scored A&D or KotH, open a maintenance window in Operations before disabling it.",
+    "enable": "Enable the challenge to change its scores.",
+    "target": "New type · currently {{current}}",
+    "reset_help": "Save the current points, then hold this challenge at zero for every team. Play continues. You can restore a snapshot or resume live scoring later.",
+    "restore_help": "Select a snapshot taken just before a previous action. Its points stay fixed until you resume live scoring. Later results stay in history.",
+    "live_help": "Use all eligible results again, including those recorded while scores were held.",
+    "compare": "Review each team’s challenge points, Overall score and rank. Live includes later results. Changes apply only to this challenge.",
+    "points": "Points {{before}} → {{after}} · live {{live}}",
+    "projected": "Projected {{before}} → {{after}} · live {{live}}",
+    "snapshot": "Snapshot before action",
+    "no_snapshot": "No matching snapshot on this page",
+    "history": "Decision history",
+    "active": "Current hold",
+    "reason": "Reason for the audit log",
+    "preview": "Preview changes",
+    "saved": "Challenge updated. The decision was recorded.",
+    "failed": "Could not verify the change. Check decision history before retrying.",
+    "conversion": "The challenge stays disabled. No instances are running and standings stay unchanged. Shared containers and service self-reset will be turned off. Scores stay with their original format. Retained flags: {{flags}}. Saved resources: {{resources}}. Review the settings before enabling.",
+    "attachment": "attachment",
+    "image": "image",
+    "checker": "checker",
+    "starter": "starter ZIP",
+    "none": "none",
+    "newer": "Newer",
+    "older": "Older"
+  },
   "bonus": {
     "unavailable": "Could not load the current bonus settings.",
     "current": "First / second / third blood bonuses",
@@ -884,7 +917,7 @@
           "invalid": "Workload JSON is invalid: {{message}}"
         },
         "type": {
-          "description": "Cannot be changed after creation",
+          "description": "Admins can change the type while disabled",
           "label": "Type"
         },
         "ad": {
@@ -1036,7 +1069,7 @@
           "placeholder": "Leave empty to disable"
         },
         "member_limit": {
-          "description": "Enter 0 for unlimited members",
+          "description": "New events default to 1 player per team. Set 0 to allow the full roster.",
           "label": "Maximum team size"
         },
         "poster": "Poster",
@@ -1752,7 +1785,7 @@
       "token": "GitHub token (optional)",
       "token_help": "Required for private repos. Encrypted at rest. Use a fine-grained PAT with Contents: read.",
       "interval": "Polling interval (seconds)",
-      "interval_help": "How often the background scanner re-fetches the repo. Min 60, max 86400 (24h).",
+      "interval_help": "Check for updates every 60 to 86,400 seconds. Changed images rebuild and roll out to running instances. Eligible idle images build on first use when on-demand builds are enabled.",
       "run_immediately": "Run first scan immediately",
       "empty": "Register one to start auto-discovering events from .gzevent manifests.",
       "empty_title": "No repository bindings yet",
@@ -1787,7 +1820,8 @@
         "commit": "Commit",
         "actions": "Actions"
       },
-      "policy_blocked": "Import paused by competition rules. An unchanged commit will not be imported again; review the reason below.",
+      "live_content": "The previous scan only synced content. The next scan will also check images and running instances.",
+      "policy_blocked": "The previous scan was blocked. The next scan will retry this commit.",
       "permanent_failure": "This revision needs a source or configuration fix. Push a new commit or use Scan after fixing the issue."
     },
     "anti_cheat": {

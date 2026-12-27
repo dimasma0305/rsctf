@@ -59,10 +59,10 @@ async fn live_content_scheduled_and_manual_scans_reopen_legacy_blocks() {
     .await
     .unwrap();
     let result = scan(false).await.unwrap();
-    assert_eq!(result.outcome, RepoScanOutcome::LiveContent, "{result:?}");
+    assert_eq!(result.outcome, RepoScanOutcome::Success, "{result:?}");
     assert_eq!(
         (result.challenges_updated, result.challenges_imported),
-        (1, 0)
+        (1, 1)
     );
     let history = || {
         sqlx::query_scalar::<_, i64>(
@@ -73,27 +73,36 @@ async fn live_content_scheduled_and_manual_scans_reopen_legacy_blocks() {
     };
     let count = history().await.unwrap();
     let probe = scan(false).await.unwrap();
-    assert_eq!(probe.outcome, RepoScanOutcome::LiveContent);
-    assert_eq!(history().await.unwrap(), count);
+    assert_eq!(probe.outcome, RepoScanOutcome::NoChange);
+    assert_eq!(history().await.unwrap(), count + 1);
+    // Old versions advanced last_commit_sha on a partial scan. Re-open even
+    // if the latest scan history happens to be a clean import for that SHA.
+    sqlx::query(
+        r#"UPDATE "RepoBindings" SET scan_outcome='LiveContent',blocked_commit_sha=$2 WHERE id=$1"#,
+    )
+    .bind(id)
+    .bind(&commit)
+    .execute(repo.state.pg())
+    .await
+    .unwrap();
+    assert_eq!(scan(false).await.unwrap().outcome, RepoScanOutcome::Success);
     write("Final");
     f.commit("another change").await;
-    assert_eq!(scan(false).await.unwrap().challenges_updated, 1);
+    assert_eq!(scan(false).await.unwrap().challenges_updated, 2);
     let manual = scan(true).await.unwrap();
-    assert_eq!(manual.outcome, RepoScanOutcome::LiveContent);
+    assert_eq!(manual.outcome, RepoScanOutcome::NoChange);
     assert_eq!(manual.challenges_updated, 0);
     std::fs::remove_file(&manifest).unwrap();
     f.commit("remove original manifest").await;
-    assert_eq!(
-        scan(true).await.unwrap().outcome,
-        RepoScanOutcome::LiveContent
-    );
-    let titles =
-        sqlx::query_scalar::<_, String>(r#"SELECT title FROM "GameChallenges" WHERE game_id=$1"#)
-            .bind(repo.game.id)
-            .fetch_all(repo.state.pg())
-            .await
-            .unwrap();
-    assert_eq!(titles, ["Final"]);
+    assert_eq!(scan(true).await.unwrap().outcome, RepoScanOutcome::Success);
+    let titles = sqlx::query_scalar::<_, String>(
+        r#"SELECT title FROM "GameChallenges" WHERE game_id=$1 ORDER BY title"#,
+    )
+    .bind(repo.game.id)
+    .fetch_all(repo.state.pg())
+    .await
+    .unwrap();
+    assert_eq!(titles, ["Corrected", "Final"]);
     drop(repo.state);
     repo.test_db.close().await;
     tokio::fs::remove_dir_all(repo.root).await.unwrap();

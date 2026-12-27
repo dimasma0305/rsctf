@@ -8,7 +8,7 @@ let server
 test.beforeAll(async () => { server = await serveAccountBuild(repositoryRoot + '/web/build') })
 test.afterAll(async () => { await server?.close() })
 
-test('repository card explains the scope of live content sync', async ({ page }) => {
+test('repository card explains how partial scans recover', async ({ page }) => {
   await page.route('**/api/**', async route => {
     const url = new URL(route.request().url())
     const { body, status } = fixture(url.pathname + url.search, route.request().method())
@@ -20,7 +20,7 @@ test('repository card explains the scope of live content sync', async ({ page })
   })
   await page.goto(server.origin + '/admin/repo-bindings')
   const card = page.locator('[data-repo-binding]').first()
-  await expect(card.getByRole('status').filter({ hasText: 'Live events sync text' })).toContainText('team patches stay unchanged')
+  await expect(card.getByRole('status').filter({ hasText: 'previous scan only synced content' })).toContainText('next scan will also check images and running instances')
   await expect(card).not.toContainText('blocked')
   await expect(card).toContainText('Updated 3 challenges.')
   expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)

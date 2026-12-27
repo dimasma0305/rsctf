@@ -5,14 +5,12 @@
 //! that table, always unioned with the team captain (`team.captain_id`) so a
 //! team is never captain-less in the view even if the membership row is missing.
 
-use std::collections::BTreeSet;
-
 use crate::services::team_mutations::{self, roster_policy, TeamId};
 pub(crate) use crate::services::team_mutations::{
     acquire_profile_mutation, acquire_roster_mutation, require_team_mutable, validate_team_profile,
     MAX_TEAM_NAME_CHARS,
 };
-use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
@@ -23,7 +21,7 @@ use uuid::Uuid;
 
 use crate::app_state::SharedState;
 use crate::middlewares::privilege_authentication::CurrentUser;
-use crate::models::data::{container, game_instance, participation, team, team_member, user};
+use crate::models::data::{container, game_instance, participation, user};
 use crate::services::anti_cheat;
 use crate::utils::error::{AppError, AppResult};
 use crate::utils::shared::RequestResponse;
@@ -46,7 +44,8 @@ pub(crate) use account_lifecycle::{create_team_rows_in, transfer_captain_locked}
 pub use avatar::avatar;
 pub use invite::{invite_code, update_invite_token};
 pub use models::*;
-use reads::{load_team_selector, load_user_team_infos};
+pub(crate) use reads::load_team_selector;
+use reads::load_user_team_infos;
 pub(crate) use revocation::{
     cleanup_deleted_team_avatar, invalidate_removed_membership_cache,
     mark_team_participations_revoked, revoke_participation_capabilities, TeamDeletionLease,
@@ -55,10 +54,6 @@ use roster_policy::{ensure_roster_addition_allowed, ensure_roster_change_allowed
 pub(crate) use scoreboard_invalidation::{flush_scoreboard_for_user, flush_scoreboards_for_users};
 pub use signature::verify_signature;
 
-/// Each user may captain at most this many teams. Mirrors RSCTF `MaxTeamsAllowed`.
-pub(crate) const MAX_TEAMS_ALLOWED: u64 = 3;
-/// Defensive roster bound; per-game limits remain authoritative for participation.
-pub(crate) const MAX_TEAM_MEMBERS: u64 = 100;
 #[cfg(test)]
 mod profile_tests {
     use super::*;
@@ -118,19 +113,20 @@ pub(crate) fn without_runtime() -> Router<SharedState> {
 pub async fn get_basic_info(
     State(st): State<SharedState>,
     Path(id): Path<i32>,
+    Query(page): Query<TeamPage>,
 ) -> AppResult<RequestResponse<TeamInfoModel>> {
-    let team = load_team(&st, id).await?;
-    let info = to_info(&st, &team, true).await?;
+    let info = profile::read_page(st.pg(), id, page.offset).await?;
     Ok(RequestResponse::ok(info))
 }
 
-/// `GET /api/team` — every team the current user captains or participates in.
+/// `GET /api/team` — a page of teams the current user captains or participates in.
 pub async fn get_teams_info(
     State(st): State<SharedState>,
     user: CurrentUser,
+    Query(page): Query<TeamPage>,
 ) -> AppResult<RequestResponse<Vec<TeamInfoModel>>> {
     Ok(RequestResponse::ok(
-        load_user_team_infos(st.pg(), user.id).await?,
+        load_user_team_infos(st.pg(), user.id, page.offset).await?,
     ))
 }
 
@@ -138,9 +134,10 @@ pub async fn get_teams_info(
 pub async fn get_team_selector(
     State(st): State<SharedState>,
     user: CurrentUser,
+    Query(page): Query<TeamPage>,
 ) -> AppResult<RequestResponse<Vec<TeamSelectorInfoModel>>> {
     Ok(RequestResponse::ok(
-        load_team_selector(st.pg(), user.id).await?,
+        load_team_selector(st.pg(), user.id, page.offset).await?,
     ))
 }
 
@@ -202,7 +199,7 @@ pub async fn create_team(
         .commit()
         .await
         .map_err(|error| AppError::internal(error.to_string()))?;
-    let team = load_team(&st, team_id).await?;
+    let info = profile::read_page(st.pg(), team_id, 0).await?;
 
     // RSCTF `Team_Created` — "Create team {name}" (TeamController, Success).
     if created {
@@ -211,12 +208,11 @@ pub async fn create_team(
             "TeamController",
             Some(user.name.clone()),
             None,
-            format!("Create team {}", team.name),
+            format!("Create team {}", info.name),
         )
         .await;
     }
 
-    let info = to_info(&st, &team, true).await?;
     Ok(RequestResponse::ok(info))
 }
 
@@ -416,21 +412,6 @@ pub async fn accept(
     if already_member {
         return Err(AppError::bad_request("Already a member of this team"));
     }
-    let member_count: i64 = sqlx::query_scalar(
-        r#"SELECT COUNT(*)::bigint
-              FROM (
-                    SELECT captain_id AS user_id FROM "Teams" WHERE id = $1
-                    UNION
-                    SELECT user_id FROM "TeamMembers" WHERE team_id = $1
-              ) roster"#,
-    )
-    .bind(team_id)
-    .fetch_one(&mut **distributed.transaction_mut())
-    .await
-    .map_err(|error| AppError::internal(error.to_string()))?;
-    if member_count >= MAX_TEAM_MEMBERS as i64 {
-        return Err(AppError::bad_request("Team is full"));
-    }
 
     // Registration happens before a user belongs to a team, so per-team
     // uniqueness must be re-evaluated in the same serialized transaction as
@@ -466,7 +447,7 @@ pub async fn accept(
         .bind(user.id)
         .execute(&mut **distributed.transaction_mut())
         .await
-        .map_err(|error| AppError::internal(error.to_string()))?;
+        .map_err(roster_policy::membership_insert_error)?;
     distributed.release().await?;
 
     // RSCTF `Team_UserJoined` — "Join Team {name}" (TeamController, Success).
@@ -594,75 +575,11 @@ pub async fn transfer(
     )
     .await?;
     distributed.release().await?;
-    let team = load_team(&st, id).await?;
-    let info = to_info(&st, &team, true).await?;
+    let info = profile::read_page(st.pg(), id, 0).await?;
     Ok(RequestResponse::ok(info))
 }
 
 // --- Helpers ---------------------------------------------------------------
-
-async fn load_team(st: &SharedState, id: i32) -> AppResult<team::Model> {
-    team::Entity::find_by_id(id)
-        .one(&st.db)
-        .await?
-        .ok_or_else(|| AppError::not_found("Team not found"))
-}
-
-/// Distinct member ids for a team: captain plus everyone on the roster join table.
-async fn member_ids(st: &SharedState, team: &team::Model) -> AppResult<BTreeSet<Uuid>> {
-    let rows = team_member::Entity::find()
-        .filter(team_member::Column::TeamId.eq(team.id))
-        .all(&st.db)
-        .await?;
-    let mut ids: BTreeSet<Uuid> = rows.into_iter().map(|r| r.user_id).collect();
-    ids.insert(team.captain_id);
-    Ok(ids)
-}
-
-/// Build the roster view for a team.
-async fn roster(st: &SharedState, team: &team::Model) -> AppResult<Vec<TeamUserInfoModel>> {
-    let ids: Vec<Uuid> = member_ids(st, team).await?.into_iter().collect();
-    if ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    let users = user::Entity::find()
-        .filter(user::Column::Id.is_in(ids))
-        .all(&st.db)
-        .await?;
-    Ok(users
-        .into_iter()
-        .map(|m| TeamUserInfoModel {
-            captain: m.id == team.captain_id,
-            avatar: m.avatar_url(),
-            id: m.id,
-            user_name: m.user_name,
-            bio: Some(m.bio),
-            real_name: m.real_name,
-            student_number: m.std_number,
-        })
-        .collect())
-}
-
-async fn to_info(
-    st: &SharedState,
-    team: &team::Model,
-    include_members: bool,
-) -> AppResult<TeamInfoModel> {
-    let members = if include_members {
-        Some(roster(st, team).await?)
-    } else {
-        None
-    };
-    Ok(TeamInfoModel {
-        id: team.id,
-        name: team.name.clone(),
-        bio: team.bio.clone(),
-        avatar: team.avatar_url(),
-        locked: team.locked,
-        profile_revision: team.profile_revision,
-        members,
-    })
-}
 
 pub(crate) use crate::services::scoreboard_invalidation::flush_scoreboards_for_games;
 

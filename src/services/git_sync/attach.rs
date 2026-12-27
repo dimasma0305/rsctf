@@ -144,19 +144,33 @@ pub(super) async fn publish_attachment(
     challenge_id: i32,
     intent: &AttachmentIntent,
     replace_existing: bool,
+    live: Option<(
+        &crate::models::data::game_challenge::Model,
+        &super::ChallengeYaml,
+    )>,
 ) -> Result<(bool, AttachmentPostCommit), AttachmentPublishFailure> {
     match intent {
-        AttachmentIntent::Keep => return Ok((true, AttachmentPostCommit::default())),
+        AttachmentIntent::Keep if live.is_none() => {
+            return Ok((true, AttachmentPostCommit::default()))
+        }
         AttachmentIntent::Failed => return Ok((false, AttachmentPostCommit::default())),
-        AttachmentIntent::Clear | AttachmentIntent::Staged(_) => {}
+        AttachmentIntent::Keep | AttachmentIntent::Clear | AttachmentIntent::Staged(_) => {}
     }
     let mut transaction = crate::utils::database::begin_sqlx_transaction(st.pg())
         .await
         .map_err(|error| {
             AttachmentPublishFailure::before_commit(AppError::internal(error.to_string()))
         })?;
-    let operation =
-        publish_attachment_locked(&mut transaction, challenge_id, intent, replace_existing).await;
+    let operation: AppResult<_> = async {
+        let after =
+            publish_attachment_locked(&mut transaction, challenge_id, intent, replace_existing)
+                .await?;
+        if let Some((challenge, model)) = live {
+            super::live_content::publish(&mut transaction, challenge, model).await?;
+        }
+        Ok(after)
+    }
+    .await;
     let post_commit = match operation {
         Ok(post_commit) => post_commit,
         Err(error) => {
@@ -422,16 +436,16 @@ pub async fn repair_missing_attachments(st: &SharedState) -> AppResult<u64> {
             if !is_manifest || !manifest.starts_with(&locked_checkout) {
                 continue;
             }
-            let provide = tokio::fs::read_to_string(&manifest)
-                .await
-                .ok()
-                .and_then(|raw| serde_norway::from_str::<super::ChallengeYaml>(&raw).ok())
-                .and_then(|model| model.provide);
+            let Ok((model, _)) = super::manifest::read_challenge(&manifest).await else {
+                tracing::warn!(challenge_id, "attachment repair skipped invalid manifest");
+                continue;
+            };
+            let provide = model.provide;
             let package_dir = manifest.parent().unwrap_or(locked_checkout.as_path());
             let prepared = prepare_attachment_intent(package_dir, provide.as_deref(), false).await;
             drop(checkout_lock);
             let intent = stage_prepared_attachment(st, 0, prepared).await;
-            match publish_attachment(st, challenge_id, &intent, false).await {
+            match publish_attachment(st, challenge_id, &intent, false, None).await {
                 Ok((true, post_commit)) => {
                     finish_attachment_post_commit(st, post_commit).await;
                     repaired += 1;
@@ -530,7 +544,7 @@ async fn reconcile_attachment_references(st: &SharedState) -> AppResult<u64> {
 fn resolve_attachment_path(package_dir: &Path, rel: &str) -> Option<PathBuf> {
     let root = std::fs::canonicalize(package_dir).ok()?;
     let candidate = std::fs::canonicalize(package_dir.join(rel)).ok()?;
-    candidate.starts_with(&root).then_some(candidate)
+    (candidate != root && candidate.starts_with(&root)).then_some(candidate)
 }
 
 /// Read/package an attachment source into `(filename, bytes)`: a file → itself; a
@@ -641,6 +655,7 @@ mod tests {
         let root = temp_dir("attach-root");
         std::fs::create_dir_all(root.join("inside")).unwrap();
         std::fs::write(root.join("inside/file"), b"ok").unwrap();
+        assert_eq!(resolve_attachment_path(&root, "."), None);
         assert_eq!(
             resolve_attachment_path(&root, "inside/file"),
             Some(std::fs::canonicalize(root.join("inside/file")).unwrap())

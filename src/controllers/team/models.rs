@@ -2,6 +2,13 @@
 
 use uuid::Uuid;
 
+/// Offset within the viewer's teams or within a single team's roster.
+#[derive(Debug, Default, serde::Deserialize)]
+pub struct TeamPage {
+    #[serde(default)]
+    pub offset: u32,
+}
+
 /// Body for create/update — `TeamUpdateModel`.
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -64,14 +71,21 @@ pub struct TeamInfoModel {
     pub profile_revision: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub members: Option<Vec<TeamUserInfoModel>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_teams: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_teams_per_user: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member_count: Option<i64>,
 }
 
 /// Compact team choice for event enrollment. Roster/profile data is omitted
 /// because the join form needs only an identifier and display name.
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct TeamSelectorInfoModel {
     pub id: i32,
     pub name: String,
     pub captain: bool,
+    pub total_teams: i64,
 }

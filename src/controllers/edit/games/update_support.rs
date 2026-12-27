@@ -66,14 +66,16 @@ pub(super) fn requested_game(
     requested.title.clone_from(&model.title);
     requested.content.clone_from(&model.content);
     requested.summary.clone_from(&model.summary);
-    requested.hidden = model.hidden;
+    requested.hidden = model.hidden.unwrap_or(current.hidden);
     requested.practice_mode = model.practice_mode;
     requested.accept_without_review = model.accept_without_review;
     requested.allow_user_submissions = model.allow_user_submissions;
     requested.invite_code.clone_from(&model.invite_code);
     requested.start_time_utc = model.start_time_utc;
     requested.end_time_utc = model.end_time_utc;
-    requested.team_member_count_limit = model.team_member_count_limit;
+    if let Some(limit) = model.team_member_count_limit {
+        requested.team_member_count_limit = limit;
+    }
     requested.container_count_limit = model.container_count_limit;
     requested.writeup_note.clone_from(&model.writeup_note);
     requested.writeup_required = model.writeup_required;

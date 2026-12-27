@@ -1,4 +1,4 @@
-//! Revisioned team-profile writes and bounded scoreboard invalidation.
+//! Paged rosters and revisioned team-profile writes.
 
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
@@ -12,22 +12,42 @@ const PROFILE_MUTATION_RETRY_SECONDS: u64 = 8;
 
 #[derive(sqlx::FromRow)]
 struct TeamMemberRow {
+    member_count: i64,
     id: Uuid,
     user_name: Option<String>,
     bio: String,
     avatar_hash: Option<String>,
     captain: bool,
-    real_name: String,
-    student_number: String,
 }
 
 fn avatar_url(hash: Option<String>) -> Option<String> {
     hash.map(|hash| format!("/assets/{hash}/avatar"))
 }
 
+pub(super) async fn read_page(
+    pool: &sqlx::PgPool,
+    id: i32,
+    offset: u32,
+) -> AppResult<TeamInfoModel> {
+    let mut connection = pool
+        .acquire()
+        .await
+        .map_err(|error| AppError::internal(error.to_string()))?;
+    let profile = load_profile(&mut connection, id, false).await?;
+    load_info_page(&mut connection, profile, offset).await
+}
+
 pub(super) async fn load_info(
     connection: &mut PgConnection,
     profile: TeamProfileRow,
+) -> AppResult<TeamInfoModel> {
+    load_info_page(connection, profile, 0).await
+}
+
+async fn load_info_page(
+    connection: &mut PgConnection,
+    profile: TeamProfileRow,
+    offset: u32,
 ) -> AppResult<TeamInfoModel> {
     let members = sqlx::query_as::<_, TeamMemberRow>(
         r#"WITH member_ids AS (
@@ -36,30 +56,35 @@ pub(super) async fn load_info(
                SELECT user_id FROM "TeamMembers" WHERE team_id = $1
            )
            SELECT users.id, users.user_name, users.bio, users.avatar_hash,
-                  users.id = teams.captain_id AS captain,
-                  users.real_name, users.std_number AS student_number
+                  COUNT(*) OVER () AS member_count,
+                  users.id = teams.captain_id AS captain
              FROM member_ids
              JOIN "AspNetUsers" users ON users.id = member_ids.user_id
              JOIN "Teams" teams ON teams.id = $1
-            ORDER BY captain DESC, users.user_name, users.id"#,
+            ORDER BY captain DESC, users.id LIMIT $2 OFFSET $3"#,
     )
     .bind(profile.id)
+    .bind(super::reads::PAGE_SIZE)
+    .bind(i64::from(offset))
     .fetch_all(connection)
     .await
-    .map_err(|error| AppError::internal(error.to_string()))?
-    .into_iter()
-    .map(|member| TeamUserInfoModel {
-        id: member.id,
-        user_name: member.user_name,
-        bio: Some(member.bio),
-        avatar: avatar_url(member.avatar_hash),
-        captain: member.captain,
-        real_name: member.real_name,
-        student_number: member.student_number,
-    })
-    .collect();
+    .map_err(|error| AppError::internal(error.to_string()))?;
+    let member_count = members.first().map(|member| member.member_count);
+    let members = members
+        .into_iter()
+        .map(|member| TeamUserInfoModel {
+            id: member.id,
+            user_name: member.user_name,
+            bio: Some(member.bio),
+            avatar: avatar_url(member.avatar_hash),
+            captain: member.captain,
+            real_name: String::new(),
+            student_number: String::new(),
+        })
+        .collect();
     Ok(TeamInfoModel {
         members: Some(members),
+        member_count,
         ..summary(profile)
     })
 }
@@ -73,6 +98,9 @@ pub(super) fn summary(profile: TeamProfileRow) -> TeamInfoModel {
         locked: profile.locked,
         profile_revision: profile.profile_revision,
         members: None,
+        total_teams: None,
+        max_teams_per_user: None,
+        member_count: None,
     }
 }
 

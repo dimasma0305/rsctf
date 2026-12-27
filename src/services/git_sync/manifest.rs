@@ -8,12 +8,18 @@ use serde::Deserialize;
 use crate::utils::enums::{ChallengeVariantMode, NetworkMode, ScoreCurve, SolveReceiptMode};
 use crate::utils::error::{AppError, AppResult};
 
+mod document;
+mod fields;
+#[cfg(test)]
+mod tests;
+pub(crate) use document::read_manifest;
+pub(super) use document::{ChallengeDiagnostics, MAX_MANIFEST_BYTES};
+
 /// In-memory shape of one `.gzevent` event manifest, mirroring RSCTF
-/// `Models/Request/Edit/GzEventModel`. Every field is optional (a sparse
-/// manifest only seeds what it names); nested keys are camelCase. Used at
-/// game-CREATE time only -- a re-scan never re-applies these over operator edits.
+/// `Models/Request/Edit/GzEventModel`. A title is required at validation.
+/// Other settings seed a new game only and never overwrite operator edits.
 #[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields, remote = "Self")]
 pub struct GzEventModel {
     pub title: Option<String>,
     pub start: Option<DateTime<Utc>>,
@@ -39,7 +45,7 @@ pub struct GzEventModel {
 /// The `ad:` section of a `.gzevent` -- event-wide Attack & Defense knobs, each
 /// optional and applied onto the Game only when named (mirrors `AdEventSection`).
 #[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GzEventAd {
     pub tick_seconds: Option<i32>,
     pub flag_lifetime_ticks: Option<i32>,
@@ -51,24 +57,47 @@ pub struct GzEventAd {
     pub min_grace_period_seconds: Option<i32>,
 }
 
-/// Parse a `.gzevent` manifest into a [`GzEventModel`]. Unrecognized keys are
-/// ignored (serde default), so a manifest with extra fields still loads.
+/// A binding must reject malformed event settings even for an existing event.
 pub async fn parse_event_manifest(path: &Path) -> AppResult<GzEventModel> {
-    let raw = tokio::fs::read_to_string(path).await.map_err(|error| {
-        AppError::internal(format!("git_sync: read {}: {error}", path.display()))
+    let raw = read_manifest(path).await?;
+    let model: GzEventModel = serde_norway::from_str(&raw).map_err(|_| {
+        AppError::bad_request("Invalid .gzevent. Run rsctf challenge check for details.")
     })?;
-    serde_norway::from_str(&raw)
-        .map_err(|error| AppError::bad_request(format!("invalid .gzevent: {error}")))
+    super::validation::validate_event(&model)?;
+    Ok(model)
+}
+
+pub(super) async fn read_challenge(
+    path: &Path,
+) -> AppResult<(ChallengeYaml, crate::utils::enums::ChallengeType)> {
+    let raw = read_manifest(path).await?;
+    parse_challenge(&raw)
+}
+
+pub(super) fn parse_challenge(
+    raw: &str,
+) -> AppResult<(ChallengeYaml, crate::utils::enums::ChallengeType)> {
+    if raw.len() as u64 > MAX_MANIFEST_BYTES {
+        return Err(AppError::bad_request(
+            "YAML manifest exceeds the 1 MiB limit",
+        ));
+    }
+    // Parser errors can quote private flag or hint values. Only the local CLI
+    // prints the detailed YAML diagnostic.
+    let model: ChallengeYaml = serde_norway::from_str(raw).map_err(|_| {
+        AppError::bad_request("Invalid challenge YAML. Run rsctf challenge check for details.")
+    })?;
+    let kind = model.validate_fields()?;
+    Ok((model, kind))
 }
 
 /// In-memory shape of one `challenge.yml` / `challenge.yaml` file, mirroring
 /// RSCTF `Models/Request/Edit/ChallengeYamlModel` -- the subset of the gzcli
 /// template schema that maps onto a `GameChallenge`.
 ///
-/// Aliases match the upstream (camelCase for nested fields). Unrecognized keys
-/// are ignored (serde's default) and every field is optional (`Option` missing
-/// means `None`), so a sparse manifest only sets what it names.
+/// Sparse updates preserve omission semantics. Only declared aliases are valid.
 #[derive(Debug, Default, Deserialize)]
+#[serde(remote = "Self")]
 pub struct ChallengeYaml {
     pub name: Option<String>,
     pub author: Option<String>,
@@ -78,6 +107,8 @@ pub struct ChallengeYaml {
     #[serde(rename = "type")]
     pub challenge_type: Option<String>,
     pub category: Option<String>,
+    #[serde(rename = "originalScore", alias = "score")]
+    pub original_score: Option<i32>,
     #[serde(rename = "minScoreRate")]
     pub min_score_rate: Option<f64>,
     pub difficulty: Option<f64>,
@@ -118,6 +149,7 @@ pub struct ChallengeYaml {
 /// Container knobs (`container:` block). Present on any container-typed
 /// challenge; the image + ports also feed the A&D service container.
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ContainerSection {
     /// Omission preserves the current profile; null restores deployment default.
     #[serde(
@@ -149,7 +181,7 @@ pub struct ContainerSection {
 /// A&D-specific per-challenge knobs (`ad:` block). Only the A&D-specific fields
 /// live here; the service image + ports come from the shared `container:` block.
 #[derive(Debug, Default, Deserialize)]
-#[serde(remote = "Self")]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct AdSection {
     pub(super) ssh: Option<SshSettings>,
     pub(super) zip: Option<ZipSettings>,

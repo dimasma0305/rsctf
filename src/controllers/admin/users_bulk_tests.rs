@@ -114,6 +114,10 @@ impl Harness {
         .execute(&pool)
         .await
         .unwrap();
+        sqlx::raw_sql(crate::migrations::m0416_team_capacity::UP_SQL)
+            .execute(&pool)
+            .await
+            .unwrap();
         Self {
             admin,
             pool,
@@ -566,21 +570,18 @@ async fn failed_team_assignment_rolls_back_recredential_and_creation() {
         r#"INSERT INTO "Teams"
              (id, name, deletion_pending, invite_token, captain_id)
            VALUES (1, 'deleting', TRUE, 'token', $1),
-                  (2, 'full', FALSE, 'token', $1)"#,
+                  (2, 'blocked', FALSE, 'token', $1)"#,
     )
     .bind(captain)
     .execute(&harness.pool)
     .await
     .unwrap();
-    let synthetic_members: Vec<Uuid> = (0..99).map(|_| Uuid::new_v4()).collect();
-    sqlx::query(
-        r#"INSERT INTO "TeamMembers" (team_id, user_id)
-           SELECT 2, member_id FROM UNNEST($1::uuid[]) AS member_id"#,
-    )
-    .bind(&synthetic_members)
-    .execute(&harness.pool)
-    .await
-    .unwrap();
+    // Reject the roster write after user creation or recredentialing. This
+    // exercises transaction rollback independently of event admission policy.
+    sqlx::query(r#"ALTER TABLE "TeamMembers" ADD CHECK (team_id <> 2)"#)
+        .execute(&harness.pool)
+        .await
+        .unwrap();
 
     let deleting = provision_import_user(
         &harness.pool,
@@ -592,16 +593,19 @@ async fn failed_team_assignment_rolls_back_recredential_and_creation() {
     .await
     .expect_err("deletion-pending team accepted an import");
     assert_eq!(deleting.status(), axum::http::StatusCode::CONFLICT);
-    let full = provision_import_user(
+    let blocked = provision_import_user(
         &harness.pool,
-        import_write("EXISTING@EXAMPLE.TEST", "new-full-hash"),
-        credential_write(&harness, "new-full-password"),
-        Some("full"),
+        import_write("EXISTING@EXAMPLE.TEST", "new-blocked-hash"),
+        credential_write(&harness, "new-blocked-password"),
+        Some("blocked"),
         None,
     )
     .await
-    .expect_err("full team accepted an import");
-    assert_eq!(full.status(), axum::http::StatusCode::BAD_REQUEST);
+    .expect_err("a failed assignment changed credentials");
+    assert_eq!(
+        blocked.status(),
+        axum::http::StatusCode::INTERNAL_SERVER_ERROR
+    );
     let identity: (Option<String>, Option<String>) =
         sqlx::query_as(r#"SELECT password_hash, security_stamp FROM "AspNetUsers" WHERE id = $1"#)
             .bind(existing)
@@ -617,12 +621,15 @@ async fn failed_team_assignment_rolls_back_recredential_and_creation() {
         &harness.pool,
         import_write("NEW@EXAMPLE.TEST", "undisclosed-hash"),
         credential_write(&harness, "undisclosed-password"),
-        Some("full"),
+        Some("blocked"),
         None,
     )
     .await
-    .expect_err("full team left a newly-created account behind");
-    assert_eq!(error.status(), axum::http::StatusCode::BAD_REQUEST);
+    .expect_err("a failed assignment left a newly-created account behind");
+    assert_eq!(
+        error.status(),
+        axum::http::StatusCode::INTERNAL_SERVER_ERROR
+    );
     let orphan_count: i64 = sqlx::query_scalar(
         r#"SELECT COUNT(*)::bigint FROM "AspNetUsers" WHERE normalized_email = 'NEW@EXAMPLE.TEST'"#,
     )
@@ -659,7 +666,7 @@ async fn failed_team_assignment_rolls_back_recredential_and_creation() {
 
 #[tokio::test]
 #[ignore = "requires PostgreSQL via RSCTF_TEST_DATABASE_URL"]
-async fn later_full_team_failure_is_a_skipped_row_without_losing_other_results() {
+async fn import_accepts_the_last_team_member_and_skips_the_next_without_losing_results() {
     use super::super::users::{import_row_step, terminal_import_row_reason, ImportUserResult};
     use crate::controllers::admin::users_credentials::credential_cache_key;
 
@@ -678,13 +685,13 @@ async fn later_full_team_failure_is_a_skipped_row_without_losing_other_results()
     sqlx::query(
         r#"INSERT INTO "Teams"
              (id, name, deletion_pending, invite_token, captain_id)
-           VALUES (1, 'full', FALSE, 'token', $1)"#,
+           VALUES (1, 'large', FALSE, 'token', $1)"#,
     )
     .bind(captain)
     .execute(&harness.pool)
     .await
     .unwrap();
-    let synthetic_members: Vec<Uuid> = (0..99).map(|_| Uuid::new_v4()).collect();
+    let synthetic_members: Vec<Uuid> = (0..98).map(|_| Uuid::new_v4()).collect();
     sqlx::query(
         r#"INSERT INTO "TeamMembers" (team_id, user_id)
            SELECT 1, member_id FROM UNNEST($1::uuid[]) AS member_id"#,
@@ -699,8 +706,8 @@ async fn later_full_team_failure_is_a_skipped_row_without_losing_other_results()
             &harness.pool,
             import_write("FIRST@EXAMPLE.TEST", "first-hash"),
             credential_write(&harness, "first-password"),
-            None,
-            None,
+            Some("large"),
+            Some(1),
         )
         .await,
         1,
@@ -716,17 +723,29 @@ async fn later_full_team_failure_is_a_skipped_row_without_losing_other_results()
         real_name: "First".to_string(),
         user_name: first.user_name,
         password: "first-password".to_string(),
-        team_name: None,
+        team_name: Some("large".to_string()),
         status: "created".to_string(),
         error: None,
     }];
+
+    let roster_size: i64 = sqlx::query_scalar(
+        r#"SELECT COUNT(*) FROM (
+               SELECT captain_id FROM "Teams" WHERE id = 1
+               UNION
+               SELECT user_id FROM "TeamMembers" WHERE team_id = 1
+           ) roster"#,
+    )
+    .fetch_one(&harness.pool)
+    .await
+    .unwrap();
+    assert_eq!(roster_size, 100);
 
     let second_error = import_row_step(
         provision_import_user(
             &harness.pool,
             import_write("SECOND@EXAMPLE.TEST", "second-hash"),
             credential_write(&harness, "second-password"),
-            Some("full"),
+            Some("large"),
             Some(1),
         )
         .await,
@@ -742,7 +761,7 @@ async fn later_full_team_failure_is_a_skipped_row_without_losing_other_results()
         real_name: "Second".to_string(),
         user_name: "imported.2".to_string(),
         password: String::new(),
-        team_name: Some("full".to_string()),
+        team_name: Some("large".to_string()),
         status: "skipped".to_string(),
         error: Some(second_reason),
     });
@@ -964,3 +983,5 @@ async fn failed_commit_removes_the_just_published_plaintext() {
 
 #[path = "users_bulk_tests_publication.rs"]
 mod publication;
+#[path = "users_bulk_team_capacity_tests.rs"]
+mod team_capacity;

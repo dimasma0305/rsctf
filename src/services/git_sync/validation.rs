@@ -5,26 +5,19 @@ mod checkout;
 pub(super) use checkout::validate_checkout_manifests;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use chrono::{Duration, Utc};
 use serde::de::DeserializeOwned;
 
 use super::build_matrix::{collect_container_builds, RepositoryContainerBuild};
 use super::checker::{checker_source_dir, validate_checker_source};
-use super::package::{find_dockerfile_context, parse_enum};
+use super::manifest::ChallengeDiagnostics;
+use super::package::find_dockerfile_context;
 use super::{ChallengeYaml, GzEventModel};
 use crate::services::game_config::GameConfiguration;
-use crate::utils::enums::{
-    ChallengeCategory, ChallengeType, ChallengeVariantMode, SolveReceiptMode,
-};
-use crate::utils::error::AppResult;
-use crate::utils::scoring::{
-    validate_challenge_scoring, DEFAULT_CHALLENGE_SUBMISSION_LIMIT, DEFAULT_JEOPARDY_DIFFICULTY,
-    DEFAULT_JEOPARDY_MIN_SCORE_RATE, DEFAULT_JEOPARDY_ORIGINAL_SCORE,
-};
-
-const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
+use crate::utils::enums::{ChallengeType, ChallengeVariantMode, SolveReceiptMode};
+use crate::utils::error::{AppError, AppResult};
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum RepositoryDiagnosticLevel {
@@ -112,34 +105,6 @@ impl RepositoryValidationReport {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct ResolvedChallengeScoring {
-    pub min_score_rate: f64,
-    pub difficulty: f64,
-    pub submission_limit: i32,
-}
-
-pub(super) fn resolve_challenge_scoring(
-    model: &ChallengeYaml,
-) -> AppResult<ResolvedChallengeScoring> {
-    let resolved = ResolvedChallengeScoring {
-        min_score_rate: model
-            .min_score_rate
-            .unwrap_or(DEFAULT_JEOPARDY_MIN_SCORE_RATE),
-        difficulty: model.difficulty.unwrap_or(DEFAULT_JEOPARDY_DIFFICULTY),
-        submission_limit: model
-            .submission_limit
-            .unwrap_or(DEFAULT_CHALLENGE_SUBMISSION_LIMIT),
-    };
-    validate_challenge_scoring(
-        DEFAULT_JEOPARDY_ORIGINAL_SCORE,
-        resolved.min_score_rate,
-        resolved.difficulty,
-        resolved.submission_limit,
-    )?;
-    Ok(resolved)
-}
-
 fn event_configuration(model: &GzEventModel) -> GameConfiguration {
     let now = Utc::now();
     let ad = model.ad.as_ref();
@@ -147,7 +112,9 @@ fn event_configuration(model: &GzEventModel) -> GameConfiguration {
         start_time_utc: model.start.unwrap_or(now + Duration::days(1)),
         end_time_utc: model.end.unwrap_or(now + Duration::days(30)),
         freeze_time_utc: None,
-        team_member_count_limit: model.team_member_count_limit.unwrap_or(0),
+        team_member_count_limit: model
+            .team_member_count_limit
+            .unwrap_or_else(crate::services::game_config::default_team_member_count_limit),
         container_count_limit: model.container_count_limit.unwrap_or(3),
         ad_warmup_seconds: ad.and_then(|section| section.warmup_seconds),
         ad_snapshot_retention_days: ad.and_then(|section| section.snapshot_retention_days),
@@ -164,68 +131,37 @@ fn event_configuration(model: &GzEventModel) -> GameConfiguration {
     }
 }
 
-async fn parse_yaml<T>(
+pub(super) fn validate_event(model: &GzEventModel) -> AppResult<()> {
+    if model
+        .title
+        .as_deref()
+        .is_none_or(|title| title.trim().is_empty())
+    {
+        return Err(AppError::bad_request(".gzevent missing non-empty title"));
+    }
+    event_configuration(model).validate()
+}
+
+async fn parse_yaml<T: DeserializeOwned>(
     root: &Path,
     path: &Path,
     kind: &str,
     report: &mut RepositoryValidationReport,
-) -> Option<T>
-where
-    T: DeserializeOwned,
-{
-    let metadata = match tokio::fs::symlink_metadata(path).await {
-        Ok(metadata) => metadata,
+) -> Option<T> {
+    let raw = match super::manifest::read_manifest(path).await {
+        Ok(bytes) => bytes,
         Err(error) => {
-            report.error(root, path, format!("cannot inspect {kind}: {error}"));
+            report.error(root, path, format!("invalid {kind}: {error}"));
             return None;
         }
     };
-    if !metadata.file_type().is_file() {
-        report.error(root, path, format!("{kind} must be a regular file"));
-        return None;
-    }
-    if metadata.len() > MAX_MANIFEST_BYTES {
-        report.error(
-            root,
-            path,
-            format!("{kind} exceeds the {MAX_MANIFEST_BYTES}-byte limit"),
-        );
-        return None;
-    }
-    let raw = match tokio::fs::read_to_string(path).await {
-        Ok(raw) => raw,
-        Err(error) => {
-            report.error(root, path, format!("cannot read {kind} as UTF-8: {error}"));
-            return None;
-        }
-    };
-    let mut unknown = Vec::new();
-    let deserializer = serde_norway::Deserializer::from_str(&raw);
-    let parsed = serde_ignored::deserialize(deserializer, |field| {
-        unknown.push(field.to_string());
-    });
-    match parsed {
-        Ok(model) => {
-            unknown.sort();
-            unknown.dedup();
-            for field in unknown {
-                report.error(root, path, format!("unknown {kind} field: {field}"));
-            }
-            Some(model)
-        }
+    match serde_norway::from_str(&raw) {
+        Ok(model) => Some(model),
         Err(error) => {
             report.error(root, path, format!("invalid {kind}: {error}"));
             None
         }
     }
-}
-
-fn path_is_safe_relative(value: &str) -> bool {
-    let path = Path::new(value);
-    !path.is_absolute()
-        && path
-            .components()
-            .all(|component| matches!(component, Component::Normal(_) | Component::CurDir))
 }
 
 async fn validate_attachment(
@@ -242,14 +178,6 @@ async fn validate_attachment(
         .map(str::trim)
         .filter(|value| !value.is_empty());
     if let Some(value) = authored {
-        if !path_is_safe_relative(value) {
-            report.error(
-                root,
-                manifest,
-                "provide must be a relative path without parent traversal",
-            );
-            return;
-        }
         let canonical_package = match tokio::fs::canonicalize(package).await {
             Ok(path) => path,
             Err(error) => {
@@ -272,7 +200,7 @@ async fn validate_attachment(
                 return;
             }
         };
-        if !target.starts_with(&canonical_package) {
+        if target == canonical_package || !target.starts_with(&canonical_package) {
             report.error(
                 root,
                 manifest,
@@ -395,7 +323,7 @@ fn validate_provenance(
     }
 }
 
-async fn validate_container(
+fn validate_container(
     root: &Path,
     manifest: &Path,
     model: &ChallengeYaml,
@@ -405,13 +333,6 @@ async fn validate_container(
     let package = manifest.parent().unwrap_or(root);
     let container = model.container.as_ref();
     if !challenge_type.is_container() {
-        if container.is_some() {
-            report.error(
-                root,
-                manifest,
-                "container applies only to container challenge types",
-            );
-        }
         return;
     }
 
@@ -427,46 +348,6 @@ async fn validate_container(
         );
     }
     if let Some(section) = container {
-        if section.memory_limit.is_some_and(|value| value <= 0) {
-            report.error(root, manifest, "container.memoryLimit must be positive");
-        }
-        if section.cpu_count.is_some_and(|value| value <= 0) {
-            report.error(root, manifest, "container.cpuCount must be positive");
-        }
-        if let Some(storage_limit) = section.storage_limit {
-            if let Err(error) =
-                crate::services::container::validate_storage_limit_value(storage_limit)
-            {
-                report.error(root, manifest, error.to_string());
-            }
-        }
-        if section
-            .expose_port
-            .is_some_and(|value| !(1..=65_535).contains(&value))
-        {
-            report.error(
-                root,
-                manifest,
-                "container.exposePort must be between 1 and 65535",
-            );
-        }
-        if let Some(network_mode) = section.network_mode {
-            if let Err(error) = crate::services::container::validate_network_mode_value(
-                challenge_type,
-                network_mode,
-            ) {
-                report.error(root, manifest, error.to_string());
-            }
-        }
-        if section.enable_shared_container == Some(true)
-            && challenge_type != ChallengeType::StaticContainer
-        {
-            report.error(
-                root,
-                manifest,
-                "container.enableSharedContainer applies only to StaticContainer",
-            );
-        }
         if section.enable_traffic_capture == Some(true)
             && challenge_type != ChallengeType::AttackDefense
         {
@@ -487,43 +368,7 @@ async fn validate_ad_checker(
     report: &mut RepositoryValidationReport,
 ) {
     if !challenge_type.uses_ad_engine() {
-        if model.ad.is_some() {
-            report.error(
-                root,
-                manifest,
-                "ad applies only to AttackDefense and KingOfTheHill",
-            );
-        }
         return;
-    }
-    let ad = model.ad.as_ref();
-    if challenge_type == ChallengeType::KingOfTheHill
-        && ad.and_then(|section| section.self_hosted) == Some(true)
-    {
-        report.error(
-            root,
-            manifest,
-            "ad.selfHosted applies only to AttackDefense",
-        );
-    }
-    if ad
-        .and_then(|section| section.checker_image.as_deref())
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .is_some_and(|value| !value.contains("{{"))
-    {
-        report.error(
-            root,
-            manifest,
-            "container-based ad.checkerImage is unsupported; use checker/run.py",
-        );
-    }
-    if model.flags.as_ref().is_some_and(|flags| !flags.is_empty()) {
-        report.error(
-            root,
-            manifest,
-            "flags are ignored by A&D/KotH; use the mode-specific flag or control contract",
-        );
     }
 
     let checker = checker_source_dir(&manifest.parent().unwrap_or(root).join("checker"));
@@ -533,6 +378,12 @@ async fn validate_ad_checker(
                 report.error(root, manifest, error.to_string());
             }
         }
+        None if model.ad.as_ref().and_then(|ad| ad.checker_image.as_deref())
+            .is_some_and(|image| !image.trim().is_empty()) => report.error(
+            root,
+            manifest,
+            "ad.checkerImage requests a local checker but checker/run.py is missing",
+        ),
         None => report.warning(
             root,
             manifest,
@@ -552,44 +403,13 @@ async fn validate_challenge(
         .as_deref()
         .map(str::trim)
         .filter(|name| !name.is_empty());
-    if name.is_none() {
-        report.error(root, manifest, "challenge.yaml missing non-empty name");
-    }
-    if model.ignore == Some(true) {
-        report.error(
-            root,
-            manifest,
-            "ignore: true prevents repository synchronization",
-        );
-    }
-    let raw_type = model.challenge_type.as_deref().unwrap_or_default();
-    let Some(challenge_type) = parse_enum::<ChallengeType>(raw_type) else {
-        report.error(
-            root,
-            manifest,
-            format!("unknown challenge type {raw_type:?}"),
-        );
-        return name.map(str::to_string);
-    };
-    if let Some(category) = model.category.as_deref() {
-        if parse_enum::<ChallengeCategory>(category).is_none() {
-            report.error(
-                root,
-                manifest,
-                format!("unknown challenge category {category:?}"),
-            );
+    let challenge_type = match model.validate_fields() {
+        Ok(kind) => kind,
+        Err(error) => {
+            report.error(root, manifest, error.to_string());
+            return name.map(str::to_string);
         }
-    }
-    if let Err(error) = resolve_challenge_scoring(model) {
-        report.error(root, manifest, error.to_string());
-    }
-    if let Err(error) = crate::utils::flag_progress::validate_mode(
-        model.flag_solve_mode.unwrap_or_default(),
-        challenge_type,
-        model.variant_mode.unwrap_or(ChallengeVariantMode::Disabled),
-    ) {
-        report.error(root, manifest, error.to_string());
-    }
+    };
     if let Err(error) = super::policy::validate_pending_manifest(model) {
         report.error(root, manifest, error.to_string());
     }
@@ -613,12 +433,12 @@ async fn validate_challenge(
         if crate::utils::flag_policy::is_blank(flag) {
             report.error(root, manifest, "flags must not contain an empty value");
         } else if !flags.insert(flag.as_str()) {
-            report.error(root, manifest, format!("duplicate static flag {flag:?}"));
+            report.error(root, manifest, "duplicate static flag");
         }
     }
 
     validate_attachment(root, manifest, model, challenge_type, report).await;
-    validate_container(root, manifest, model, challenge_type, report).await;
+    validate_container(root, manifest, model, challenge_type, report);
     validate_ad_checker(root, manifest, model, challenge_type, report).await;
     if let Err(error) = super::patch_starter::prepare(
         model.ad.as_ref(),
@@ -647,10 +467,18 @@ fn overlapping_event_roots(events: &[PathBuf]) -> Vec<(PathBuf, PathBuf)> {
     overlaps
 }
 
-/// Validate one repository without a database, Docker daemon, or executable
-/// preparation. The check is deliberately stricter than import compatibility:
-/// unknown fields are errors so misspelled settings cannot be silently ignored.
+/// Validate one repository without a database, Docker daemon, or executable preparation.
 pub async fn validate_repository(root: &Path) -> RepositoryValidationReport {
+    validate_tree(root, Scope::Catalog).await
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    Catalog,
+    Checkout,
+}
+
+async fn validate_tree(root: &Path, scope: Scope) -> RepositoryValidationReport {
     let mut report = RepositoryValidationReport::default();
     match tokio::fs::symlink_metadata(root).await {
         Ok(metadata) if metadata.file_type().is_dir() => {}
@@ -672,7 +500,7 @@ pub async fn validate_repository(root: &Path) -> RepositoryValidationReport {
         }
     };
     report.event_count = events.len();
-    if events.is_empty() {
+    if events.is_empty() && scope == Scope::Catalog {
         report.error(root, root, "repository contains no .gzevent manifest");
     }
     for (left, right) in overlapping_event_roots(&events) {
@@ -699,22 +527,19 @@ pub async fn validate_repository(root: &Path) -> RepositoryValidationReport {
             .as_deref()
             .map(str::trim)
             .filter(|title| !title.is_empty());
-        match title {
-            Some(title) => {
-                if let Some(first) = event_titles.insert(title.to_string(), event.clone()) {
-                    report.warning(
-                        root,
-                        event,
-                        format!(
-                            "event title {title:?} is also used by {}",
-                            first.strip_prefix(root).unwrap_or(&first).display()
-                        ),
-                    );
-                }
+        if let Some(title) = title {
+            if let Some(first) = event_titles.insert(title.to_string(), event.clone()) {
+                report.warning(
+                    root,
+                    event,
+                    format!(
+                        "event title {title:?} is also used by {}",
+                        first.strip_prefix(root).unwrap_or(&first).display()
+                    ),
+                );
             }
-            None => report.error(root, event, ".gzevent missing non-empty title"),
         }
-        if let Err(error) = event_configuration(&model).validate() {
+        if let Err(error) = validate_event(&model) {
             report.error(root, event, error.to_string());
         }
     }
@@ -728,17 +553,28 @@ pub async fn validate_repository(root: &Path) -> RepositoryValidationReport {
         }
     };
     report.challenge_count = challenges.len();
-    match collect_container_builds(root, &challenges) {
-        Ok(builds) => report.container_builds = builds,
-        Err(error) => report.error(root, root, error),
+    if scope == Scope::Catalog {
+        match collect_container_builds(root, &challenges) {
+            Ok(builds) => report.container_builds = builds,
+            Err(error) => report.error(root, root, error),
+        }
     }
+    let mut packages = BTreeSet::new();
     let mut names_by_event = BTreeMap::<PathBuf, BTreeMap<String, PathBuf>>::new();
     for manifest in &challenges {
+        if !packages.insert(manifest.parent().unwrap_or(root)) {
+            report.error(
+                root,
+                manifest,
+                "use only one of challenge.yml and challenge.yaml per package",
+            );
+        }
         let owners = event_roots
             .iter()
             .filter(|event_root| manifest.starts_with(event_root))
             .collect::<Vec<_>>();
         let owner = match owners.as_slice() {
+            [] if scope == Scope::Checkout && events.is_empty() => None,
             [] => {
                 report.error(
                     root,
@@ -760,11 +596,23 @@ pub async fn validate_repository(root: &Path) -> RepositoryValidationReport {
                     .cloned()
             }
         };
-        let Some(model) =
-            parse_yaml::<ChallengeYaml>(root, manifest, "challenge manifest", &mut report).await
+        let Some(fields) =
+            parse_yaml::<ChallengeDiagnostics>(root, manifest, "challenge manifest", &mut report)
+                .await
         else {
             continue;
         };
+        for field in fields.unknown {
+            report.error(
+                root,
+                manifest,
+                format!("unknown challenge manifest field: {field}"),
+            );
+        }
+        let model = fields.model;
+        if scope == Scope::Checkout && model.ignore == Some(true) {
+            continue;
+        }
         let name = validate_challenge(root, manifest, &model, &mut report).await;
         if let (Some(owner), Some(name)) = (owner, name) {
             let names = names_by_event.entry(owner).or_default();
@@ -788,6 +636,20 @@ pub async fn validate_repository(root: &Path) -> RepositoryValidationReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::git_sync::grading::ResolvedChallengeScoring;
+
+    #[test]
+    fn sparse_event_manifests_default_to_solo_but_respect_explicit_limits() {
+        let mut manifest = GzEventModel::default();
+        assert_eq!(event_configuration(&manifest).team_member_count_limit, 1);
+        for limit in [0, 1, 5] {
+            manifest.team_member_count_limit = Some(limit);
+            assert_eq!(
+                event_configuration(&manifest).team_member_count_limit,
+                limit
+            );
+        }
+    }
 
     fn test_root(label: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
@@ -813,13 +675,20 @@ mod tests {
 
     #[test]
     fn omitted_scoring_fields_resolve_to_platform_defaults() {
+        use crate::utils::scoring::{
+            DEFAULT_CHALLENGE_SUBMISSION_LIMIT, DEFAULT_JEOPARDY_DIFFICULTY,
+            DEFAULT_JEOPARDY_MIN_SCORE_RATE, DEFAULT_JEOPARDY_ORIGINAL_SCORE,
+        };
         let model: ChallengeYaml = serde_norway::from_str(
             "name: Default scoring\ntype: StaticAttachment\ncategory: Misc\n",
         )
         .unwrap();
         assert_eq!(
-            resolve_challenge_scoring(&model).unwrap(),
+            ResolvedChallengeScoring::resolve(&model, None).unwrap(),
             ResolvedChallengeScoring {
+                original_score: DEFAULT_JEOPARDY_ORIGINAL_SCORE,
+                score_curve: crate::utils::enums::ScoreCurve::Standard,
+                disable_blood_bonus: true,
                 min_score_rate: DEFAULT_JEOPARDY_MIN_SCORE_RATE,
                 difficulty: DEFAULT_JEOPARDY_DIFFICULTY,
                 submission_limit: DEFAULT_CHALLENGE_SUBMISSION_LIMIT,
@@ -830,12 +699,17 @@ mod tests {
     #[test]
     fn invalid_authored_scoring_overrides_are_rejected() {
         for manifest in [
+            "name: Invalid points\ntype: StaticAttachment\noriginalScore: -1\n",
+            "name: Invalid points\ntype: StaticAttachment\nscore: -1\n",
             "name: Invalid floor\ntype: StaticAttachment\nminScoreRate: 1.01\n",
             "name: Invalid difficulty\ntype: StaticAttachment\ndifficulty: 0\n",
             "name: Invalid limit\ntype: StaticAttachment\nsubmissionLimit: -1\n",
         ] {
             let model: ChallengeYaml = serde_norway::from_str(manifest).unwrap();
-            assert!(resolve_challenge_scoring(&model).is_err(), "{manifest}");
+            assert!(
+                ResolvedChallengeScoring::resolve(&model, None).is_err(),
+                "{manifest}"
+            );
         }
     }
 

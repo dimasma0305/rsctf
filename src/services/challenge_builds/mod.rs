@@ -46,7 +46,9 @@ pub(crate) use jobs::{
     enqueue_challenge_build_job, execute_build_batch_job, execute_challenge_build_job,
 };
 mod publication;
+mod repository;
 use publication::*;
+pub(crate) use repository::prepare_repository_image;
 mod diagnostics;
 mod generator;
 mod progress;

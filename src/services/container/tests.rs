@@ -2,18 +2,16 @@ use std::collections::HashMap;
 
 use bollard::models::{
     ContainerConfig, ContainerInspectResponse, ContainerState, ContainerStateStatusEnum,
-    HostConfig, ImageInspect, Ipam, IpamConfig, Network, SystemInfo,
+    HostConfig, Ipam, IpamConfig, Network, SystemInfo,
 };
 
 use super::docker::{
-    advertised_endpoint_ip, docker_liveness, docker_network_mode, failed_start_action,
-    image_requests_restricted_profile, launch_spec_fingerprint, launch_spec_matches,
-    parse_proxy_bind, published_bind_ip, restricted_profile_matches, restricted_tmpfs_mounts,
-    stamp_restricted_profile, stamp_storage_quota_policy, storage_quota_policy_matches,
+    advertised_endpoint_ip, bounded_tmpfs_mounts, docker_liveness, docker_network_mode,
+    failed_start_action, has_hardened_root, launch_spec_fingerprint, launch_spec_matches,
+    parse_proxy_bind, published_bind_ip, stamp_storage_quota_policy, storage_quota_policy_matches,
     validate_docker_container_spec, verify_container_scope, writable_layer_quota_supported,
     writable_layer_storage_opt, writable_layer_storage_option, FailedStartAction,
-    LAUNCH_SPEC_LABEL, RESTRICTED_IMAGE_PROFILE, RESTRICTED_IMAGE_PROFILE_LABEL,
-    RESTRICTED_TMPFS_OPTIONS, RESTRICTED_TMPFS_PATH,
+    BOUNDED_TMPFS_OPTIONS, BOUNDED_TMPFS_PATH, LAUNCH_SPEC_LABEL,
 };
 use super::{
     append_snapshot_chunk, bridge_network_matches, container_name, docker_workload_scope,
@@ -66,75 +64,35 @@ fn storage_quotas_are_automatic_unless_strict_mode_is_explicit() {
 }
 
 #[test]
-fn restricted_runtime_profile_requires_the_exact_organizer_image_label() {
-    let image = |value: Option<&str>| ImageInspect {
-        config: Some(ContainerConfig {
-            labels: value.map(|value| {
-                HashMap::from([(
-                    RESTRICTED_IMAGE_PROFILE_LABEL.to_string(),
-                    value.to_string(),
-                )])
-            }),
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
-
-    assert!(image_requests_restricted_profile(&image(Some(
-        RESTRICTED_IMAGE_PROFILE
-    ))));
-    assert!(!image_requests_restricted_profile(&image(Some(
-        "restricted"
-    ))));
-    assert!(!image_requests_restricted_profile(&image(None)));
-    assert!(!image_requests_restricted_profile(&ImageInspect::default()));
-}
-
-#[test]
-fn restricted_runtime_label_stamping_is_reversible() {
-    let mut labels = HashMap::from([("existing".to_string(), "kept".to_string())]);
-    stamp_restricted_profile(&mut labels, true);
-    assert_eq!(
-        labels
-            .get(RESTRICTED_IMAGE_PROFILE_LABEL)
-            .map(String::as_str),
-        Some(RESTRICTED_IMAGE_PROFILE)
-    );
-    stamp_restricted_profile(&mut labels, false);
-    assert!(!labels.contains_key(RESTRICTED_IMAGE_PROFILE_LABEL));
-    assert_eq!(labels.get("existing").map(String::as_str), Some("kept"));
-}
-
-#[test]
-fn restricted_retry_refuses_to_adopt_a_container_without_the_runtime_guards() {
+fn bounded_scratch_requires_all_runtime_guards() {
     let guarded = ContainerInspectResponse {
         host_config: Some(HostConfig {
             cap_drop: Some(vec!["ALL".to_string()]),
             readonly_rootfs: Some(true),
             security_opt: Some(vec!["no-new-privileges:true".to_string()]),
-            tmpfs: Some(restricted_tmpfs_mounts()),
+            tmpfs: Some(bounded_tmpfs_mounts()),
             ..Default::default()
         }),
         ..Default::default()
     };
-    assert!(restricted_profile_matches(&guarded, true));
-    assert!(restricted_profile_matches(&guarded, false));
-    assert!(!restricted_profile_matches(
-        &ContainerInspectResponse::default(),
-        true
-    ));
+    assert!(has_hardened_root(&guarded));
+    assert!(!has_hardened_root(&ContainerInspectResponse::default()));
+
+    let mut weakened = guarded.clone();
+    weakened.host_config.as_mut().unwrap().cap_add = Some(vec!["NET_RAW".to_string()]);
+    assert!(!has_hardened_root(&weakened));
 
     let mut weakened = guarded.clone();
     weakened.host_config.as_mut().unwrap().readonly_rootfs = Some(false);
-    assert!(!restricted_profile_matches(&weakened, true));
+    assert!(!has_hardened_root(&weakened));
 
     let mut weakened = guarded.clone();
     weakened.host_config.as_mut().unwrap().cap_drop = Some(vec!["NET_RAW".to_string()]);
-    assert!(!restricted_profile_matches(&weakened, true));
+    assert!(!has_hardened_root(&weakened));
 
     let mut weakened = guarded.clone();
     weakened.host_config.as_mut().unwrap().security_opt = Some(vec!["seccomp=default".to_string()]);
-    assert!(!restricted_profile_matches(&weakened, true));
+    assert!(!has_hardened_root(&weakened));
 
     for options in [
         "rw",
@@ -143,21 +101,21 @@ fn restricted_retry_refuses_to_adopt_a_container_without_the_runtime_guards() {
     ] {
         let mut weakened = guarded.clone();
         weakened.host_config.as_mut().unwrap().tmpfs = Some(HashMap::from([(
-            RESTRICTED_TMPFS_PATH.to_string(),
+            BOUNDED_TMPFS_PATH.to_string(),
             options.to_string(),
         )]));
-        assert!(!restricted_profile_matches(&weakened, true));
+        assert!(!has_hardened_root(&weakened));
     }
 
     let mut weakened = guarded.clone();
     weakened.host_config.as_mut().unwrap().tmpfs = Some(HashMap::from([
         (
-            RESTRICTED_TMPFS_PATH.to_string(),
-            RESTRICTED_TMPFS_OPTIONS.to_string(),
+            BOUNDED_TMPFS_PATH.to_string(),
+            BOUNDED_TMPFS_OPTIONS.to_string(),
         ),
         ("/run".to_string(), "rw".to_string()),
     ]));
-    assert!(!restricted_profile_matches(&weakened, true));
+    assert!(!has_hardened_root(&weakened));
 }
 
 fn inspected_network(subnets: &[&str], internal: bool) -> Network {

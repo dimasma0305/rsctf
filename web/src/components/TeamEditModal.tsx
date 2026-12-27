@@ -29,6 +29,10 @@ import { FC, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { KeyedMutator } from 'swr'
 import { confirmationProps } from '@Components/ui/confirmationProps'
+import { RequestError } from '@Components/RequestError'
+import { LoadingState } from '@Components/ui/LoadingState'
+import { ResultPagination } from '@Components/ui/ResultPagination'
+import { teamPageCount } from '@Utils/TeamPaging'
 import { ScrollingText } from '@Components/ScrollingText'
 import { createUuid } from '@Utils/Uuid'
 import { showErrorMsg, tryGetErrorMsg } from '@Utils/Shared'
@@ -127,8 +131,23 @@ export const TeamEditModal: FC<TeamEditModalProps> = (props) => {
 
   const clipboard = useClipboard()
   const locked = teamInfo?.locked ?? false
-  const captain = teamInfo?.members?.filter((x) => x.captain)[0]
-  const crew = teamInfo?.members?.filter((x) => !x.captain)
+  const [memberPage, setMemberPage] = useState(1)
+  const memberPages = teamPageCount(teamInfo?.memberCount)
+  const roster = api.team.useTeamGetBasicInfo(
+    teamId ?? 0,
+    { revalidateOnFocus: false, shouldRetryOnError: false },
+    props.opened && Boolean(teamId) && memberPage > 1,
+    memberPage
+  )
+  const members = memberPage === 1 ? teamInfo?.members : roster.error ? undefined : roster.data?.members
+  const captain = members?.find((x) => x.captain)
+  const crew = members?.filter((x) => !x.captain)
+
+  useEffect(() => {
+    if (!props.opened || memberPage > memberPages || (memberPage > 1 && members?.length === 0)) {
+      setMemberPage(1)
+    }
+  }, [memberPage, memberPages, members, props.opened])
 
   const modals = useModals()
 
@@ -148,6 +167,7 @@ export const TeamEditModal: FC<TeamEditModalProps> = (props) => {
 
   useEffect(() => {
     setTeamInfo(team)
+    setMemberPage(1)
     profileOperation.current = null
     avatarOperation.current = null
     mutationOwner.current?.abort()
@@ -205,10 +225,7 @@ export const TeamEditModal: FC<TeamEditModalProps> = (props) => {
         message: t('team.notification.updated'),
         icon: <Icon path={mdiCheck} size={1} />,
       })
-      mutateTeams(
-        teams?.filter((x) => x.id !== teamInfo.id),
-        { revalidate: false }
-      )
+      void mutateTeams()
       setInviteCode('')
       setTeamInfo(null)
       props.onClose()
@@ -230,10 +247,7 @@ export const TeamEditModal: FC<TeamEditModalProps> = (props) => {
       })
       setInviteCode('')
       setTeamInfo(null)
-      mutateTeams(
-        teams?.filter((x) => x.id !== teamInfo.id),
-        { revalidate: false }
-      )
+      void mutateTeams()
       props.onClose()
     } catch (e) {
       showErrorMsg(e, t)
@@ -253,9 +267,11 @@ export const TeamEditModal: FC<TeamEditModalProps> = (props) => {
         message: t('team.notification.updated'),
         icon: <Icon path={mdiCheck} size={1} />,
       })
+      setMemberPage(1)
       setTeamInfo(response.data)
+      props.onClose()
       mutateTeams(
-        teams?.map((x) => (x.id === teamInfo.id ? response.data : x)),
+        teams?.map((x) => (x.id === teamInfo.id ? { ...x, ...response.data } : x)),
         {
           revalidate: false,
         }
@@ -276,9 +292,10 @@ export const TeamEditModal: FC<TeamEditModalProps> = (props) => {
         message: t('team.notification.updated'),
         icon: <Icon path={mdiCheck} size={1} />,
       })
+      setMemberPage(1)
       setTeamInfo(response.data)
       mutateTeams(
-        teams?.map((x) => (x.id === teamInfo.id ? response.data : x)),
+        teams?.map((x) => (x.id === teamInfo.id ? { ...x, ...response.data } : x)),
         {
           revalidate: false,
         }
@@ -456,7 +473,7 @@ export const TeamEditModal: FC<TeamEditModalProps> = (props) => {
         icon: <Icon path={mdiCheck} size={1} />,
       })
       mutateTeams(
-        teams?.map((x) => (x.id === teamInfo.id ? saved : x)),
+        teams?.map((x) => (x.id === teamInfo.id ? { ...x, ...saved } : x)),
         {
           revalidate: false,
         }
@@ -631,8 +648,13 @@ export const TeamEditModal: FC<TeamEditModalProps> = (props) => {
         <Text fw={500} size="sm">
           {t('team.label.members')}
         </Text>
-        <ScrollArea h={210} offsetScrollbars>
+        <ScrollArea key={memberPage} h={210} offsetScrollbars>
           <Stack gap="xs">
+            {memberPage > 1 && roster.error ? (
+              <RequestError name={t('team.label.members')} onRetry={() => roster.mutate()} />
+            ) : memberPage > 1 && !roster.data ? (
+              <LoadingState label={t('team.label.members')} showLabel />
+            ) : null}
             {captain && (
               <Group justify="space-between" p="xs" className={styles.captainGroup}>
                 <Group justify="left">
@@ -689,6 +711,15 @@ export const TeamEditModal: FC<TeamEditModalProps> = (props) => {
               ))}
           </Stack>
         </ScrollArea>
+        {memberPages > 1 && (
+          <ResultPagination
+            label={t('team.label.members')}
+            value={memberPage}
+            total={memberPages}
+            onChange={setMemberPage}
+            disabled={disabled}
+          />
+        )}
 
         <Group grow m="auto" w="100%">
           <Button

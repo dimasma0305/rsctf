@@ -484,7 +484,7 @@ fn team_acquisition_windows(row: &KothTeamScoreRow) -> i64 {
 
 /// Order tied official scores deterministically without using a live projection,
 /// then expose that competitive order as ordinal displayed ranks.
-fn sort_and_rank_team_rows(rows: &mut [KothTeamScoreRow]) {
+pub(super) fn sort_and_rank_team_rows(rows: &mut [KothTeamScoreRow]) {
     rows.sort_by(|a, b| {
         b.settled_total
             .partial_cmp(&a.settled_total)

@@ -3,7 +3,7 @@ use bollard::models::{ContainerInspectResponse, ContainerStateStatusEnum};
 use bollard::Docker;
 use rsctf_worker_protocol::GameKind;
 
-use super::{restricted_profile_matches, storage_quota_policy_matches, LAUNCH_SPEC_LABEL};
+use super::{storage_quota_policy_matches, LAUNCH_SPEC_LABEL};
 #[cfg(test)]
 use super::{STORAGE_QUOTA_FALLBACK, STORAGE_QUOTA_LABEL};
 use crate::services::container::{
@@ -148,7 +148,6 @@ fn validate_operation_container(
     scope: &str,
     spec: &ContainerSpec,
     launch_fingerprint: &str,
-    restricted_profile: bool,
     storage_quota_enforced: bool,
 ) -> AppResult<String> {
     let labels = existing
@@ -163,12 +162,11 @@ fn validate_operation_container(
         .as_ref()
         .and_then(|config| config.image.as_deref());
     if !labels_match_scope(labels, scope)
-        || !super::proxy_links::placement_matches(labels, spec)
+        || !super::proxy_links::placement_matches(existing, spec)
         || actual_operation != spec.operation_id.as_deref()
         || actual_image != Some(spec.image.as_str())
         || !(launch_spec_matches(existing, launch_fingerprint)
             || legacy_v4_launch_spec_matches(existing, spec))
-        || !restricted_profile_matches(existing, restricted_profile)
         || !storage_quota_policy_matches(existing, storage_quota_enforced)
     {
         return Err(AppError::conflict(
@@ -194,7 +192,6 @@ pub(in crate::services::container) async fn adopt_operation_container(
     scope: &str,
     spec: &ContainerSpec,
     launch_fingerprint: &str,
-    restricted_profile: bool,
     storage_quota_enforced: bool,
 ) -> AppResult<String> {
     let id = validate_operation_container(
@@ -202,7 +199,6 @@ pub(in crate::services::container) async fn adopt_operation_container(
         scope,
         spec,
         launch_fingerprint,
-        restricted_profile,
         storage_quota_enforced,
     )?;
     if spec.game_kind == GameKind::AttackDefense {
@@ -246,7 +242,6 @@ pub(in crate::services::container) async fn discover_operation_container(
     scope: &str,
     spec: &ContainerSpec,
     launch_fingerprint: &str,
-    restricted_profile: bool,
     storage_quota_enforced: bool,
 ) -> AppResult<Option<String>> {
     let Some(operation_id) = spec.operation_id.as_deref() else {
@@ -294,7 +289,6 @@ pub(in crate::services::container) async fn discover_operation_container(
         scope,
         spec,
         launch_fingerprint,
-        restricted_profile,
         storage_quota_enforced,
     )
     .await
@@ -405,7 +399,6 @@ mod tests {
                 &spec,
                 &launch_spec_fingerprint(&spec),
                 false,
-                false,
             )
             .unwrap(),
             "legacy-container"
@@ -418,7 +411,6 @@ mod tests {
                 scope,
                 &spec,
                 &launch_spec_fingerprint(&spec),
-                false,
                 false,
             ),
             Err(AppError::Conflict(_))

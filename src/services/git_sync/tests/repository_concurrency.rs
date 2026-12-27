@@ -240,7 +240,8 @@ pub(super) async fn assert_queued_pushback_remote_head(
     });
     started_rx.await.unwrap();
     sqlx::query(
-        r#"UPDATE "GameChallenges" SET title = 'queued latest', score_curve = $2 WHERE id = $1"#,
+        r#"UPDATE "GameChallenges" SET title = 'queued latest', score_curve = $2,
+                  original_score = 640, disable_blood_bonus = false WHERE id = $1"#,
     )
     .bind(challenge_id)
     .bind(ScoreCurve::Logarithmic as i16)
@@ -284,6 +285,8 @@ pub(super) async fn assert_queued_pushback_remote_head(
     assert!(!head.contains("name: queued stale"));
     let parsed: ChallengeYaml = serde_norway::from_str(&head).unwrap();
     assert_eq!(parsed.score_curve, Some(ScoreCurve::Logarithmic));
+    assert_eq!(parsed.original_score, Some(640));
+    assert_eq!(parsed.disable_blood_bonus, Some(false));
     assert_eq!(
         sqlx::query_scalar::<_, String>(r#"SELECT title FROM "GameChallenges" WHERE id = $1"#,)
             .bind(challenge_id)

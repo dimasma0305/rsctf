@@ -67,13 +67,19 @@
 }
 
 .inlinePanel {
+  --detail-inset: var(--mantine-spacing-md);
+  position: sticky;
+  top: var(--detail-inset);
+  max-height: calc(100dvh - 2 * var(--detail-inset));
   min-width: 0;
   width: 100%;
   border: 1px solid var(--app-border);
   border-top: 2px solid light-dark(#9a661b, #e9af53);
   border-radius: 0.8rem;
   background: var(--app-raised-surface);
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scroll-padding-block: var(--mantine-spacing-sm);
 }
 .inlineHeader {
   position: relative;

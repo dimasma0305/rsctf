@@ -16,6 +16,7 @@ import { parseIssues, parseDetail, type IssueStatus } from './utils/ErrorInbox';
 import { parseHoneypotActivity, parseHoneypotHistory } from './utils/HoneypotActivity';
 import { parsePatchActivity, type ActivityCursor } from './utils/PatchActivity';
 import { parseResetPage } from './utils/AdResetHistory';
+import { teamPageKey } from './utils/TeamPaging';
 import { parseServiceHistory, parseSlaPreview, parseSlaReceipt } from './utils/AdSlaReview';
 export type { ControlJobModel, ControlJobStatus } from './contracts/BackendContract';
 
@@ -935,6 +936,9 @@ export interface TeamInfoModel {
   profileRevision?: number;
   /** Team members */
   members?: TeamUserInfoModel[] | null;
+  memberCount?: number;
+  totalTeams?: number;
+  maxTeamsPerUser?: number;
 }
 
 export interface TeamInviteModel {
@@ -948,6 +952,7 @@ export interface TeamSelectorInfoModel {
   id: number;
   name: string;
   captain: boolean;
+  totalTeams?: number;
 }
 
 /** One recent event represented in the current user's statistics. */
@@ -2190,6 +2195,61 @@ export interface RuntimeProfile {
   backend: 'docker' | 'kubernetes';
   isolation: 'container' | 'microvm';
   runtimeClass?: string;
+}
+
+export type ChallengeControlAction =
+  | { action: 'Reset' | 'Live' }
+  | { action: 'Restore'; snapshotId: string }
+  | { action: 'ChangeType'; targetType: ChallengeType }
+
+export interface ChallengeControlRequest {
+  change: ChallengeControlAction
+  reason: string
+  expectedRevision: number
+}
+
+export interface ChallengeScoreDecision {
+  id: string
+  previousType: ChallengeType
+  nextType: ChallengeType
+  actorId: string
+  reason: string
+  action: ChallengeControlAction['action']
+  decidedAt: number
+  active: boolean
+  restorable: boolean
+  sourceId: string | null
+}
+
+export interface ChallengeControlPreview {
+  previewId: string
+  expiresAt: number
+  gameTitle: string
+  challengeTitle: string
+  currentType: ChallengeType
+  targetType: ChallengeType
+  conversion: null | {
+    flagCount: number
+    assignedFlags: boolean
+    attachment: boolean
+    checker: boolean
+    starter: boolean
+    image: boolean
+    runtimeCount: number
+    transition: boolean
+    maintenance: boolean
+  }
+  teams: {
+    teamId: number
+    name: string
+    points: { settled: number; projected: number }
+    next: { settled: number; projected: number }
+    live: { settled: number; projected: number }
+    overall: number
+    newOverall: number
+    rank: number
+    newRank: number
+  }[]
 }
 
 export interface ChallengeEditDetailModel {
@@ -9199,6 +9259,24 @@ export class Api<
         ...params,
       }),
 
+    challengeControlHistory: (game: number, challenge: number, offset: number, params: RequestParams = {}) =>
+      this.request<ChallengeScoreDecision[], RequestResponse>({
+        path: `/api/edit/games/${game}/challenges/${challenge}/control`,
+        method: "GET", query: { offset }, format: "json", ...params,
+      }),
+
+    previewChallengeControl: (game: number, challenge: number, body: ChallengeControlRequest) =>
+      this.request<ChallengeControlPreview, RequestResponse>({
+        path: `/api/edit/games/${game}/challenges/${challenge}/control/preview`,
+        method: "POST", body, type: ContentType.Json, format: "json",
+      }),
+
+    applyChallengeControl: (game: number, challenge: number, previewId: string) =>
+      this.request<{ decisionId: string }, RequestResponse>({
+        path: `/api/edit/games/${game}/challenges/${challenge}/control/apply`,
+        method: "POST", body: { previewId }, type: ContentType.Json, format: "json",
+      }),
+
     /** Release the next saved challenge hint to players. */
     editReleaseNextChallengeHint: (
       id: number,
@@ -10802,9 +10880,10 @@ export class Api<
       id: number,
       options?: SWRConfiguration,
       doFetch: boolean = true,
+      page: number = 1,
     ) =>
       useSWR<GameJoinCheckInfoModel, RequestResponse>(
-        doFetch ? `/api/game/${id}/check` : null,
+        doFetch ? teamPageKey(`/api/game/${id}/check`, page) : null,
         options,
       ),
 
@@ -13023,9 +13102,10 @@ export class Api<
     useTeamGetSelector: (
       options?: SWRConfiguration,
       doFetch: boolean = true,
+      page: number = 1,
     ) =>
       useSWR<TeamSelectorInfoModel[], RequestResponse>(
-        doFetch ? `/api/team/selector` : null,
+        doFetch ? teamPageKey('/api/team/selector', page) : null,
         options,
       ),
 
@@ -13155,9 +13235,10 @@ export class Api<
       id: number,
       options?: SWRConfiguration,
       doFetch: boolean = true,
+      memberPage: number = 1,
     ) =>
       useSWR<TeamInfoModel, RequestResponse>(
-        doFetch ? `/api/team/${id}` : null,
+        doFetch ? teamPageKey(`/api/team/${id}`, memberPage) : null,
         options,
       ),
 
@@ -13201,9 +13282,10 @@ export class Api<
     useTeamGetTeamsInfo: (
       options?: SWRConfiguration,
       doFetch: boolean = true,
+      page: number = 1,
     ) =>
       useSWR<TeamInfoModel[], RequestResponse>(
-        doFetch ? `/api/team` : null,
+        doFetch ? teamPageKey('/api/team', page) : null,
         options,
       ),
 

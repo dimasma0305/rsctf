@@ -109,11 +109,15 @@ async fn assert_failed_replacement_is_atomic(
     .execute(state.pg())
     .await
     .unwrap();
-    assert!(
-        publish_archive(state, &before, &stage, Some("interrupted-publication"))
-            .await
-            .is_err()
-    );
+    assert!(publish_archive(
+        state,
+        &before,
+        &stage,
+        Some("interrupted-publication"),
+        None
+    )
+    .await
+    .is_err());
     sqlx::query(r#"ALTER TABLE "GameChallenges" DROP CONSTRAINT fixture_fail_checker"#)
         .execute(state.pg())
         .await

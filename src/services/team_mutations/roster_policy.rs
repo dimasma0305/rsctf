@@ -1,4 +1,4 @@
-//! Shared policy for changing an existing team roster.
+//! Shared membership limits and policy for changing an existing team roster.
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 
 use sqlx::PgConnection;
@@ -6,6 +6,20 @@ use sqlx::PgConnection;
 use crate::utils::error::{AppError, AppResult};
 
 const LOCK_TEAM_ON_ACCEPT_KEY: &str = "AccountPolicy:LockTeamOnEventAccept";
+pub(crate) const MAX_TEAMS_PER_USER: i64 = 10;
+pub(crate) const MAX_TEAM_MEMBERS: i32 = 100;
+
+/// Map only the two named capacity constraints from m0416. Other insert
+/// errors must still abort as infrastructure failures.
+pub(crate) fn membership_insert_error(error: sqlx::Error) -> AppError {
+    match error.as_database_error().and_then(|db| db.constraint()) {
+        Some("rsctf_user_team_limit") => AppError::bad_request(format!(
+            "You can belong to at most {MAX_TEAMS_PER_USER} teams. Leave a team before joining or creating another."
+        )),
+        Some("rsctf_team_member_limit") => AppError::bad_request("Team is full"),
+        _ => AppError::internal(error.to_string()),
+    }
+}
 
 /// Apply the optional legacy roster lock when a participation becomes accepted.
 /// A missing setting is deliberately off. Official A&D/KotH scoring still
@@ -135,6 +149,7 @@ pub(crate) async fn ensure_roster_change_allowed(
 
 /// Permit a new teammate during official scoring without changing the stable
 /// participation/service roster. An explicitly locked team remains immutable.
+/// The insert in the same transaction enforces both capacity constraints.
 pub(crate) async fn ensure_roster_addition_allowed(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     team_id: i32,

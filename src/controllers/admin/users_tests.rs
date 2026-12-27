@@ -16,12 +16,15 @@ fn internal_import_step_errors_remain_retryable() {
 
 #[test]
 fn only_deterministic_import_step_errors_become_terminal_rows() {
-    let deterministic =
-        import_row_step::<()>(Err(AppError::bad_request("Team is full")), 2, "provision")
-            .unwrap_err();
+    let deterministic = import_row_step::<()>(
+        Err(AppError::bad_request("Team is locked by an active game")),
+        2,
+        "provision",
+    )
+    .unwrap_err();
     assert_eq!(
         terminal_import_row_reason(&deterministic).as_deref(),
-        Some("Team is full")
+        Some("Team is locked by an active game")
     );
     let transient = import_row_step::<()>(
         Err(AppError::unavailable("redis endpoint details")),

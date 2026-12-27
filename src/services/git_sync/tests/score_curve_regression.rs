@@ -108,7 +108,7 @@ pub(super) async fn assert_score_curve_sync(state: &SharedState, game_id: i32, r
             .is_err());
         assert_curve(state, id, curve).await;
 
-        // An event start locks even an unsolved challenge. Keep descriptive sync available.
+        // Standalone imports lack a binding lease and keep the event-start lock.
         let previous_start: DateTime<Utc> =
             sqlx::query_scalar(r#"SELECT start_time_utc FROM "Games" WHERE id = $1"#)
                 .bind(game_id)

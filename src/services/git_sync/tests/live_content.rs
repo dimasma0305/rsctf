@@ -1,8 +1,4 @@
-use super::super::{
-    import_repository_snapshot_manifest,
-    live_content::{sync_existing, LiveUpdate},
-    ImportPolicy,
-};
+use super::super::{import_repository_snapshot_manifest, ImportPolicy};
 use super::repository_fixture::repository_fixture;
 
 #[tokio::test]
@@ -39,6 +35,12 @@ async fn live_content_is_atomic_and_preserves_scoring_services_and_patch_sources
         )
     };
     let id = full().await.unwrap().challenge_id;
+    sqlx::query(r#"UPDATE "GameChallenges" SET build_status=1,build_image_digest=$2 WHERE id=$1"#)
+        .bind(id)
+        .bind(format!("sha256:{}", "a".repeat(64)))
+        .execute(st.pg())
+        .await
+        .unwrap();
     sqlx::query(r#"UPDATE "Games" SET start_time_utc=now()-interval '1 hour', ad_scoring_start_round=1 WHERE id=$1"#)
         .bind(game).execute(st.pg()).await.unwrap();
     sqlx::query(r#"UPDATE "GameChallenges" SET is_enabled=true, released_hint_count=2, submission_count=12 WHERE id=$1"#)
@@ -59,8 +61,10 @@ async fn live_content_is_atomic_and_preserves_scoring_services_and_patch_sources
     };
     let before = visible().await.unwrap();
     assert!(full().await.is_err());
-    let live = || sync_existing(st, game, &manifest, &source);
-    let updated = "name: New\ntype: AttackDefense\nauthor: QA\ndescription: fixed\nhints: [first, changed, extra]\nprovide: handout.txt\ncontainer:\n  exposePort: 9999\nad:\n  zipPatch: false\n  allowEgress: true\n";
+    let policy = fixture.scan_policy().await;
+    let live =
+        || import_repository_snapshot_manifest(st, game, &manifest, policy, binding, &source);
+    let updated = "name: New\ntype: AttackDefense\nauthor: QA\ndescription: fixed\nhints: [first, changed, extra]\nprovide: handout.txt\ncontainer:\n  exposePort: 8080\n";
     tokio::fs::write(&manifest, updated).await.unwrap();
     tokio::fs::write(package.join("src/Dockerfile"), "changed")
         .await
@@ -69,31 +73,31 @@ async fn live_content_is_atomic_and_preserves_scoring_services_and_patch_sources
     assert!(live().await.is_err());
     assert_eq!(visible().await.unwrap(), before);
     tokio::fs::write(&handout, "corrected").await.unwrap();
-    assert_eq!(live().await.unwrap(), LiveUpdate::Updated);
+    assert!(
+        live().await.is_err(),
+        "A registered ZIP tree cannot silently change"
+    );
+    assert_eq!(visible().await.unwrap(), before);
+    tokio::fs::write(package.join("src/Dockerfile"), "FROM scratch\n")
+        .await
+        .unwrap();
+    let applied = live().await.unwrap();
+    assert!(!applied.build_queued && applied.attachment_synced);
     let after = visible().await.unwrap();
     assert_eq!(after.0, "New");
     assert_eq!(after.1, "Author: **QA**\n\nfixed");
     assert_eq!(after.2, 1);
     assert_eq!(after.3, before.3 + 1);
     assert_ne!(after.4, before.4);
-    assert_eq!(live().await.unwrap(), LiveUpdate::Unchanged);
+    assert!(!live().await.unwrap().build_queued);
     assert_eq!(visible().await.unwrap(), after);
     assert_eq!(retained().await.unwrap(), previous);
-    assert_eq!(
-        sync_existing(
-            st,
-            game,
-            &manifest,
-            &format!("binding/{binding}/new/challenge.yaml")
-        )
-        .await
-        .unwrap(),
-        LiveUpdate::Skipped
-    );
-    assert!(sync_existing(
+    assert!(import_repository_snapshot_manifest(
         st,
         game,
         &manifest,
+        policy,
+        binding,
         "binding/99999/event/web/challenge.yaml"
     )
     .await
@@ -106,6 +110,9 @@ async fn live_content_is_atomic_and_preserves_scoring_services_and_patch_sources
     .unwrap();
     assert!(live().await.is_err());
     assert_eq!(visible().await.unwrap(), after);
+    let _new_owner = fixture.scan_policy().await;
+    tokio::fs::write(&manifest, updated).await.unwrap();
+    assert!(live().await.is_err(), "A superseded lease cannot publish");
     drop(fixture.state);
     fixture.test_db.close().await;
     tokio::fs::remove_dir_all(fixture.root).await.unwrap();

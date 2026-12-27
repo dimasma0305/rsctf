@@ -8,8 +8,10 @@ use super::*;
 use crate::models::data::OverallWeights;
 use axum::http::HeaderMap;
 mod bonus;
+mod control;
 mod recognition;
 pub(crate) use bonus::{preview_zero_bonus, BonusImpact};
+pub(crate) use control::{project_challenge, ChallengeProjection};
 
 const SCORE_UNITS_PER_POINT: i64 = 10_000;
 const MAX_COMPONENT_UNITS: i64 = 100 * SCORE_UNITS_PER_POINT;

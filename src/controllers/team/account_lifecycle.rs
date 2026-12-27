@@ -1,8 +1,8 @@
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-use super::MAX_TEAMS_ALLOWED;
 use crate::services::anti_cheat;
+use crate::services::team_mutations::roster_policy::membership_insert_error;
 use crate::utils::codec::random_hex;
 use crate::utils::enums::Role;
 use crate::utils::error::{AppError, AppResult};
@@ -35,9 +35,9 @@ pub(crate) async fn ensure_player_team_creation_allowed(
     Ok(())
 }
 
-/// Atomically revalidate the authenticated captain, enforce the captain limit,
-/// and create both ownership rows. The exact JWT stamp binds this durable
-/// mutation to the principal that passed authentication before any lock wait.
+/// Atomically revalidate the authenticated captain and create both ownership
+/// rows. The JWT stamp binds this mutation to the account that authenticated
+/// before any lock wait.
 #[cfg(test)]
 pub(crate) async fn create_team_rows(
     pool: &sqlx::PgPool,
@@ -63,8 +63,8 @@ pub(crate) async fn create_team_rows(
 }
 
 /// Transaction-sharing form used by the idempotent HTTP create ledger. Keeping
-/// the captain fence, quota check, team row, membership row, and operation
-/// result in one commit prevents a lost response from consuming another slot.
+/// the captain fence, team row, membership row and operation result in one
+/// commit prevents a lost response from creating a duplicate team.
 pub(crate) async fn create_team_rows_in(
     transaction: &mut Transaction<'_, Postgres>,
     creator_id: Uuid,
@@ -78,16 +78,6 @@ pub(crate) async fn create_team_rows_in(
     anti_cheat::mark_identity_neutral_insert(transaction).await?;
     lock_acting_account(transaction, creator_id, expected_security_stamp).await?;
 
-    let captained: i64 =
-        sqlx::query_scalar(r#"SELECT COUNT(*)::bigint FROM "Teams" WHERE captain_id = $1"#)
-            .bind(creator_id)
-            .fetch_one(&mut **transaction)
-            .await
-            .map_err(database_error)?;
-    if captained >= MAX_TEAMS_ALLOWED as i64 {
-        return Err(AppError::bad_request("Exceeded team creation limit"));
-    }
-
     let team_id: i32 = sqlx::query_scalar(
         r#"INSERT INTO "Teams"
              (name, bio, avatar_hash, locked, invite_token, captain_id)
@@ -100,13 +90,13 @@ pub(crate) async fn create_team_rows_in(
     .bind(creator_id)
     .fetch_one(&mut **transaction)
     .await
-    .map_err(database_error)?;
+    .map_err(membership_insert_error)?;
     sqlx::query(r#"INSERT INTO "TeamMembers" (team_id, user_id) VALUES ($1, $2)"#)
         .bind(team_id)
         .bind(creator_id)
         .execute(&mut **transaction)
         .await
-        .map_err(database_error)?;
+        .map_err(membership_insert_error)?;
     Ok(team_id)
 }
 
@@ -202,17 +192,6 @@ pub(crate) async fn transfer_captain_locked(
         return Err(AppError::bad_request("New captain not found"));
     }
 
-    let captained: i64 =
-        sqlx::query_scalar(r#"SELECT COUNT(*)::bigint FROM "Teams" WHERE captain_id = $1"#)
-            .bind(new_captain_id)
-            .fetch_one(&mut **transaction)
-            .await
-            .map_err(database_error)?;
-    if captained >= MAX_TEAMS_ALLOWED as i64 {
-        return Err(AppError::bad_request(
-            "New captain already captains too many teams",
-        ));
-    }
     sqlx::query(r#"UPDATE "Teams" SET captain_id = $1 WHERE id = $2"#)
         .bind(new_captain_id)
         .bind(team_id)

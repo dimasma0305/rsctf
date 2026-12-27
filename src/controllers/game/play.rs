@@ -458,11 +458,12 @@ fn retain_visible_solves(rank: &mut ScoreboardItem, visible_challenges: &HashSet
 // Join / check / leave
 // ---------------------------------------------------------------------------
 
-/// `GET /api/game/{id}/check` — teams the caller has joined + joinable divisions.
+/// `GET /api/game/{id}/check` — joined teams on the selector page and joinable divisions.
 pub async fn join_check(
     State(st): State<SharedState>,
     user: CurrentUser,
     Path(id): Path<i32>,
+    Query(page): Query<crate::controllers::team::TeamPage>,
 ) -> AppResult<RequestResponse<GameJoinCheckInfoModel>> {
     let _ = load_game(&st, id).await?;
 
@@ -476,16 +477,14 @@ pub async fn join_check(
         .map(|d| d.id)
         .collect();
 
-    // RSCTF GetJoinedTeams: every team the caller is a MEMBER of whose
-    // participation in this game has a non-null DivisionId — not just the
-    // single team from the caller's own user_participation link.
-    let member_team_ids: Vec<i32> = team_member::Entity::find()
-        .filter(team_member::Column::UserId.eq(user.id))
-        .all(&st.db)
-        .await?
-        .into_iter()
-        .map(|m| m.team_id)
-        .collect();
+    // Match the selector order, including captains without a TeamMembers row.
+    // Only this page's IDs are needed for the division lookup.
+    let member_team_ids: Vec<i32> =
+        crate::controllers::team::load_team_selector(st.pg(), user.id, page.offset)
+            .await?
+            .into_iter()
+            .map(|team| team.id)
+            .collect();
 
     let joined_teams: Vec<JoinedTeam> = if member_team_ids.is_empty() {
         Vec::new()

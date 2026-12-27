@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 mod types;
 pub use types::*;
+pub(crate) mod live_rollout;
 mod mutations;
 mod scan_policy;
 pub(crate) use mutations::{
@@ -128,6 +129,22 @@ async fn preflight_event_paths(
     Ok(discovered)
 }
 
+/// An existing demand overrides lazy builds. Expired rows awaiting a reaper
+/// do not turn an old practice event into a proactive build.
+pub(crate) async fn has_live_demand(db: &mut sqlx::PgConnection, id: i32) -> AppResult<bool> {
+    Ok(sqlx::query_scalar(
+        r#"SELECT EXISTS(
+             SELECT 1 FROM "Containers" c WHERE c.status=$2 AND c.expect_stop_at>clock_timestamp()
+             AND c.id IN (SELECT container_id FROM "GameInstances" WHERE challenge_id=$1
+                    UNION ALL SELECT shared_container_id FROM "GameChallenges" WHERE id=$1)
+           )"#,
+    )
+    .bind(id)
+    .bind(crate::utils::enums::ContainerStatus::Running as i16)
+    .fetch_one(db)
+    .await?)
+}
+
 async fn challenge_runtime_present(
     db: &mut sqlx::PgConnection,
     challenge_id: i32,
@@ -171,7 +188,26 @@ pub(crate) async fn execute_repo_binding_scan(
     claim: &crate::services::repo_binding_scheduler::RepoScanClaim,
     checkout_lock: crate::services::git_sync::CheckoutLockGuard,
 ) -> AppResult<RepoBindingScanExecution> {
+    use crate::services::ad::maintenance::repository::finish;
+    finish(st, claim, true).await?;
+    let scan = scan_snapshot(st, claim, checkout_lock).await;
+    if scan.is_err() {
+        finish(st, claim, false).await?;
+    }
+    scan
+}
+
+async fn scan_snapshot(
+    st: &SharedState,
+    claim: &crate::services::repo_binding_scheduler::RepoScanClaim,
+    checkout_lock: crate::services::git_sync::CheckoutLockGuard,
+) -> AppResult<RepoBindingScanExecution> {
     let id = claim.id;
+    let policy = crate::services::git_sync::ImportPolicy::BindingScan {
+        owner: claim.owner,
+        attempt: claim.attempt,
+        manual: claim.manual,
+    };
     let dest = std::path::PathBuf::from(&st.config.storage_root)
         .join("repos")
         .join(id.to_string());
@@ -199,7 +235,7 @@ pub(crate) async fn execute_repo_binding_scan(
     let mut challenge_counts = ChallengeSyncCounts::default();
     let mut commit_sha: Option<String> = None;
     let mut outcome = RepoScanOutcome::Success;
-    let mut blocked_games = Vec::new();
+    let blocked_games = Vec::new();
 
     // Embed the token (if any) as Basic-auth userinfo, like RSCTF's fetch URL.
     let url = match &binding.github_token {
@@ -211,14 +247,14 @@ pub(crate) async fn execute_repo_binding_scan(
 
     let mut games_created = 0;
     let mut games_updated = 0;
+    let advertised_before =
+        crate::services::git_sync::remote_head_sha(&url, git_ref.as_deref()).await?;
     if let Some(mut execution) =
-        scan_policy::unchanged_block(st, &binding, &url, git_ref.as_deref()).await?
+        scan_policy::unchanged_block(&binding, advertised_before.as_deref())
     {
         execution.ran_at = claim.claimed_at;
         return Ok(execution);
     }
-    let advertised_before =
-        crate::services::git_sync::remote_head_sha(&url, git_ref.as_deref()).await?;
     // Fetch the advertised immutable revision, so a moving branch cannot make
     // an oversized old download suppress a newer, never-inspected commit.
     let checkout = checkout_lock
@@ -318,51 +354,6 @@ pub(crate) async fn execute_repo_binding_scan(
                                             continue;
                                         }
                                     };
-                                let mut configuration_lock =
-                                    crate::services::ad_engine::acquire_ad_game_lock(&st.db, gid)
-                                        .await?;
-                                let content_only = scan_policy::content_only(
-                                    configuration_lock.transaction_mut(),
-                                    gid,
-                                    created,
-                                    claim.manual,
-                                )
-                                .await?;
-                                // This is only a batch preflight. Each manifest
-                                // takes its own short two-phase game/definition
-                                // fence after staging immutable artifacts.
-                                configuration_lock
-                                    .release()
-                                    .await
-                                    .map_err(|error| AppError::internal(error.to_string()))?;
-                                if content_only {
-                                    use crate::services::git_sync::live_content::{
-                                        sync_existing, LiveUpdate,
-                                    };
-                                    blocked_games.push(gid);
-                                    let mut updated = 0;
-                                    let mut skipped = 0;
-                                    for manifest in &chal_manifests {
-                                        let source = snapshot.manifest_identity(manifest).await?;
-                                        match sync_existing(st, gid, manifest, &source).await {
-                                            Ok(LiveUpdate::Updated) => updated += 1,
-                                            Ok(LiveUpdate::Unchanged) => {}
-                                            Ok(LiveUpdate::Skipped) => skipped += 1,
-                                            Err(error) => {
-                                                failures += 1;
-                                                messages.push(format!("{source}: {error}"));
-                                            }
-                                        }
-                                    }
-                                    challenge_counts.updated += updated;
-                                    if updated > 0 {
-                                        crate::services::scoreboard_invalidation::flush_game_scoreboards(st, gid).await;
-                                    }
-                                    messages.push(format!(
-                                        "{rel} (#{gid}): live content sync updated {updated} challenge(s), skipped {skipped} new or ignored manifest(s). Scoring, services and patches unchanged."
-                                    ));
-                                    continue;
-                                }
                                 let mut event_counts = ChallengeSyncCounts::default();
                                 let mut seen_challenge_ids =
                                     Vec::with_capacity(chal_manifests.len());
@@ -388,7 +379,7 @@ pub(crate) async fn execute_repo_binding_scan(
                                         st,
                                         gid,
                                         m,
-                                        crate::services::git_sync::ImportPolicy::Trusted,
+                                        policy,
                                         id,
                                         &source_path,
                                     )
@@ -414,7 +405,7 @@ pub(crate) async fn execute_repo_binding_scan(
                                             if imported.grading_update_deferred {
                                                 failures += 1;
                                                 messages.push(format!(
-                                                    "challenge #{}: repository grading/scoring changes were retained because the Jeopardy game has started or accepted evidence exists",
+                                                    "challenge #{}: existing grading was retained to preserve recorded submissions or progress",
                                                     imported.challenge_id
                                                 ));
                                             }
@@ -461,12 +452,20 @@ pub(crate) async fn execute_repo_binding_scan(
                                     if crate::services::image_storage::lazy_build_eligible(
                                         &container_policy,
                                         &challenge,
-                                    ) {
+                                    ) && !has_live_demand(
+                                        &mut *st.pg().acquire().await?,
+                                        challenge_id,
+                                    )
+                                    .await?
+                                    {
                                         tracing::info!(
                                             game = gid,
                                             challenge = challenge_id,
                                             "repository image build deferred until first player start"
                                         );
+                                        continue;
+                                    }
+                                    if challenge.build_status == ChallengeBuildStatus::Success {
                                         continue;
                                     }
                                     let (outcome, _) =
@@ -499,6 +498,20 @@ pub(crate) async fn execute_repo_binding_scan(
                                     }
                                 }
 
+                                match live_rollout::reconcile(st, claim, gid, &seen_challenge_ids)
+                                    .await
+                                {
+                                    Ok(0) => {}
+                                    Ok(count) => messages.push(format!(
+                                        "{rel}: updated {count} running instance(s)."
+                                    )),
+                                    Err(error) => {
+                                        failures += 1;
+                                        messages.push(format!(
+                                            "{rel}: instance rollout pending: {error}"
+                                        ));
+                                    }
+                                }
                                 let mut tombstoned = Vec::new();
                                 // A retained runtime/grading update, attachment warning, or
                                 // build failure still resolved that manifest's durable ID and
@@ -511,16 +524,12 @@ pub(crate) async fn execute_repo_binding_scan(
                                             &st.db, gid,
                                         )
                                         .await?;
-                                    if scan_policy::content_only(
+                                    crate::services::git_sync::check_binding_lease(
                                         configuration_lock.transaction_mut(),
-                                        gid,
-                                        created,
-                                        claim.manual,
+                                        Some(id),
+                                        policy,
                                     )
-                                    .await?
-                                    {
-                                        return Err(AppError::conflict("Scoring started during repository sync. Retry for live content only."));
-                                    }
+                                    .await?;
                                     let result =
                                         crate::services::git_sync::tombstone_missing_challenges(
                                             st.cache.as_ref(),
@@ -669,10 +678,13 @@ pub(crate) async fn execute_repo_binding_scan(
         }
     }
 
+    if let Err(error) = crate::services::ad::maintenance::repository::finish(st, claim, false).await
+    {
+        failures += 1;
+        messages.push(format!("Competition rollout pending: {error}"));
+    }
     if failures > 0 && outcome != RepoScanOutcome::PermanentFailure {
         outcome = RepoScanOutcome::RetryableFailure;
-    } else if failures == 0 && !blocked_games.is_empty() {
-        outcome = RepoScanOutcome::LiveContent;
     }
     let messages = bound_scan_messages(messages);
     let history_message = bounded_chars(&messages.join("\n"), MAX_SCAN_HISTORY_CHARS);
@@ -742,7 +754,9 @@ async fn upsert_event_game(
     let title = manifest.title.clone().unwrap_or_default();
     let start_time_utc = manifest.start.unwrap_or(now + Duration::days(1));
     let end_time_utc = manifest.end.unwrap_or(now + Duration::days(30));
-    let team_member_count_limit = manifest.team_member_count_limit.unwrap_or(0);
+    let team_member_count_limit = manifest
+        .team_member_count_limit
+        .unwrap_or_else(crate::services::game_config::default_team_member_count_limit);
     let container_count_limit = manifest.container_count_limit.unwrap_or(3);
     let ad = manifest.ad.as_ref();
     let configuration = crate::services::game_config::GameConfiguration {
@@ -774,7 +788,9 @@ async fn upsert_event_game(
         private_key: Set(gpriv),
         summary: Set(manifest.summary.clone().unwrap_or_default()),
         content: Set(manifest.content.clone().unwrap_or_default()),
-        hidden: Set(manifest.hidden.unwrap_or(false)),
+        hidden: Set(crate::services::game_config::new_event_hidden(
+            manifest.hidden,
+        )),
         practice_mode: Set(manifest.practice_mode.unwrap_or(true)),
         accept_without_review: Set(manifest.accept_without_review.unwrap_or(false)),
         allow_user_submissions: Set(false),

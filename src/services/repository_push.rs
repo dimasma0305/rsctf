@@ -73,6 +73,7 @@ struct ChallengeSnapshotRow {
     enable_traffic_capture: bool,
     enable_shared_container: bool,
     disable_blood_bonus: bool,
+    original_score: i32,
     min_score_rate: f64,
     difficulty: f64,
     score_curve: i16,
@@ -136,6 +137,7 @@ impl ChallengeSnapshotRow {
                 enable_traffic_capture: self.enable_traffic_capture,
                 enable_shared_container: self.enable_shared_container,
                 disable_blood_bonus: self.disable_blood_bonus,
+                original_score: self.original_score,
                 min_score_rate: self.min_score_rate,
                 difficulty: self.difficulty,
                 score_curve,
@@ -544,7 +546,7 @@ async fn snapshot_after_checkout(
                       submission_limit, container_image, memory_limit,
                       storage_limit, cpu_count, expose_port, flag_template,
                       enable_traffic_capture, enable_shared_container,
-                      disable_blood_bonus, min_score_rate, difficulty, score_curve, flag_solve_mode,
+                      disable_blood_bonus, original_score, min_score_rate, difficulty, score_curve, flag_solve_mode,
                       network_mode::smallint AS network_mode, runtime_profile,
                       variant_mode::smallint AS variant_mode,
                       variant_generator_image, variant_generator_digest,
@@ -619,14 +621,7 @@ async fn snapshot_after_checkout(
         .map_err(|_| AppError::internal("push-back manifest escaped checkout"))?
         .to_string_lossy()
         .replace('\\', "/");
-    let source_yaml = tokio::fs::read_to_string(&manifest)
-        .await
-        .map_err(|error| {
-            AppError::internal(format!(
-                "push-back: read current manifest {}: {error}",
-                manifest.display()
-            ))
-        })?;
+    let source_yaml = git_sync::read_manifest(&manifest).await?;
     let yaml = git_sync::serialize_challenge_snapshot_preserving_source(
         &snapshot.challenge,
         &snapshot.flag_texts,
@@ -759,7 +754,7 @@ mod queue_contract_tests {
         assert!(!production.contains("pub(super) fn spawn"));
         let release = production.find("game_lock\n        .release()").unwrap();
         let read = production
-            .find("tokio::fs::read_to_string(&manifest)")
+            .find("git_sync::read_manifest(&manifest)")
             .unwrap();
         assert!(release < read);
     }

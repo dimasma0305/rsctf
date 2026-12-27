@@ -50,6 +50,7 @@ pub(super) async fn publish_archive(
     challenge: &game_challenge::Model,
     intent: &ArchiveIntent,
     checker: Option<&str>,
+    candidate: Option<&game_challenge::Model>,
 ) -> AppResult<ArchivePostCommit> {
     let challenge_id = challenge.id;
     let expected_hash = match intent {
@@ -61,7 +62,13 @@ pub(super) async fn publish_archive(
         }
         ArchiveIntent::Clear => None,
         // Live repairs have their own scoring-window fence in replace_checker.
-        ArchiveIntent::Keep => return Ok(ArchivePostCommit::default()),
+        ArchiveIntent::Keep
+            if candidate.is_none()
+                && (checker.is_none() || checker == challenge.ad_checker_image.as_deref()) =>
+        {
+            return Ok(ArchivePostCommit::default())
+        }
+        ArchiveIntent::Keep => challenge.original_archive_blob_path.as_deref(),
     };
     let owner_scope = format!("challenge-archive:{challenge_id}");
     let mut transaction = crate::utils::database::begin_sqlx_transaction(st.pg())
@@ -103,6 +110,29 @@ pub(super) async fn publish_archive(
                     &owner_scope,
                 )
                 .await?;
+            }
+        }
+        // No request can observe the candidate digest with the previous source.
+        if let Some(next) = candidate {
+            if next.build_status == crate::utils::enums::ChallengeBuildStatus::Queued
+                && crate::services::repository_bindings::has_live_demand(&mut transaction, challenge_id).await? {
+                return Err(AppError::conflict("An instance started while the on-demand update was staged. Retry to build its replacement."));
+            }
+            sqlx::query(r#"UPDATE "GameChallenges" SET container_image=$2, build_status=$3,
+                    build_image_digest=$4, last_build_log=$5, build_context_subdir=$6
+                  WHERE id=$1"#)
+                .bind(challenge_id).bind(&next.container_image).bind(next.build_status as i16)
+                .bind(&next.build_image_digest).bind(&next.last_build_log).bind(&next.build_context_subdir)
+                .execute(&mut *transaction).await?;
+            if !next.challenge_type.uses_ad_engine() && next.is_enabled && next.workload_spec.is_none()
+                && next.build_image_digest != challenge.build_image_digest {
+                if let Some(digest) = &next.build_image_digest {
+                    sqlx::query(r#"INSERT INTO "RepositoryRuntimeTargets" (challenge_id,binding_id,digest)
+                        SELECT $1,repo_binding_id,$2 FROM "Games" WHERE id=$3 AND repo_binding_id IS NOT NULL
+                        ON CONFLICT (challenge_id) DO UPDATE SET binding_id=EXCLUDED.binding_id,digest=EXCLUDED.digest"#)
+                        .bind(challenge_id).bind(digest).bind(next.game_id)
+                        .execute(&mut *transaction).await?;
+                }
             }
         }
         if same_source && challenge.ad_checker_image.as_deref() == checker {

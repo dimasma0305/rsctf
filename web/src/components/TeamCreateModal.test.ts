@@ -65,7 +65,6 @@ test('guided team creation requires input and completes only after a successful 
             createElement(TeamCreateModal, {
               opened: true,
               title: 'Create team',
-              disallowCreate: false,
               onClose: () => actions.push('close'),
               mutate: () => actions.push('mutate'),
               onTeamReady: () => actions.push('ready'),
@@ -116,6 +115,8 @@ test('guided team creation requires input and completes only after a successful 
     })
     assert.equal(submitted?.name, 'rookies')
     assert.deepEqual(actions, ['ready', 'mutate', 'close'])
+    assert.equal(input.disabled, false, 'the next team can be created without reloading')
+    assert.equal(input.value, '')
   } finally {
     await act(async () => root.unmount())
     teamApi.teamCreateTeam = originalCreate

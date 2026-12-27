@@ -1,4 +1,37 @@
 {
+  "controls": {
+    "title": "计分与题目类型",
+    "action": "题目操作",
+    "reset": "重置计分",
+    "restore": "恢复计分",
+    "live": "恢复实时计分",
+    "type": "更改题目类型",
+    "disable": "请先在题目列表中禁用此题。已开始计分的 A&D 或 KotH 需要先在运营页面开启维护窗口。",
+    "enable": "请启用题目后再修改得分。",
+    "target": "新类型 · 当前为 {{current}}",
+    "reset_help": "保存当前分数，然后将所有队伍的此题得分固定为零。比赛继续，之后可以恢复快照或实时计分。",
+    "restore_help": "选择上次操作前的快照。分数将保持不变，直到恢复实时计分。后续记录会保留。",
+    "live_help": "重新计入所有有效结果，包括暂停计分期间的记录。",
+    "compare": "请核对各队本题得分、综合得分和排名。实时分数包含后续记录。操作仅影响此题。",
+    "points": "得分 {{before}} → {{after}} · 实时 {{live}}",
+    "projected": "预计得分 {{before}} → {{after}} · 实时 {{live}}",
+    "snapshot": "操作前的快照",
+    "no_snapshot": "本页没有匹配的快照",
+    "history": "操作历史",
+    "active": "当前固定结果",
+    "reason": "操作原因（记入审计日志）",
+    "preview": "预览变更",
+    "saved": "题目已更新，操作已记录。",
+    "failed": "无法确认变更。请先查看操作历史，再重试。",
+    "conversion": "题目将保持禁用。没有运行中的实例，当前排名不变。共享容器和自助重置服务将关闭。得分保留在原赛制中。保留的旗标数为 {{flags}}。已保存的资源为 {{resources}}。启用前请检查新配置。",
+    "attachment": "附件",
+    "image": "镜像",
+    "checker": "检查器",
+    "starter": "初始 ZIP",
+    "none": "无",
+    "newer": "较新",
+    "older": "较早"
+  },
   "inbox": {
     "ui_source": "首个匹配的界面源码位置",
     "component": "组件 · {{name}}",
@@ -464,7 +497,7 @@
           "label": "开启流量捕获"
         },
         "type": {
-          "description": "创建后不可更改",
+          "description": "管理员可在题目禁用时更改类型",
           "label": "题目类型"
         },
         "ad": {
@@ -616,7 +649,7 @@
           "placeholder": "留空以禁用"
         },
         "member_limit": {
-          "description": "0 表示不限制队伍人数",
+          "description": "新赛事默认每队 1 人参赛。设为 0 可让全队参赛。",
           "label": "队伍人数限制"
         },
         "poster": "比赛海报",
